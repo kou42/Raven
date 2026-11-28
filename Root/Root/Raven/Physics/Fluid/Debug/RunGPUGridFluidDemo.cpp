@@ -1,6 +1,7 @@
 #include "Raven/Physics/Fluid/Debug/RunGPUGridFluidDemo.h"
 #include "Raven/Physics/Fluid/GPUGridFluid.h"
 #include "Raven/Physics/Fluid/GPUSPH.h"
+#include "Raven/Physics/Fluid/GPUSPHFallback.h"
 #include "Raven/Physics/Fluid/SPHSolver.h"
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
 #include "Raven/Scene/Scene.h"
@@ -1012,6 +1013,106 @@ bool VerifySPHAdaptiveFrame(const Ref<RHIComputeCommandEncoder>& encoder,
     return verify("uniform", settings, uniform, 0.01f, 3u, false, true);
 }
 
+bool VerifySPHFallback(const Ref<RHIComputeCommandEncoder>& encoder, const RHIComputeCapabilities& capabilities,
+    const std::string& source)
+{
+    using Reason = GPUSPHFallback::Reason;
+    SPHSettings settings;
+    settings.Gravity = {};
+    settings.BoundaryEnabled = false;
+    constexpr float dt = 0.1f;
+    std::vector<FluidParticle> initial(1u);
+    initial[0].Velocity.x = 1.0f;
+
+    const auto matchesCpu = [&](const GPUSPHFallback& runner, const std::vector<FluidParticle>& input,
+        uint32_t steps, Reason reason)
+    {
+        auto fixed = settings;
+        fixed.StableTimeStepEnabled = false;
+        SPHSolver cpu(fixed);
+        auto expected = input;
+        for (uint32_t step = 0u; step < steps; ++step)
+        {
+            cpu.Step(expected, dt);
+        }
+        const auto actual = runner.GetConfirmedParticles();
+        if (runner.GetFallbackReason() != reason || runner.GetCompletedSteps() != steps
+            || runner.GetElapsedSeconds() != static_cast<double>(steps) * dt || actual.size() != expected.size())
+        {
+            return false;
+        }
+        const auto close = [](float value, float reference)
+        {
+            return std::isfinite(value) && std::abs(value - reference) <= 2.0e-5f * std::max(1.0f, std::abs(reference));
+        };
+        const auto vectorClose = [&](const Vec3& value, const Vec3& reference)
+        {
+            return close(value.x, reference.x) && close(value.y, reference.y) && close(value.z, reference.z);
+        };
+        for (std::size_t index = 0u; index < actual.size(); ++index)
+        {
+            const auto& current = actual[index];
+            const auto& reference = expected[index];
+            if (current.Mass != reference.Mass || !close(current.Density, reference.Density)
+                || !close(current.Pressure, reference.Pressure) || !vectorClose(current.Force, reference.Force)
+                || !vectorClose(current.Position, reference.Position) || !vectorClose(current.Velocity, reference.Velocity))
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    GPUSPHFallback runner;
+    if (Check(runner.Initialize({}, {}, initial, settings, dt, source) && runner.Advance(2u)
+        && matchesCpu(runner, initial, 2u, Reason::Unsupported), "SPH unsupported GPU fallback") == false)
+    {
+        return false;
+    }
+    const auto before = encoder->GetStatistics();
+    std::vector<FluidParticle> tooLarge(2u);
+    tooLarge[1].Position = {100.0f, 100.0f, 100.0f};
+    if (Check(runner.Initialize(encoder, capabilities, tooLarge, settings, dt, source) && runner.Advance(2u)
+        && matchesCpu(runner, tooLarge, 2u, Reason::CapacityExceeded)
+        && runner.Initialize(encoder, capabilities, initial, settings, dt, {})
+        && runner.Advance(2u) && matchesCpu(runner, initial, 2u, Reason::PrepareFailed)
+        && encoder->GetStatistics().Dispatches == before.Dispatches
+        && encoder->GetStatistics().Readbacks == before.Readbacks, "SPH GPU preparation fallback") == false)
+    {
+        return false;
+    }
+
+    if (Check(runner.Initialize(encoder, capabilities, initial, settings, dt, source) && runner.Advance(0u)
+        && matchesCpu(runner, initial, 0u, Reason::None)
+        && runner.Advance(1u) && matchesCpu(runner, initial, 1u, Reason::None),
+        "SPH GPU checkpoint") == false)
+    {
+        return false;
+    }
+    const auto afterCheckpoint = encoder->GetStatistics();
+    // 次のGPU区間では先に何刻みか成功してから、粒子が固定グリッドを外れます。
+    if (Check(afterCheckpoint.Dispatches == before.Dispatches + 5u
+        && afterCheckpoint.Readbacks == before.Readbacks + 2u
+        && runner.Advance(4u) && matchesCpu(runner, initial, 5u, Reason::InvalidSnapshot),
+        "SPH replay from confirmed checkpoint") == false)
+    {
+        return false;
+    }
+    const auto afterReplay = encoder->GetStatistics();
+    if (Check(afterReplay.Dispatches == afterCheckpoint.Dispatches + 20u
+        && afterReplay.Readbacks == afterCheckpoint.Readbacks + 2u
+        && runner.Advance(2u) && matchesCpu(runner, initial, 7u, Reason::InvalidSnapshot)
+        && encoder->GetStatistics().Dispatches == afterReplay.Dispatches
+        && encoder->GetStatistics().Readbacks == afterReplay.Readbacks, "SPH CPU continuation after fallback") == false)
+    {
+        return false;
+    }
+    std::cout << "fallback confirmed_gpu_steps=1, replayed_cpu_steps=4, continued_cpu_steps=2"
+        << ", completed_steps=" << runner.GetCompletedSteps() << ", elapsed_s=" << runner.GetElapsedSeconds()
+        << ", gpu_readbacks=" << afterReplay.Readbacks - before.Readbacks << '\n';
+    return true;
+}
+
 bool VerifySPHDensity()
 {
     OpenGLRHIDevice device;
@@ -1175,7 +1276,8 @@ bool VerifySPHDensity()
     return Check(std::isfinite(overCapacity[0].Density) && overCapacity[0].Density > 0.0f
         && overCapacity[0].Density == overCapacity[1].Density, "SPH CPU fallback")
         && VerifySPHFixedSteps(encoder, capabilities, source)
-        && VerifySPHAdaptiveFrame(encoder, capabilities, source);
+        && VerifySPHAdaptiveFrame(encoder, capabilities, source)
+        && VerifySPHFallback(encoder, capabilities, source);
 }
 
 bool Run(GLFWwindow& window, bool verify)
@@ -1289,7 +1391,7 @@ int RunGPUSPHVerification()
     glfwTerminate();
     if (successful == true)
     {
-        std::cout << "[PASS] GPU SPH Density / fixed step / adaptive CFL verification\n";
+        std::cout << "[PASS] GPU SPH Density / fixed step / adaptive CFL / fallback verification\n";
     }
     return successful ? 0 : 1;
 }
