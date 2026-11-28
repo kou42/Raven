@@ -818,6 +818,8 @@ D:.
     |   |   |   |   |   GPUGridFluid.h
     |   |   |   |   |   GPUSPH.cpp
     |   |   |   |   |   GPUSPH.h
+    |   |   |   |   |   GPUSPHFallback.cpp
+    |   |   |   |   |   GPUSPHFallback.h
     |   |   |   |   |   SPHKernel.cpp
     |   |   |   |   |   SPHKernel.h
     |   |   |   |   |   SPHSettings.h
