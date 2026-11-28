@@ -3,12 +3,14 @@
 - 対象: [kou42/Raven](https://github.com/kou42/Raven)
 - 調査基準: `291284bea25b8fb97080ef955121cbef31c6c70d`
 - 作成日: 2026-11-28
+- 更新日: 2026-11-29（CPU/GPU選択・通常実行経路への統合を追加）
+- 追加調査基準: `a2ac787eb93d7f4725c88db6e5ad75acd5e6cd67`
 - 状態: 計画案（GPU実機計測・実装・ビルド未実施）
 - 対象ディレクトリ: `Root/Root/Raven/Physics/Fluid`, `Root/Root/Raven/Assets/Shaders`
 
 ## 1. 目的と方針
 
-既存GPU SPHおよびGPU Grid Fluidの正確性を維持しながら、GPU実行時間、CPU待機時間、メモリ使用量を削減する。計測 → アルゴリズム → Shader → 同期 → Grid/SDF → 大規模化・品質向上の順で進める。各変更は独立して比較し、効果が確認できない最適化は正式採用しない。
+既存GPU SPHおよびGPU Grid Fluidの正確性を維持しながら、GPU実行時間、CPU待機時間、メモリ使用量を削減する。計測 → CPU/GPU実行方式の抽象化 → Scene/Editor統合 → アルゴリズム → Shader → 同期 → Grid/SDF → 大規模化・品質向上の順で進める。各変更は独立して比較し、効果が確認できない最適化は正式採用しない。
 
 ## 2. 現状
 
@@ -23,18 +25,33 @@
 
 現状のボトルネックは未確定。Linked Cellの不連続アクセス、Atomic競合、CFL制御、SDFサンプリング、Readback待機を計測候補とする。Grid Fluidに本格的な非圧縮性圧力投影が実装済みとは仮定しない。
 
+### 2.1 現在のShader利用経路
+
+| Shader | 読み込み・実行経路 | 現状 |
+|---|---|---|
+| GPUGridFluid.comp | main.cpp → RunGPUGridFluidDemo → PrepareShaders → GPUGridFluid::Prepare / SimulateFluid | 専用デモ・検証。GridとParticleの2 Dispatch |
+| GPUSPH.comp | RunGPUSPHRenderDemo / RunGPUSPHVerification → GPUSPH | 専用描画デモ・数値検証 |
+| DenseSDF.comp | RunGPUGridFluidDemo::PrepareShaders → Dense SDF生成 | GPU流体境界の生成 |
+| SparseSDF.comp / .hlsl | SceneGame.cpp → SparseSDFUpdater | SceneのShowSparseSDFデバッグ経路 |
+
+起動引数: `--gpu-sdf-fluid-demo`、`--test-gpu-sdf-fluid`、`--gpu-sph-demo`、`--test-gpu-sph-render`、`--test-gpu-sph`。通常のCPU SPHデモは FluidSPHDemoLayer が SPHSolver を直接保持する。GPUGridFluid は FluidSimulationParticipant として登録可能だが、通常のScene/Editorから同じ流体をCPU/GPU選択する共通経路は未確認。
+
+GPUSPHFallback は固定刻み区間でGPUを優先し、非対応・容量不足・準備/Dispatch/Readback失敗・不正Snapshot時に最後の確定状態からCPUで区間を再計算する。CPUからGPUへの復帰は明示的な再初期化が必要。Adaptive CFLとGPU常駐描画の自動復旧は別課題。GPUGridFluidとCPU SPHは異なるアルゴリズムであり、相互Fallbackとして扱わない。
+
 ## 3. 全体計画
 
 | Milestone | 内容 | 概算 | 依存 |
 |---|---|---|---|
 | M0 | 計測・正確性基準 | 1–2週 | なし |
-| M1 | SPH近傍探索 | 2–4週 | M0 |
+| M0.5 | CPU/GPU実行バックエンド抽象化 | 2–4週 | M0 |
+| M0.6 | FluidWorld・Scene・Editor統合 | 2–4週 | M0.5 |
+| M1 | SPH近傍探索 | 2–4週 | M0、M0.5、M0.6 |
 | M2 | Compute Shader | 2–3週 | M1の比較結果 |
 | M3 | GPU Resident・同期 | 2–3週 | M0、RHI能力確認 |
 | M4 | Grid Fluid・SDF | 2–3週 | M0 |
 | M5 | 大規模化・品質向上 | 3–5週 | M1–M4 |
 
-合計12–20週は暫定見積もり。M0の結果によりM3/M4を前倒し可能。期間は確約ではない。
+合計16–28週は暫定見積もり。M0の結果によりM3/M4を前倒し可能。期間は確約ではない。
 
 ## 4. M0 — GPU計測・正確性基準
 
@@ -46,6 +63,32 @@
 - [ ] M0-6: GPU機種、Driver、Backend、Build構成、commit、設定、中央値・p95をCSV等に記録する。
 
 完了条件: 同一条件で再現可能なベースラインを取得し、最も重い処理を特定する。Timestamp取得は非同期化し、計測による強制同期を避ける。
+
+### M0.5 — CPU/GPU実行バックエンド抽象化
+
+- [ ] M0.5-1: PhysicsExecutionMode（CPU / GPU / Auto）を定義し、要求モードと実際の実行Backend、選択理由を区別する。CPUはGPU初期化不要、GPU明示指定は利用不能時にエラー、Autoは互換性のあるCPUへFallbackする。
+- [ ] M0.5-2: SPH専用の共通実行インターフェースを設計し、既存SPHSolver / GPUSPHを再利用する。初期化、Step、状態取得、終了、エラー通知、対応する固定刻み・Adaptive CFL・連成機能を明確化する。
+- [ ] M0.5-3: RHI Capability、Shader対応、容量、必要な連成機能に基づく初期選択を実装する。既存CPU経路を既定として維持し、GPU/Autoを明示的に選択可能にする。
+- [ ] M0.5-4: GPUSPHFallbackの固定刻み区間確定・再計算を再利用する。失敗時に二重Stepや時刻のずれが起きないことを保証する。
+- [ ] M0.5-5: CPU→GPU Upload、GPU→CPU Readbackと状態移行を設計する。粒子ID・位置・速度・密度・圧力・設定・時刻・連成状態の必要項目を確認し、固定Step境界でのみ切り替える。転送失敗時は元の確定状態を保持する。
+- [ ] M0.5-6: 固定Stepの双方向切り替えを検証し、Adaptive CFLの復旧は別途検証後に有効化する。GPU常駐経路では毎Stepの全量Readbackを要求しない。復旧用Checkpointと描画用Bufferの責務を分離する。
+- [ ] M0.5-7: CPU/GPUの総時間（転送・同期・描画・連成を含む）を比較し、Autoの負荷ベース選択基準を策定する。頻繁な切り替えを避けるヒステリシス・最小継続時間を検討し、実測前に閾値を固定しない。
+- [ ] M0.5-8: CPU強制、GPU強制、Auto、GPU非対応、容量超過、Dispatch/Readback失敗、双方向切り替えの回帰テストを追加する。
+
+完了条件: 同じSPH初期条件・対応機能でCPU/GPUを明示選択でき、AutoのFallback理由を取得できる。状態と物理時刻を失わず安全に切り替えられ、未対応機能は明示的に拒否または互換Backendへ移行する。
+
+### M0.6 — FluidWorld・Scene・EditorへのGPU統合
+
+- [ ] M0.6-1: SPHの実行管理をデモ固有のLayerから再利用可能なSimulation Participantへ分離する。PhysicsSimulationWorld / FluidWorldの既存実行順序を維持する。
+- [ ] M0.6-2: Sceneの流体設定・生成・破棄経路を整理し、CPU/GPU/Autoを設定できるようにする。既存Sceneの互換性を保ち、設定の保存・読み込みとPlay/Stop、Scene切り替えを検証する。
+- [ ] M0.6-3: EditorにSolver種類と実行モードを別々に表示し、実際のBackend・Fallback理由・対応機能・粒子数・計測値を確認可能にする。GPUGridFluidは独立Solverとして登録し、同等CPU実装がない限りCPU SPHへ自動切り替えしない。
+- [ ] M0.6-4: Shader読み込み・Pipeline準備をデモから通常実行でも利用できる経路へ移す。RHIとAsset管理の既存責務に従い、Backend別Shader対応・欠損時の診断を整備する。
+- [ ] M0.6-5: GPU粒子Bufferを通常の描画経路から参照し、Compute→Graphicsの同期、Resource寿命、Scene終了時の解放を保証する。詳細な同期最適化はM3で行う。
+- [ ] M0.6-6: Collider/RigidBody/Thermal連成のCPU/GPU対応表を作成する。未対応の連成を黙って省略しない。CPU側の粒子BindingをGPUへそのまま適用せず、必要な転送と反作用を設計する。
+- [ ] M0.6-7: Dense/Sparse SDFの生成・更新・公開済みSnapshot・衝突利用を整理し、Sceneデバッグ表示の有無に物理演算が依存しない構造を検討する。既存RHI SDFロードマップと重複実装しない。
+- [ ] M0.6-8: 通常起動からScene/EditorでCPU SPH、GPU SPH、GPU Grid Fluidを利用する統合テストを追加し、既存CLIデモ・検証経路も維持する。
+
+完了条件: 専用起動引数なしで通常のScene/Editorから対応するGPU流体を利用でき、実行モードとSolver種類を独立して選択できる。Fixed Step、描画、Scene寿命、設定保存、対応する連成の回帰テストが通る。未対応Backend・機能は明示される。
 
 ## 5. M1 — GPU SPH近傍探索
 
@@ -122,7 +165,7 @@ Grid Fluidは32³ / 64³ / 128³を比較候補とし、粒子数を独立に変
 
 - CPU `SPHSolver` は参照実装およびFallbackとして維持する。CPU向けSoA・SIMD最適化とGPU最適化を混同しない。
 - `RHICompute` の既存抽象化を利用し、GPU Timestamp・Buffer Pool等の汎用機構は必要性を確認してRHI側へ配置する。
-- GPU SPHとGPU Grid Fluidを無理に統合しない。
+- GPU SPHとGPU Grid Fluidを無理に統合しない。PhysicsExecutionModeの概念は将来SoftBody / Cloth / RigidBodyへ展開可能だが、Solverインターフェースの強制共通化は行わない。
 - 将来の追加候補: `Physics/Fluid/GPU/FluidGPUGrid.h`, `FluidGPUStatistics.h`, `Debug/FluidGPUBenchmark.cpp`, `Assets/Shaders/Fluid/SPHCellCount.comp`, `SPHPrefixSum.comp`, `SPHParticleScatter.comp`。名称・配置は提案であり、既存ファイルではない。
 - 新規Shaderを追加する場合は既存ビルド・Backend別Shader生成・テスト経路との整合を確認する。
 
@@ -130,15 +173,20 @@ Grid Fluidは32³ / 64³ / 128³を比較候補とし、粒子数を独立に変
 
 **M0-1: GPU SPHパス別プロファイリング**
 
-既存Dispatch経路にオプトインの計測を追加する。通常実行への影響を最小化し、非同期Timestamp取得、パス別集計、固定StepとAdaptive Frameの区別を実装する。Debug/Releaseのビルドと既存GPUテストを確認し、結果を記録してからM1以降の優先順位を確定する。
+既存Dispatch経路にオプトインの計測を追加する。通常実行への影響を最小化し、非同期Timestamp取得、パス別集計、固定StepとAdaptive Frameの区別を実装する。Debug/Releaseのビルドと既存GPUテストを確認し、結果を記録してからM0.5、M0.6を進め、M1以降の優先順位を確定する。
 
 Buildが重い場合はCompact Cell List、Density/Forceが重い場合は局所性と近傍走査、CFLが重い場合はReduction、GPU時間に比べフレーム時間が長い場合は同期・Readbackを優先する。
 
 ## 13. 参照ソース
+
+- [main.cpp（起動引数）](https://github.com/kou42/Raven/blob/a2ac787eb93d7f4725c88db6e5ad75acd5e6cd67/Root/Root/main.cpp#L121-L132)
+- [RunGPUGridFluidDemo.cpp](https://github.com/kou42/Raven/blob/a2ac787eb93d7f4725c88db6e5ad75acd5e6cd67/Root/Root/Raven/Physics/Fluid/Debug/RunGPUGridFluidDemo.cpp)
+- [GPUSPHFallback.cpp](https://github.com/kou42/Raven/blob/a2ac787eb93d7f4725c88db6e5ad75acd5e6cd67/Root/Root/Raven/Physics/Fluid/GPUSPHFallback.cpp)
+- [SceneGame.cpp](https://github.com/kou42/Raven/blob/a2ac787eb93d7f4725c88db6e5ad75acd5e6cd67/Root/Root/Raven/Scene/SceneGame.cpp)
 
 - [Physics/Fluid](https://github.com/kou42/Raven/tree/291284bea25b8fb97080ef955121cbef31c6c70d/Root/Root/Raven/Physics/Fluid)
 - [Assets/Shaders](https://github.com/kou42/Raven/tree/291284bea25b8fb97080ef955121cbef31c6c70d/Root/Root/Raven/Assets/Shaders)
 - [CPU SPH Optimization Roadmap](https://github.com/kou42/Raven/blob/291284bea25b8fb97080ef955121cbef31c6c70d/roadmap/new/Raven_SPH_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/291284bea25b8fb97080ef955121cbef31c6c70d/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-既存ロードマップとの詳細な重複確認、全Backendでの動作確認、実機性能測定は今後の作業とする。本計画ではリポジトリを変更していない。
+既存ロードマップとの詳細な重複確認、全Backendでの動作確認、実機性能測定は今後の作業とする。今回の更新はロードマップのみ。実装・ビルド・GPU実機検証は未実施。
