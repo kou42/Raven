@@ -2,6 +2,7 @@
 #include "Raven/Physics/Fluid/GPUGridFluid.h"
 #include "Raven/Physics/Fluid/GPUSPH.h"
 #include "Raven/Physics/Fluid/GPUSPHFallback.h"
+#include "Raven/Physics/Fluid/SPHExecution.h"
 #include "Raven/Physics/Fluid/SPHSolver.h"
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
 #include "Raven/Scene/Scene.h"
@@ -488,11 +489,15 @@ void main()
 
     bool Draw(const GPUSPH& solver, int width, int height) const
     {
-        if (width <= 0 || height <= 0 || solver.GetParticleCount() == 0u)
+        return Draw(solver.GetParticleBuffer(), solver.GetParticleCount(), width, height);
+    }
+
+    bool Draw(const Ref<RHIComputeResource>& buffer, uint32_t particleCount, int width, int height) const
+    {
+        if (width <= 0 || height <= 0 || particleCount == 0u)
         {
             return true;
         }
-        const auto buffer = solver.GetParticleBuffer();
         const GLuint id = GetOpenGLComputeBufferID(buffer);
         if (id == 0u)
         {
@@ -509,7 +514,7 @@ void main()
         glUniform2f(m_ProjectionLocation, side / width, side / height);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, id);
         glEnable(GL_PROGRAM_POINT_SIZE);
-        glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(solver.GetParticleCount()));
+        glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(particleCount));
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
         glUseProgram(0);
         glBindVertexArray(0);
@@ -1791,6 +1796,328 @@ bool VerifySPHFixtureStep(GPUSPH& gpu, const Ref<RHIComputeCommandEncoder>& enco
     return true;
 }
 
+class SPHFaultEncoder final : public RHIComputeCommandEncoder
+{
+public:
+    explicit SPHFaultEncoder(RHIComputeCommandEncoder& encoder) : m_Encoder(encoder) {}
+
+    Ref<RHIComputePipeline> CreatePipeline(const RHIComputePipelineSpecification& spec) override
+    {
+        return m_Encoder.CreatePipeline(spec);
+    }
+    Ref<RHIComputeResource> CreateStorageBuffer(std::size_t size, const void* pData) override
+    {
+        return m_Encoder.CreateStorageBuffer(size, pData);
+    }
+    Ref<RHIComputeResource> CreateStorageImage3D(const RHIComputeExtent& size) override
+    {
+        return m_Encoder.CreateStorageImage3D(size);
+    }
+    bool Dispatch(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
+        const RHIComputeExtent& groups) override
+    {
+        if (m_DispatchesUntilFailure.has_value())
+        {
+            if (*m_DispatchesUntilFailure == 0u)
+            {
+                m_DispatchesUntilFailure.reset();
+                return false;
+            }
+            --*m_DispatchesUntilFailure;
+        }
+        return m_Encoder.Dispatch(pipeline, bindings, groups);
+    }
+    bool Barrier(RHIComputeConsumer consumer) override { return m_Encoder.Barrier(consumer); }
+    Ref<RHIComputeReadback> RequestBufferReadback(const Ref<RHIComputeResource>& resource,
+        std::size_t offset, std::size_t size) override
+    {
+        return m_ShouldFailReadback ? nullptr : m_Encoder.RequestBufferReadback(resource, offset, size);
+    }
+
+    std::optional<uint32_t> m_DispatchesUntilFailure;
+    bool m_ShouldFailReadback = false;
+
+private:
+    RHIComputeCommandEncoder& m_Encoder;
+};
+
+bool VerifySPHExecution(const Ref<RHIComputeCommandEncoder>& encoder, const RHIComputeCapabilities& capabilities,
+    const std::string& source)
+{
+    using Mode = PhysicsExecutionMode;
+    using Backend = SPHExecution::Backend;
+    using Reason = SPHExecution::Reason;
+    constexpr float dt = 1.0f / 240.0f;
+    SPHSettings settings;
+    settings.StableTimeStepEnabled = false;
+    settings.PressureStiffness = 0.0f;
+    settings.Gravity = {};
+    std::array<FluidParticle, 2> initial{};
+    initial[0].Position.x = -0.15f;
+    initial[0].Velocity.x = 0.5f;
+    initial[1].Position.x = 0.15f;
+    initial[1].Velocity.x = -0.25f;
+    SPHSolver cpu(settings);
+    const auto matches = [&](const SPHExecution& execution, uint32_t steps)
+    {
+        auto expected = std::vector<FluidParticle>(initial.begin(), initial.end());
+        for (uint32_t step = 0u; step < steps; ++step)
+        {
+            cpu.Step(expected, dt);
+        }
+        const auto actual = execution.GetConfirmedParticles();
+        if (execution.GetCompletedSteps() != steps || execution.GetElapsedSeconds() != static_cast<double>(steps) * dt
+            || actual.size() != expected.size())
+        {
+            return false;
+        }
+        const auto close = [](float value, float reference)
+        {
+            return std::abs(value - reference) <= 1.0e-5f * std::max(1.0f, std::abs(reference));
+        };
+        const auto vectorClose = [&close](const Vec3& value, const Vec3& reference)
+        {
+            return close(value.x, reference.x) && close(value.y, reference.y) && close(value.z, reference.z);
+        };
+        for (std::size_t index = 0u; index < actual.size(); ++index)
+        {
+            const auto& value = actual[index];
+            const auto& reference = expected[index];
+            if (value.Mass != reference.Mass || vectorClose(value.Position, reference.Position) == false ||
+                vectorClose(value.Velocity, reference.Velocity) == false || vectorClose(value.Force, reference.Force) == false ||
+                close(value.Density, reference.Density) == false || close(value.Pressure, reference.Pressure) == false)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    const auto faults = CreateRef<SPHFaultEncoder>(*encoder);
+    const SPHExecution::GpuDevice device{faults, capabilities, source};
+    auto constrained = device;
+    constrained.m_Capabilities.MaxStorageBufferBytes = 1u;
+    const SPHExecution::Requirements coupling{SPHExecution::Timing::Fixed, true};
+    auto measured = device;
+    SPHExecution costChoice;
+    measured.m_AutoCost = SPHExecution::AutoCost{4.0, 3.0, 2.0};
+    if (Check(costChoice.Initialize(initial, settings, dt, Mode::Auto, &measured) &&
+        costChoice.GetBackend() == Backend::CPU && costChoice.GetSelectionReason() == Reason::CpuLowerMeasuredCost,
+        "SPH Auto accounts for transfer cost before moving to GPU") == false)
+    {
+        return false;
+    }
+    measured.m_AutoCost = SPHExecution::AutoCost{4.0, 1.0, 2.0};
+    if (Check(costChoice.SwitchMode(Mode::Auto, &measured) && costChoice.GetBackend() == Backend::GPU &&
+        costChoice.AdvanceResident(1u), "SPH Auto uses a measured GPU advantage") == false)
+    {
+        return false;
+    }
+    measured.m_AutoCost = SPHExecution::AutoCost{3.0, 4.0, 2.0};
+    if (Check(costChoice.SwitchMode(Mode::Auto, &measured) && costChoice.GetBackend() == Backend::GPU &&
+        costChoice.GetPendingSteps() == 1u, "SPH Auto keeps GPU through a small change in measured cost") == false)
+    {
+        return false;
+    }
+    measured.m_AutoCost = SPHExecution::AutoCost{1.0, 4.0, 2.0};
+    if (Check(costChoice.SwitchMode(Mode::Auto, &measured) && costChoice.GetBackend() == Backend::CPU &&
+        costChoice.GetSelectionReason() == Reason::CpuLowerMeasuredCost && matches(costChoice, 1u),
+        "SPH Auto returns to CPU after a sustained estimated advantage") == false)
+    {
+        return false;
+    }
+    SPHExecution execution;
+    if (Check(execution.Initialize(initial, settings, dt) && execution.GetRequestedMode() == Mode::CPU &&
+        execution.GetBackend() == Backend::CPU && execution.Advance(1u) && matches(execution, 1u) &&
+        execution.SwitchMode(Mode::GPU, &constrained) == false &&
+        execution.GetBackend() == Backend::CPU && execution.GetRequestedMode() == Mode::CPU &&
+        execution.GetLastError() == Reason::CapacityExceeded && matches(execution, 1u),
+        "SPH CPU default and transactional GPU upload failure") == false)
+    {
+        return false;
+    }
+
+    const auto prior = encoder->GetStatistics();
+    if (Check(execution.SwitchMode(Mode::GPU, &device) && execution.GetParticleBuffer() != nullptr &&
+        execution.AdvanceResident(2u) && execution.GetPendingSteps() == 2u &&
+        encoder->GetStatistics().Readbacks == prior.Readbacks && matches(execution, 1u),
+        "SPH CPU to GPU and resident advance without readback") == false)
+    {
+        return false;
+    }
+    faults->m_ShouldFailReadback = true;
+    if (Check(execution.SwitchMode(Mode::CPU) == false && execution.GetLastError() == Reason::ReadbackFailed &&
+        execution.GetBackend() == Backend::GPU && execution.GetPendingSteps() == 2u && matches(execution, 1u),
+        "SPH transactional GPU download failure") == false)
+    {
+        return false;
+    }
+    faults->m_ShouldFailReadback = false;
+    if (Check(execution.SwitchMode(Mode::CPU) && execution.GetPendingSteps() == 0u && matches(execution, 3u) &&
+        execution.Advance(1u) && matches(execution, 4u), "SPH GPU to CPU commits the pending interval once") == false)
+    {
+        return false;
+    }
+
+    if (Check(execution.Initialize(initial, settings, dt, Mode::GPU) == false &&
+        execution.GetLastError() == Reason::Unsupported && matches(execution, 4u) &&
+        execution.Initialize(initial, settings, dt, Mode::Auto) && execution.GetBackend() == Backend::CPU &&
+        execution.GetSelectionReason() == Reason::Unsupported &&
+        execution.Initialize(initial, settings, dt, Mode::Auto, &device, coupling) &&
+        execution.GetBackend() == Backend::CPU && execution.GetSelectionReason() == Reason::UnsupportedFeature &&
+        execution.ReplaceCpuParticles(initial) &&
+        execution.SwitchMode(Mode::GPU, &device) == false && execution.GetLastError() == Reason::UnsupportedFeature,
+        "SPH capability selection and CPU coupling boundary") == false)
+    {
+        return false;
+    }
+
+    if (Check(execution.Initialize(initial, settings, dt, Mode::Auto, &device) &&
+        execution.GetBackend() == Backend::GPU && execution.Advance(1u) && matches(execution, 1u) &&
+        execution.AdvanceResident(1u), "SPH Auto selects GPU and establishes checkpoint") == false)
+    {
+        return false;
+    }
+    faults->m_DispatchesUntilFailure = 2u;
+    if (Check(execution.Advance(2u) && execution.GetBackend() == Backend::CPU && matches(execution, 4u) &&
+        execution.GetSelectionReason() == Reason::DispatchFailed && execution.GetPendingSteps() == 0u,
+        "SPH Auto replays the entire unconfirmed dispatch interval") == false)
+    {
+        return false;
+    }
+    if (Check(execution.SwitchMode(Mode::Auto, &device) && execution.AdvanceResident(1u),
+        "SPH Auto explicitly retries GPU at checkpoint") == false)
+    {
+        return false;
+    }
+    faults->m_ShouldFailReadback = true;
+    if (Check(execution.Checkpoint() && execution.GetBackend() == Backend::CPU && matches(execution, 5u) &&
+        execution.GetSelectionReason() == Reason::ReadbackFailed, "SPH Auto replays failed readback") == false)
+    {
+        return false;
+    }
+    faults->m_ShouldFailReadback = false;
+    if (Check(execution.SwitchMode(Mode::GPU, &device), "SPH explicit GPU activation") == false)
+    {
+        return false;
+    }
+    faults->m_DispatchesUntilFailure = 1u;
+    if (Check(execution.Advance(1u) == false && execution.GetLastError() == Reason::DispatchFailed &&
+        execution.GetBackend() == Backend::None && matches(execution, 5u),
+        "SPH explicit GPU error preserves checkpoint without fallback") == false)
+    {
+        return false;
+    }
+    const SPHExecution::Requirements adaptive{SPHExecution::Timing::Adaptive, false};
+    if (Check(execution.Initialize(initial, settings, dt, Mode::Auto, &device, adaptive) &&
+        execution.GetBackend() == Backend::GPU && execution.Advance(1u) &&
+        execution.SwitchMode(Mode::CPU) == false && execution.GetLastError() == Reason::UnsupportedFeature,
+        "SPH adaptive execution and explicit transition restriction") == false)
+    {
+        return false;
+    }
+    faults->m_ShouldFailReadback = true;
+    return Check(execution.Advance(1u) == false && execution.GetLastError() == Reason::ReadbackFailed &&
+        execution.GetBackend() == Backend::None && execution.GetCompletedSteps() == 1u &&
+        execution.GetElapsedSeconds() == dt, "SPH adaptive runtime recovery is explicitly unsupported");
+}
+
+bool MeasureSPHExecution(const SPHExecution::GpuDevice& device)
+{
+    constexpr uint32_t intervals = 8u;
+    constexpr float dt = 0.0005f;
+    const auto fixtures = MakeSPHValidationFixtures();
+    SPHPointRenderer renderer;
+    if (renderer.Init() == false)
+    {
+        return false;
+    }
+    const auto now = [] { return std::chrono::steady_clock::now(); };
+    const auto ms = [](auto duration) { return std::chrono::duration<double, std::milli>(duration).count(); };
+    // 両経路で同じ描画を行い、CPUでは粒子描画用のUpload、GPUでは区間末のCheckpointを計上します。
+    for (const uint32_t count : {64u, 1024u, 5120u})
+    {
+        const auto particles = std::span(fixtures.front().m_Particles).first(count);
+        for (const bool useGpu : {false, true})
+        {
+            SPHExecution execution;
+            auto& encoder = *device.m_Encoder;
+            const auto start = now();
+            if (execution.Initialize(particles, fixtures.front().m_Settings, dt,
+                useGpu ? PhysicsExecutionMode::GPU : PhysicsExecutionMode::CPU, &device) == false)
+            {
+                return false;
+            }
+            glFinish();
+            const auto initialized = now();
+            double computeMs = 0.0;
+            double drawMs = 0.0;
+            double uploadMs = 0.0;
+            double couplingExchangeMs = 0.0;
+            std::vector<std::array<float, 8>> words(count);
+            const auto before = encoder.GetStatistics();
+            for (uint32_t interval = 0u; interval < intervals; ++interval)
+            {
+                const auto stepStart = now();
+                if (Check(execution.AdvanceResident(1u), "SPH benchmark advance") == false)
+                {
+                    return false;
+                }
+                computeMs += ms(now() - stepStart);
+                auto buffer = execution.GetParticleBuffer();
+                if (useGpu == false)
+                {
+                    const auto exchangeStart = now();
+                    if (execution.ReplaceCpuParticles(execution.GetConfirmedParticles()) == false)
+                    {
+                        return false;
+                    }
+                    couplingExchangeMs += ms(now() - exchangeStart);
+                    const auto uploadStart = now();
+                    const auto state = execution.GetConfirmedParticles();
+                    for (std::size_t index = 0u; index < state.size(); ++index)
+                    {
+                        const auto& particle = state[index];
+                        words[index] = {particle.Position.x, particle.Position.y, particle.Position.z, particle.Mass,
+                            particle.Velocity.x, particle.Velocity.y, particle.Velocity.z, 0.0f};
+                    }
+                    buffer = encoder.CreateStorageBuffer(words.size() * sizeof(words.front()), words.data());
+                    uploadMs += ms(now() - uploadStart);
+                }
+                const auto drawStart = now();
+                if (Check(renderer.Draw(buffer, count, 32, 32) &&
+                    (useGpu == false || encoder.Barrier(RHIComputeConsumer::Storage)), "SPH benchmark resident draw") == false)
+                {
+                    return false;
+                }
+                drawMs += ms(now() - drawStart);
+            }
+            const auto checkpointStart = now();
+            if (Check(execution.Checkpoint(), "SPH benchmark checkpoint") == false)
+            {
+                std::cerr << "particles=" << count << ", gpu=" << useGpu
+                    << ", reason=" << static_cast<int>(execution.GetLastError()) << '\n';
+                return false;
+            }
+            const auto finishedCheckpoint = now();
+            glFinish();
+            const auto finished = now();
+            const auto after = encoder.GetStatistics();
+            if (Check(execution.GetCompletedSteps() == intervals && after.Readbacks - before.Readbacks == (useGpu ? 2u : 0u),
+                "SPH benchmark interval and checkpoint traffic") == false)
+            {
+                return false;
+            }
+            std::cout << "sph_execution_benchmark backend=" << (useGpu ? "gpu" : "cpu") << ", particles=" << count
+                << ", intervals=" << intervals << ", init_ms=" << ms(initialized - start) << ", compute_cpu_ms=" << computeMs
+                << ", render_upload_cpu_ms=" << uploadMs << ", draw_cpu_ms=" << drawMs
+                << ", cpu_state_exchange_ms=" << couplingExchangeMs << ", checkpoint_ms=" << ms(finishedCheckpoint - checkpointStart)
+                << ", drain_ms=" << ms(finished - finishedCheckpoint) << ", interval_total_ms=" << ms(finished - initialized)
+                << ", readback_bytes=" << after.ReadbackBytes - before.ReadbackBytes << '\n';
+        }
+    }
+    return true;
+}
+
 bool VerifySPHDensity()
 {
     OpenGLRHIDevice device;
@@ -1948,6 +2275,9 @@ bool VerifySPHDensity()
         && VerifySPHFixedSteps(encoder, capabilities, source, profile)
         && VerifySPHAdaptiveFrame(encoder, capabilities, source, profile)
         && VerifySPHFallback(encoder, capabilities, source)
+        && VerifySPHExecution(encoder, capabilities, source)
+        && (IsPassProfilingEnabled("RAVEN_SPH_EXECUTION_BENCHMARK") == false ||
+            MeasureSPHExecution({encoder, capabilities, source}))
         && (IsPassProfilingEnabled("RAVEN_GPU_FLUID_COUNTERS") == false ||
             VerifySPHNeighborhoodCounters(encoder, capabilities, source, profile));
 }
