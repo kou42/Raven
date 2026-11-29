@@ -5,6 +5,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <chrono>
 #include <iostream>
 #include <limits>
 
@@ -12,6 +13,32 @@ namespace Raven
 {
 namespace
 {
+class ScopedCpuTiming
+{
+public:
+    ScopedCpuTiming(bool isEnabled, RHIComputeCpuTimings::Sample& sample)
+        : m_pSample(isEnabled ? &sample : nullptr)
+    {
+        if (m_pSample != nullptr)
+        {
+            m_Start = std::chrono::steady_clock::now();
+        }
+    }
+
+    ~ScopedCpuTiming()
+    {
+        if (m_pSample != nullptr)
+        {
+            ++m_pSample->Calls;
+            m_pSample->Nanoseconds += std::chrono::duration<double, std::nano>(
+                std::chrono::steady_clock::now() - m_Start).count();
+        }
+    }
+
+private:
+    RHIComputeCpuTimings::Sample* m_pSample;
+    std::chrono::steady_clock::time_point m_Start{};
+};
 
 GLint GetInteger(GLenum name)
 {
@@ -366,7 +393,10 @@ public:
         glQueryCounter(result->Queries[0], GL_TIMESTAMP);
         const bool success = work(*this);
         glQueryCounter(result->Queries[1], GL_TIMESTAMP);
-        glFlush();
+        {
+            const ScopedCpuTiming timing(m_IsCpuTimingEnabled, m_CpuTimings.Flush);
+            glFlush();
+        }
         if (success)
         {
             timestamp = std::move(result);
@@ -430,6 +460,7 @@ public:
     bool Dispatch(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
         const RHIComputeExtent& groups) override
     {
+        const ScopedCpuTiming timing(m_IsCpuTimingEnabled, m_CpuTimings.Dispatch);
         const auto native = std::dynamic_pointer_cast<OpenGLPipeline>(pipeline);
         if (IsCurrent() == false || native == nullptr || native->Owner != m_Owner ||
             bindings.size() != native->Layout.size() || Fits(groups, m_Caps.MaxGroups) == false)
@@ -489,6 +520,7 @@ public:
 
     bool Barrier(RHIComputeConsumer consumer) override
     {
+        const ScopedCpuTiming timing(m_IsCpuTimingEnabled, m_CpuTimings.Barrier);
         if (IsCurrent() == false)
         {
             return false;
@@ -513,6 +545,7 @@ public:
     Ref<RHIComputeReadback> RequestBufferReadback(const Ref<RHIComputeResource>& resource,
         std::size_t offset, std::size_t size) override
     {
+        const ScopedCpuTiming timing(m_IsCpuTimingEnabled, m_CpuTimings.ReadbackRequest);
         auto source = std::dynamic_pointer_cast<OpenGLResource>(resource);
         if (IsCurrent() == false || source == nullptr || source->Owner != m_Owner ||
             source->Type != RHIComputeBindingType::StorageBuffer ||
@@ -544,6 +577,9 @@ public:
         return result;
     }
 
+    void SetCpuTimingEnabled(bool enabled) override { m_IsCpuTimingEnabled = enabled; }
+    RHIComputeCpuTimings GetCpuTimings() const override { return m_CpuTimings; }
+
 private:
     bool IsCurrent() const { return glfwGetCurrentContext() == m_Context; }
 
@@ -560,6 +596,8 @@ private:
     }
 
     GLFWwindow* m_Context;
+    RHIComputeCpuTimings m_CpuTimings;
+    bool m_IsCpuTimingEnabled = false;
     RHIComputeCapabilities m_Caps;
     Ref<ComputeOwner> m_Owner = CreateRef<ComputeOwner>();
 };

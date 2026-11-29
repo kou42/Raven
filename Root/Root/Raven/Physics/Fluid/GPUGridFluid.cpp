@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace Raven::ph
 {
@@ -106,6 +107,8 @@ bool GPUGridFluid::Prepare(Ref<RHIComputeCommandEncoder> encoder, RHIComputePipe
     m_CompletedVelocityGeneration = 0;
     m_VelocityReadbackCount = 0;
     m_ReadbackCount = 0;
+    m_StepTimestamps.reset();
+    m_ShouldProfileNextStep = false;
     m_Ready = true;
     return true;
 }
@@ -121,17 +124,45 @@ void GPUGridFluid::SimulateFluid(float fixedDeltaTime)
         {2, m_Velocity[next]}, {3, m_Boundary}};
     const RHIComputeBinding particles[] = {{0, m_Parameters}, {1, m_Velocity[next]},
         {2, m_Particles}, {3, m_Boundary}};
+    const bool shouldProfile = std::exchange(m_ShouldProfileNextStep, false);
+    StepTimestamps timestamps;
+    const auto dispatch = [&](const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
+        std::uint32_t groupCount, Ref<RHIComputeTimestamp>& timestamp)
+    {
+        const auto record = [&](RHIComputeCommandEncoder& encoder)
+        {
+            return encoder.Dispatch(pipeline, bindings, {groupCount, 1, 1});
+        };
+        return shouldProfile ? m_Encoder->MeasureGpuWork(record, timestamp) : record(*m_Encoder);
+    };
     // 前StepとSDF生成の書き込みを可視化してから、Grid更新と粒子更新を順に記録します。
     m_Ready = m_Encoder->Barrier(RHIComputeConsumer::Storage) &&
-        m_Encoder->Dispatch(m_GridPipeline, grid, {m_GridGroups, 1, 1}) &&
+        dispatch(m_GridPipeline, grid, m_GridGroups, timestamps.m_GridUpdate) &&
         m_Encoder->Barrier(RHIComputeConsumer::Storage) &&
-        m_Encoder->Dispatch(m_ParticlePipeline, particles, {m_ParticleGroups, 1, 1}) &&
+        dispatch(m_ParticlePipeline, particles, m_ParticleGroups, timestamps.m_ParticleUpdate) &&
         m_Encoder->Barrier(RHIComputeConsumer::Storage);
     if (m_Ready == true)
     {
         m_CurrentVelocity = next;
         ++m_StepGeneration;
+        // 速度場の切り替えまで成功したStepだけを公開します。
+        if (shouldProfile)
+        {
+            timestamps.m_Generation = m_StepGeneration;
+            m_StepTimestamps = std::move(timestamps);
+        }
     }
+}
+
+void GPUGridFluid::ProfileNextStep()
+{
+    m_StepTimestamps.reset();
+    m_ShouldProfileNextStep = true;
+}
+
+std::optional<GPUGridFluid::StepTimestamps> GPUGridFluid::TakeStepTimestamps()
+{
+    return std::exchange(m_StepTimestamps, std::nullopt);
 }
 
 Ref<RHIComputeReadback> GPUGridFluid::RequestParticleReadback()
@@ -206,6 +237,13 @@ const DenseSDFGrid& GPUGridFluid::GetVelocityGrid() const { return m_VelocityGri
 std::span<const math::Vec3> GPUGridFluid::GetCompletedVelocities() const { return m_CompletedVelocities; }
 std::uint64_t GPUGridFluid::GetCompletedVelocityGeneration() const { return m_CompletedVelocityGeneration; }
 std::uint64_t GPUGridFluid::GetVelocityReadbackCount() const { return m_VelocityReadbackCount; }
+std::size_t GPUGridFluid::GetParticleCount() const { return m_ParticleCount; }
+std::uint64_t GPUGridFluid::GetInitialUploadBytes() const
+{
+    // 初期データ付きのParameter、速度場片面、粒子だけを数えます。
+    return 4u * sizeof(Word) + m_VelocityGrid.GetVoxelCount() * sizeof(Word)
+        + m_ParticleCount * sizeof(GPUGridFluidParticle);
+}
 
 const Ref<RHIComputeResource>& GPUGridFluid::GetParticleBuffer() const { return m_Particles; }
 std::uint64_t GPUGridFluid::GetStepGeneration() const { return m_StepGeneration; }

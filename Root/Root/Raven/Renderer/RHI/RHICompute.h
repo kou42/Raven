@@ -92,6 +92,19 @@ struct RHIComputeStatistics
     std::uint64_t DescriptorReuses = 0;
 };
 
+struct RHIComputeCpuTimings
+{
+    struct Sample
+    {
+        std::uint64_t Calls = 0;
+        double Nanoseconds = 0.0;
+    };
+    Sample Dispatch;
+    Sample Barrier;
+    Sample Flush;
+    Sample ReadbackRequest;
+};
+
 class RHIComputeReadback
 {
 public:
@@ -136,6 +149,9 @@ public:
     virtual bool MeasureGpuWork(const FrameRecorder& work, Ref<RHIComputeTimestamp>& timestamp)
     { timestamp.reset(); return work(*this); }
     RHIComputeStatistics GetStatistics() const { return m_Statistics; }
+    // Backendが対応する場合、CPU呼び出し時間をこのEncoder単位で集計します。
+    virtual void SetCpuTimingEnabled(bool enabled) { (void)enabled; }
+    virtual RHIComputeCpuTimings GetCpuTimings() const { return {}; }
     std::weak_ptr<const std::byte> GetIdentity() const { return m_Identity; }
 
 private:

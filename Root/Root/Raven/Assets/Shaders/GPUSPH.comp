@@ -26,7 +26,7 @@ layout(std430, binding = 1) readonly buffer Particles { ParticleState particles[
 layout(std430, binding = 3) buffer Result { uint result[]; };
 #endif
 #if !defined(RAVEN_SPH_INTEGRATE) && !defined(RAVEN_SPH_CFL_BEGIN) && !defined(RAVEN_SPH_CFL_REDUCE) && !defined(RAVEN_SPH_CFL_CHOOSE)
-#if defined(RAVEN_SPH_DENSITY) || defined(RAVEN_SPH_FORCE)
+#if (defined(RAVEN_SPH_DENSITY) && !defined(RAVEN_SPH_COUNTERS)) || defined(RAVEN_SPH_FORCE)
 layout(std430, binding = 2) readonly buffer Grid { int links[]; };
 #else
 layout(std430, binding = 2) buffer Grid { int links[]; };
@@ -231,6 +231,9 @@ void main()
     if (particle < CellCount())
     {
         links[particle] = -1;
+#ifdef RAVEN_SPH_COUNTERS
+        links[CellCount() + dimensions.w + particle] = 0;
+#endif
     }
 #else
     if (particle >= dimensions.w)
@@ -268,15 +271,28 @@ void main()
     particles[particle].positionMass.xyz = position;
     particles[particle].velocity.xyz = velocity;
 #else
+#if defined(RAVEN_SPH_COUNTERS) && defined(RAVEN_SPH_DENSITY)
+    // 近傍ループ内のアトミック競合を避け、粒子ごとに最後に一度だけ書き出します。
+    uint counterIndex = 2u * CellCount() + dimensions.w + 2u * particle;
+    int candidates = 0;
+    int actual = 0;
+#endif
     ivec3 center;
     if (!TryCell(position, center))
     {
+#if defined(RAVEN_SPH_COUNTERS) && defined(RAVEN_SPH_DENSITY)
+        links[counterIndex] = 0;
+        links[counterIndex + 1u] = 0;
+#endif
         atomicOr(result[0], 1u);
         return;
     }
 #ifdef RAVEN_SPH_BUILD
     // セル内には粒子ごとのリンクを使い、局所的な密集でも固定バケット容量を超えません。
     links[CellCount() + particle] = atomicExchange(links[Index(center)], int(particle));
+#ifdef RAVEN_SPH_COUNTERS
+    atomicAdd(links[CellCount() + dimensions.w + Index(center)], 1);
+#endif
 #else
 #ifdef RAVEN_SPH_FORCE
     float density = uintBitsToFloat(result[particle + 1u]);
@@ -304,6 +320,9 @@ void main()
             }
             for (int neighbor = links[Index(cell)]; neighbor >= 0; neighbor = links[CellCount() + uint(neighbor)])
             {
+#if defined(RAVEN_SPH_COUNTERS) && defined(RAVEN_SPH_DENSITY)
+                ++candidates;
+#endif
                 vec4 sampleParticle = particles[neighbor].positionMass;
                 vec3 displacement = position - sampleParticle.xyz;
                 float rSquared = dot(displacement, displacement);
@@ -338,6 +357,9 @@ void main()
 #else
                 if (rSquared <= kernelParams.y)
                 {
+#ifdef RAVEN_SPH_COUNTERS
+                    ++actual;
+#endif
                     float gap = kernelParams.y - rSquared;
                     density += max(0.0, sampleParticle.w) * (kernelParams.z * gap * gap * gap);
                 }
@@ -356,6 +378,11 @@ void main()
     result[offset + 2u] = floatBitsToUint(force.z);
     result[offset + 3u] = floatBitsToUint(pressure);
 #else
+#ifdef RAVEN_SPH_COUNTERS
+    // Densityの走査と同じく自己粒子を含む有向ペア数です。
+    links[counterIndex] = candidates;
+    links[counterIndex + 1u] = actual;
+#endif
     if (isnan(density) || isinf(density))
     {
         atomicOr(result[0], 2u);
