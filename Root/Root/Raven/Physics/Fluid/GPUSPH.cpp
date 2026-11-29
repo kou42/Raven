@@ -312,9 +312,9 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
     }
     // 状態ワードを準備時にだけ初期化し、複数Substepのうち一度でも起きたGPUエラーを残します。
     std::vector<uint32_t> result(resultWords, 0u);
-    if (adaptiveSubsteps > 0u)
+    if (m_CanAdvance)
     {
-        // 最初のCFLはCPU版と同じく、呼び出し側が渡したForceとVelocityから始めます。
+        // 移行時の状態を保持します。最初のAdaptive CFLも渡されたForceとVelocityから始めます。
         for (std::size_t index = 0u; index < particles.size(); ++index)
         {
             const std::size_t offset = 1u + particles.size() + 4u * index;

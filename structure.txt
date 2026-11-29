@@ -822,6 +822,8 @@ D:.
     |   |   |   |   |   GPUSPHFallback.h
     |   |   |   |   |   SPHKernel.cpp
     |   |   |   |   |   SPHKernel.h
+    |   |   |   |   |   SPHExecution.cpp
+    |   |   |   |   |   SPHExecution.h
     |   |   |   |   |   SPHSettings.h
     |   |   |   |   |   SPHSolver.cpp
     |   |   |   |   |   SPHSolver.h

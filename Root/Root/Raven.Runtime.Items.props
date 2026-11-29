@@ -107,6 +107,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Fluid\GPUSPHFallback.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\SPHKernel.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\SPHSolver.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Fluid\SPHExecution.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Particle\ParticleSpatialHashGrid.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\PhysicsSimulationWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\PhysicsWorld.cpp" />
@@ -346,6 +347,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\SPHKernel.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\SPHSettings.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\SPHSolver.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Fluid\SPHExecution.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Particle\ParticleSpatialHashGrid.h" />
     <RavenRuntimeHeader Include="Raven\Physics\PhysicsSimulationWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\PhysicsType.h" />

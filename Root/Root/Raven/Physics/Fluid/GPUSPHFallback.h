@@ -1,10 +1,6 @@
 #pragma once
 
-#include <chrono>
-#include <optional>
-
-#include "Raven/Physics/Fluid/GPUSPH.h"
-#include "Raven/Physics/Fluid/SPHSolver.h"
+#include "Raven/Physics/Fluid/SPHExecution.h"
 
 namespace Raven::ph
 {
@@ -13,17 +9,7 @@ namespace Raven::ph
 class GPUSPHFallback
 {
 public:
-    enum class Reason
-    {
-        None,
-        Unsupported,
-        CapacityExceeded,
-        PrepareFailed,
-        DispatchFailed,
-        ReadbackFailed,
-        ReadbackTimedOut,
-        InvalidSnapshot
-    };
+    using Reason = SPHExecution::Reason;
 
     GPUSPHFallback() = default;
     GPUSPHFallback(const GPUSPHFallback&) = delete;
@@ -41,14 +27,6 @@ public:
     Reason GetFallbackReason() const;
 
 private:
-    Reason RunGpuBatch(uint32_t stepCount, std::chrono::milliseconds timeout, std::span<FluidParticle> output);
-
-    std::optional<GPUSPH> m_Gpu;
-    SPHSolver m_Cpu;
-    std::vector<FluidParticle> m_ConfirmedParticles;
-    float m_FixedDt = 0.0f;
-    uint64_t m_CompletedSteps = 0u;
-    Reason m_Reason = Reason::None;
-    bool m_IsInitialized = false;
+    SPHExecution m_Execution;
 };
 } // namespace Raven::ph
