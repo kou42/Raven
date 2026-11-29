@@ -3,6 +3,8 @@
 #include "Raven/Physics/Field/DenseSDF.h"
 #include "Raven/Physics/Fluid/FluidSimulationParticipant.h"
 
+#include <optional>
+
 namespace Raven::ph
 {
 
@@ -31,6 +33,17 @@ public:
         std::span<const math::Vec3> particlePositions);
     void SimulateFluid(float fixedDeltaTime) override;
 
+    struct StepTimestamps
+    {
+        std::uint64_t m_Generation = 0;
+        Ref<RHIComputeTimestamp> m_GridUpdate;
+        Ref<RHIComputeTimestamp> m_ParticleUpdate;
+    };
+    // 次の有効な固定Stepを一度だけ計測し、通常のFluidWorld経路で実行します。
+    void ProfileNextStep();
+    // 取得したクエリは呼び出し側で保持し、Encoderと同じContextで照会・解放します。
+    std::optional<StepTimestamps> TakeStepTimestamps();
+
     Ref<RHIComputeReadback> RequestParticleReadback();
     // 同じOpenGL Contextで呼ぶ。Pending中は前回の完了データを保持し、待機しない。
     bool UpdateVelocityReadback();
@@ -40,6 +53,8 @@ public:
     std::uint64_t GetVelocityReadbackCount() const;
 
     const Ref<RHIComputeResource>& GetParticleBuffer() const;
+    std::size_t GetParticleCount() const;
+    std::uint64_t GetInitialUploadBytes() const;
     std::uint64_t GetStepGeneration() const;
     std::uint64_t GetReadbackCount() const;
     bool IsReady() const;
@@ -65,6 +80,8 @@ private:
     std::uint64_t m_TicketGeneration = 0;
     std::uint64_t m_CompletedVelocityGeneration = 0;
     std::uint64_t m_VelocityReadbackCount = 0;
+    std::optional<StepTimestamps> m_StepTimestamps;
+    bool m_ShouldProfileNextStep = false;
     bool m_Ready = false;
 };
 } // namespace Raven::ph

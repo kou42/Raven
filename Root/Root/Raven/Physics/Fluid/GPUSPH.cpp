@@ -68,7 +68,7 @@ GPUSPH::PrepareResult GPUSPH::Prepare(const Ref<RHIComputeCommandEncoder>& encod
 
 GPUSPH::PrepareResult GPUSPH::PrepareFixedStep(const Ref<RHIComputeCommandEncoder>& encoder,
     const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
-    const SPHSettings& settings, float deltaTime, const std::string& shaderSource)
+    const SPHSettings& settings, float deltaTime, const std::string& shaderSource, bool shouldCollectCounters)
 {
     if (std::isfinite(deltaTime) == false || deltaTime <= 0.0f)
     {
@@ -77,7 +77,7 @@ GPUSPH::PrepareResult GPUSPH::PrepareFixedStep(const Ref<RHIComputeCommandEncode
         m_HasStep = false;
         return PrepareResult::Failed;
     }
-    return PrepareInternal(encoder, capabilities, particles, settings, deltaTime, shaderSource);
+    return PrepareInternal(encoder, capabilities, particles, settings, deltaTime, shaderSource, 0u, shouldCollectCounters);
 }
 
 GPUSPH::PrepareResult GPUSPH::PrepareAdaptiveFrame(const Ref<RHIComputeCommandEncoder>& encoder,
@@ -99,11 +99,12 @@ GPUSPH::PrepareResult GPUSPH::PrepareAdaptiveFrame(const Ref<RHIComputeCommandEn
 GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder>& encoder,
     const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
     const SPHSettings& settings, float deltaTime, const std::string& shaderSource,
-    uint32_t adaptiveSubsteps)
+    uint32_t adaptiveSubsteps, bool shouldCollectCounters)
 {
     const float smoothingRadius = settings.SmoothingRadius;
     m_AdaptiveSubsteps = adaptiveSubsteps;
     m_CanAdvance = deltaTime > 0.0f;
+    m_ShouldCollectCounters = shouldCollectCounters;
     m_HasStep = false;
     m_IsReady = false;
     m_HasDensity = false;
@@ -227,7 +228,14 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
         cellCount *= dimension;
     }
     const auto particleCount = static_cast<uint32_t>(particles.size());
-    const auto gridBytes = (static_cast<std::size_t>(cellCount) + particleCount) * sizeof(int32_t);
+    const auto linkWords = static_cast<std::uint64_t>(cellCount) + particleCount;
+    const auto gridWords = linkWords + (shouldCollectCounters ? linkWords + particleCount : 0u);
+    const auto gridBytes = gridWords * sizeof(int32_t);
+    // GLSL側の添字は32bitです。計測用領域を含めたサイズで上限を確認します。
+    if (gridWords > std::numeric_limits<uint32_t>::max() || gridBytes > std::numeric_limits<std::size_t>::max())
+    {
+        return PrepareResult::CapacityExceeded;
+    }
     if (gridBytes > capabilities.MaxStorageBufferBytes || GroupCount(cellCount) > capabilities.MaxGroups[0])
     {
         return PrepareResult::CapacityExceeded;
@@ -272,6 +280,14 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
         spec.OpenGLSource.insert(versionEnd + 1u, passes[index]);
         spec.LocalSize = {GroupSize, 1u, 1u};
         spec.Layout = layouts[index];
+        if (shouldCollectCounters && index <= static_cast<std::size_t>(Pass::Density))
+        {
+            spec.OpenGLSource.insert(versionEnd + 1u, "#define RAVEN_SPH_COUNTERS\n");
+            if (index == static_cast<std::size_t>(Pass::Density))
+            {
+                spec.Layout[2] = gridWrite;
+            }
+        }
         if (adaptiveSubsteps > 0u)
         {
             spec.OpenGLSource.insert(versionEnd + 1u, "#define RAVEN_SPH_ADAPTIVE\n");
@@ -311,7 +327,7 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
     }
     m_Resources = {encoder->CreateStorageBuffer(sizeof(parameters), &parameters),
         encoder->CreateStorageBuffer(words.size() * sizeof(ParticleWord), words.data()),
-        encoder->CreateStorageBuffer(gridBytes, nullptr),
+        encoder->CreateStorageBuffer(static_cast<std::size_t>(gridBytes), nullptr),
         encoder->CreateStorageBuffer(result.size() * sizeof(uint32_t), result.data()),
         adaptiveSubsteps > 0u ? encoder->CreateStorageBuffer(sizeof(TimeControl), nullptr) : nullptr};
     m_IsReady = std::all_of(m_Resources.begin(), m_Resources.begin() + (adaptiveSubsteps > 0u ? 5u : 4u), [](const auto& buffer)
@@ -333,13 +349,22 @@ bool GPUSPH::DispatchFixedStep()
     return Dispatch(true, nullptr);
 }
 
-bool GPUSPH::DispatchFixedStep(Ref<RHIComputeTimestamp>& timestamp)
+bool GPUSPH::DispatchFixedStep(PassTimestamps& passTimestamps)
 {
-    return Dispatch(true, &timestamp);
+    return Dispatch(true, nullptr, &passTimestamps);
 }
 
-bool GPUSPH::Dispatch(bool advancesParticles, Ref<RHIComputeTimestamp>* pTimestamp)
+bool GPUSPH::DispatchFixedStep(Ref<RHIComputeTimestamp>& timestamp, PassTimestamps* pPassTimestamps)
 {
+    return Dispatch(true, &timestamp, pPassTimestamps);
+}
+
+bool GPUSPH::Dispatch(bool advancesParticles, Ref<RHIComputeTimestamp>* pTimestamp, PassTimestamps* pPassTimestamps)
+{
+    if (pPassTimestamps != nullptr)
+    {
+        *pPassTimestamps = {};
+    }
     if (pTimestamp != nullptr)
     {
         pTimestamp->reset();
@@ -354,16 +379,33 @@ bool GPUSPH::Dispatch(bool advancesParticles, Ref<RHIComputeTimestamp>* pTimesta
     {
         return true;
     }
-    const auto record = [this, advancesParticles](RHIComputeCommandEncoder& encoder)
+    const auto record = [this, advancesParticles, pPassTimestamps](RHIComputeCommandEncoder& encoder)
     {
-        return RecordParticlePasses(encoder, advancesParticles);
+        return RecordParticlePasses(encoder, advancesParticles, pPassTimestamps);
     };
     m_HasDensity = pTimestamp != nullptr ? m_Encoder->MeasureGpuWork(record, *pTimestamp) : record(*m_Encoder);
     m_HasStep = m_HasDensity && advancesParticles;
     return m_HasDensity;
 }
 
-bool GPUSPH::RecordParticlePasses(RHIComputeCommandEncoder& encoder, bool advancesParticles) const
+bool GPUSPH::RecordPass(RHIComputeCommandEncoder& encoder, Pass pass, std::span<const RHIComputeBinding> bindings,
+    const RHIComputeExtent& groups, PassTimestamps* pPassTimestamps) const
+{
+    const auto index = static_cast<std::size_t>(pass);
+    if (pPassTimestamps == nullptr)
+    {
+        return encoder.Dispatch(m_Pipelines[index], bindings, groups);
+    }
+    auto& timestamp = pPassTimestamps->m_Queries[index].emplace_back();
+    // Barrierは呼び出し側に残し、計測の有無にかかわらず同じ依存関係を維持します。
+    return encoder.MeasureGpuWork([&](RHIComputeCommandEncoder& commands)
+    {
+        return commands.Dispatch(m_Pipelines[index], bindings, groups);
+    }, timestamp);
+}
+
+bool GPUSPH::RecordParticlePasses(RHIComputeCommandEncoder& encoder, bool advancesParticles,
+    PassTimestamps* pPassTimestamps) const
 {
     const bool isAdaptive = m_AdaptiveSubsteps > 0u;
     const RHIComputeBinding control{4u, m_Resources[4]};
@@ -373,11 +415,12 @@ bool GPUSPH::RecordParticlePasses(RHIComputeCommandEncoder& encoder, bool advanc
     const RHIComputeExtent particleGroups{GroupCount(m_ParticleCount), 1u, 1u};
     const auto clearBindings = std::span(clear).first(isAdaptive ? 3u : 2u);
     const auto particleBindings = std::span(particle).first(isAdaptive ? 5u : 4u);
-    const bool hasDensity = encoder.Dispatch(m_Pipelines[0], clearBindings, {GroupCount(m_CellCount), 1u, 1u})
+    const bool hasDensity = RecordPass(encoder, Pass::Clear, clearBindings,
+        {GroupCount(m_CellCount), 1u, 1u}, pPassTimestamps)
         && encoder.Barrier(RHIComputeConsumer::Storage)
-        && encoder.Dispatch(m_Pipelines[1], particleBindings, particleGroups)
+        && RecordPass(encoder, Pass::Build, particleBindings, particleGroups, pPassTimestamps)
         && encoder.Barrier(RHIComputeConsumer::Storage)
-        && encoder.Dispatch(m_Pipelines[2], particleBindings, particleGroups)
+        && RecordPass(encoder, Pass::Density, particleBindings, particleGroups, pPassTimestamps)
         && encoder.Barrier(RHIComputeConsumer::Storage);
     if (hasDensity == false || advancesParticles == false)
     {
@@ -386,14 +429,19 @@ bool GPUSPH::RecordParticlePasses(RHIComputeCommandEncoder& encoder, bool advanc
     // Force参照中の位置・速度を保つため、全Forceを書き終えてから積分します。
     const std::array<RHIComputeBinding, 4> integrate{{{0u, m_Resources[0]},
         {1u, m_Resources[1]}, {3u, m_Resources[3]}, control}};
-    return encoder.Dispatch(m_Pipelines[3], particleBindings, particleGroups)
+    return RecordPass(encoder, Pass::Force, particleBindings, particleGroups, pPassTimestamps)
         && encoder.Barrier(RHIComputeConsumer::Storage)
-        && encoder.Dispatch(m_Pipelines[4], std::span(integrate).first(isAdaptive ? 4u : 3u), particleGroups)
+        && RecordPass(encoder, Pass::Integrate, std::span(integrate).first(isAdaptive ? 4u : 3u),
+            particleGroups, pPassTimestamps)
         && encoder.Barrier(RHIComputeConsumer::Storage);
 }
 
-bool GPUSPH::DispatchAdaptiveFrame(Ref<RHIComputeTimestamp>& timestamp)
+bool GPUSPH::DispatchAdaptiveFrame(Ref<RHIComputeTimestamp>& timestamp, PassTimestamps* pPassTimestamps)
 {
+    if (pPassTimestamps != nullptr)
+    {
+        *pPassTimestamps = {};
+    }
     timestamp.reset();
     m_HasStep = false;
     m_HasDensity = false;
@@ -405,7 +453,7 @@ bool GPUSPH::DispatchAdaptiveFrame(Ref<RHIComputeTimestamp>& timestamp)
     {
         return true;
     }
-    m_HasStep = m_Encoder->MeasureGpuWork([this](RHIComputeCommandEncoder& encoder)
+    m_HasStep = m_Encoder->MeasureGpuWork([this, pPassTimestamps](RHIComputeCommandEncoder& encoder)
     {
         const RHIComputeExtent singleGroup{1u, 1u, 1u};
         const RHIComputeExtent particleGroups{GroupCount(m_ParticleCount), 1u, 1u};
@@ -413,7 +461,7 @@ bool GPUSPH::DispatchAdaptiveFrame(Ref<RHIComputeTimestamp>& timestamp)
         const std::array<RHIComputeBinding, 2> timeOnly{{{0u, m_Resources[0]}, control}};
         const std::array<RHIComputeBinding, 4> motion{{{0u, m_Resources[0]}, {1u, m_Resources[1]},
             {3u, m_Resources[3]}, control}};
-        if (encoder.Dispatch(m_Pipelines[5], timeOnly, singleGroup) == false
+        if (RecordPass(encoder, Pass::CFLBegin, timeOnly, singleGroup, pPassTimestamps) == false
             || encoder.Barrier(RHIComputeConsumer::Storage) == false)
         {
             return false;
@@ -421,11 +469,11 @@ bool GPUSPH::DispatchAdaptiveFrame(Ref<RHIComputeTimestamp>& timestamp)
         // CPUは上限回数を発行し、残り時間がないスロットはGPU側で何も更新しません。
         for (uint32_t slot = 0u; slot < m_AdaptiveSubsteps; ++slot)
         {
-            if (encoder.Dispatch(m_Pipelines[6], motion, particleGroups) == false
+            if (RecordPass(encoder, Pass::CFLReduce, motion, particleGroups, pPassTimestamps) == false
                 || encoder.Barrier(RHIComputeConsumer::Storage) == false
-                || encoder.Dispatch(m_Pipelines[7], timeOnly, singleGroup) == false
+                || RecordPass(encoder, Pass::CFLChoose, timeOnly, singleGroup, pPassTimestamps) == false
                 || encoder.Barrier(RHIComputeConsumer::Storage) == false
-                || RecordParticlePasses(encoder, true) == false)
+                || RecordParticlePasses(encoder, true, pPassTimestamps) == false)
             {
                 return false;
             }
@@ -466,6 +514,62 @@ Ref<RHIComputeResource> GPUSPH::GetParticleBuffer() const
 uint32_t GPUSPH::GetParticleCount() const
 {
     return m_IsReady ? m_ParticleCount : 0u;
+}
+
+std::uint64_t GPUSPH::GetInitialUploadBytes() const
+{
+    if (m_IsReady == false || m_ParticleCount == 0u)
+    {
+        return 0u;
+    }
+    const auto resultWords = (m_CanAdvance ? DynamicsWordsPerParticle : 1u)
+        * static_cast<std::uint64_t>(m_ParticleCount) + 1u;
+    return sizeof(Parameters) + static_cast<std::uint64_t>(m_ParticleCount) * sizeof(ParticleWord)
+        + resultWords * sizeof(uint32_t);
+}
+
+Ref<RHIComputeReadback> GPUSPH::RequestNeighborhoodCounters()
+{
+    if (m_ShouldCollectCounters == false || m_HasDensity == false
+        || m_Encoder->Barrier(RHIComputeConsumer::BufferReadback) == false)
+    {
+        return {};
+    }
+    const auto offsetWords = static_cast<std::size_t>(m_CellCount) + m_ParticleCount;
+    const auto counterWords = offsetWords + m_ParticleCount;
+    return m_Encoder->RequestBufferReadback(m_Resources[2], offsetWords * sizeof(uint32_t),
+        counterWords * sizeof(uint32_t));
+}
+
+bool GPUSPH::DecodeNeighborhoodCounters(std::span<const std::byte> bytes, NeighborhoodCounters& counters) const
+{
+    const auto counterWords = static_cast<std::size_t>(m_CellCount) + 2u * m_ParticleCount;
+    if (m_ShouldCollectCounters == false || m_CellCount == 0u || bytes.size() != counterWords * sizeof(uint32_t))
+    {
+        return false;
+    }
+    const auto read = [&bytes](std::size_t index)
+    {
+        uint32_t value = 0u;
+        std::memcpy(&value, bytes.data() + index * sizeof(value), sizeof(value));
+        return value;
+    };
+    NeighborhoodCounters result;
+    result.m_CellCount = m_CellCount;
+    for (uint32_t cell = 0u; cell < m_CellCount; ++cell)
+    {
+        const auto count = read(cell);
+        result.m_OccupiedCells += count > 0u ? 1u : 0u;
+        result.m_MaxCellParticles = std::max(result.m_MaxCellParticles, count);
+    }
+    // 粒子単位の値は32bit、全粒子の合計はCPU側で64bitに集計します。
+    for (std::size_t index = m_CellCount; index < counterWords; index += 2u)
+    {
+        result.m_CandidateNeighbors += read(index);
+        result.m_ActualNeighbors += read(index + 1u);
+    }
+    counters = result;
+    return true;
 }
 
 Ref<RHIComputeReadback> GPUSPH::RequestDensityReadback()
