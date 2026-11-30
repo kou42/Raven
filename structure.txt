@@ -1105,6 +1105,10 @@ D:.
     |   |   |   +---Camera
     |   |   |   |       Camera.h
     |   |   |   |
+    |   |   |   +---Compute
+    |   |   |   |       GPUComputeResources.cpp
+    |   |   |   |       GPUComputeResources.h
+    |   |   |   |
     |   |   |   +---Layer
     |   |   |   |       Layer.cpp
     |   |   |   |       Layer.h

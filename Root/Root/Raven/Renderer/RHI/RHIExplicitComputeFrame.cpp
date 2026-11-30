@@ -2,6 +2,22 @@
 
 namespace Raven
 {
+namespace
+{
+class FrameCompletion final : public RHIComputeCompletion
+{
+public:
+    RHIComputeReadbackStatus Poll() const override { return m_Status; }
+
+    void Complete(bool isGpuCompleted)
+    {
+        m_Status = isGpuCompleted ? RHIComputeReadbackStatus::Ready : RHIComputeReadbackStatus::Failed;
+    }
+
+private:
+    RHIComputeReadbackStatus m_Status = RHIComputeReadbackStatus::Pending;
+};
+} // namespace
 
 RHIExplicitComputeFrame::RHIExplicitComputeFrame(RecordFunction record)
     : m_Record(std::move(record))
@@ -30,6 +46,16 @@ void RHIExplicitComputeFrame::Retain(Ref<void> resource)
 void RHIExplicitComputeFrame::OnCompletion(std::function<void(bool)> completion)
 {
     m_Completions.push_back(std::move(completion));
+}
+
+Ref<RHIComputeCompletion> RHIExplicitComputeFrame::TrackCompletion()
+{
+    auto completion = CreateRef<FrameCompletion>();
+    OnCompletion([completion](bool isGpuCompleted)
+    {
+        completion->Complete(isGpuCompleted);
+    });
+    return completion;
 }
 
 void RHICompletedComputeTimestamp::Complete(bool success, double nanoseconds) noexcept

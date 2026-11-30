@@ -121,6 +121,41 @@ struct OpenGLResource final : RHIComputeResource
     std::size_t Size = 0;
 };
 
+class OpenGLCompletion final : public RHIComputeCompletion
+{
+public:
+    OpenGLCompletion(GLFWwindow* pContext, GLsync fence)
+        : m_pContext(pContext), m_Fence(fence)
+    {
+    }
+
+    ~OpenGLCompletion() override { glDeleteSync(m_Fence); }
+
+    RHIComputeReadbackStatus Poll() const override
+    {
+        if (glfwGetCurrentContext() != m_pContext)
+        {
+            return RHIComputeReadbackStatus::Failed;
+        }
+        // Flush を許容するが待機時間は 0。未完了の Scratch を他の処理へ渡さない。
+        const GLenum status = glClientWaitSync(m_Fence, GL_SYNC_FLUSH_COMMANDS_BIT, 0);
+        switch (status)
+        {
+        case GL_ALREADY_SIGNALED:
+        case GL_CONDITION_SATISFIED:
+            return RHIComputeReadbackStatus::Ready;
+        case GL_TIMEOUT_EXPIRED:
+            return RHIComputeReadbackStatus::Pending;
+        default:
+            return RHIComputeReadbackStatus::Failed;
+        }
+    }
+
+private:
+    GLFWwindow* m_pContext;
+    GLsync m_Fence;
+};
+
 struct OpenGLReadback final : RHIComputeReadback
 {
     ~OpenGLReadback() override
@@ -319,6 +354,22 @@ public:
     explicit OpenGLComputeCommandEncoder(RHIComputeCapabilities caps)
         : m_Context(glfwGetCurrentContext()), m_Caps(caps)
     {
+    }
+
+    bool CanPrepareResources() const override { return IsCurrent(); }
+
+    Ref<RHIComputeCompletion> TrackCompletion() override
+    {
+        if (IsCurrent() == false)
+        {
+            return nullptr;
+        }
+        const GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (fence == nullptr)
+        {
+            return nullptr;
+        }
+        return CreateRef<OpenGLCompletion>(m_Context, fence);
     }
 
     Ref<RHIComputePipeline> CreatePipeline(const RHIComputePipelineSpecification& spec) override
