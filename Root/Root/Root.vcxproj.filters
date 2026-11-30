@@ -307,6 +307,7 @@
     <Filter Include="Raven\Platform\OpenGL\RHI"><UniqueIdentifier>{57b133bb-0997-47ee-9390-6e2ac50f6ce9}</UniqueIdentifier></Filter>
     <Filter Include="Tests"><UniqueIdentifier>{20c1a50f-c218-459b-9046-47f022082aab}</UniqueIdentifier></Filter>
     <ClCompile Include="..\Tests\OpenGLComputeGPUIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
+    <ClInclude Include="..\Tests\ComputeSmokeReference.h"><Filter>Tests</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="..\Tests\ComputeShaders\Smoke.hlsl"><Filter>Tests</Filter></None>

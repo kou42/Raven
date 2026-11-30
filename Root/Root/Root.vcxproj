@@ -159,6 +159,7 @@
     <ClInclude Include="..\Tests\UIPerformanceTests.h" />
     <ClCompile Include="..\Tests\UIFontTextureGPUIntegrationTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
     <ClCompile Include="..\Tests\OpenGLComputeGPUIntegrationTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
+    <ClInclude Include="..\Tests\ComputeSmokeReference.h" Condition="'$(RavenUIGPUTest)'=='true'" />
     <ClCompile Include="..\Tests\DenseSDFGPUIntegrationTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
     <ClCompile Include="..\Tests\SparseSDFGPUIntegrationTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
     <None Include="Raven\Assets\Shaders\SparseSDF.comp;Raven\Assets\Shaders\SparseSDF.hlsl;Raven\Assets\Shaders\SparseSDF.inc" />

@@ -1,3 +1,4 @@
+#include "ComputeSmokeReference.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
 
@@ -136,20 +137,20 @@ bool VerifyCompute()
         {1, RHIComputeBindingType::StorageImage3D, RHIComputeAccess::Write}};
     const auto pipeline = encoder->CreatePipeline(spec);
     // 端数を含む配列でWorkgroupの切り上げとShader境界チェックも検証します。
-    std::array<std::uint32_t, 19> values{};
-    for (std::uint32_t i = 0; i < values.size(); ++i)
-    {
-        values[i] = i;
-    }
+    auto values = ComputeSmoke::MakeInput();
     const auto buffer = encoder->CreateStorageBuffer(sizeof(values), values.data());
     const auto image = encoder->CreateStorageImage3D({2, 2, 2});
     const RHIComputeBinding bindings[] = {{0, buffer}, {1, image}};
     Ref<RHIComputeTimestamp> timestamp;
+    double cpuRecordUs = 0.0;
     const auto record = [&](RHIComputeCommandEncoder& commands)
     {
-        return commands.Dispatch(pipeline, bindings, {3, 1, 1}) &&
+        const auto start = std::chrono::steady_clock::now();
+        const bool isRecorded = commands.Dispatch(pipeline, bindings, {3, 1, 1}) &&
             commands.Barrier(RHIComputeConsumer::Storage) &&
             commands.Dispatch(pipeline, bindings, {3, 1, 1});
+        cpuRecordUs = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+        return isRecorded;
     };
     if (Check(pipeline != nullptr && buffer != nullptr && image != nullptr, "GL Compute resources") == false ||
         Check(encoder->Dispatch(pipeline, bindings, {0, 1, 1}) == false, "zero Dispatch rejected") == false ||
@@ -188,12 +189,15 @@ bool VerifyCompute()
     double nanoseconds = 0.0;
     const auto stats = encoder->GetStatistics();
     auto timestampStatus = timestamp != nullptr ? timestamp->Poll(nanoseconds) : RHIComputeReadbackStatus::Failed;
-    while (timestampStatus == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+    const auto timestampDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (timestampStatus == RHIComputeReadbackStatus::Pending &&
+        std::chrono::steady_clock::now() < timestampDeadline)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         timestampStatus = timestamp->Poll(nanoseconds);
     }
-    std::cout << "opengl compute gpuUs=" << nanoseconds / 1000.0 << " readbackUs=" << readbackTime
+    std::cout << "opengl compute gpuUs=" << nanoseconds / 1000.0 << " cpuRecordUs=" << cpuRecordUs
+        << " readbackUs=" << readbackTime
         << " dispatches=" << stats.Dispatches << " bufferBytes=" << stats.BufferBytes
         << " imageBytes=" << stats.ImageBytes << " readbackBytes=" << stats.ReadbackBytes << '\n';
     if (Check(timestampStatus == RHIComputeReadbackStatus::Ready, "OpenGL GPU timestamp available") == false ||
@@ -202,10 +206,7 @@ bool VerifyCompute()
     {
         return false;
     }
-    for (auto& value : values)
-    {
-        value = (value * 3u + 7u) * 3u + 7u;
-    }
+    ComputeSmoke::ApplyReference(values, 2);
     return Check(std::memcmp(bytes.data(), values.data(), sizeof(values)) == 0, "CPU reference array equality");
 }
 } // namespace
