@@ -68,7 +68,8 @@ GPUSPH::PrepareResult GPUSPH::Prepare(const Ref<RHIComputeCommandEncoder>& encod
 
 GPUSPH::PrepareResult GPUSPH::PrepareFixedStep(const Ref<RHIComputeCommandEncoder>& encoder,
     const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
-    const SPHSettings& settings, float deltaTime, const std::string& shaderSource, bool shouldCollectCounters)
+    const SPHSettings& settings, float deltaTime, const std::string& shaderSource, bool shouldCollectCounters,
+    Neighborhood neighborhood)
 {
     if (std::isfinite(deltaTime) == false || deltaTime <= 0.0f)
     {
@@ -77,7 +78,7 @@ GPUSPH::PrepareResult GPUSPH::PrepareFixedStep(const Ref<RHIComputeCommandEncode
         m_HasStep = false;
         return PrepareResult::Failed;
     }
-    return PrepareInternal(encoder, capabilities, particles, settings, deltaTime, shaderSource, 0u, shouldCollectCounters);
+    return PrepareInternal(encoder, capabilities, particles, settings, deltaTime, shaderSource, 0u, shouldCollectCounters, neighborhood);
 }
 
 GPUSPH::PrepareResult GPUSPH::PrepareAdaptiveFrame(const Ref<RHIComputeCommandEncoder>& encoder,
@@ -99,7 +100,7 @@ GPUSPH::PrepareResult GPUSPH::PrepareAdaptiveFrame(const Ref<RHIComputeCommandEn
 GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder>& encoder,
     const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
     const SPHSettings& settings, float deltaTime, const std::string& shaderSource,
-    uint32_t adaptiveSubsteps, bool shouldCollectCounters)
+    uint32_t adaptiveSubsteps, bool shouldCollectCounters, Neighborhood neighborhood)
 {
     const float smoothingRadius = settings.SmoothingRadius;
     m_AdaptiveSubsteps = adaptiveSubsteps;
@@ -113,6 +114,8 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
     m_Encoder = encoder;
     m_ParticleCount = 0u;
     m_CellCount = 0u;
+    m_NeighborhoodWords = 0u;
+    m_Neighborhood = neighborhood;
     if (encoder == nullptr || capabilities.Supported == false || capabilities.MaxStorageBufferSlots < (adaptiveSubsteps > 0u ? 5u : 4u)
         || capabilities.MaxLocalSize[0] < GroupSize || capabilities.MaxInvocations < GroupSize)
     {
@@ -229,7 +232,18 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
     }
     const auto particleCount = static_cast<uint32_t>(particles.size());
     const auto linkWords = static_cast<std::uint64_t>(cellCount) + particleCount;
-    const auto gridWords = linkWords + (shouldCollectCounters ? linkWords + particleCount : 0u);
+    const bool isCompact = neighborhood != Neighborhood::LinkedCell;
+    constexpr uint32_t particleWords = sizeof(ParticleWord) / sizeof(uint32_t);
+    constexpr uint32_t sortedTileSize = 32u;
+    const auto sortedSlots = neighborhood == Neighborhood::CompactSortedAoSoA
+        ? (static_cast<uint64_t>(particleCount) + sortedTileSize - 1u) / sortedTileSize * sortedTileSize
+        : particleCount;
+    const auto sortedWords = neighborhood == Neighborhood::LinkedCell || neighborhood == Neighborhood::CompactCell
+        ? 0ull : sortedSlots * particleWords;
+    // Compactはセルごとの個数、局所Prefix、Scatter cursor、連続ID、ブロックPrefixを保持します。
+    const auto neighborhoodWords = linkWords + (isCompact ? 2ull * cellCount + GroupCount(cellCount) : 0ull)
+        + sortedWords;
+    const auto gridWords = neighborhoodWords + (shouldCollectCounters ? linkWords + particleCount : 0u);
     const auto gridBytes = gridWords * sizeof(int32_t);
     // GLSL側の添字は32bitです。計測用領域を含めたサイズで上限を確認します。
     if (gridWords > std::numeric_limits<uint32_t>::max() || gridBytes > std::numeric_limits<std::size_t>::max())
@@ -255,7 +269,7 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
     const RHIComputeBindingLayout gridWrite{2u, Type::StorageBuffer, Access::ReadWrite};
     const RHIComputeBindingLayout resultWrite{3u, Type::StorageBuffer, Access::ReadWrite};
     const RHIComputeBindingLayout controlWrite{4u, Type::StorageBuffer, Access::ReadWrite};
-    const std::array<std::vector<RHIComputeBindingLayout>, 8> layouts{{
+    const std::array<std::vector<RHIComputeBindingLayout>, static_cast<std::size_t>(Pass::Count)> layouts{{
         {parameterLayout, gridWrite},
         {parameterLayout, particleLayout, gridWrite, resultWrite},
         {parameterLayout, particleLayout, gridRead, resultWrite},
@@ -263,23 +277,50 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
         {parameterLayout, {1u, Type::StorageBuffer, Access::ReadWrite}, resultWrite},
         {parameterLayout, controlWrite},
         {parameterLayout, particleLayout, resultWrite, controlWrite},
-        {parameterLayout, controlWrite}
+        {parameterLayout, controlWrite},
+        {parameterLayout, gridWrite},
+        {parameterLayout, gridWrite},
+        {parameterLayout, particleLayout, gridWrite, resultWrite}
     }};
     constexpr std::array passes{"#define RAVEN_SPH_CLEAR\n", "#define RAVEN_SPH_BUILD\n", "#define RAVEN_SPH_DENSITY\n",
         "#define RAVEN_SPH_FORCE\n", "#define RAVEN_SPH_INTEGRATE\n", "#define RAVEN_SPH_CFL_BEGIN\n",
-        "#define RAVEN_SPH_CFL_REDUCE\n", "#define RAVEN_SPH_CFL_CHOOSE\n"};
+        "#define RAVEN_SPH_CFL_REDUCE\n", "#define RAVEN_SPH_CFL_CHOOSE\n", "#define RAVEN_SPH_SCAN_CELLS\n",
+        "#define RAVEN_SPH_SCAN_BLOCKS\n", "#define RAVEN_SPH_SCATTER\n"};
     const auto versionEnd = shaderSource.find('\n');
     if (versionEnd == std::string::npos)
     {
         return PrepareResult::Failed;
     }
-    for (std::size_t index = 0; index < (adaptiveSubsteps > 0u ? passes.size() : (m_CanAdvance ? 5u : 3u)); ++index)
+    const std::size_t normalPassCount = adaptiveSubsteps > 0u ? static_cast<std::size_t>(Pass::ScanCells) : (m_CanAdvance ? 5u : 3u);
+    for (std::size_t index = 0; index < passes.size(); ++index)
     {
+        if (index >= normalPassCount && (isCompact == false || index < static_cast<std::size_t>(Pass::ScanCells)))
+        {
+            continue;
+        }
         RHIComputePipelineSpecification spec;
         spec.OpenGLSource = shaderSource;
         spec.OpenGLSource.insert(versionEnd + 1u, passes[index]);
         spec.LocalSize = {GroupSize, 1u, 1u};
         spec.Layout = layouts[index];
+        if (isCompact)
+        {
+            spec.OpenGLSource.insert(versionEnd + 1u, "#define RAVEN_SPH_COMPACT\n");
+        }
+        switch (neighborhood)
+        {
+        case Neighborhood::CompactSortedAoS:
+            spec.OpenGLSource.insert(versionEnd + 1u, "#define RAVEN_SPH_SORTED_AOS\n");
+            break;
+        case Neighborhood::CompactSortedSoA:
+            spec.OpenGLSource.insert(versionEnd + 1u, "#define RAVEN_SPH_SORTED_SOA\n");
+            break;
+        case Neighborhood::CompactSortedAoSoA:
+            spec.OpenGLSource.insert(versionEnd + 1u, "#define RAVEN_SPH_SORTED_AOSOA\n");
+            break;
+        default:
+            break;
+        }
         if (shouldCollectCounters && index <= static_cast<std::size_t>(Pass::Density))
         {
             spec.OpenGLSource.insert(versionEnd + 1u, "#define RAVEN_SPH_COUNTERS\n");
@@ -335,6 +376,7 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
         return buffer != nullptr;
     });
     m_CellCount = cellCount;
+    m_NeighborhoodWords = static_cast<std::size_t>(neighborhoodWords);
     m_ParticleCount = particleCount;
     return m_IsReady ? PrepareResult::Ready : PrepareResult::Failed;
 }
@@ -415,12 +457,25 @@ bool GPUSPH::RecordParticlePasses(RHIComputeCommandEncoder& encoder, bool advanc
     const RHIComputeExtent particleGroups{GroupCount(m_ParticleCount), 1u, 1u};
     const auto clearBindings = std::span(clear).first(isAdaptive ? 3u : 2u);
     const auto particleBindings = std::span(particle).first(isAdaptive ? 5u : 4u);
-    const bool hasDensity = RecordPass(encoder, Pass::Clear, clearBindings,
-        {GroupCount(m_CellCount), 1u, 1u}, pPassTimestamps)
+    const RHIComputeExtent cellGroups{GroupCount(m_CellCount), 1u, 1u};
+    if ((RecordPass(encoder, Pass::Clear, clearBindings, cellGroups, pPassTimestamps)
         && encoder.Barrier(RHIComputeConsumer::Storage)
         && RecordPass(encoder, Pass::Build, particleBindings, particleGroups, pPassTimestamps)
+        && encoder.Barrier(RHIComputeConsumer::Storage)) == false)
+    {
+        return false;
+    }
+    if (m_Neighborhood != Neighborhood::LinkedCell &&
+        (RecordPass(encoder, Pass::ScanCells, clearBindings, cellGroups, pPassTimestamps)
         && encoder.Barrier(RHIComputeConsumer::Storage)
-        && RecordPass(encoder, Pass::Density, particleBindings, particleGroups, pPassTimestamps)
+        && RecordPass(encoder, Pass::ScanBlocks, clearBindings, {1u, 1u, 1u}, pPassTimestamps)
+        && encoder.Barrier(RHIComputeConsumer::Storage)
+        && RecordPass(encoder, Pass::Scatter, particleBindings, particleGroups, pPassTimestamps)
+        && encoder.Barrier(RHIComputeConsumer::Storage)) == false)
+    {
+        return false;
+    }
+    const bool hasDensity = RecordPass(encoder, Pass::Density, particleBindings, particleGroups, pPassTimestamps)
         && encoder.Barrier(RHIComputeConsumer::Storage);
     if (hasDensity == false || advancesParticles == false)
     {
@@ -528,6 +583,88 @@ std::uint64_t GPUSPH::GetInitialUploadBytes() const
         + resultWords * sizeof(uint32_t);
 }
 
+std::uint64_t GPUSPH::GetNeighborhoodBytes() const
+{
+    return m_IsReady ? m_NeighborhoodWords * sizeof(int32_t) : 0u;
+}
+
+Ref<RHIComputeReadback> GPUSPH::RequestNeighborhoodReadback()
+{
+    if (m_HasDensity == false || m_Encoder->Barrier(RHIComputeConsumer::BufferReadback) == false)
+    {
+        return {};
+    }
+    return m_Encoder->RequestBufferReadback(m_Resources[2], 0u, GetNeighborhoodBytes());
+}
+
+bool GPUSPH::DecodeNeighborhood(std::span<const std::byte> bytes, std::vector<std::vector<uint32_t>>& cells) const
+{
+    if (m_CellCount == 0u || bytes.size() != GetNeighborhoodBytes())
+    {
+        return false;
+    }
+    const auto read = [&bytes](std::size_t index)
+    {
+        int32_t value = 0;
+        std::memcpy(&value, bytes.data() + index * sizeof(value), sizeof(value));
+        return value;
+    };
+    std::vector<std::vector<uint32_t>> result(m_CellCount);
+    std::vector<bool> seen(m_ParticleCount);
+    std::size_t particleTotal = 0u;
+    const auto add = [&](int32_t id, std::vector<uint32_t>& cell)
+    {
+        if (id < 0 || static_cast<uint32_t>(id) >= m_ParticleCount || seen[id])
+        {
+            return false;
+        }
+        seen[id] = true;
+        cell.push_back(static_cast<uint32_t>(id));
+        ++particleTotal;
+        return true;
+    };
+    for (std::size_t cell = 0u; cell < m_CellCount; ++cell)
+    {
+        auto& ids = result[cell];
+        if (m_Neighborhood != Neighborhood::LinkedCell)
+        {
+            const std::size_t firstId = 3ull * m_CellCount;
+            const auto count = read(cell);
+            const auto start = static_cast<int64_t>(read(m_CellCount + cell)) +
+                read(firstId + m_ParticleCount + cell / GroupSize);
+            if (count < 0 || start != static_cast<int64_t>(particleTotal) || start + count > m_ParticleCount ||
+                read(2ull * m_CellCount + cell) != count)
+            {
+                return false;
+            }
+            for (int32_t offset = 0; offset < count; ++offset)
+            {
+                if (add(read(firstId + static_cast<std::size_t>(start) + offset), ids) == false)
+                {
+                    return false;
+                }
+            }
+        }
+        else
+        {
+            for (int32_t id = read(cell); id != -1; id = read(m_CellCount + static_cast<std::size_t>(id)))
+            {
+                if (add(id, ids) == false)
+                {
+                    return false;
+                }
+            }
+        }
+        std::sort(ids.begin(), ids.end());
+    }
+    if (particleTotal != m_ParticleCount)
+    {
+        return false;
+    }
+    cells.swap(result);
+    return true;
+}
+
 Ref<RHIComputeReadback> GPUSPH::RequestNeighborhoodCounters()
 {
     if (m_ShouldCollectCounters == false || m_HasDensity == false
@@ -535,9 +672,8 @@ Ref<RHIComputeReadback> GPUSPH::RequestNeighborhoodCounters()
     {
         return {};
     }
-    const auto offsetWords = static_cast<std::size_t>(m_CellCount) + m_ParticleCount;
-    const auto counterWords = offsetWords + m_ParticleCount;
-    return m_Encoder->RequestBufferReadback(m_Resources[2], offsetWords * sizeof(uint32_t),
+    const auto counterWords = static_cast<std::size_t>(m_CellCount) + 2u * m_ParticleCount;
+    return m_Encoder->RequestBufferReadback(m_Resources[2], m_NeighborhoodWords * sizeof(uint32_t),
         counterWords * sizeof(uint32_t));
 }
 

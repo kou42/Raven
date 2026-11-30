@@ -227,7 +227,7 @@ bool ReportGridFluidTimestamps(const GPUGridFluid::StepTimestamps& timestamps, c
 bool ReportSPHPassTimestamps(const GPUSPH::PassTimestamps& timestamps, const char* mode, const char* scenario)
 {
     constexpr std::array names{"clear", "build", "density", "force", "integrate",
-        "cfl_begin", "cfl_reduce", "cfl_choose"};
+        "cfl_begin", "cfl_reduce", "cfl_choose", "scan_cells", "scan_blocks", "scatter"};
     static_assert(names.size() == static_cast<std::size_t>(GPUSPH::Pass::Count));
     std::array<double, names.size()> totals{};
     std::array<std::size_t, names.size()> readyCounts{};
@@ -1642,15 +1642,29 @@ std::uint64_t SPHInitialParticleHash(std::span<const FluidParticle> particles)
     return hash;
 }
 
+const char* GetSPHNeighborhoodName(GPUSPH::Neighborhood neighborhood)
+{
+    using Neighborhood = GPUSPH::Neighborhood;
+    switch (neighborhood)
+    {
+    case Neighborhood::LinkedCell: return "linked";
+    case Neighborhood::CompactCell: return "compact";
+    case Neighborhood::CompactSortedAoS: return "sorted_aos";
+    case Neighborhood::CompactSortedSoA: return "sorted_soa";
+    case Neighborhood::CompactSortedAoSoA: return "sorted_aosoa";
+    }
+    return "unknown";
+}
+
 bool VerifySPHFixtureStep(GPUSPH& gpu, const Ref<RHIComputeCommandEncoder>& encoder,
     const RHIComputeCapabilities& capabilities, const std::string& source, const SPHValidationFixture& fixture,
-    DemoCpuProfile& profile)
+    DemoCpuProfile& profile, GPUSPH::Neighborhood neighborhood = GPUSPH::Neighborhood::LinkedCell)
 {
     auto settings = fixture.m_Settings;
     settings.StableTimeStepEnabled = false;
     // 密集ケースの初期圧力による移動を抑えつつ、壁のケースでは1回で接触する刻みを保ちます。
     const float dt = settings.BoundaryEnabled ? FixedStep : 1.0f / 240.0f;
-    if (Check(gpu.PrepareFixedStep(encoder, capabilities, fixture.m_Particles, settings, dt, source) ==
+    if (Check(gpu.PrepareFixedStep(encoder, capabilities, fixture.m_Particles, settings, dt, source, false, neighborhood) ==
         GPUSPH::PrepareResult::Ready && gpu.DispatchFixedStep(), fixture.m_pName) == false)
     {
         return false;
@@ -1758,7 +1772,8 @@ bool VerifySPHFixtureStep(GPUSPH& gpu, const Ref<RHIComputeCommandEncoder>& enco
             << ", tolerance=" << boundaryTolerance << ", expected=reflected_x_velocity\n";
         return false;
     }
-    std::cout << "sph_accuracy fixture=" << fixture.m_pName << ", dt=" << dt;
+    std::cout << "sph_accuracy fixture=" << fixture.m_pName << ", dt=" << dt << ", neighborhood="
+        << GetSPHNeighborhoodName(neighborhood);
     for (std::size_t field = 0u; field < names.size(); ++field)
     {
         std::cout << ", " << names[field] << "_normalized_error=" << maximumErrors[field];
@@ -2094,6 +2109,144 @@ bool MeasureSPHExecution(const SPHExecution::GpuDevice& device)
     return true;
 }
 
+bool VerifyCompactSPH(const Ref<RHIComputeCommandEncoder>& encoder, const RHIComputeCapabilities& capabilities,
+    const std::string& source, DemoCpuProfile& profile)
+{
+    using Neighborhood = GPUSPH::Neighborhood;
+    using Result = GPUSPH::PrepareResult;
+    const bool shouldBenchmark = IsPassProfilingEnabled("RAVEN_SPH_COMPACT_BENCHMARK");
+    constexpr float dt = 0.0005f;
+    for (auto fixture : MakeSPHValidationFixtures())
+    {
+        if (fixture.m_Settings.BoundaryEnabled == false)
+        {
+            // 元IDごとの速度も異なるようにして、Scatter先を粘性力から検証します。
+            for (std::size_t index = 0u; index < fixture.m_Particles.size(); ++index)
+            {
+                auto& velocity = fixture.m_Particles[index].Velocity;
+                velocity.x = static_cast<float>(index % 7u) * 0.015625f;
+                velocity.z = static_cast<float>(index % 5u) * -0.015625f;
+            }
+        }
+        std::vector<std::vector<uint32_t>> linkedCells;
+        GPUSPH::NeighborhoodCounters linkedCounters;
+        auto settings = fixture.m_Settings;
+        settings.StableTimeStepEnabled = false;
+        const float step = settings.BoundaryEnabled ? FixedStep : dt;
+        for (const auto neighborhood : {Neighborhood::LinkedCell, Neighborhood::CompactCell,
+            Neighborhood::CompactSortedAoS, Neighborhood::CompactSortedSoA, Neighborhood::CompactSortedAoSoA})
+        {
+            const bool isCompact = neighborhood != Neighborhood::LinkedCell;
+            const char* pMode = GetSPHNeighborhoodName(neighborhood);
+            GPUSPH gpu;
+            if (Check(gpu.PrepareFixedStep(encoder, capabilities, fixture.m_Particles, settings, step, source,
+                true, neighborhood) == Result::Ready && gpu.DispatchFixedStep(), fixture.m_pName) == false)
+            {
+                return false;
+            }
+            const auto grid = gpu.RequestNeighborhoodReadback();
+            const auto counters = gpu.RequestNeighborhoodCounters();
+            std::vector<std::byte> gridBytes;
+            std::vector<std::byte> counterBytes;
+            std::vector<std::vector<uint32_t>> cells;
+            GPUSPH::NeighborhoodCounters measured;
+            if (Check(ReadBuffer(grid, gridBytes, profile) && gpu.DecodeNeighborhood(gridBytes, cells) &&
+                ReadBuffer(counters, counterBytes, profile) && gpu.DecodeNeighborhoodCounters(counterBytes, measured),
+                "SPH neighborhood readback") == false)
+            {
+                return false;
+            }
+            if (isCompact)
+            {
+                // 全セルで同一ID集合、かつDensityが同じ候補・有効ペアを訪問することを確認します。
+                if (Check(cells == linkedCells && measured.m_CandidateNeighbors == linkedCounters.m_CandidateNeighbors &&
+                    measured.m_ActualNeighbors == linkedCounters.m_ActualNeighbors &&
+                    measured.m_MaxCellParticles == linkedCounters.m_MaxCellParticles,
+                    "SPH compact and linked neighborhoods agree") == false)
+                {
+                    return false;
+                }
+                if (VerifySPHFixtureStep(gpu, encoder, capabilities, source, fixture, profile, neighborhood) == false)
+                {
+                    return false;
+                }
+                std::cout << "compact_verified mode=" << pMode << ", scenario=" << fixture.m_pName
+                    << ", particles=" << fixture.m_Particles.size()
+                    << ", cells=" << measured.m_CellCount << ", occupied=" << measured.m_OccupiedCells
+                    << ", candidates=" << measured.m_CandidateNeighbors << ", neighbors=" << measured.m_ActualNeighbors << '\n';
+            }
+            else
+            {
+                linkedCells.swap(cells);
+                linkedCounters = measured;
+            }
+            if (shouldBenchmark == false)
+            {
+                continue;
+            }
+
+            auto stationary = fixture.m_Particles;
+            for (auto& particle : stationary)
+            {
+                particle.Velocity = {};
+            }
+            settings.Gravity = {};
+            settings.PressureStiffness = 0.0f;
+            if (Check(gpu.PrepareFixedStep(encoder, capabilities, stationary, settings, dt, source, false, neighborhood)
+                == Result::Ready && gpu.DispatchFixedStep(), "SPH neighborhood benchmark warmup") == false)
+            {
+                return false;
+            }
+            constexpr std::size_t samples = 30u;
+            std::array<Ref<RHIComputeTimestamp>, samples> timestamps;
+            for (auto& timestamp : timestamps)
+            {
+                if (gpu.DispatchFixedStep(timestamp) == false)
+                {
+                    return false;
+                }
+            }
+            GPUSPH::PassTimestamps passTimestamps;
+            if (gpu.DispatchFixedStep(passTimestamps) == false)
+            {
+                return false;
+            }
+            profile.Measure(DemoCpuProfile::Phase::Finish, [] { glFinish(); });
+            std::array<double, samples> milliseconds{};
+            for (std::size_t index = 0u; index < samples; ++index)
+            {
+                double nanoseconds = 0.0;
+                if (Check(timestamps[index] != nullptr &&
+                    timestamps[index]->Poll(nanoseconds) == RHIComputeReadbackStatus::Ready,
+                    "SPH neighborhood benchmark timestamp") == false)
+                {
+                    return false;
+                }
+                milliseconds[index] = nanoseconds / 1.0e6;
+            }
+            std::sort(milliseconds.begin(), milliseconds.end());
+            std::cout << "sph_neighborhood_benchmark mode=" << pMode << ", scenario=" << fixture.m_pName
+                << ", samples=" << samples << ", bytes=" << gpu.GetNeighborhoodBytes()
+                << ", median_ms=" << (milliseconds[samples / 2u - 1u] + milliseconds[samples / 2u]) / 2.0
+                << ", p95_ms=" << milliseconds[28u] << '\n';
+            if (Check(ReportSPHPassTimestamps(passTimestamps, pMode, fixture.m_pName), "SPH neighborhood pass timestamps") == false)
+            {
+                return false;
+            }
+            // 次の方式の正確性検証では元の物理設定を使います。
+            settings = fixture.m_Settings;
+            settings.StableTimeStepEnabled = false;
+        }
+    }
+    GPUSPH overflow;
+    auto constrained = capabilities;
+    constrained.MaxStorageBufferBytes = 128u;
+    std::array<FluidParticle, 2> particles{};
+    return Check(overflow.PrepareFixedStep(encoder, constrained, particles, SPHSettings{}, dt, source, false,
+        Neighborhood::CompactCell) == Result::CapacityExceeded && overflow.DispatchFixedStep() == false,
+        "SPH compact capacity rejection");
+}
+
 bool VerifySPHDensity()
 {
     OpenGLRHIDevice device;
@@ -2252,6 +2405,7 @@ bool VerifySPHDensity()
         && VerifySPHAdaptiveFrame(encoder, capabilities, source, profile)
         && VerifySPHFallback(encoder, capabilities, source)
         && VerifySPHExecution(encoder, capabilities, source)
+        && VerifyCompactSPH(encoder, capabilities, source, profile)
         && (IsPassProfilingEnabled("RAVEN_SPH_EXECUTION_BENCHMARK") == false ||
             MeasureSPHExecution({encoder, capabilities, source}))
         && (IsPassProfilingEnabled("RAVEN_GPU_FLUID_COUNTERS") == false ||
