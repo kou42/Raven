@@ -2,7 +2,7 @@
 
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
-- 状態: C0〜C2 完了。C3 以降は計画。
+- 状態: C0〜C3 完了。C4 以降は計画。
 - 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
@@ -145,13 +145,57 @@ OpenGL Release x64。固定粒子・力データを共有し、経路ごとに5�
 
 ## 8. C3 — Prefix Sum / Scan
 
-- [ ] C3-1: uint32 Exclusive Scanを優先し、Inclusive Scanは必要に応じ追加する。
-- [ ] C3-2: Block Scan → Block Sum Scan → Offset Addの階層方式を実装する。
-- [ ] C3-3: 任意長、非2冪、複数階層、空入力、合計値オーバーフローを検証する。
-- [ ] C3-4: In-place可否、入力/出力Alias制約、総和出力、Scratchサイズを明示する。
-- [ ] C3-5: Workgroup Size 64/128/256をCapability内で比較する。
+- [x] C3-1: uint32 Exclusive Scanを優先し、Inclusive Scanは必要に応じ追加する。
+- [x] C3-2: Block Scan → Block Sum Scan → Offset Addの階層方式を実装する。
+- [x] C3-3: 任意長、非2冪、複数階層、空入力、合計値オーバーフローを検証する。
+- [x] C3-4: In-place可否、入力/出力Alias制約、総和出力、Scratchサイズを明示する。
+- [x] C3-5: Workgroup Size 64/128/256をCapability内で比較する。
 
 完了条件: CPU Exclusive Scanと一致し、結果と総和をGPUに保持したまま次のDispatchへ渡せる。
+
+### C3 の利用契約
+
+- `GPUExclusiveScan::Prepare` は要素数と Workgroup Size を固定する。入力は同じ Encoder の Storage Buffer に連続した `uint32` として用意し、必要容量は `count * 4` バイト。容量の照会には C1 の `QueryScratchBytes(count, sizeof(uint32_t))` を使える。先行する書き込みの同期は呼び出し側が行う。
+- 計画が入力と別の Prefix と1要素の Total を所有する。入力への両出力の Alias は拒否する。空入力は `nullptr` を渡し、有効な Prefix が0要素、GPU 上の Total が0になる。Prefix の格納領域には RHI Binding 用の1要素分を確保する。
+- Workgroup 内の Exclusive Scan で Prefix と Block Sum を生成する。Block Sum が1要素になるまで上位を Scan し、その Prefix を下位へ加算する。X 軸の Group 数上限に達した場合は各 Group が複数 Block を担当する。
+- `GetScratchBytes()` は準備済み計画の一時領域要求を返す。各階層の Block Sum と上位 Prefix を合わせた `8 * sum(ceil(levelCount / workgroupSize))` バイト（最上位の1 Block を除く）。出力・パラメータ Buffer、Scratch プールの既保有容量は別に管理する。
+- Frame の記録前に `PrepareScratch` を呼ぶ。`Record` は最終 Storage Barrier まで記録し、`GetPrefix` と `GetTotal` の結果を後続 Compute に渡せる。同じ計画を再記録する場合は、前の結果の消費を先に記録する。結果の加算は各 Prefix と Total とも 2³² を法とする。
+
+### C3 の再検証
+
+リポジトリルートから、Workgroup Size ごとのテスト用 Shader を生成する。OpenGL は GLSL の実行時コンパイルで同じサイズのマクロを指定する。
+
+```powershell
+$out = New-Item -ItemType Directory -Force Root/Tests/x64/ComputeShaders
+$shader = 'Root/Root/Raven/Assets/Shaders/Compute'
+foreach ($width in @(64, 128, 256)) {
+    & "$env:VULKAN_SDK/Bin/glslc.exe" "-DSCAN_WORKGROUP_SIZE=$width" "$shader/Scan.comp" -o "$out/Scan-$width.spv"
+    if ($LASTEXITCODE -ne 0) { throw "Scan SPIR-V compilation failed ($width)" }
+    & "$env:VULKAN_SDK/Bin/dxc.exe" -WX -T cs_6_0 -E CSMain "-DSCAN_WORKGROUP_SIZE=$width" "$shader/Scan.hlsl" -Fo "$out/Scan-$width.dxil"
+    if ($LASTEXITCODE -ne 0) { throw "Scan DXIL compilation failed ($width)" }
+}
+```
+
+`RavenUIGPUTest=true` でビルドし、`Root/Root` から `RavenUIGPUTests.exe --scan=<backend>` を実行する。Backend 名は `opengl`、`vulkan`、`dx12`。各サイズの正確性テストの後、4,097要素と1,048,576要素で GPU 時間を比較する。
+
+### C3 の検証結果（2026-12-01）
+
+- RTX 3080、NVIDIA 610.60、Vulkan SDK 1.4.357.0。Debug／Release x64 の GPU 統合テストをビルドし、Scan、Reduction、Compute Smoke、Dense SDF、Sparse SDF は各構成で15件すべて成功した。Debug の Vulkan／DX12 Validation エラーは0件。
+- 3 Backend それぞれで64／128／256の Workgroup Size を使用し、各 Backend 24ケースを CPU 参照と照合した。空入力、Workgroup 境界、複数階層、総和・Prefix の折り返し、Group 数を2に制限した経路、出力 Alias 拒否を確認した。同じ Frame の後続 Dispatch で Prefix と Total の両方を利用した。
+- C0 の PDB 回避設定を使用した。差分ビルドの警告は Debug リンクの LNK4075／LNK4098 が各1件、Release が0件。
+
+Release x64 で3回のウォームアップ後に12サンプルを計測した。単位は µs、値は中央値 / p95。GPU Timestamp は Scan の記録区間を囲み、CPU での Scratch 準備と結果の Readback は区間外。
+
+| Backend | 要素数 | 64 | 128 | 256 |
+|---|---:|---:|---:|---:|
+| OpenGL | 4,097 | 44.032 / 673.792 | 26.624 / 332.800 | 26.624 / 27.648 |
+| OpenGL | 1,048,576 | 116.736 / 118.784 | 96.256 / 97.280 | 101.376 / 104.448 |
+| Vulkan | 4,097 | 19.376 / 19.840 | 13.872 / 15.136 | 14.496 / 15.392 |
+| Vulkan | 1,048,576 | 1992.03 / 2129.47 | 2070.53 / 2303.58 | 2018.90 / 2108.86 |
+| DX12 | 4,097 | 24.544 / 25.600 | 16.384 / 17.408 | 16.384 / 17.408 |
+| DX12 | 1,048,576 | 96.256 / 96.256 | 90.624 / 91.136 | 95.104 / 95.232 |
+
+1,048,576要素の Scratch 要求はサイズ 64／128／256 の順に 133,152／66,048／32,896 バイト。今回の測定では、中央値の最小値は Backend と要素数で異なった。計画を準備する呼び出し側でサイズを指定する。
 
 ## 9. C4 — Stream Compaction
 
@@ -282,9 +326,9 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 
 ## 19. 次の実装単位
 
-**C3-1: uint32 Exclusive Scan を実装する**。
+**C4-1: Flag → Scan → Scatter で有効要素を詰める**。
 
-C3 の承認後に、C1 の Pipeline と Scratch 管理を使って Block Scan を実装し、CPU 参照と比較する。
+C4 の承認後に、C3 の Prefix と Total を使って、元の順序を維持した Index List と有効要素数を GPU 上で生成する。
 
 ## 20. 参照
 
@@ -294,4 +338,4 @@ C3 の承認後に、C1 の Pipeline と Scratch 管理を使って Block Scan �
 - [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-C0 の調査・実機計測は基準文書、C1 と C2 の利用契約と検証結果は第6節・第7節に記録した。C3 以降の設計案と検証条件は各フェーズで確定する。
+C0 の調査・実機計測は基準文書、C1〜C3 の利用契約と検証結果は第6節〜第8節に記録した。C4 以降の設計案と検証条件は各フェーズで確定する。
