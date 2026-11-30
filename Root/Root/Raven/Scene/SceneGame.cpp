@@ -1,6 +1,7 @@
 ﻿#include "SceneGame.h"
 
 #include "Raven/Core/Application.h"
+#include "Raven/Physics/Fluid/Debug/FluidSPHDemoLayer.h"
 #include "Raven/Core/CPUProfiler.h"
 #include "Raven/Core/Input.h"
 #include "Raven/Core/KeyCodes.h"
@@ -25,6 +26,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <iostream>
 #include <random>
 #include <iterator>
 #include <vector>
@@ -627,8 +629,32 @@ void SceneGame::DestroyPhysicsFieldDemo()
     m_PhysicsFieldDemo.reset();
 }
 
+const ph::SceneFluidSettings& SceneGame::GetFluidSettings() const { return m_FluidSettings; }
+
+void SceneGame::SetFluidSettings(const ph::SceneFluidSettings& settings, bool shouldPersist)
+{
+    m_FluidSettings = settings;
+    if (shouldPersist && ph::SaveSceneFluidSettings("RavenSceneGame.fluid.settings", settings) == false)
+    {
+        std::cerr << "Could not save SceneGame fluid settings.\n";
+    }
+}
+
+void SceneGame::SetFluidLayer(FluidSPHDemoLayer* pLayer) { m_pFluidLayer = pLayer; }
+
+const ph::SceneFluidSimulation* SceneGame::GetFluidSimulation() const
+{
+    return m_pFluidLayer != nullptr ? &m_pFluidLayer->GetSimulation() : nullptr;
+}
+
+uint64_t SceneGame::GetFluidResidentDrawCount() const
+{
+    return m_pFluidLayer != nullptr ? m_pFluidLayer->GetResidentDrawCount() : 0u;
+}
+
 void SceneGame::OnCreate()
 {
+    m_FluidSettings = ph::LoadSceneFluidSettings("RavenSceneGame.fluid.settings").value_or(ph::SceneFluidSettings{});
     RAVEN_PROFILE_SCOPE("SceneGame.OnCreate.Total");
     CreatePhysicsFieldDemo();
     if (m_Application != nullptr)
@@ -1126,6 +1152,10 @@ void SceneGame::RenderScene(const Camera& camera)
             world, entity.GetIndex());
     }
 
+    if (m_pFluidLayer != nullptr)
+    {
+        m_pFluidLayer->RenderResidentParticles(camera);
+    }
     Scene::EndRenderScene(this);
 
     for (auto& layer : m_layers)

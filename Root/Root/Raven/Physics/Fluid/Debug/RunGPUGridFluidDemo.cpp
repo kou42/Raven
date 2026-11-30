@@ -3,6 +3,7 @@
 #include "Raven/Physics/Fluid/GPUSPH.h"
 #include "Raven/Physics/Fluid/GPUSPHFallback.h"
 #include "Raven/Physics/Fluid/SPHExecution.h"
+#include "Raven/Physics/Fluid/SceneFluidSimulation.h"
 #include "Raven/Physics/Fluid/SPHSolver.h"
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
 #include "Raven/Scene/Scene.h"
@@ -273,31 +274,6 @@ bool ReportSPHPassTimestamps(const GPUSPH::PassTimestamps& timestamps, const cha
     return true;
 }
 
-std::string ReadShader(const char* name)
-{
-    std::ifstream file(std::string("Raven/Assets/Shaders/") + name, std::ios::binary);
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
-}
-
-bool PrepareShaders(RHIComputePipelineSpecification& sdf, RHIComputePipelineSpecification& grid,
-    RHIComputePipelineSpecification& particles)
-{
-    sdf.OpenGLSource = ReadShader("DenseSDF.comp");
-    const auto common = ReadShader("DenseSDF.inc");
-    const std::string include = "#include \"DenseSDF.inc\"";
-    const auto marker = sdf.OpenGLSource.find(include);
-    particles.OpenGLSource = ReadShader("GPUGridFluid.comp");
-    const auto line = particles.OpenGLSource.find('\n');
-    if (marker == std::string::npos || common.empty() || line == std::string::npos)
-    {
-        return false;
-    }
-    sdf.OpenGLSource.replace(marker, include.size(), common);
-    grid.OpenGLSource = particles.OpenGLSource;
-    grid.OpenGLSource.insert(line + 1, "#define RAVEN_GRID\n");
-    return true;
-}
-
 class Simulation
 {
 public:
@@ -305,7 +281,7 @@ public:
         const GPUGridFluidSettings& settings, std::span<const Vec3> seeds)
     {
         RHIComputePipelineSpecification sdf, grid, particles;
-        return PrepareShaders(sdf, grid, particles) && Boundary.Prepare(*encoder, sdf, boundary, DemoGrid) &&
+        return PrepareGridFluidShaders(sdf, grid, particles) && Boundary.Prepare(*encoder, sdf, boundary, DemoGrid) &&
             Boundary.RecordTexture(*encoder) && Solver.Prepare(encoder, grid, particles, Boundary, settings, seeds) &&
             World.RegisterSimulationParticipant(Solver) && World.GetCouplingBindingCount() == 0;
     }
@@ -631,7 +607,7 @@ bool RunSPHResidentRender(GLFWwindow& window, bool verify)
             particles.push_back(particle);
         }
     }
-    if (Check(solver.PrepareFixedStep(encoder, capabilities, particles, settings, dt, ReadShader("GPUSPH.comp"))
+    if (Check(solver.PrepareFixedStep(encoder, capabilities, particles, settings, dt, ReadFluidShader("GPUSPH.comp"))
         == GPUSPH::PrepareResult::Ready && renderer.Init(), "SPH resident render setup") == false)
     {
         return false;
@@ -918,7 +894,7 @@ bool VerifyThermalVelocity(const Ref<RHIComputeCommandEncoder>& encoder, const D
     auto fluid = std::make_shared<GPUGridFluid>();
     GPUGridFluidSettings settings;
     settings.InitialVelocity = { 1.2f, 0.0f, 0.0f };
-    if (PrepareShaders(sdf, grid, particles) == false || boundary.Prepare(*encoder, sdf, sphere, DemoGrid) == false ||
+    if (PrepareGridFluidShaders(sdf, grid, particles) == false || boundary.Prepare(*encoder, sdf, sphere, DemoGrid) == false ||
         boundary.RecordTexture(*encoder) == false || fluid->Prepare(encoder, grid, particles, boundary, settings, seeds) == false)
     {
         return false;
@@ -2123,7 +2099,7 @@ bool VerifySPHDensity()
     OpenGLRHIDevice device;
     const auto encoder = device.CreateComputeCommandEncoder();
     const auto capabilities = device.QueryComputeCapabilities();
-    const auto source = ReadShader("GPUSPH.comp");
+    const auto source = ReadFluidShader("GPUSPH.comp");
     SPHSettings settings;
     SPHSolver cpu(settings);
     GPUSPH gpu;

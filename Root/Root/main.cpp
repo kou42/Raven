@@ -98,6 +98,8 @@ int main(int argc, char* argv[])
     bool physicsFieldDebug = false;
     bool physicsFieldDemo = false;
     bool editorBackendComparison = false;
+    bool testSceneFluid = false;
+    bool hasPassedSceneFluid = false;
     bool diagnosticMeasurements = false;
     std::uint16_t diagnosticRemotePort = 0;
     std::uint32_t disabledDiagnosticCategories = 0;
@@ -118,6 +120,11 @@ int main(int argc, char* argv[])
     for (int argumentIndex = 1; argumentIndex < argc; ++argumentIndex)
     {
         const std::string backendArgument = argv[argumentIndex];
+        if (backendArgument == "--test-scene-fluid")
+        {
+            testSceneFluid = true;
+            continue;
+        }
         if (backendArgument == "--gpu-sph-demo" || backendArgument == "--test-gpu-sph-render")
         {
             return Raven::ph::RunGPUSPHRenderDemo(backendArgument == "--test-gpu-sph-render");
@@ -638,7 +645,8 @@ int main(int argc, char* argv[])
     Raven::ApplicationSpecification applicationSpecification{};
     applicationSpecification.EnablePhysicsDebugImmediatePanel = physicsFieldDebug;
     applicationSpecification.WindowProperties.Backend = applicationBackend;
-    applicationSpecification.WindowProperties.PreferOpenGLCompute = physicsFieldDemo;
+    // 通常起動後にEditorからGPU流体を選べるようCompute対応Contextを優先します。
+    applicationSpecification.WindowProperties.PreferOpenGLCompute = applicationBackend == Raven::RHIBackend::OpenGL;
     // Dictionaryの表示文に必要な文字だけをAtlasへ登録します。引数の任意文字列は対象外です。
     for (const auto& definition : Raven::Diagnostics::GetMessageDefinitions())
     {
@@ -827,6 +835,10 @@ int main(int argc, char* argv[])
     // 将来の未対応Explicit BackendではCapability判定によりPanel生成を安全に抑止します。
     app.PushLayer(Raven::CreateScope<Raven::EditorLayer>(app));
 
+    if (testSceneFluid)
+    {
+        app.PushLayer(Raven::CreateSceneFluidVerificationLayer(app, hasPassedSceneFluid));
+    }
     app.Run();
-    return 0;
+    return testSceneFluid && hasPassedSceneFluid == false ? 1 : 0;
 }

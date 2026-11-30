@@ -27,6 +27,7 @@ public:
     void Detach();
     void Update(const StatisticsSnapshot& snapshot);
     void SetVisible(bool visible);
+    void SetFluidStatus(const std::string& status);
 
     bool IsRecording() const { return m_UIRecording.IsRecording(); }
     bool IsAttached() const;
@@ -49,6 +50,7 @@ private:
     std::vector<UILabel*> m_SummaryLabels;
     UICheckbox* m_ProfilerEnabledCheckbox = nullptr;
     UILabel* m_ActionStatusLabel = nullptr;
+    UILabel* m_FluidStatusLabel = nullptr;
     UITable* m_ProfileTable = nullptr;
     UITable* m_CounterTable = nullptr;
     UITable* m_RawProfileTable = nullptr;

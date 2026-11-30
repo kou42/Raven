@@ -88,6 +88,16 @@ GPUSPHFallback は固定刻み区間でGPUを優先し、非対応・容量不�
 - [ ] M0.6-7: Dense/Sparse SDFの生成・更新・公開済みSnapshot・衝突利用を整理し、Sceneデバッグ表示の有無に物理演算が依存しない構造を検討する。既存RHI SDFロードマップと重複実装しない。
 - [ ] M0.6-8: 通常起動からScene/EditorでCPU SPH、GPU SPH、GPU Grid Fluidを利用する統合テストを追加し、既存CLIデモ・検証経路も維持する。
 
+通常起動の `Fluid` メニューでは Solver と実行モードを個別に指定する。設定は SceneGame のローカル設定ファイルに保存する。既定はCPU SPHで、Collider／RigidBody連成を有効にする。GPUを使う場合は、この連成の要求を明示的に解除する。GPUパスでの常駐描画はOpenGLを対象とする。
+
+| Solver / Backend | 境界 | Scene Collider / RigidBody | Thermal |
+|---|---|---|---|
+| CPU SPH | SolverのBox境界 | FluidWorldが計算済み粒子を参照して補正と反作用を適用 | Scene連成未接続 |
+| GPU SPH | SolverのBox境界 | 未対応。要求時はAutoでCPUを選択し、GPU指定では理由を表示 | 未対応 |
+| GPU Grid Fluid | GPUのDense SDFと格子外周 | SceneのCollider／RigidBodyとの反作用は未対応 | 既存の速度Snapshot連成を専用検証で確認。通常Sceneでは未接続 |
+
+通常SceneのGrid Fluidは準備時にDense SDFを生成し、同じCompute経路で読み取り可能になったTextureをSolverと共有する。Sparse SDFの既存デバッグ生成・公開経路は独立しており、デバッグ表示の状態によって流体側のSDF生成は変化しない。動的なSparse SDFを物理境界へ渡す場合は、生成中のTextureと公開済みSnapshotを分け、Compute完了を確認した世代だけを採用する。
+
 完了条件: 専用起動引数なしで通常のScene/Editorから対応するGPU流体を利用でき、実行モードとSolver種類を独立して選択できる。Fixed Step、描画、Scene寿命、設定保存、対応する連成の回帰テストが通る。未対応Backend・機能は明示される。
 
 ## 5. M1 — GPU SPH近傍探索

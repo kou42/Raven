@@ -294,6 +294,8 @@
     <ClInclude Include="Raven\Physics\Fluid\SPHSolver.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Fluid\SPHExecution.cpp"><Filter>Raven\Physics\Fluid</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Fluid\SPHExecution.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Fluid\SceneFluidSimulation.cpp"><Filter>Raven\Physics\Fluid</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Fluid\SceneFluidSimulation.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Particle\ParticleSpatialHashGrid.cpp"><Filter>Raven\Physics\Particle</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Particle\ParticleSpatialHashGrid.h"><Filter>Raven\Physics\Particle</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\PhysicsSimulationWorld.cpp"><Filter>Raven\Physics</Filter></ClCompile>

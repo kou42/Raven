@@ -6,7 +6,7 @@
 #include "Raven/Physics/Fluid/FluidCouplingBinding.h"
 #include "Raven/Physics/Fluid/FluidParticle.h"
 #include "Raven/Physics/Fluid/FluidSimulationParticipant.h"
-#include "Raven/Physics/Fluid/SPHSolver.h"
+#include "Raven/Physics/Fluid/SceneFluidSimulation.h"
 #include "Raven/Renderer/Layer/Layer.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
 #include "Raven/Scene/Entity.h"
@@ -19,6 +19,10 @@ class Material;
 class Mesh;
 class Pipeline;
 class Scene;
+class Camera;
+class Shader;
+
+Scope<Layer> CreateSceneFluidVerificationLayer(Application& application, bool& hasPassed);
 
 // ============================================================================
 // Fluid SPH Demo Layer
@@ -27,16 +31,10 @@ class Scene;
 // Density -> Pressure -> Force -> Integration -> Collider Coupling の結果を目視確認します。
 // Simulation本体はSPHSolverへ閉じ、Scene Collider / RigidBodyとの接続実装はFluidWorldへ集約します。
 // Fixed Step実行はFluidSimulationParticipantとしてPhysicsSimulationWorldへ参加します。
-class FluidSPHDemoLayer final : public Layer, public ph::FluidSimulationParticipant
+class FluidSPHDemoLayer final : public Layer
 {
 public:
-    explicit FluidSPHDemoLayer(Application& application)
-        : m_Application(application)
-    {
-        // Particle vector object自体のaddressはLayer lifetime中不変です。
-        // vector内部bufferの再配置とは独立して、Bindingはvector objectを非所有参照します。
-        m_CouplingBinding.Particles = &m_Particles;
-    }
+    explicit FluidSPHDemoLayer(Application& application);
 
     void OnAttach() override;
     void OnDetach() override;
@@ -45,19 +43,17 @@ public:
     void OnUpdate(float deltaTime) override;
     void OnRender() override;
 
-    // FluidSimulationParticipant
-    void SimulateFluid(float fixedDeltaTime) override;
-    ph::FluidCouplingBinding* GetFluidCouplingBinding() override
-    {
-        return &m_CouplingBinding;
-    }
-    void SynchronizeFluidOutput() override;
+    void RenderResidentParticles(const Camera& camera);
+    const ph::SceneFluidSimulation& GetSimulation() const;
+    uint64_t GetResidentDrawCount() const;
 
 private:
     void CreateParticles();
     void CreateRenderEntities();
     void CreateDemoTank();
     void SynchronizeRenderEntities();
+    void ApplySceneSettings(Scene& scene, const ph::SceneFluidSettings& settings);
+    void ReleaseResidentRenderer();
 
     // RestDensity付近を水色、低密度/負圧側を青、高密度/正圧側を赤へ写像します。
     // DensityとPressureを分けて参照することで、将来EOSを非線形化しても可視化側を拡張できます。
@@ -65,13 +61,16 @@ private:
 
 private:
     Application& m_Application;
-    ph::SPHSolver m_Solver{};
-
-    std::vector<ph::FluidParticle> m_Particles;
-
-    // DemoはParticle群とCoupling設定だけを保持します。
-    // Scene Collider走査やRigidBody反作用の実行責務はFluidWorldのFixed Stepへ集約します。
-    ph::FluidCouplingBinding m_CouplingBinding{};
+    ph::SceneFluidSimulation m_Simulation;
+    std::vector<ph::FluidParticle>& m_Particles;
+    ph::FluidCouplingBinding& m_CouplingBinding;
+    std::vector<ph::FluidParticle> m_InitialParticles;
+    ph::SPHSettings m_SphSettings;
+    Ref<RHIComputeCommandEncoder> m_FluidEncoder;
+    Ref<Shader> m_ResidentShader;
+    uint32_t m_ResidentVertexArray = 0u;
+    uint64_t m_ResidentDrawCount = 0u;
+    bool m_IsRegistered = false;
 
     std::vector<Entity> m_ParticleEntities;
     // 水槽壁と落下テストBodyもLayerの寿命に合わせて明示的に破棄します。

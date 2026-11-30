@@ -212,6 +212,8 @@
     <None Include="Raven\Assets\Shaders\Glsl\FlatColor.glsl" />
     <None Include="Raven\Assets\Shaders\ShaderToy\test.frag" />
     <None Include="Raven\Assets\Shaders\Vertex\test.vert" />
+    <None Include="Raven\Assets\Shaders\Vertex\SceneFluidParticles.vert" />
+    <None Include="Raven\Assets\Shaders\Fragment\SceneFluidParticles.frag" />
     <None Include="Raven\Assets\Shaders\Vertex\texture_test.vert" />
     <None Include="Raven\Diagnostics\Tests\README.md" />
     <None Include="Raven\Data\Tests\README.md" />

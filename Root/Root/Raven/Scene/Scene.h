@@ -133,6 +133,7 @@ public:
     // fixed dtやSolver反復数とは独立し、上限超過時は整数step分の遅れだけを破棄します。
     void SetMaxPhysicsStepsPerFrame(uint32_t count) { m_MaxPhysicsStepsPerFrame = std::max(1u, count); }
     uint32_t GetMaxPhysicsStepsPerFrame() const { return m_MaxPhysicsStepsPerFrame; }
+    float GetFixedPhysicsDeltaTime() const { return m_FixedDeltaTime; }
 
     //+---------------------------------------------------------------------
     // テンプレート
