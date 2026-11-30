@@ -2,7 +2,7 @@
 
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
-- 状態: 計画案（実装・ビルド・実機計測未実施）
+- 状態: C0 完了。C1 以降は計画。
 - 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
@@ -61,13 +61,15 @@ RHIはリソース・コマンド・同期の抽象化、Compute層はアルゴ�
 
 ## 5. C0 — RHI Compute基盤の整理
 
-- [ ] C0-1: RHI、Backend実装、Shaderビルド、既存GPUテスト、Compute利用箇所を棚卸しする。
-- [ ] C0-2: Backend別Capability表を作る。Storage、Atomic、Shared Memory、Timestamp、Indirect、Subgroup等の対応と制限を確認する。
-- [ ] C0-3: Dispatch、Barrier、Readback、QueueFrame、Context/Device寿命の契約を文書化する。
-- [ ] C0-4: CPU/GPU計測を分離し、既存Timestamp/Statisticsを再利用する。非同期Pollを基本とする。
-- [ ] C0-5: 共通テスト用のCPU参照実装とGPU実行ハーネスを整備する。
+- [x] C0-1: RHI、Backend実装、Shaderビルド、既存GPUテスト、Compute利用箇所を棚卸しする。
+- [x] C0-2: Backend別Capability表を作る。Storage、Atomic、Shared Memory、Timestamp、Indirect、Subgroup等の対応と制限を確認する。
+- [x] C0-3: Dispatch、Barrier、Readback、QueueFrame、Context/Device寿命の契約を文書化する。
+- [x] C0-4: CPU/GPU計測を分離し、既存Timestamp/Statisticsを再利用する。非同期Pollを基本とする。
+- [x] C0-5: 共通テスト用のCPU参照実装とGPU実行ハーネスを整備する。
 
 完了条件: 対応Backend・未対応機能・必要なRHI変更が明確で、既存GPUテストを壊さず基準計測できる。
+
+[C0 の調査結果、同期契約、検証手順と基準計測](Raven_GPU_Compute_Foundation_C0_Baseline.md)
 
 ## 6. C1 — Resource / Scratch管理
 
@@ -227,9 +229,9 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 
 ## 19. 次の実装単位
 
-**C0-1: 既存RHI ComputeとBackend・Shader・テストの棚卸し**。
+**C1-1: Pipeline の再利用キーと Encoder／Device ごとの所有範囲を定義する**。
 
-既存GPU物理演算の計測結果も確認し、Capability表、同期契約、既存実装との重複を整理する。その後C1の最小Scratch管理とC3 Scanの試作へ進む。実機検証なしに全Backend対応を宣言しない。
+C0 で整理した Capability、同期、寿命の契約を基に Scratch を設計する。C1 の承認後に着手し、C3 Scan で再利用を検証する。
 
 ## 20. 参照
 
@@ -239,4 +241,4 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 - [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-本計画は現行RHIヘッダと関連コード検索を基にした提案。全Backendの詳細調査、実装、ビルド、GPU実測は未実施。リポジトリへのコミットは行っていない。
+C0 の調査・ビルド・実機計測は上記の基準文書に記録した。C1 以降の設計案と検証条件は各フェーズで確定する。

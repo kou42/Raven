@@ -1,6 +1,7 @@
 // GPU Contextを作成してTexture upload診断を検証する独立した統合テストです。
 // GLFW / GLAD / Raven本体をリンクし、描画可能なOpenGL環境で実行してください。
 // 通常のUITextReflowTestsはGPU不要のまま維持します。
+#include "ComputeSmokeReference.h"
 #include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Texture/Texture.h"
 #include "Raven/Renderer/RHI/RHITypes.h"
@@ -1030,11 +1031,7 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
         spec.VulkanSpirv.resize(binary.Code.size() / sizeof(uint32_t));
         std::memcpy(spec.VulkanSpirv.data(), binary.Code.data(), binary.Code.size());
     }
-    std::array<uint32_t, 19> expected{};
-    for (uint32_t i = 0; i < expected.size(); ++i)
-    {
-        expected[i] = i;
-    }
+    auto expected = ComputeSmoke::MakeInput();
     const auto pipeline = encoder->CreatePipeline(spec);
     const auto buffer = encoder->CreateStorageBuffer(sizeof(expected), expected.data());
     const auto volume = encoder->CreateStorageImage3D({2, 2, 2});
@@ -1058,30 +1055,41 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
     auto ticket = CreateRef<Ref<RHIComputeReadback>>();
     auto timestamp = CreateRef<Ref<RHIComputeTimestamp>>();
     auto requested = CreateRef<std::chrono::steady_clock::time_point>();
-    const auto record = [pipeline, buffer, volume, secondVolume, ticket, timestamp, requested](auto& commands)
+    auto cpuRecordUs = CreateRef<double>(0.0);
+    const auto record = [pipeline, buffer, volume, secondVolume, ticket, timestamp, requested, cpuRecordUs](
+        RHIComputeCommandEncoder& commands)
     {
-        return commands.MeasureGpuWork([&](RHIComputeCommandEncoder& measured)
+        const RHIComputeBinding bindings[] = {{0, buffer}, {1, volume}};
+        // 同じ Binding を連続して使う場合に Descriptor を共有できることを検証する。
+        // 最初の Image も後で描画するため、Barrier は直前の Binding 以外にも必要。
+        const RHIComputeBinding nextBindings[] = {{0, buffer}, {1, secondVolume}};
+        if (commands.Dispatch(pipeline, bindings, {0, 1, 1}) == true)
         {
-            const RHIComputeBinding bindings[] = {{0, buffer}, {1, volume}};
-            // 同じ Binding を連続して使う場合に Descriptor を共有できることを検証する。
-            // 最初の Image も後で描画するため、Barrier は直前の Binding 以外にも必要。
-            const RHIComputeBinding nextBindings[] = {{0, buffer}, {1, secondVolume}};
-            if (measured.Dispatch(pipeline, bindings, {0, 1, 1}) ||
-                measured.Dispatch(pipeline, bindings, {3, 1, 1}) == false ||
-                measured.Barrier(RHIComputeConsumer::Storage) == false ||
-                measured.Dispatch(pipeline, bindings, {3, 1, 1}) == false ||
-                measured.Barrier(RHIComputeConsumer::Storage) == false ||
-                measured.Dispatch(pipeline, nextBindings, {3, 1, 1}) == false ||
-                measured.Barrier(RHIComputeConsumer::TextureSampling) == false ||
-                measured.Barrier(RHIComputeConsumer::BufferReadback) == false)
-            {
-                return false;
-            }
-            *requested = std::chrono::steady_clock::now();
-            *ticket = measured.RequestBufferReadback(buffer, 0, 19 * sizeof(uint32_t));
-            std::vector<std::byte> pending;
-            return *ticket != nullptr && (*ticket)->Poll(pending) == RHIComputeReadbackStatus::Pending && pending.empty();
+            return false;
+        }
+        const bool isRecorded = commands.MeasureGpuWork([&](RHIComputeCommandEncoder& measured)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            const bool isDispatched = measured.Dispatch(pipeline, bindings, {3, 1, 1}) &&
+                measured.Barrier(RHIComputeConsumer::Storage) &&
+                measured.Dispatch(pipeline, bindings, {3, 1, 1}) &&
+                measured.Barrier(RHIComputeConsumer::Storage) &&
+                measured.Dispatch(pipeline, nextBindings, {3, 1, 1});
+            *cpuRecordUs += std::chrono::duration<double, std::micro>(
+                std::chrono::steady_clock::now() - start).count();
+            return isDispatched;
         }, *timestamp);
+        // コピーや描画用の状態遷移を除き、Compute の処理時間だけを計測する。
+        if (isRecorded == false ||
+            commands.Barrier(RHIComputeConsumer::TextureSampling) == false ||
+            commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+        {
+            return false;
+        }
+        *requested = std::chrono::steady_clock::now();
+        *ticket = commands.RequestBufferReadback(buffer, 0, sizeof(ComputeSmoke::Values));
+        std::vector<std::byte> pending;
+        return *ticket != nullptr && (*ticket)->Poll(pending) == RHIComputeReadbackStatus::Pending && pending.empty();
     };
     double totalNanoseconds = 0.0;
     double totalReadbackUs = 0.0;
@@ -1106,10 +1114,7 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
         totalNanoseconds += frameTime;
         totalReadbackUs += std::chrono::duration<double, std::micro>(
             std::chrono::steady_clock::now() - *requested).count();
-        for (uint32_t& value : expected)
-        {
-            value = ((value * 3u + 7u) * 3u + 7u) * 3u + 7u;
-        }
+        ComputeSmoke::ApplyReference(expected, 3);
         if (Check(std::memcmp(bytes.data(), expected.data(), sizeof(expected)) == 0,
             "CPU reference array equality") == false)
         {
@@ -1118,6 +1123,7 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
     }
     const auto stats = encoder->GetStatistics();
     std::cout << (dx12 ? "dx12" : "vulkan") << " compute gpuUs=" << totalNanoseconds / 1000.0
+        << " cpuRecordUs=" << *cpuRecordUs
         << " readbackUs=" << totalReadbackUs << " dispatches=" << stats.Dispatches << " descriptorAllocations=" << stats.DescriptorAllocations
         << " descriptorReuses=" << stats.DescriptorReuses << " bufferBytes=" << stats.BufferBytes
         << " imageBytes=" << stats.ImageBytes << " readbackBytes=" << stats.ReadbackBytes << '\n';
