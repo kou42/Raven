@@ -25,12 +25,18 @@ layout(std430, binding = 1) readonly buffer Particles { ParticleState particles[
 #endif
 layout(std430, binding = 3) buffer Result { uint result[]; };
 #endif
-#if !defined(RAVEN_SPH_INTEGRATE) && !defined(RAVEN_SPH_CFL_BEGIN) && !defined(RAVEN_SPH_CFL_REDUCE) && !defined(RAVEN_SPH_CFL_CHOOSE)
+#if !defined(RAVEN_SPH_INTEGRATE) && !defined(RAVEN_SPH_CFL_BEGIN) && !defined(RAVEN_SPH_CFL_REDUCE) && !defined(RAVEN_SPH_CFL_CHOOSE) && !defined(RAVEN_SPH_CFL_EXPORT)
 #if (defined(RAVEN_SPH_DENSITY) && !defined(RAVEN_SPH_COUNTERS)) || defined(RAVEN_SPH_FORCE)
 layout(std430, binding = 2) readonly buffer Grid { int links[]; };
 #else
 layout(std430, binding = 2) buffer Grid { int links[]; };
 #endif
+#endif
+
+// CFL の候補経路を比較する検証用。動きの計算は専用集計と共通にする。
+#ifdef RAVEN_SPH_CFL_EXPORT
+layout(std430, binding = 2) writeonly buffer Speeds { float speeds[]; };
+layout(std430, binding = 5) writeonly buffer Accelerations { float accelerations[]; };
 #endif
 
 #ifdef RAVEN_SPH_ADAPTIVE
@@ -163,22 +169,15 @@ void ResolveBoundary(inout float position, inout float velocity, float low, floa
 }
 #endif
 
-#ifdef RAVEN_SPH_CFL_REDUCE
-shared vec2 motionMaxima[64];
-
+#if defined(RAVEN_SPH_CFL_REDUCE) || defined(RAVEN_SPH_CFL_EXPORT)
 float MagnitudeOrWide(vec3 vector)
 {
     float squared = dot(vector, vector);
     return isinf(squared) ? float(length(dvec3(vector))) : sqrt(squared);
 }
 
-void ReduceMotion(uint particle)
+vec2 ComputeCFLMotion(uint particle)
 {
-    // 残り時間がない場合は全Invocationが同じ分岐を取り、共有メモリのBarrierを飛ばせます。
-    if (remainingTime <= Epsilon)
-    {
-        return;
-    }
     vec2 motion = vec2(0.0);
     if (particle < dimensions.w)
     {
@@ -198,7 +197,22 @@ void ReduceMotion(uint particle)
             motion = vec2(0.0);
         }
     }
+    return motion;
+}
+#endif
+
+#ifdef RAVEN_SPH_CFL_REDUCE
+shared vec2 motionMaxima[64];
+
+void ReduceMotion(uint particle)
+{
+    // 残り時間がない場合は全Invocationが同じ分岐を取り、共有メモリのBarrierを飛ばせます。
+    if (remainingTime <= Epsilon)
+    {
+        return;
+    }
     uint lane = gl_LocalInvocationID.x;
+    vec2 motion = ComputeCFLMotion(particle);
     motionMaxima[lane] = motion;
     barrier();
     for (uint stride = 32u; stride > 0u; stride >>= 1u)
@@ -234,6 +248,13 @@ void main()
     }
 #elif defined(RAVEN_SPH_CFL_REDUCE)
     ReduceMotion(particle);
+#elif defined(RAVEN_SPH_CFL_EXPORT)
+    if (particle < dimensions.w)
+    {
+        vec2 motion = ComputeCFLMotion(particle);
+        speeds[particle] = motion.x;
+        accelerations[particle] = motion.y;
+    }
 #elif defined(RAVEN_SPH_CFL_CHOOSE)
     if (particle != 0u)
     {

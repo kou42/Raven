@@ -2,7 +2,7 @@
 
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
-- 状態: C0、C1 完了。C2 以降は計画。
+- 状態: C0〜C2 完了。C3 以降は計画。
 - 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
@@ -97,12 +97,51 @@ RHIはリソース・コマンド・同期の抽象化、Compute層はアルゴ�
 
 ## 7. C2 — Parallel Reduction
 
-- [ ] C2-1: uint32のSum/Min/Max、floatのSum/Min/Maxから必要な型を実装する。
-- [ ] C2-2: Workgroup内Reductionと複数Groupの階層Reductionを実装する。
-- [ ] C2-3: 空入力、端数、NaN/Inf、整数オーバーフロー、浮動小数点の丸め方針を定義する。
-- [ ] C2-4: SPH CFL最大速度・加速度集計への適用を比較する。既存専用実装が速ければ維持する。
+- [x] C2-1: uint32のSum/Min/Max、floatのSum/Min/Maxから必要な型を実装する。
+- [x] C2-2: Workgroup内Reductionと複数Groupの階層Reductionを実装する。
+- [x] C2-3: 空入力、端数、NaN/Inf、整数オーバーフロー、浮動小数点の丸め方針を定義する。
+- [x] C2-4: SPH CFL最大速度・加速度集計への適用を比較する。既存専用実装が速ければ維持する。
 
 完了条件: CPU参照との一致または許容誤差、GPU上の結果Buffer、不要なReadbackなし。既存CFLの安全性を維持する。
+
+### C2 の利用契約
+
+- `GPUParallelReduction` は固定の要素数・型・演算を `Prepare` で準備する。入力は同じ Encoder の Storage Buffer に先頭から連続した 32-bit 値として配置する。入力容量と直前の書き込みの同期は呼び出し側が保証する。0 要素は準備時に拒否する。
+- 記録ごとに Frame の外で `PrepareScratch` を呼び、`Record` で 64 レーンの Group 内集約と段間の Storage Barrier を記録する。X 軸の Group 上限に達した場合は各レーンが一定間隔で追加入力を処理する。段間の部分結果は最大2本の Scratch を交互に使い、各段の有効要素数を明示する。
+- 結果は `GetResult` の 4 バイト GPU Buffer に残る。成功時は後続 Compute 用の Storage Barrier まで発行される。同一計画の次の記録で結果を上書きするため、呼び出し側で結果の利用と再記録を順序付ける。
+- `uint32` の Sum は 2³² を法とする。float32 は NaN を正規化した quiet NaN として伝播し、Min／Max は Inf を比較順序に含める。±0 が混在する場合の Min は -0、Max は +0。Sum の相反する Inf は NaN を返し、有限値の加算は GPU 上の木の順序で丸める。オーバーフローと打ち消しはその順序に従い、非正規化数は Backend の浮動小数点モードに従う。テストの有限 Sum は倍精度の CPU 参照に対して絶対誤差 `1e-6 + 1e-5 * sum(abs(input))` を確認する。
+
+### C2 の再検証
+
+リポジトリルートからテスト用の Shader を生成する。OpenGL は同じ GLSL ソースを実行時に読み込む。
+
+```powershell
+$out = New-Item -ItemType Directory -Force Root/Tests/x64/ComputeShaders
+$shader = 'Root/Root/Raven/Assets/Shaders/Compute'
+& "$env:VULKAN_SDK/Bin/glslc.exe" "$shader/Reduction.comp" -o "$out/Reduction.spv"
+if ($LASTEXITCODE -ne 0) { throw 'Reduction SPIR-V compilation failed' }
+& "$env:VULKAN_SDK/Bin/dxc.exe" -T cs_6_0 -E CSMain -Gis "$shader/Reduction.hlsl" -Fo "$out/Reduction.dxil"
+if ($LASTEXITCODE -ne 0) { throw 'Reduction DXIL compilation failed' }
+```
+
+`RavenUIGPUTest=true` でビルドし、`Root/Root` から `RavenUIGPUTests.exe --reduction=<backend>` を実行する。Backend 名は `opengl`、`vulkan`、`dx12`。CFL の比較は `RAVEN_SPH_CFL_REDUCTION_BENCHMARK=1` を設定して同じ作業ディレクトリから `Root.exe --test-gpu-sph` を実行する。
+
+### C2 の検証結果（2026-12-01）
+
+- RTX 3080、NVIDIA 610.60、Vulkan SDK 1.4.357.0。Debug／Release x64 の GPU 統合テストをビルドし、Compute Smoke、Dense SDF、Sparse SDF、Reduction が各構成で12件すべて成功した。Debug の Vulkan／DX12 Validation エラーは0件。
+- Reduction は各 Backend で51ケース。1要素から1,048,576要素までの境界・階層処理、Group 数を2に制限した経路、uint32 の折り返し、float32 の NaN／Inf／符号付きゼロを確認した。同じ Frame の後続 Compute が結果 Buffer を利用し、中間結果の Readback は0件だった。
+- GPU 統合テストのビルドは C0 の PDB 回避設定を使用した。ビルドログの警告は既存コードの C4244 が Debug／Release 各10件、Debug リンクの LNK4075・LNK4098 が各1件。SPH 用の Release 通常ビルドは警告0件だった。
+- Release の `--test-gpu-sph` は Density、固定ステップ、Adaptive CFL、Fallback の検証に成功した。CFL 比較の両経路で最大速度・加速度が CPU 参照と一致した。
+
+OpenGL Release x64。固定粒子・力データを共有し、経路ごとに5回のウォームアップと30サンプルを実施した。単位は µs。共通版の範囲は、粒子からの速度・加速度の書き出しと、2回の Max Reduction。GPU Timestamp の観測、比較用 Readback、SPH の他のパスは計測区間外。
+
+| 粒子数 | 専用 CFL 集計 中央値 / p95 | 入力準備＋共通 Reduction 中央値 / p95 |
+|---:|---:|---:|
+| 513 | 6.144 / 6.144 | 41.984 / 47.104 |
+| 5,120 | 6.144 / 7.168 | 68.608 / 99.328 |
+| 65,537 | 9.216 / 9.216 | 68.608 / 77.824 |
+
+計測した3条件では、2成分を同じパスで集計する専用経路が速かったため、本番の CFL はこの経路を維持する。
 
 ## 8. C3 — Prefix Sum / Scan
 
@@ -243,9 +282,9 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 
 ## 19. 次の実装単位
 
-**C2-1: 最初に必要な Reduction の型と演算を決める**。
+**C3-1: uint32 Exclusive Scan を実装する**。
 
-C2 の承認後に、C1 の Pipeline と Scratch 管理を使った Reduction を実装し、CPU 参照と比較する。
+C3 の承認後に、C1 の Pipeline と Scratch 管理を使って Block Scan を実装し、CPU 参照と比較する。
 
 ## 20. 参照
 
@@ -255,4 +294,4 @@ C2 の承認後に、C1 の Pipeline と Scratch 管理を使った Reduction �
 - [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-C0 の調査・実機計測は基準文書、C1 の利用契約と検証結果は第6節に記録した。C2 以降の設計案と検証条件は各フェーズで確定する。
+C0 の調査・実機計測は基準文書、C1 と C2 の利用契約と検証結果は第6節・第7節に記録した。C3 以降の設計案と検証条件は各フェーズで確定する。

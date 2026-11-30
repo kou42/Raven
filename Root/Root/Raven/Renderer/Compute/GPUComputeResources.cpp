@@ -35,6 +35,11 @@ Ref<RHIComputePipeline> GPUComputeResources::AcquirePipeline(const RHIComputePip
     return pipeline;
 }
 
+const Ref<RHIComputeCommandEncoder>& GPUComputeResources::GetEncoder() const
+{
+    return m_Encoder;
+}
+
 std::size_t GPUComputeResources::QueryScratchBytes(std::size_t count, std::size_t stride,
     std::size_t alignment) const
 {

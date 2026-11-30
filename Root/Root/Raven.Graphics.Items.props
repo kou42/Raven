@@ -71,6 +71,7 @@
     <RavenGraphicsSource Include="Raven\Renderer\Renderer.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RendererFrameDiagnostics.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUComputeResources.cpp" />
+    <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUParallelReduction.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\ClearBackendDemo.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\IExplicitSceneRuntime.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIExplicitComputeFrame.cpp" />
@@ -173,6 +174,7 @@
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHICompute.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIDevice.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUComputeResources.h" />
+    <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUParallelReduction.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIExplicitComputeFrame.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIExplicitSceneSpecification.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIFrameLifecycle.h" />
