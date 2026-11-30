@@ -194,6 +194,7 @@ D:.
     |   |   |   |   |       UI.vs.dxil
     |   |   |   |   |
     |   |   |   |   +---Fragment
+    |   |   |   |   |       SceneFluidParticles.frag
     |   |   |   |   |       lit.frag
     |   |   |   |   |       test.frag
     |   |   |   |   |       texture_test.frag
@@ -208,6 +209,7 @@ D:.
     |   |   |   |   |       test.frag
     |   |   |   |   |
     |   |   |   |   +---Vertex
+    |   |   |   |   |       SceneFluidParticles.vert
     |   |   |   |   |       lit.vert
     |   |   |   |   |       test.vert
     |   |   |   |   |       texture_test.vert
@@ -822,6 +824,8 @@ D:.
     |   |   |   |   |   GPUSPHFallback.h
     |   |   |   |   |   SPHKernel.cpp
     |   |   |   |   |   SPHKernel.h
+    |   |   |   |   |   SceneFluidSimulation.cpp
+    |   |   |   |   |   SceneFluidSimulation.h
     |   |   |   |   |   SPHExecution.cpp
     |   |   |   |   |   SPHExecution.h
     |   |   |   |   |   SPHSettings.h

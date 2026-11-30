@@ -14,6 +14,7 @@
 #include "Raven/Editor/EditorViewportGeometry.h"
 #include "Raven/Scene/Components.h"
 #include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneGame.h"
 #include "Raven/Scene/SceneViewportRenderer.h"
 #include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 #include "Raven/UI/Core/UIContext.h"
@@ -184,6 +185,37 @@ bool EditorLayer::AttachRavenEditorShell()
         menu->AddItem(viewMenu, GetEditorTabTitle(tabId),
             [this, tabId]() { ToggleRavenDockPanel(tabId); });
     }
+    const std::size_t fluidMenu = menu->AddMenu("Fluid");
+    const auto editFluid = [this](auto edit)
+    {
+        if (auto* pScene = dynamic_cast<SceneGame*>(m_Application->GetScene()); pScene != nullptr)
+        {
+            auto settings = pScene->GetFluidSettings();
+            edit(settings);
+            pScene->SetFluidSettings(settings);
+        }
+    };
+    menu->AddItem(fluidMenu, "Solver: SPH", [editFluid]() {
+        editFluid([](auto& settings) { settings.m_Solver = ph::SceneFluidSolver::SPH; });
+    });
+    menu->AddItem(fluidMenu, "Solver: Grid Fluid", [editFluid]() {
+        editFluid([](auto& settings) { settings.m_Solver = ph::SceneFluidSolver::Grid; });
+    });
+    menu->AddItem(fluidMenu, "Mode: CPU", [editFluid]() {
+        editFluid([](auto& settings) { settings.m_Mode = ph::PhysicsExecutionMode::CPU; });
+    });
+    menu->AddItem(fluidMenu, "Mode: GPU", [editFluid]() {
+        editFluid([](auto& settings) { settings.m_Mode = ph::PhysicsExecutionMode::GPU; });
+    });
+    menu->AddItem(fluidMenu, "Mode: Auto", [editFluid]() {
+        editFluid([](auto& settings) { settings.m_Mode = ph::PhysicsExecutionMode::Auto; });
+    });
+    menu->AddItem(fluidMenu, "Toggle collider / rigid coupling", [editFluid]() {
+        editFluid([](auto& settings) { settings.m_RequiresCoupling = settings.m_RequiresCoupling == false; });
+    });
+    menu->AddItem(fluidMenu, "Play / Stop fluid", [editFluid]() {
+        editFluid([](auto& settings) { settings.m_IsPlaying = settings.m_IsPlaying == false; });
+    });
     m_RavenEditorMenuBar = static_cast<UIMenuBar*>(root->AddChild(std::move(menu)));
 
     auto dock = CreateScope<UIDockSpace>();
@@ -1136,6 +1168,41 @@ void EditorLayer::OnRavenUIRender(float dt)
                 dt, m_Application->GetWindow(), m_Application->GetScene(),
                 &m_Application->GetUIContext().GetLastFrameMetrics(),
                 &m_Application->GetCompletedUIFrameMetrics()));
+            const auto* pGame = dynamic_cast<const SceneGame*>(m_Application->GetScene());
+            const auto* pFluid = pGame != nullptr ? pGame->GetFluidSimulation() : nullptr;
+            std::string fluidStatus;
+            if (pFluid != nullptr)
+            {
+                using Backend = ph::SceneFluidSimulation::Backend;
+                using Reason = ph::SceneFluidSimulation::Reason;
+                const auto settings = pGame->GetFluidSettings();
+                const char* pMode = settings.m_Mode == ph::PhysicsExecutionMode::CPU ? "CPU" :
+                    (settings.m_Mode == ph::PhysicsExecutionMode::GPU ? "GPU" : "Auto");
+                const char* pBackend = pFluid->GetBackend() == Backend::CPU ? "CPU" :
+                    (pFluid->GetBackend() == Backend::GPU ? "GPU" : "Unavailable");
+                const char* pReason = "";
+                switch (pFluid->GetReason())
+                {
+                case Reason::None: break;
+                case Reason::Unsupported: pReason = " / compute backend unavailable"; break;
+                case Reason::CapacityExceeded: pReason = " / capacity exceeded"; break;
+                case Reason::UnsupportedFeature: pReason = " / unsupported mode or coupling"; break;
+                case Reason::PrepareFailed: pReason = " / shader or resource preparation failed"; break;
+                case Reason::DispatchFailed: pReason = " / dispatch failed"; break;
+                case Reason::ReadbackFailed: pReason = " / readback failed"; break;
+                case Reason::ReadbackTimedOut: pReason = " / readback timed out"; break;
+                case Reason::InvalidSnapshot: pReason = " / invalid snapshot"; break;
+                case Reason::InvalidArgument: pReason = " / invalid settings"; break;
+                case Reason::CpuLowerMeasuredCost: pReason = " / CPU measured lower cost"; break;
+                }
+                fluidStatus = std::string("Fluid ") + (settings.m_Solver == ph::SceneFluidSolver::SPH ? "SPH" : "Grid")
+                    + " " + pMode + " -> " + pBackend + pReason
+                    + (settings.m_IsPlaying ? " / Playing" : " / Stopped")
+                    + " / particles " + std::to_string(pFluid->GetParticleCount())
+                    + " / step " + std::to_string(pFluid->GetLastStepMilliseconds()) + " ms"
+                    + (pFluid->GetBackend() == Backend::CPU ? " / collider+rigid available" : " / no ECS coupling");
+            }
+            m_StatisticsRavenPanel.SetFluidStatus(fluidStatus);
         }
     }
 

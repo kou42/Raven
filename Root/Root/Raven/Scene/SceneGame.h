@@ -10,6 +10,7 @@
 #include "Raven/Physics/Electromagnetism/ElectricField.h"
 #include "Raven/Physics/Electromagnetism/MagneticField.h"
 #include "Raven/Physics/Field/GravityField.h"
+#include "Raven/Physics/Fluid/SceneFluidSimulation.h"
 #include "Raven/Physics/Thermal/TemperatureField.h"
 
 #include "Raven/Animation/Debug/AnimationDebugOverlayRenderer.h"
@@ -24,6 +25,7 @@ namespace Raven
 {
 
 class Application;
+class FluidSPHDemoLayer;
 struct SceneGamePreparedResources;
 
 // ============================================================================
@@ -63,6 +65,11 @@ public:
     }
     ~SceneGame() override;
     const char* GetSDFDebugStatus() const;
+    const ph::SceneFluidSettings& GetFluidSettings() const;
+    void SetFluidSettings(const ph::SceneFluidSettings& settings, bool shouldPersist = true);
+    void SetFluidLayer(FluidSPHDemoLayer* pLayer);
+    const ph::SceneFluidSimulation* GetFluidSimulation() const;
+    uint64_t GetFluidResidentDrawCount() const;
 
     // Applicationの任意Physics Debug UIがRendererと同じ設定を編集する入口です。
     ph::PhysicsDebugSettings& GetPhysicsDebugSettings()
@@ -158,6 +165,8 @@ private:
     bool BuildMouseRay(const math::Vec2& screenPoint, math::Vec3& outOrigin, math::Vec3& outDirection) const;
 
     Application* m_Application = nullptr;
+    FluidSPHDemoLayer* m_pFluidLayer = nullptr;
+    ph::SceneFluidSettings m_FluidSettings;
     Ref<SceneGamePreparedResources> m_PreparedResources;
     bool m_EnablePhysicsFieldDemo = false;
     std::optional<PhysicsFieldDemo> m_PhysicsFieldDemo;

@@ -98,8 +98,9 @@ bool StatisticsRavenPanel::Attach(UIContext& context, const Ref<UIFontAtlas>& fo
     scroll->SetMargin(scrollMargin);
 
     auto content = CreateScope<UIElement>();
-    content->SetSize(math::Vec2(738.0f, 2650.0f));
-    content->SetPreferredSize(math::Vec2(738.0f, 2650.0f));
+    content->SetSize(math::Vec2(738.0f, 2690.0f));
+    content->SetPreferredSize(math::Vec2(738.0f, 2690.0f));
+    m_FluidStatusLabel = AddLabel(*content, 2650.0f, font);
     for (std::size_t index = 0u; index < SummaryLabelCount; ++index)
     {
         m_SummaryLabels.push_back(AddLabel(
@@ -285,6 +286,7 @@ bool StatisticsRavenPanel::Attach(UIContext& context, const Ref<UIFontAtlas>& fo
         m_SummaryLabels.clear();
         m_ProfilerEnabledCheckbox = nullptr;
         m_ActionStatusLabel = nullptr;
+        m_FluidStatusLabel = nullptr;
         m_ProfileTable = nullptr;
         m_CounterTable = nullptr;
         m_RawProfileTable = nullptr;
@@ -306,6 +308,7 @@ void StatisticsRavenPanel::Detach()
     m_SummaryLabels.clear();
     m_ProfilerEnabledCheckbox = nullptr;
     m_ActionStatusLabel = nullptr;
+    m_FluidStatusLabel = nullptr;
     m_ProfileTable = nullptr;
     m_CounterTable = nullptr;
     m_RawProfileTable = nullptr;
@@ -315,6 +318,14 @@ void StatisticsRavenPanel::Detach()
     m_UIRecording = StatisticsUIRecordingSession{};
     m_RecordingSummary = nullptr;
     m_RecordingStatus = nullptr;
+}
+
+void StatisticsRavenPanel::SetFluidStatus(const std::string& status)
+{
+    if (m_FluidStatusLabel != nullptr)
+    {
+        m_FluidStatusLabel->SetText(status);
+    }
 }
 
 void StatisticsRavenPanel::Update(const StatisticsSnapshot& snapshot)

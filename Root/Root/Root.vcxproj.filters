@@ -91,6 +91,8 @@
     <None Include="Raven\Assets\Shaders\Glsl\FlatColor.glsl" />
     <None Include="Raven\Assets\Shaders\ShaderToy\test.frag" />
     <None Include="Raven\Assets\Shaders\Vertex\test.vert" />
+    <None Include="Raven\Assets\Shaders\Vertex\SceneFluidParticles.vert"><Filter>Raven\Assets\Shaders</Filter></None>
+    <None Include="Raven\Assets\Shaders\Fragment\SceneFluidParticles.frag"><Filter>Raven\Assets\Shaders</Filter></None>
     <None Include="Raven\Assets\Shaders\Vertex\texture_test.vert" />
   </ItemGroup>
   <ItemGroup>

@@ -3,10 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <iostream>
 
 #include "Raven/Core/Application.h"
 #include "Raven/Core/CPUProfiler.h"
 #include "Raven/Math/Math.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
+#include "Raven/Renderer/Camera/Camera.h"
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
@@ -16,6 +20,8 @@
 #include "Raven/Scene/Components.h"
 #include "Raven/Scene/Scene.h"
 #include "Raven/Scene/SceneGame.h"
+
+#include <glad/glad.h>
 
 namespace Raven
 {
@@ -60,10 +66,19 @@ math::Vec3 MultiplyColor(const math::Vec3& a, const math::Vec3& b)
 }
 }
 
+FluidSPHDemoLayer::FluidSPHDemoLayer(Application& application)
+    : m_Application(application), m_Particles(m_Simulation.GetCpuParticles()),
+      m_CouplingBinding(m_Simulation.GetCpuBinding())
+{
+    m_Simulation.SetJobSystem(&m_Application.GetJobSystem());
+    m_Simulation.SetOutputCallback([this]() { SynchronizeRenderEntities(); });
+}
+
 void FluidSPHDemoLayer::OnAttach()
 {
     Scene* scene = m_Application.GetScene();
-    if (scene == nullptr)
+    auto* pGame = dynamic_cast<SceneGame*>(scene);
+    if (pGame == nullptr)
     {
         return;
     }
@@ -86,7 +101,7 @@ void FluidSPHDemoLayer::OnAttach()
     initialSettings.CFLFactor = 0.35f;
     initialSettings.AccelerationTimeStepFactor = 0.20f;
     initialSettings.MaximumSubsteps = 16u;
-    m_Solver.SetSettings(initialSettings);
+    ph::SPHSolver solver(initialSettings);
 
     // Static / Dynamic Couplingは同じParticle半径と反発係数を使用します。
     // Coupling設定はBindingへ保持し、実行自体はFluidWorldのFixed Stepへ一元化します。
@@ -107,7 +122,7 @@ void FluidSPHDemoLayer::OnAttach()
     rigidBodyCouplingSettings.BuoyancyCoefficient = 1.0f;
     m_CouplingBinding.RigidBodySettings = rigidBodyCouplingSettings;
 
-    m_Solver.ComputeDensity(m_Particles);
+    solver.ComputeDensity(m_Particles);
 
     float densitySum = 0.0f;
     for (const ph::FluidParticle& particle : m_Particles)
@@ -121,8 +136,10 @@ void FluidSPHDemoLayer::OnAttach()
         simulationSettings.RestDensity = densitySum / static_cast<float>(m_Particles.size());
     }
     simulationSettings.PressureStiffness = 35.0f;
-    m_Solver.SetSettings(simulationSettings);
-    m_Solver.ComputePressure(m_Particles);
+    solver.SetSettings(simulationSettings);
+    solver.ComputePressure(m_Particles);
+    m_SphSettings = simulationSettings;
+    m_InitialParticles = m_Particles;
 
     m_ParticleMesh = PrimitiveMeshFactory::CreateSphere(8u, 6u);
     m_DemoCubeMesh = PrimitiveMeshFactory::CreateCube();
@@ -166,11 +183,8 @@ void FluidSPHDemoLayer::OnAttach()
 
     CreateRenderEntities();
     CreateDemoTank();
-    SynchronizeRenderEntities();
-
-    // Demo Layer自身を非所有Participantとして登録し、SPH Simulationを可変frame dtではなく
-    // SceneのPhysics fixed-stepへ参加させます。所有権はLayer側に残るためDetach時に必ず解除します。
-    scene->GetPhysicsSimulationWorld().GetFluidWorld().RegisterSimulationParticipant(*this);
+    pGame->SetFluidLayer(this);
+    ApplySceneSettings(*scene, pGame->GetFluidSettings());
 }
 
 void FluidSPHDemoLayer::OnDetach()
@@ -179,7 +193,15 @@ void FluidSPHDemoLayer::OnDetach()
     if (scene != nullptr)
     {
         // Layer破棄後のdangling pointerをFluidWorldへ残さないよう、Entity破棄より先にRegistryを解除します。
-        scene->GetPhysicsSimulationWorld().GetFluidWorld().UnregisterSimulationParticipant(*this);
+        if (m_IsRegistered)
+        {
+            scene->GetPhysicsSimulationWorld().GetFluidWorld().UnregisterSimulationParticipant(m_Simulation);
+            m_IsRegistered = false;
+        }
+        if (auto* pGame = dynamic_cast<SceneGame*>(scene); pGame != nullptr)
+        {
+            pGame->SetFluidLayer(nullptr);
+        }
 
         // Demo Layerが生成したEntityだけを明示的に破棄し、Active Scene側へ検証用Entityを残しません。
         for (Entity& entity : m_ParticleEntities)
@@ -202,7 +224,10 @@ void FluidSPHDemoLayer::OnDetach()
     m_DemoEntities.clear();
     m_ParticleTemplateVertices.clear();
     m_ParticleBatchVertices.clear();
-    m_Particles.clear();
+    m_Simulation.Reset();
+    m_InitialParticles.clear();
+    ReleaseResidentRenderer();
+    m_FluidEncoder.reset();
     m_ParticleBatchMaterial.reset();
     m_ParticleBatchMesh.reset();
     m_ParticlePipeline.reset();
@@ -214,8 +239,13 @@ void FluidSPHDemoLayer::OnUpdate(float deltaTime)
 {
     // Fluid SimulationはPhysicsSimulationWorldのfixed-stepから実行します。
     // Layerの可変frame dtを使うとRigid/Soft/Thermalとの時間順序がframe rate依存になるため、
-    // OnUpdateではSimulationやRender同期を行いません。
+    // Editor設定の反映だけを行い、SimulationはFluidWorldに任せます。
     (void)deltaTime;
+    auto* pGame = dynamic_cast<SceneGame*>(m_Application.GetScene());
+    if (pGame != nullptr && m_ParticlePipeline != nullptr && pGame->GetFluidSettings() != m_Simulation.GetSettings())
+    {
+        ApplySceneSettings(*pGame, pGame->GetFluidSettings());
+    }
 }
 
 void FluidSPHDemoLayer::OnActiveSceneChanging(Scene* scene)
@@ -246,26 +276,107 @@ void FluidSPHDemoLayer::OnActiveSceneChanged(Scene* scene)
     OnAttach();
 }
 
-void FluidSPHDemoLayer::SimulateFluid(float fixedDeltaTime)
+void FluidSPHDemoLayer::ApplySceneSettings(Scene& scene, const ph::SceneFluidSettings& settings)
 {
-    if (m_Particles.empty())
+    auto& world = scene.GetPhysicsSimulationWorld().GetFluidWorld();
+    if (m_IsRegistered)
     {
-        return;
+        world.UnregisterSimulationParticipant(m_Simulation);
+        m_IsRegistered = false;
     }
-
-    if (fixedDeltaTime <= 0.0f)
+    auto previous = m_Simulation.GetSettings();
+    previous.m_IsPlaying = settings.m_IsPlaying;
+    if (previous == settings && m_Simulation.GetBackend() != ph::SceneFluidSimulation::Backend::None)
     {
-        return;
+        m_Simulation.SetPlaying(settings.m_IsPlaying);
     }
-
-    // Fluid Participantは純粋な数値計算だけを担当します。
-    // Static Collider / Dynamic RigidBody Couplingは、このStep直後にFluidWorldが一度だけ解決します。
-    m_Solver.Step(m_Particles, fixedDeltaTime, &m_Application.GetJobSystem());
+    else
+    {
+        m_ResidentDrawCount = 0u;
+        ph::SPHExecution::GpuDevice device;
+        if (settings.m_Mode != ph::PhysicsExecutionMode::CPU && settings.m_RequiresCoupling == false &&
+            m_Application.GetWindow().GetBackend() == RHIBackend::OpenGL)
+        {
+            OpenGLRHIDevice glDevice;
+            const auto capabilities = glDevice.QueryComputeCapabilities();
+            if (capabilities.Supported && m_ResidentShader == nullptr)
+            {
+                m_ResidentShader = Shader::Create("Raven/Assets/Shaders/Vertex/SceneFluidParticles.vert",
+                    "Raven/Assets/Shaders/Fragment/SceneFluidParticles.frag");
+                glGenVertexArrays(1, &m_ResidentVertexArray);
+            }
+            if (capabilities.Supported && m_ResidentShader != nullptr && m_ResidentVertexArray != 0u)
+            {
+                m_FluidEncoder = m_Application.CreateSceneComputeEncoder();
+                device = {m_FluidEncoder, capabilities, ph::ReadFluidShader("GPUSPH.comp")};
+            }
+        }
+        constexpr ph::DenseSDFGrid grid{
+            BoundaryMinimum, {0.25f, 0.25f, 0.25f}, {33, 33, 33}};
+        m_Simulation.Configure(settings, m_SphSettings, m_InitialParticles, scene.GetFixedPhysicsDeltaTime(),
+            &device, grid, FluidDemoCenter - math::Vec3{0.0f, 2.0f, 0.0f}, 1.25f);
+    }
+    if (settings.m_IsPlaying && m_Simulation.GetBackend() != ph::SceneFluidSimulation::Backend::None)
+    {
+        // FluidWorldはBindingを登録時に借用するため、Backendの変更前に解除します。
+        m_IsRegistered = world.RegisterSimulationParticipant(m_Simulation);
+    }
+    SynchronizeRenderEntities();
 }
 
-void FluidSPHDemoLayer::SynchronizeFluidOutput()
+const ph::SceneFluidSimulation& FluidSPHDemoLayer::GetSimulation() const { return m_Simulation; }
+uint64_t FluidSPHDemoLayer::GetResidentDrawCount() const { return m_ResidentDrawCount; }
+
+void FluidSPHDemoLayer::ReleaseResidentRenderer()
 {
-    SynchronizeRenderEntities();
+    if (m_ResidentVertexArray != 0u)
+    {
+        glDeleteVertexArrays(1, &m_ResidentVertexArray);
+        m_ResidentVertexArray = 0u;
+    }
+    m_ResidentShader.reset();
+}
+
+void FluidSPHDemoLayer::RenderResidentParticles(const Camera& camera)
+{
+    const auto buffer = m_Simulation.GetParticleBuffer();
+    if (buffer == nullptr || m_FluidEncoder == nullptr || m_ResidentShader == nullptr)
+    {
+        return;
+    }
+    if (m_FluidEncoder->Barrier(RHIComputeConsumer::Storage) == false)
+    {
+        return;
+    }
+    GLint program = 0;
+    GLint vertexArray = 0;
+    GLint storage = 0;
+    GLint indexedStorage = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vertexArray);
+    glGetIntegerv(GL_SHADER_STORAGE_BUFFER_BINDING, &storage);
+    glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, 0, &indexedStorage);
+    const bool wasPointSizeEnabled = glIsEnabled(GL_PROGRAM_POINT_SIZE) == GL_TRUE;
+    glEnable(GL_PROGRAM_POINT_SIZE);
+    m_ResidentShader->Bind();
+    m_ResidentShader->SetMat4("u_View", camera.GetViewMatrix());
+    m_ResidentShader->SetMat4("u_Projection", camera.GetProjectionMatrix());
+    glBindVertexArray(m_ResidentVertexArray);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, GetOpenGLComputeBufferID(buffer));
+    glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(m_Simulation.GetParticleCount()));
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, indexedStorage);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, storage);
+    glBindVertexArray(vertexArray);
+    glUseProgram(program);
+    if (wasPointSizeEnabled == false)
+    {
+        glDisable(GL_PROGRAM_POINT_SIZE);
+    }
+    // 同じSSBOへの次のCompute書き込みまで、描画の読み取りを順序付けます。
+    if (m_FluidEncoder->Barrier(RHIComputeConsumer::Storage))
+    {
+        ++m_ResidentDrawCount;
+    }
 }
 
 void FluidSPHDemoLayer::OnRender()
@@ -508,7 +619,7 @@ math::Vec3 FluidSPHDemoLayer::ComputeParticleDebugColor(
     // Densityの絶対値ではなくRestDensityからの相対偏差を使います。
     // Demo起動時にRestDensityを初期格子から較正しているため、ParticleMassやSpacingを変更しても
     // 「基準密度=水色」という可視化の意味を維持できます。
-    const float restDensity = std::max(m_Solver.GetSettings().RestDensity, math::Epsilon);
+    const float restDensity = std::max(m_SphSettings.RestDensity, math::Epsilon);
     const float visualizationRange = std::max(
         restDensity * DensityVisualizationRange,
         math::Epsilon);
@@ -548,6 +659,12 @@ void FluidSPHDemoLayer::SynchronizeRenderEntities()
     {
         return;
     }
+    const bool isCpu = m_Simulation.GetBackend() == ph::SceneFluidSimulation::Backend::CPU;
+    m_ParticleEntities.front().GetComponent<MeshRendererComponent>().Mesh = isCpu ? m_ParticleBatchMesh : nullptr;
+    if (isCpu == false)
+    {
+        return;
+    }
 
     const std::size_t verticesPerParticle = m_ParticleTemplateVertices.size();
     const std::size_t expectedVertexCount = m_Particles.size() * verticesPerParticle;
@@ -578,6 +695,161 @@ void FluidSPHDemoLayer::SynchronizeRenderEntities()
     {
         m_ParticleBatchMesh->SyncGeometry();
     }
+}
+
+namespace
+{
+class SceneFluidVerificationLayer final : public Layer
+{
+public:
+    SceneFluidVerificationLayer(Application& application, bool& hasPassed)
+        : m_Application(application), m_HasPassed(hasPassed)
+    {
+    }
+
+    void OnUpdate(float) override
+    {
+        using Solver = ph::SceneFluidSolver;
+        using Mode = ph::PhysicsExecutionMode;
+        using Backend = ph::SceneFluidSimulation::Backend;
+        using Reason = ph::SceneFluidSimulation::Reason;
+        if (std::chrono::steady_clock::now() - m_Start > std::chrono::seconds(45))
+        {
+            std::cerr << "[FAIL] Scene Fluid stage " << m_Stage << " timed out\n";
+            m_Application.RequestExit();
+            return;
+        }
+        auto* pGame = dynamic_cast<SceneGame*>(m_Application.GetScene());
+        if (m_Stage == 7u)
+        {
+            if (pGame == nullptr && m_OldParticles.expired())
+            {
+                if (m_Application.RequestSceneTransition("Game"))
+                {
+                    ++m_Stage;
+                }
+            }
+            return;
+        }
+        const auto* pSimulation = pGame != nullptr ? pGame->GetFluidSimulation() : nullptr;
+        if (pSimulation == nullptr)
+        {
+            return;
+        }
+        switch (m_Stage)
+        {
+        case 0u:
+            pGame->SetFluidSettings({}, false);
+            ++m_Stage;
+            break;
+        case 1u:
+            if (pSimulation->GetBackend() == Backend::CPU && pSimulation->GetStepGeneration() > 0u)
+            {
+                pGame->SetFluidSettings({Solver::SPH, Mode::Auto, true, true}, false);
+                ++m_Stage;
+            }
+            break;
+        case 2u:
+            if (pSimulation->GetSettings().m_Mode == Mode::Auto && pSimulation->GetBackend() == Backend::CPU &&
+                pSimulation->GetReason() == Reason::UnsupportedFeature)
+            {
+                pGame->SetFluidSettings({Solver::SPH, Mode::GPU, false, true}, false);
+                ++m_Stage;
+            }
+            break;
+        case 3u:
+            if (pSimulation->GetBackend() == Backend::GPU && pSimulation->GetStepGeneration() > 0u &&
+                pGame->GetFluidResidentDrawCount() > 0u)
+            {
+                pGame->SetFluidSettings({Solver::SPH, Mode::GPU, false, false}, false);
+                ++m_Stage;
+            }
+            break;
+        case 4u:
+            if (pSimulation->GetSettings().m_IsPlaying == false)
+            {
+                if (m_StopFrames == 0u)
+                {
+                    m_StoppedGeneration = pSimulation->GetStepGeneration();
+                }
+                if (pSimulation->GetStepGeneration() != m_StoppedGeneration)
+                {
+                    std::cerr << "[FAIL] Scene Fluid advanced while stopped\n";
+                    m_Application.RequestExit();
+                    return;
+                }
+                if (++m_StopFrames == 4u)
+                {
+                    pGame->SetFluidSettings({Solver::SPH, Mode::GPU, false, true}, false);
+                    ++m_Stage;
+                }
+            }
+            break;
+        case 5u:
+            if (pSimulation->GetSettings().m_IsPlaying && pSimulation->GetBackend() == Backend::GPU &&
+                pSimulation->GetStepGeneration() > m_StoppedGeneration)
+            {
+                pGame->SetFluidSettings({Solver::Grid, Mode::GPU, false, true}, false);
+                ++m_Stage;
+            }
+            break;
+        case 6u:
+            if (pSimulation->GetSettings().m_Solver == Solver::Grid && pSimulation->GetBackend() == Backend::GPU &&
+                pSimulation->GetStepGeneration() > 0u && pGame->GetFluidResidentDrawCount() > 0u)
+            {
+                const auto count = std::chrono::steady_clock::now().time_since_epoch().count();
+                const auto path = "RavenSceneGame.fluid." + std::to_string(count) + ".tmp";
+                const auto desired = pGame->GetFluidSettings();
+                const bool saved = ph::SaveSceneFluidSettings(path, desired);
+                const auto loaded = ph::LoadSceneFluidSettings(path);
+                std::error_code error;
+                std::filesystem::remove(path, error);
+                if (saved == false || loaded != desired)
+                {
+                    std::cerr << "[FAIL] Scene Fluid settings roundtrip\n";
+                    m_Application.RequestExit();
+                    return;
+                }
+                m_OldParticles = pSimulation->GetParticleBuffer();
+                if (m_Application.RequestSceneTransition(CreateScope<Scene>()))
+                {
+                    ++m_Stage;
+                }
+            }
+            break;
+        case 8u:
+            pGame->SetFluidSettings({Solver::Grid, Mode::CPU, false, true}, false);
+            ++m_Stage;
+            break;
+        case 9u:
+            if (pSimulation->GetSettings().m_Solver == Solver::Grid &&
+                pSimulation->GetSettings().m_Mode == Mode::CPU && pSimulation->GetBackend() == Backend::None &&
+                pSimulation->GetReason() == Reason::UnsupportedFeature)
+            {
+                m_HasPassed = true;
+                std::cout << "[PASS] Scene Fluid CPU / Auto / GPU SPH / Grid / stop / resume / settings / scene lifetime\n";
+                m_Application.RequestExit();
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+private:
+    Application& m_Application;
+    bool& m_HasPassed;
+    std::chrono::steady_clock::time_point m_Start = std::chrono::steady_clock::now();
+    std::weak_ptr<RHIComputeResource> m_OldParticles;
+    uint32_t m_Stage = 0u;
+    uint32_t m_StopFrames = 0u;
+    uint64_t m_StoppedGeneration = 0u;
+};
+}
+
+Scope<Layer> CreateSceneFluidVerificationLayer(Application& application, bool& hasPassed)
+{
+    return CreateScope<SceneFluidVerificationLayer>(application, hasPassed);
 }
 
 } // namespace Raven
