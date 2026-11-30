@@ -2,7 +2,7 @@
 
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
-- 状態: C0 完了。C1 以降は計画。
+- 状態: C0、C1 完了。C2 以降は計画。
 - 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
@@ -73,13 +73,27 @@ RHIはリソース・コマンド・同期の抽象化、Compute層はアルゴ�
 
 ## 6. C1 — Resource / Scratch管理
 
-- [ ] C1-1: Pipelineの再利用キー（Shader、LocalSize、Layout、Backend、Device）を定義する。
-- [ ] C1-2: Scratch必要サイズ照会、容量拡張、アラインメント、整数オーバーフロー検査を実装する。
-- [ ] C1-3: GPU完了前の一時Buffer再利用を禁止する。Frame/Fenceに対応した寿命管理を行う。
-- [ ] C1-4: 同時利用、別Encoder/Device、失敗時の解放を検証する。既存RHIリソース管理と重複させない。
-- [ ] C1-5: 定常実行でPipeline/Bufferの再生成を避け、統計で確認する。
+- [x] C1-1: Pipelineの再利用キー（Shader、LocalSize、Layout、Backend、Device）を定義する。
+- [x] C1-2: Scratch必要サイズ照会、容量拡張、アラインメント、整数オーバーフロー検査を実装する。
+- [x] C1-3: GPU完了前の一時Buffer再利用を禁止する。Frame/Fenceに対応した寿命管理を行う。
+- [x] C1-4: 同時利用、別Encoder/Device、失敗時の解放を検証する。既存RHIリソース管理と重複させない。
+- [x] C1-5: 定常実行でPipeline/Bufferの再生成を避け、統計で確認する。
 
 完了条件: ウォームアップ後の同容量反復で不要な生成がなく、複数のCompute処理が安全にScratchを利用できる。
+
+### C1 の利用契約
+
+- `GPUComputeResources` を Encoder ごとに用意し、同じ Encoder を使う処理に共有する。Pipeline のキーは Shader ソース／バイナリと Entry Point、Local Size、順序付き Binding Layout を含む Specification 全体。Backend と Device の境界は生成元 Encoder の所有権で表す。
+- 記録前に `QueryScratchBytes(要素数, ストライド, アラインメント)` で必要容量を照会し、`AcquireScratch` で Storage Buffer 全体を借りる。丸め後の容量が上限を超えた場合や積が表現できない場合は取得に失敗する。貸し出し先が初回の読み取り前に必要な範囲を書き込む。
+- 最後の Dispatch／Readback を記録した直後に `RetireScratch` で返却する。Explicit Backend では Recorder 内で既存 Frame 完了通知を登録し、OpenGL は当該 Context で Fence を挿入する。準備時に非同期で完了を確認し、利用側の参照が解放された Buffer を再利用する。GPU 用の Barrier は引き続き処理側が発行する。
+- 処理の中断時は `DiscardScratch` で貸し出しを破棄する。新しい Buffer の確保に失敗した場合は前の容量を保持する。Encoder と同じスレッド／Context で管理し、Context の破棄前に解放する。プールは同時貸し出し数に応じて拡張し、管理クラスの寿命まで空き容量を保持する。
+
+### C1 の検証（2026-12-01）
+
+- RTX 3080、NVIDIA 610.60、Vulkan SDK 1.4.357.0。C0 に記載の手順で Smoke Shader を再生成し、Debug／Release x64 の GPU 統合テストをビルドした。C0 の PDB 回避設定を使用し、最終ビルドの警告は Debug で LNK4075／LNK4098 の2件、Release で0件。
+- 3 Backend の Compute Smoke、Dense SDF、Sparse SDF は両構成で各9件すべて成功。Debug の DX12 GPU-Based Validation、Vulkan Validation ログのエラーは0件。
+- Smoke は Shader が書き込んだ Scratch の整数19要素を確認した。初回後に同容量を再取得し、Pipeline／Buffer の生成数が増えず、別 Encoder の Scratch を Dispatch が拒否することも各 Backend で確認した。
+- テスト用 Encoder で完了待ち中の再取得、容量拡張時の確保失敗、Frame 完了失敗、完了通知取得失敗、容量超過とオーバーフローを確認した。Device の分離は Encoder による所有権境界で保証し、実機の分離テストは同一物理 GPU 上の別 Encoder まで実施した。
 
 ## 7. C2 — Parallel Reduction
 
@@ -229,9 +243,9 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 
 ## 19. 次の実装単位
 
-**C1-1: Pipeline の再利用キーと Encoder／Device ごとの所有範囲を定義する**。
+**C2-1: 最初に必要な Reduction の型と演算を決める**。
 
-C0 で整理した Capability、同期、寿命の契約を基に Scratch を設計する。C1 の承認後に着手し、C3 Scan で再利用を検証する。
+C2 の承認後に、C1 の Pipeline と Scratch 管理を使った Reduction を実装し、CPU 参照と比較する。
 
 ## 20. 参照
 
@@ -241,4 +255,4 @@ C0 で整理した Capability、同期、寿命の契約を基に Scratch を設
 - [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-C0 の調査・ビルド・実機計測は上記の基準文書に記録した。C1 以降の設計案と検証条件は各フェーズで確定する。
+C0 の調査・実機計測は基準文書、C1 の利用契約と検証結果は第6節に記録した。C2 以降の設計案と検証条件は各フェーズで確定する。

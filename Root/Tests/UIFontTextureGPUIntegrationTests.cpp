@@ -2,6 +2,7 @@
 // GLFW / GLAD / Raven本体をリンクし、描画可能なOpenGL環境で実行してください。
 // 通常のUITextReflowTestsはGPU不要のまま維持します。
 #include "ComputeSmokeReference.h"
+#include "Raven/Renderer/Compute/GPUComputeResources.h"
 #include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Texture/Texture.h"
 #include "Raven/Renderer/RHI/RHITypes.h"
@@ -1020,7 +1021,8 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
     RHIComputePipelineSpecification spec;
     spec.LocalSize = {8, 1, 1};
     spec.Layout = {{0, RHIComputeBindingType::StorageBuffer, RHIComputeAccess::ReadWrite},
-        {1, RHIComputeBindingType::StorageImage3D, RHIComputeAccess::Write}};
+        {1, RHIComputeBindingType::StorageImage3D, RHIComputeAccess::Write},
+        {2, RHIComputeBindingType::StorageBuffer, RHIComputeAccess::Write}};
     if (dx12)
     {
         spec.DirectX12Bytecode.resize(binary.Code.size());
@@ -1032,7 +1034,9 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
         std::memcpy(spec.VulkanSpirv.data(), binary.Code.data(), binary.Code.size());
     }
     auto expected = ComputeSmoke::MakeInput();
-    const auto pipeline = encoder->CreatePipeline(spec);
+    const auto caps = device.QueryComputeCapabilities();
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    const auto pipeline = resources->AcquirePipeline(spec);
     const auto buffer = encoder->CreateStorageBuffer(sizeof(expected), expected.data());
     const auto volume = encoder->CreateStorageImage3D({2, 2, 2});
     const auto secondVolume = encoder->CreateStorageImage3D({2, 2, 2});
@@ -1053,17 +1057,28 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
         return scenes.FlushPendingSceneChange() && scenes.GetActiveSceneID() != previous;
     };
     auto ticket = CreateRef<Ref<RHIComputeReadback>>();
+    auto scratchTicket = CreateRef<Ref<RHIComputeReadback>>();
+    auto scratch = CreateRef<Ref<RHIComputeResource>>();
     auto timestamp = CreateRef<Ref<RHIComputeTimestamp>>();
     auto requested = CreateRef<std::chrono::steady_clock::time_point>();
     auto cpuRecordUs = CreateRef<double>(0.0);
-    const auto record = [pipeline, buffer, volume, secondVolume, ticket, timestamp, requested, cpuRecordUs](
-        RHIComputeCommandEncoder& commands)
+    const auto scratchBytes = resources->QueryScratchBytes(expected.size(), sizeof(expected[0]), 16);
+    GPUComputeResources otherResources(device.CreateComputeCommandEncoder(), caps);
+    const auto foreignScratch = otherResources.AcquireScratch(scratchBytes);
+    if (Check(foreignScratch != nullptr, "Scratch on second Encoder") == false)
     {
-        const RHIComputeBinding bindings[] = {{0, buffer}, {1, volume}};
+        return false;
+    }
+    const auto record = [pipeline, buffer, volume, secondVolume, ticket, scratchTicket, scratch, resources, foreignScratch,
+        timestamp, requested, cpuRecordUs](RHIComputeCommandEncoder& commands)
+    {
+        const RHIComputeBinding bindings[] = {{0, buffer}, {1, volume}, {2, *scratch}};
         // 同じ Binding を連続して使う場合に Descriptor を共有できることを検証する。
         // 最初の Image も後で描画するため、Barrier は直前の Binding 以外にも必要。
-        const RHIComputeBinding nextBindings[] = {{0, buffer}, {1, secondVolume}};
-        if (commands.Dispatch(pipeline, bindings, {0, 1, 1}) == true)
+        const RHIComputeBinding nextBindings[] = {{0, buffer}, {1, secondVolume}, {2, *scratch}};
+        const RHIComputeBinding foreignBindings[] = {{0, buffer}, {1, volume}, {2, foreignScratch}};
+        if (commands.Dispatch(pipeline, bindings, {0, 1, 1}) == true ||
+            commands.Dispatch(pipeline, foreignBindings, {3, 1, 1}) == true)
         {
             return false;
         }
@@ -1088,13 +1103,24 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
         }
         *requested = std::chrono::steady_clock::now();
         *ticket = commands.RequestBufferReadback(buffer, 0, sizeof(ComputeSmoke::Values));
+        *scratchTicket = commands.RequestBufferReadback(*scratch, 0, sizeof(ComputeSmoke::Values));
         std::vector<std::byte> pending;
-        return *ticket != nullptr && (*ticket)->Poll(pending) == RHIComputeReadbackStatus::Pending && pending.empty();
+        return *ticket != nullptr && *scratchTicket != nullptr &&
+            (*ticket)->Poll(pending) == RHIComputeReadbackStatus::Pending && pending.empty() &&
+            resources->RetireScratch(*scratch);
     };
     double totalNanoseconds = 0.0;
     double totalReadbackUs = 0.0;
+    const RHIComputeResource* pFirstScratch = nullptr;
     for (int frame = 0; frame < 2; ++frame)
     {
+        *scratch = resources->AcquireScratch(scratchBytes);
+        if (Check(*scratch != nullptr && resources->AcquirePipeline(spec) == pipeline &&
+            (frame == 0 || scratch->get() == pFirstScratch), "Explicit Scratch and Pipeline reused") == false)
+        {
+            return false;
+        }
+        pFirstScratch = scratch->get();
         if (encoder->QueueFrame(record) == false || draw(volume, switchScene) == false)
         {
             return Check(false, "Compute and Graphics frame");
@@ -1115,6 +1141,12 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
         totalReadbackUs += std::chrono::duration<double, std::micro>(
             std::chrono::steady_clock::now() - *requested).count();
         ComputeSmoke::ApplyReference(expected, 3);
+        std::vector<std::byte> scratchBytesRead;
+        if (Check((*scratchTicket)->Poll(scratchBytesRead) == RHIComputeReadbackStatus::Ready &&
+            scratchBytesRead == bytes, "Scratch readback matches output buffer") == false)
+        {
+            return false;
+        }
         if (Check(std::memcmp(bytes.data(), expected.data(), sizeof(expected)) == 0,
             "CPU reference array equality") == false)
         {
@@ -1128,7 +1160,7 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
         << " descriptorReuses=" << stats.DescriptorReuses << " bufferBytes=" << stats.BufferBytes
         << " imageBytes=" << stats.ImageBytes << " readbackBytes=" << stats.ReadbackBytes << '\n';
     return Check(stats.Dispatches == 6 && stats.DescriptorAllocations == 4 && stats.DescriptorReuses == 2 &&
-        stats.Pipelines == 1 && stats.Buffers == 1 && stats.Images == 2 && stats.Readbacks == 2,
+        stats.Pipelines == 1 && stats.Buffers == 2 && stats.Images == 2 && stats.Readbacks == 4,
         "Compute resource and descriptor counters");
 }
 

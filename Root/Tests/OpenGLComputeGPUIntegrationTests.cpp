@@ -1,6 +1,8 @@
 #include "ComputeSmokeReference.h"
+#include "Raven/Renderer/Compute/GPUComputeResources.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
+#include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -9,6 +11,7 @@
 #include <chrono>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <thread>
 
 namespace
@@ -19,11 +22,13 @@ constexpr auto ComputeSource = R"(#version 430 core
 layout(local_size_x = 8, local_size_y = 1, local_size_z = 1) in;
 layout(std430, binding = 0) buffer Values { uint values[]; };
 layout(r32f, binding = 1) uniform writeonly image3D volume;
+layout(std430, binding = 2) writeonly buffer Scratch { uint scratch[]; };
 void main()
 {
     uint i = gl_GlobalInvocationID.x;
     if (i < uint(values.length())) {
         values[i] = values[i] * 3u + 7u;
+        scratch[i] = values[i];
     }
     if (i < 8u) {
         ivec3 p = ivec3(int(i & 1u), int((i >> 1u) & 1u), int(i >> 2u));
@@ -121,6 +126,113 @@ void main()
     return glGetError() == GL_NO_ERROR;
 }
 
+class ScratchTestEncoder final : public RHIComputeCommandEncoder
+{
+public:
+    bool m_CanAllocate = true;
+    bool m_CanTrackCompletion = true;
+    std::size_t m_LastBufferBytes = 0;
+    RHIExplicitComputeFrame m_Frame{[](RHIExplicitComputeFrame&) { return true; }};
+
+    bool CanPrepareResources() const override { return true; }
+    Ref<RHIComputePipeline> CreatePipeline(const RHIComputePipelineSpecification&) override
+    {
+        ++m_Statistics.Pipelines;
+        return CreateRef<RHIComputePipeline>();
+    }
+    Ref<RHIComputeResource> CreateStorageBuffer(std::size_t bytes, const void*) override
+    {
+        if (m_CanAllocate == false)
+        {
+            return nullptr;
+        }
+        ++m_Statistics.Buffers;
+        m_LastBufferBytes = bytes;
+        return CreateRef<RHIComputeResource>();
+    }
+    Ref<RHIComputeResource> CreateStorageImage3D(const RHIComputeExtent&) override { return nullptr; }
+    bool Dispatch(const Ref<RHIComputePipeline>&, std::span<const RHIComputeBinding>,
+        const RHIComputeExtent&) override { return false; }
+    bool Barrier(RHIComputeConsumer) override { return false; }
+    Ref<RHIComputeReadback> RequestBufferReadback(const Ref<RHIComputeResource>&, std::size_t, std::size_t) override
+    {
+        return nullptr;
+    }
+    Ref<RHIComputeCompletion> TrackCompletion() override
+    {
+        return m_CanTrackCompletion ? m_Frame.TrackCompletion() : nullptr;
+    }
+};
+
+bool VerifyResourceManagement()
+{
+    const auto encoder = CreateRef<ScratchTestEncoder>();
+    const auto otherEncoder = CreateRef<ScratchTestEncoder>();
+    RHIComputeCapabilities caps;
+    caps.MaxStorageBufferBytes = 64;
+    GPUComputeResources resources(encoder, caps);
+    GPUComputeResources otherResources(otherEncoder, caps);
+    RHIComputePipelineSpecification spec;
+    const auto pipeline = resources.AcquirePipeline(spec);
+    const auto otherPipeline = otherResources.AcquirePipeline(spec);
+    auto changed = spec;
+    changed.LocalSize = {2, 1, 1};
+    if (Check(pipeline != nullptr && otherPipeline != nullptr && pipeline != otherPipeline &&
+        resources.AcquirePipeline(spec) == pipeline && resources.AcquirePipeline(changed) != pipeline &&
+        encoder->GetStatistics().Pipelines == 2, "Pipeline key and Encoder isolation") == false ||
+        Check(resources.QueryScratchBytes(3, 4, 16) == 16 && resources.QueryScratchBytes(2, 4, 3) == 0 &&
+        resources.QueryScratchBytes(1, 65) == 0 &&
+        resources.QueryScratchBytes(std::numeric_limits<std::size_t>::max(), 2) == 0,
+        "Scratch alignment, limits and overflow") == false)
+    {
+        return false;
+    }
+
+    auto first = resources.AcquireScratch(16);
+    const auto* pFirst = first.get();
+    auto foreign = otherResources.AcquireScratch(16);
+    if (Check(first != nullptr && foreign != nullptr && resources.RetireScratch(foreign) == false &&
+        resources.RetireScratch(first) && first == nullptr, "retire only the owning pool's lease") == false)
+    {
+        return false;
+    }
+    // Fake Encoder は Frame 完了を明示するまで Pending に保ち、GPU 速度に依存せず競合を再現する。
+    auto concurrent = resources.AcquireScratch(16);
+    if (Check(concurrent != nullptr && concurrent.get() != pFirst, "pending Scratch is not reused") == false)
+    {
+        return false;
+    }
+    resources.DiscardScratch(concurrent);
+    encoder->m_Frame.Complete(true);
+    encoder->m_CanAllocate = false;
+    auto failedAllocation = resources.AcquireScratch(20);
+    first = resources.AcquireScratch(16);
+    if (Check(failedAllocation == nullptr && first.get() == pFirst &&
+        resources.RetireScratch(first), "failed growth preserves prior storage") == false)
+    {
+        return false;
+    }
+    encoder->m_Frame.Complete(true);
+    encoder->m_CanAllocate = true;
+    auto grown = resources.AcquireScratch(20);
+    if (Check(grown != nullptr && encoder->m_LastBufferBytes == 32 && resources.RetireScratch(grown),
+        "Scratch grows within capability limit") == false)
+    {
+        return false;
+    }
+    encoder->m_Frame.Complete(false);
+    auto afterFailure = resources.AcquireScratch(20);
+    encoder->m_CanTrackCompletion = false;
+    if (Check(afterFailure != nullptr && encoder->GetStatistics().Buffers == 4 &&
+        resources.RetireScratch(afterFailure) == false && afterFailure == nullptr,
+        "failed Frame and missing completion discard Scratch") == false)
+    {
+        return false;
+    }
+    auto replacement = resources.AcquireScratch(20);
+    return Check(replacement != nullptr && encoder->GetStatistics().Buffers == 5, "discarded Scratch is reallocated");
+}
+
 bool VerifyCompute()
 {
     OpenGLRHIDevice device;
@@ -134,17 +246,37 @@ bool VerifyCompute()
     spec.OpenGLSource = ComputeSource;
     spec.LocalSize = {8, 1, 1};
     spec.Layout = {{0, RHIComputeBindingType::StorageBuffer, RHIComputeAccess::ReadWrite},
-        {1, RHIComputeBindingType::StorageImage3D, RHIComputeAccess::Write}};
-    const auto pipeline = encoder->CreatePipeline(spec);
+        {1, RHIComputeBindingType::StorageImage3D, RHIComputeAccess::Write},
+        {2, RHIComputeBindingType::StorageBuffer, RHIComputeAccess::Write}};
+    GPUComputeResources resources(encoder, caps);
+    const auto pipeline = resources.AcquirePipeline(spec);
     // 端数を含む配列でWorkgroupの切り上げとShader境界チェックも検証します。
     auto values = ComputeSmoke::MakeInput();
     const auto buffer = encoder->CreateStorageBuffer(sizeof(values), values.data());
     const auto image = encoder->CreateStorageImage3D({2, 2, 2});
-    const RHIComputeBinding bindings[] = {{0, buffer}, {1, image}};
+    const auto scratchBytes = resources.QueryScratchBytes(values.size(), sizeof(values[0]), 16);
+    auto scratch = resources.AcquireScratch(scratchBytes);
+    auto overlapping = resources.AcquireScratch(scratchBytes);
+    if (Check(scratchBytes == 80 && scratch != nullptr && overlapping != nullptr && overlapping != scratch,
+        "aligned and separate Scratch leases") == false)
+    {
+        return false;
+    }
+    resources.DiscardScratch(overlapping);
+    const auto* pFirstScratch = scratch.get();
+    GPUComputeResources otherResources(device.CreateComputeCommandEncoder(), caps);
+    const auto foreignScratch = otherResources.AcquireScratch(scratchBytes);
+    const RHIComputeBinding foreignBindings[] = {{0, buffer}, {1, image}, {2, foreignScratch}};
+    if (Check(foreignScratch != nullptr && encoder->Dispatch(pipeline, foreignBindings, {3, 1, 1}) == false,
+        "OpenGL rejects Scratch from another Encoder") == false)
+    {
+        return false;
+    }
     Ref<RHIComputeTimestamp> timestamp;
     double cpuRecordUs = 0.0;
     const auto record = [&](RHIComputeCommandEncoder& commands)
     {
+        const RHIComputeBinding bindings[] = {{0, buffer}, {1, image}, {2, scratch}};
         const auto start = std::chrono::steady_clock::now();
         const bool isRecorded = commands.Dispatch(pipeline, bindings, {3, 1, 1}) &&
             commands.Barrier(RHIComputeConsumer::Storage) &&
@@ -153,7 +285,11 @@ bool VerifyCompute()
         return isRecorded;
     };
     if (Check(pipeline != nullptr && buffer != nullptr && image != nullptr, "GL Compute resources") == false ||
-        Check(encoder->Dispatch(pipeline, bindings, {0, 1, 1}) == false, "zero Dispatch rejected") == false ||
+        Check([&]()
+        {
+            const RHIComputeBinding bindings[] = {{0, buffer}, {1, image}, {2, scratch}};
+            return encoder->Dispatch(pipeline, bindings, {0, 1, 1}) == false;
+        }(), "zero Dispatch rejected") == false ||
         Check(encoder->RequestBufferReadback(buffer, sizeof(values), 1) == nullptr, "out-of-range copy rejected") == false ||
         Check(encoder->MeasureGpuWork(record, timestamp), "Compute dispatch and GPU timestamp") == false ||
         Check(encoder->Barrier(RHIComputeConsumer::TextureSampling), "Compute-to-Graphics barrier") == false ||
@@ -163,8 +299,8 @@ bool VerifyCompute()
         return false;
     }
     const auto requested = std::chrono::steady_clock::now();
-    const auto ticket = encoder->RequestBufferReadback(buffer, 0, sizeof(values));
-    if (Check(ticket != nullptr, "queued GPU-to-CPU buffer copy") == false)
+    auto ticket = encoder->RequestBufferReadback(scratch, 0, sizeof(values));
+    if (Check(ticket != nullptr && resources.RetireScratch(scratch), "queued Scratch readback and retirement") == false)
     {
         return false;
     }
@@ -201,8 +337,18 @@ bool VerifyCompute()
         << " dispatches=" << stats.Dispatches << " bufferBytes=" << stats.BufferBytes
         << " imageBytes=" << stats.ImageBytes << " readbackBytes=" << stats.ReadbackBytes << '\n';
     if (Check(timestampStatus == RHIComputeReadbackStatus::Ready, "OpenGL GPU timestamp available") == false ||
-        Check(stats.Dispatches == 2 && stats.Pipelines == 1 && stats.Buffers == 1 && stats.Images == 1 &&
+        Check(stats.Dispatches == 2 && stats.Pipelines == 1 && stats.Buffers == 3 && stats.Images == 1 &&
             stats.Readbacks == 1, "OpenGL resource counts") == false)
+    {
+        return false;
+    }
+    // Ticket の参照を解放し、テストだけで Fence 完了を確定してから再取得する。
+    ticket.reset();
+    glFinish();
+    scratch = resources.AcquireScratch(scratchBytes);
+    if (Check(scratch.get() == pFirstScratch && resources.AcquirePipeline(spec) == pipeline &&
+        encoder->GetStatistics().Buffers == stats.Buffers && encoder->GetStatistics().Pipelines == stats.Pipelines,
+        "OpenGL Scratch and Pipeline reused without allocations") == false)
     {
         return false;
     }
@@ -213,7 +359,7 @@ bool VerifyCompute()
 
 bool RunOpenGLComputeGPUIntegrationTests()
 {
-    if (Check(glfwInit() == GLFW_TRUE, "GLFW initialization") == false)
+    if (VerifyResourceManagement() == false || Check(glfwInit() == GLFW_TRUE, "GLFW initialization") == false)
     {
         return false;
     }

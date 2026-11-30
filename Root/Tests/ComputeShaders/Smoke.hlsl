@@ -1,5 +1,6 @@
 RWByteAddressBuffer values : register(u0);
 RWTexture3D<float> volume : register(u1);
+RWByteAddressBuffer scratch : register(u2);
 
 [numthreads(8, 1, 1)]
 void CSMain(uint3 id : SV_DispatchThreadID)
@@ -8,7 +9,11 @@ void CSMain(uint3 id : SV_DispatchThreadID)
     uint bytes;
     values.GetDimensions(bytes);
     if (i < bytes / 4)
-        values.Store(4 * i, values.Load(4 * i) * 3 + 7);
+    {
+        const uint value = values.Load(4 * i) * 3 + 7;
+        values.Store(4 * i, value);
+        scratch.Store(4 * i, value);
+    }
     if (i < 8)
         volume[uint3(i & 1, (i >> 1) & 1, i >> 2)] = float(i) / 8.0;
 }

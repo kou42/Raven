@@ -77,6 +77,13 @@ public:
     virtual RHIComputeReadbackStatus Poll(double& nanoseconds) = 0;
 };
 
+class RHIComputeCompletion
+{
+public:
+    virtual ~RHIComputeCompletion() = default;
+    virtual RHIComputeReadbackStatus Poll() const = 0;
+};
+
 // 成功した操作の累積。Bytes は論理ペイロードで、ドライバの配置・常駐量とは異なる。
 struct RHIComputeStatistics
 {
@@ -141,6 +148,9 @@ public:
     virtual bool Barrier(RHIComputeConsumer consumer) = 0;
     virtual Ref<RHIComputeReadback> RequestBufferReadback(
         const Ref<RHIComputeResource>& resource, std::size_t offset, std::size_t size) = 0;
+    // 直前までの GPU 利用を非同期で追跡する。Explicit Backend では記録中の Frame を対象とする。
+    virtual Ref<RHIComputeCompletion> TrackCompletion() { return nullptr; }
+    virtual bool CanPrepareResources() const { return false; }
     // Explicit Backendでは、リソース準備後に次Frameの描画前に記録を予約します。
     // CaptureしたリソースはContextが完了を観測するまで保持されます。
     using FrameRecorder = std::function<bool(RHIComputeCommandEncoder&)>;

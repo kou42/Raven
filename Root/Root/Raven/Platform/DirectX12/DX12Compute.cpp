@@ -207,6 +207,13 @@ public:
         return success;
     }
 
+    bool CanPrepareResources() const override { return CanPrepare(); }
+
+    Ref<RHIComputeCompletion> TrackCompletion() override
+    {
+        return GetCommands() != nullptr ? m_ActiveFrame->TrackCompletion() : nullptr;
+    }
+
     bool QueueFrame(FrameRecorder recorder) override
     {
         if (recorder == nullptr || IsValid() == false)

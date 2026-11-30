@@ -16,6 +16,7 @@ public:
     void Complete(bool gpuCompleted) noexcept override;
     void Retain(Ref<void> resource);
     void OnCompletion(std::function<void(bool)> completion);
+    Ref<RHIComputeCompletion> TrackCompletion();
 
 private:
     RecordFunction m_Record;
