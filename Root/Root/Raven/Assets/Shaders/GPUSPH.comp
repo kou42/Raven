@@ -12,7 +12,7 @@ layout(std430, binding = 0) readonly buffer Parameters
     vec4 boundaryMax;
     vec4 cfl;
 };
-#if !defined(RAVEN_SPH_CLEAR) && !defined(RAVEN_SPH_CFL_BEGIN) && !defined(RAVEN_SPH_CFL_CHOOSE)
+#if !defined(RAVEN_SPH_CLEAR) && !defined(RAVEN_SPH_CFL_BEGIN) && !defined(RAVEN_SPH_CFL_CHOOSE) && !defined(RAVEN_SPH_SCAN_CELLS) && !defined(RAVEN_SPH_SCAN_BLOCKS)
 struct ParticleState
 {
     vec4 positionMass;
@@ -57,6 +57,58 @@ uint CellCount()
 {
     return dimensions.x * dimensions.y * dimensions.z;
 }
+
+#if defined(RAVEN_SPH_SORTED_AOS) || defined(RAVEN_SPH_SORTED_SOA) || defined(RAVEN_SPH_SORTED_AOSOA)
+#define RAVEN_SPH_SORTED_STATE
+#endif
+
+uint NeighborhoodWords()
+{
+#ifdef RAVEN_SPH_COMPACT
+    uint words = 3u * CellCount() + dimensions.w + (CellCount() + 63u) / 64u;
+#ifdef RAVEN_SPH_SORTED_AOSOA
+    words += 8u * ((dimensions.w + 31u) / 32u * 32u);
+#elif defined(RAVEN_SPH_SORTED_STATE)
+    words += 8u * dimensions.w;
+#endif
+    return words;
+#else
+    return CellCount() + dimensions.w;
+#endif
+}
+
+#if defined(RAVEN_SPH_SORTED_STATE) && (defined(RAVEN_SPH_SCATTER) || defined(RAVEN_SPH_DENSITY) || defined(RAVEN_SPH_FORCE))
+uint SortedWord(uint slot, uint component)
+{
+    uint start = 3u * CellCount() + dimensions.w + (CellCount() + 63u) / 64u;
+#ifdef RAVEN_SPH_SORTED_AOS
+    return start + slot * 8u + component;
+#elif defined(RAVEN_SPH_SORTED_SOA)
+    return start + component * dimensions.w + slot;
+#else
+    // 32粒子単位で8成分をSoA配置し、近傍の局所性と成分ごとの連続アクセスを両立する候補です。
+    return start + slot / 32u * 256u + component * 32u + slot % 32u;
+#endif
+}
+
+vec4 ReadSortedVector(uint slot, uint firstComponent)
+{
+    return intBitsToFloat(ivec4(links[SortedWord(slot, firstComponent)],
+        links[SortedWord(slot, firstComponent + 1u)], links[SortedWord(slot, firstComponent + 2u)],
+        links[SortedWord(slot, firstComponent + 3u)]));
+}
+#endif
+
+#if defined(RAVEN_SPH_COMPACT) && (defined(RAVEN_SPH_SCATTER) || defined(RAVEN_SPH_DENSITY) || defined(RAVEN_SPH_FORCE))
+uint CompactCellStart(uint cell)
+{
+    return uint(links[CellCount() + cell]) + uint(links[3u * CellCount() + dimensions.w + cell / 64u]);
+}
+#endif
+
+#ifdef RAVEN_SPH_SCAN_CELLS
+shared uint cellPrefix[64];
+#endif
 
 #ifndef RAVEN_SPH_CLEAR
 bool Inside(ivec3 cell)
@@ -227,12 +279,52 @@ void main()
         return;
     }
 #endif
-#ifdef RAVEN_SPH_CLEAR
+#if defined(RAVEN_SPH_SCAN_CELLS)
+    uint lane = gl_LocalInvocationID.x;
+    uint count = particle < CellCount() ? uint(links[particle]) : 0u;
+    cellPrefix[lane] = count;
+    barrier();
+    // 最後の部分ブロックも全laneがbarrierへ到達するよう、範囲外は0で埋めます。
+    for (uint offset = 1u; offset < 64u; offset *= 2u)
+    {
+        uint addend = lane >= offset ? cellPrefix[lane - offset] : 0u;
+        barrier();
+        cellPrefix[lane] += addend;
+        barrier();
+    }
     if (particle < CellCount())
     {
+        links[CellCount() + particle] = int(cellPrefix[lane] - count);
+    }
+    if (lane == 63u)
+    {
+        links[3u * CellCount() + dimensions.w + gl_WorkGroupID.x] = int(cellPrefix[lane]);
+    }
+#elif defined(RAVEN_SPH_SCAN_BLOCKS)
+    if (particle == 0u)
+    {
+        // 全セルを直列走査する代わりに、64セルごとのブロック合計だけを走査します。
+        uint blockCount = (CellCount() + 63u) / 64u;
+        uint start = 3u * CellCount() + dimensions.w;
+        int prefix = 0;
+        for (uint block = 0u; block < blockCount; ++block)
+        {
+            int count = links[start + block];
+            links[start + block] = prefix;
+            prefix += count;
+        }
+    }
+#elif defined(RAVEN_SPH_CLEAR)
+    if (particle < CellCount())
+    {
+#ifdef RAVEN_SPH_COMPACT
+        links[particle] = 0;
+        links[2u * CellCount() + particle] = 0;
+#else
         links[particle] = -1;
+#endif
 #ifdef RAVEN_SPH_COUNTERS
-        links[CellCount() + dimensions.w + particle] = 0;
+        links[NeighborhoodWords() + particle] = 0;
 #endif
     }
 #else
@@ -273,7 +365,7 @@ void main()
 #else
 #if defined(RAVEN_SPH_COUNTERS) && defined(RAVEN_SPH_DENSITY)
     // 近傍ループ内のアトミック競合を避け、粒子ごとに最後に一度だけ書き出します。
-    uint counterIndex = 2u * CellCount() + dimensions.w + 2u * particle;
+    uint counterIndex = NeighborhoodWords() + CellCount() + 2u * particle;
     int candidates = 0;
     int actual = 0;
 #endif
@@ -287,11 +379,29 @@ void main()
         atomicOr(result[0], 1u);
         return;
     }
-#ifdef RAVEN_SPH_BUILD
+#if defined(RAVEN_SPH_SCATTER)
+    uint cell = Index(center);
+    uint slot = CompactCellStart(cell) + uint(atomicAdd(links[2u * CellCount() + cell], 1));
+    links[3u * CellCount() + slot] = int(particle);
+#ifdef RAVEN_SPH_SORTED_STATE
+    // 読み取り専用の近傍用コピーです。結果と描画Bufferは元ID順のまま保持します。
+    ivec4 positionMass = floatBitsToInt(particles[particle].positionMass);
+    ivec4 velocityWords = floatBitsToInt(particles[particle].velocity);
+    for (uint component = 0u; component < 4u; ++component)
+    {
+        links[SortedWord(slot, component)] = positionMass[component];
+        links[SortedWord(slot, component + 4u)] = velocityWords[component];
+    }
+#endif
+#elif defined(RAVEN_SPH_BUILD)
+#ifdef RAVEN_SPH_COMPACT
+    atomicAdd(links[Index(center)], 1);
+#else
     // セル内には粒子ごとのリンクを使い、局所的な密集でも固定バケット容量を超えません。
     links[CellCount() + particle] = atomicExchange(links[Index(center)], int(particle));
+#endif
 #ifdef RAVEN_SPH_COUNTERS
-    atomicAdd(links[CellCount() + dimensions.w + Index(center)], 1);
+    atomicAdd(links[NeighborhoodWords() + Index(center)], 1);
 #endif
 #else
 #ifdef RAVEN_SPH_FORCE
@@ -318,12 +428,26 @@ void main()
             {
                 continue;
             }
-            for (int neighbor = links[Index(cell)]; neighbor >= 0; neighbor = links[CellCount() + uint(neighbor)])
+            uint cellIndex = Index(cell);
+#ifdef RAVEN_SPH_COMPACT
+            uint start = CompactCellStart(cellIndex);
+            uint end = start + uint(links[cellIndex]);
+            for (uint slot = start; slot < end; ++slot)
+#else
+            for (int neighbor = links[cellIndex]; neighbor >= 0; neighbor = links[CellCount() + uint(neighbor)])
+#endif
             {
+#ifdef RAVEN_SPH_COMPACT
+                int neighbor = links[3u * CellCount() + slot];
+#endif
 #if defined(RAVEN_SPH_COUNTERS) && defined(RAVEN_SPH_DENSITY)
                 ++candidates;
 #endif
+#ifdef RAVEN_SPH_SORTED_STATE
+                vec4 sampleParticle = ReadSortedVector(slot, 0u);
+#else
                 vec4 sampleParticle = particles[neighbor].positionMass;
+#endif
                 vec3 displacement = position - sampleParticle.xyz;
                 float rSquared = dot(displacement, displacement);
 #ifdef RAVEN_SPH_FORCE
@@ -351,7 +475,12 @@ void main()
                 }
                 if (gravityViscosity.w > 0.0)
                 {
-                    force += (particles[neighbor].velocity.xyz - velocity)
+#ifdef RAVEN_SPH_SORTED_STATE
+                    vec3 neighborVelocity = ReadSortedVector(slot, 4u).xyz;
+#else
+                    vec3 neighborVelocity = particles[neighbor].velocity.xyz;
+#endif
+                    force += (neighborVelocity - velocity)
                         * (mass * gravityViscosity.w * neighborMass * (1.0 / neighborDensity) * (-dynamics.w * gap));
                 }
 #else

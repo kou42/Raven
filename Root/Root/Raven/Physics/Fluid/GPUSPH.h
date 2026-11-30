@@ -10,6 +10,7 @@ class GPUSPH
 {
 public:
     enum class PrepareResult { Ready, Unsupported, CapacityExceeded, Failed };
+    enum class Neighborhood { LinkedCell, CompactCell, CompactSortedAoS, CompactSortedSoA, CompactSortedAoSoA };
 
     // EncoderとGPUリソースはOpenGL Contextの破棄より前に解放します。
     PrepareResult Prepare(const Ref<RHIComputeCommandEncoder>& encoder, const RHIComputeCapabilities& capabilities,
@@ -17,11 +18,11 @@ public:
     PrepareResult PrepareFixedStep(const Ref<RHIComputeCommandEncoder>& encoder,
         const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
         const SPHSettings& settings, float deltaTime, const std::string& shaderSource,
-        bool shouldCollectCounters = false);
+        bool shouldCollectCounters = false, Neighborhood neighborhood = Neighborhood::LinkedCell);
     PrepareResult PrepareAdaptiveFrame(const Ref<RHIComputeCommandEncoder>& encoder,
         const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
         const SPHSettings& settings, float frameDeltaTime, const std::string& shaderSource);
-    enum class Pass { Clear, Build, Density, Force, Integrate, CFLBegin, CFLReduce, CFLChoose, Count };
+    enum class Pass { Clear, Build, Density, Force, Integrate, CFLBegin, CFLReduce, CFLChoose, ScanCells, ScanBlocks, Scatter, Count };
     struct PassTimestamps
     {
         // Adaptive Frameでは発行したスロット順に保持します。
@@ -44,6 +45,10 @@ public:
     Ref<RHIComputeResource> GetParticleBuffer() const;
     uint32_t GetParticleCount() const;
     std::uint64_t GetInitialUploadBytes() const;
+    std::uint64_t GetNeighborhoodBytes() const;
+    // 最後のDensityで使った格子から、セル別の粒子IDを検証用に取得します。
+    Ref<RHIComputeReadback> RequestNeighborhoodReadback();
+    bool DecodeNeighborhood(std::span<const std::byte> bytes, std::vector<std::vector<uint32_t>>& cells) const;
 
     struct NeighborhoodCounters
     {
@@ -74,7 +79,8 @@ private:
     PrepareResult PrepareInternal(const Ref<RHIComputeCommandEncoder>& encoder,
         const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
         const SPHSettings& settings, float deltaTime, const std::string& shaderSource,
-        uint32_t adaptiveSubsteps = 0u, bool shouldCollectCounters = false);
+        uint32_t adaptiveSubsteps = 0u, bool shouldCollectCounters = false,
+        Neighborhood neighborhood = Neighborhood::LinkedCell);
     bool RecordPass(RHIComputeCommandEncoder& encoder, Pass pass, std::span<const RHIComputeBinding> bindings,
         const RHIComputeExtent& groups, PassTimestamps* pPassTimestamps) const;
     bool RecordParticlePasses(RHIComputeCommandEncoder& encoder, bool advancesParticles,
@@ -82,10 +88,12 @@ private:
     bool Dispatch(bool advancesParticles, Ref<RHIComputeTimestamp>* pTimestamp, PassTimestamps* pPassTimestamps = nullptr);
 
     Ref<RHIComputeCommandEncoder> m_Encoder;
-    std::array<Ref<RHIComputePipeline>, 8> m_Pipelines;
+    std::array<Ref<RHIComputePipeline>, static_cast<std::size_t>(Pass::Count)> m_Pipelines;
     std::array<Ref<RHIComputeResource>, 5> m_Resources;
     uint32_t m_ParticleCount = 0u;
     uint32_t m_CellCount = 0u;
+    std::size_t m_NeighborhoodWords = 0u;
+    Neighborhood m_Neighborhood = Neighborhood::LinkedCell;
     uint32_t m_AdaptiveSubsteps = 0u;
     bool m_IsReady = false;
     bool m_HasDensity = false;
