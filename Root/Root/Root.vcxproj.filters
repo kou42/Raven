@@ -307,6 +307,7 @@
     <Filter Include="Raven\Platform\OpenGL\RHI"><UniqueIdentifier>{57b133bb-0997-47ee-9390-6e2ac50f6ce9}</UniqueIdentifier></Filter>
     <Filter Include="Tests"><UniqueIdentifier>{20c1a50f-c218-459b-9046-47f022082aab}</UniqueIdentifier></Filter>
     <ClCompile Include="..\Tests\OpenGLComputeGPUIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
+    <ClCompile Include="..\Tests\GPUParallelReductionIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClInclude Include="..\Tests\ComputeSmokeReference.h"><Filter>Tests</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -318,6 +319,9 @@
   <ItemGroup>
     <Filter Include="Raven\Physics\Field"><UniqueIdentifier>{1cb07d0c-f991-431d-8a4f-8a06d58a8eba}</UniqueIdentifier></Filter>
     <Filter Include="Raven\Assets\Shaders"><UniqueIdentifier>{397c438f-d05c-4f20-bca7-71dbc4f0473d}</UniqueIdentifier></Filter>
+    <Filter Include="Raven\Assets\Shaders\Compute" />
+    <None Include="Raven\Assets\Shaders\Compute\Reduction.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\Reduction.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\DenseSDF.comp"><Filter>Raven\Assets\Shaders</Filter></None>
     <None Include="Raven\Assets\Shaders\DenseSDF.hlsl"><Filter>Raven\Assets\Shaders</Filter></None>
     <None Include="Raven\Assets\Shaders\DenseSDF.inc"><Filter>Raven\Assets\Shaders</Filter></None>

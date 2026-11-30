@@ -10,6 +10,7 @@
 #include "Raven/Physics/PhysicsSimulationWorld.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
+#include "Raven/Renderer/Compute/GPUParallelReduction.h"
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -2247,6 +2248,158 @@ bool VerifyCompactSPH(const Ref<RHIComputeCommandEncoder>& encoder, const RHICom
         "SPH compact capacity rejection");
 }
 
+bool CompareCFLReductions()
+{
+    OpenGLRHIDevice device;
+    const auto encoder = device.CreateComputeCommandEncoder();
+    const auto caps = device.QueryComputeCapabilities();
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    const auto source = ReadFluidShader("GPUSPH.comp");
+    const auto versionEnd = source.find('\n');
+    RHIComputePipelineSpecification reductionShader;
+    reductionShader.OpenGLSource = ReadFluidShader("Compute/Reduction.comp");
+    if (encoder == nullptr || versionEnd == std::string::npos || reductionShader.OpenGLSource.empty())
+    {
+        return false;
+    }
+    using BindingType = RHIComputeBindingType;
+    using Access = RHIComputeAccess;
+    const auto makePipeline = [&](const char* pDefines, std::vector<RHIComputeBindingLayout> layout)
+    {
+        RHIComputePipelineSpecification shader;
+        shader.OpenGLSource = source;
+        shader.OpenGLSource.insert(versionEnd + 1, pDefines);
+        shader.LocalSize = {64, 1, 1};
+        shader.Layout = std::move(layout);
+        return resources->AcquirePipeline(shader);
+    };
+    const auto begin = makePipeline("#define RAVEN_SPH_ADAPTIVE\n#define RAVEN_SPH_CFL_BEGIN\n",
+        {{0, BindingType::StorageBuffer, Access::Read}, {4, BindingType::StorageBuffer, Access::ReadWrite}});
+    const auto dedicated = makePipeline("#define RAVEN_SPH_ADAPTIVE\n#define RAVEN_SPH_CFL_REDUCE\n",
+        {{0, BindingType::StorageBuffer, Access::Read}, {1, BindingType::StorageBuffer, Access::Read},
+         {3, BindingType::StorageBuffer, Access::ReadWrite}, {4, BindingType::StorageBuffer, Access::ReadWrite}});
+    const auto exportMotion = makePipeline("#define RAVEN_SPH_CFL_EXPORT\n",
+        {{0, BindingType::StorageBuffer, Access::Read}, {1, BindingType::StorageBuffer, Access::Read},
+         {2, BindingType::StorageBuffer, Access::Write}, {3, BindingType::StorageBuffer, Access::ReadWrite},
+         {5, BindingType::StorageBuffer, Access::Write}});
+    if (begin == nullptr || dedicated == nullptr || exportMotion == nullptr)
+    {
+        return false;
+    }
+
+    struct PackedParticle
+    {
+        std::array<float, 4> m_PositionMass;
+        std::array<float, 4> m_Velocity;
+    };
+    static_assert(sizeof(PackedParticle) == 32);
+    DemoCpuProfile profile(*encoder, "sph_cfl_reduction");
+    for (const auto count : {513u, 5120u, 65537u})
+    {
+        // 通常の Shader と同じ std430 配列を固定入力で準備し、両経路に同じ粒子・力を渡す。
+        std::array<std::array<std::uint32_t, 4>, 8> parameters{};
+        parameters[1][3] = count; // dimensions.w
+        parameters[3][2] = std::bit_cast<std::uint32_t>(1.0f); // dynamics.z
+        std::vector<PackedParticle> particles(count);
+        std::vector<std::uint32_t> force(1u + 5u * count);
+        std::array<float, 2> expected{};
+        for (std::uint32_t index = 0; index < count; ++index)
+        {
+            const float mass = index % 2u == 0u ? 1.0f : 2.0f;
+            const float speed = static_cast<float>(index % 251u) / 16.0f;
+            const float acceleration = static_cast<float>(index % 283u) / 8.0f;
+            particles[index] = {{0.0f, 0.0f, 0.0f, mass}, {speed, 0.0f, 0.0f, 0.0f}};
+            force[1u + count + 4u * index] = std::bit_cast<std::uint32_t>(mass * acceleration);
+            expected[0] = std::max(expected[0], speed);
+            expected[1] = std::max(expected[1], acceleration);
+        }
+        const auto settings = encoder->CreateStorageBuffer(sizeof(parameters), parameters.data());
+        const auto states = encoder->CreateStorageBuffer(particles.size() * sizeof(PackedParticle), particles.data());
+        const auto dynamics = encoder->CreateStorageBuffer(force.size() * sizeof(force[0]), force.data());
+        const auto time = encoder->CreateStorageBuffer(8 * sizeof(std::uint32_t), nullptr);
+        const auto speeds = encoder->CreateStorageBuffer(count * sizeof(float), nullptr);
+        const auto accelerations = encoder->CreateStorageBuffer(count * sizeof(float), nullptr);
+        GPUParallelReduction speedMax(resources, caps);
+        GPUParallelReduction accelerationMax(resources, caps);
+        if (Check(settings != nullptr && states != nullptr && dynamics != nullptr && time != nullptr &&
+            speeds != nullptr && accelerations != nullptr &&
+            speedMax.Prepare(reductionShader, count, GPUReductionType::Float32, GPUReductionOperation::Max) &&
+            accelerationMax.Prepare(reductionShader, count, GPUReductionType::Float32, GPUReductionOperation::Max),
+            "CFL reduction inputs and plans") == false)
+        {
+            return false;
+        }
+        const RHIComputeExtent groups{1u + (count - 1u) / 64u, 1, 1};
+        const RHIComputeBinding beginBindings[] = {{0, settings}, {4, time}};
+        const RHIComputeBinding dedicatedBindings[] = {{0, settings}, {1, states}, {3, dynamics}, {4, time}};
+        const RHIComputeBinding exportBindings[] = {
+            {0, settings}, {1, states}, {2, speeds}, {3, dynamics}, {5, accelerations}
+        };
+        for (const bool isCommon : {false, true})
+        {
+            constexpr std::size_t WarmupCount = 5;
+            std::array<double, 30> samples{};
+            for (std::size_t sample = 0; sample < samples.size() + WarmupCount; ++sample)
+            {
+                const bool isPrepared = isCommon ? speedMax.PrepareScratch() && accelerationMax.PrepareScratch() :
+                    encoder->Dispatch(begin, beginBindings, {1, 1, 1}) && encoder->Barrier(RHIComputeConsumer::Storage);
+                Ref<RHIComputeTimestamp> timestamp;
+                const auto record = [&](RHIComputeCommandEncoder& commands)
+                {
+                    if (isCommon == false)
+                    {
+                        return commands.Dispatch(dedicated, dedicatedBindings, groups);
+                    }
+                    return commands.Dispatch(exportMotion, exportBindings, groups) &&
+                        commands.Barrier(RHIComputeConsumer::Storage) &&
+                        speedMax.Record(commands, speeds) && accelerationMax.Record(commands, accelerations);
+                };
+                if (Check(isPrepared && encoder->MeasureGpuWork(record, timestamp) && timestamp != nullptr,
+                    "measure CFL reduction") == false)
+                {
+                    return false;
+                }
+                // 検証側だけでサンプルを区切り、Scratch の再取得と Timestamp の観測を計測区間外に置く。
+                glFinish();
+                double nanoseconds = 0.0;
+                if (Check(timestamp->Poll(nanoseconds) == RHIComputeReadbackStatus::Ready, "CFL timestamp") == false)
+                {
+                    return false;
+                }
+                if (sample >= WarmupCount)
+                {
+                    samples[sample - WarmupCount] = nanoseconds / 1000.0;
+                }
+            }
+            if (encoder->Barrier(RHIComputeConsumer::BufferReadback) == false)
+            {
+                return false;
+            }
+            for (std::size_t component = 0; component < expected.size(); ++component)
+            {
+                const auto& buffer = isCommon ? (component == 0 ? speedMax.GetResult() : accelerationMax.GetResult()) : time;
+                const std::size_t offset = isCommon ? 0 : (5 + component) * sizeof(float);
+                std::vector<std::byte> bytes;
+                if (Check(ReadBuffer(encoder->RequestBufferReadback(buffer, offset, sizeof(float)), bytes, profile) &&
+                    bytes.size() == sizeof(float), "read CFL maxima") == false)
+                {
+                    return false;
+                }
+                float actual = 0.0f;
+                std::memcpy(&actual, bytes.data(), sizeof(float));
+                if (Check(actual == expected[component], "CFL maximum matches reference") == false)
+                {
+                    return false;
+                }
+            }
+            std::ranges::sort(samples);
+            std::cout << "CFL reduction count=" << count << " path=" << (isCommon ? "export+common" : "dedicated")
+                << " gpuMedianUs=" << (samples[14] + samples[15]) / 2.0 << " gpuP95Us=" << samples[28] << '\n';
+        }
+    }
+    return true;
+}
+
 bool VerifySPHDensity()
 {
     OpenGLRHIDevice device;
@@ -2551,6 +2704,10 @@ int RunGPUSPHVerification()
         glfwMakeContextCurrent(pWindow);
         successful = Check(gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) != 0,
             "OpenGL loader") && VerifySPHDensity();
+        if (successful && IsPassProfilingEnabled("RAVEN_SPH_CFL_REDUCTION_BENCHMARK"))
+        {
+            successful = CompareCFLReductions();
+        }
         glfwDestroyWindow(pWindow);
     }
     glfwTerminate();

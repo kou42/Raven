@@ -1461,11 +1461,12 @@ bool TestUIGeometryParity()
 bool RunOpenGLComputeGPUIntegrationTests();
 
 bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse);
+bool RunReductionGPUIntegrationTests(Raven::RHIBackend backend);
 
 int main(int argc, char** argv)
 {
     if (argc == 2 && (std::string_view(argv[1]).starts_with("--dense-sdf=") ||
-        std::string_view(argv[1]).starts_with("--sparse-sdf=")))
+        std::string_view(argv[1]).starts_with("--sparse-sdf=") || std::string_view(argv[1]).starts_with("--reduction=")))
     {
         const auto argument = std::string_view(argv[1]);
         const bool sparse = argument.starts_with("--sparse-sdf=");
@@ -1483,8 +1484,13 @@ int main(int argc, char** argv)
         {
             selected = Raven::RHIBackend::Vulkan;
         }
-        return selected != Raven::RHIBackend::None && RunDenseSDFGPUIntegrationTests(selected, sparse)
-            ? EXIT_SUCCESS : EXIT_FAILURE;
+        if (selected == Raven::RHIBackend::None)
+        {
+            return EXIT_FAILURE;
+        }
+        const bool passed = argument.starts_with("--reduction=") ? RunReductionGPUIntegrationTests(selected) :
+            RunDenseSDFGPUIntegrationTests(selected, sparse);
+        return passed ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (argc == 2 && std::string(argv[1]) == "--vulkan-compute")
     {

@@ -342,14 +342,18 @@ bool LoadSDFTestShader(Raven::RHIBackend backend, bool sparse, Raven::RHICompute
 }
 
 bool RunSparseSDFCases(Raven::RHIDevice& device, const char* backend, Raven::RHISceneFrameLifecycle* frame);
+bool RunReductionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 
-bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse)
+namespace
+{
+using ComputeTestCases = bool (*)(Raven::RHIDevice&, const char*, Raven::RHISceneFrameLifecycle*);
+
+bool RunComputeTest(Raven::RHIBackend backend, const char* pName, ComputeTestCases run)
 {
     using namespace Raven;
-    const auto run = sparse ? RunSparseSDFCases : RunCases;
     if (backend == RHIBackend::DirectX12 || backend == RHIBackend::Vulkan)
     {
-        auto window = Window::Create(WindowSpecification("Dense SDF", 320, 240, backend));
+        auto window = Window::Create(WindowSpecification(pName, 320, 240, backend));
         if (window == nullptr)
         {
             return false;
@@ -372,7 +376,7 @@ bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    GLFWwindow* window = glfwCreateWindow(64, 64, "Dense SDF", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(64, 64, pName, nullptr, nullptr);
     bool passed = false;
     if (window != nullptr)
     {
@@ -383,5 +387,16 @@ bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse)
         glfwDestroyWindow(window);
     }
     glfwTerminate();
-    return Check(passed, "OpenGL Dense SDF");
+    return Check(passed, pName);
+}
+} // namespace
+
+bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse)
+{
+    return RunComputeTest(backend, sparse ? "Sparse SDF" : "Dense SDF", sparse ? RunSparseSDFCases : RunCases);
+}
+
+bool RunReductionGPUIntegrationTests(Raven::RHIBackend backend)
+{
+    return RunComputeTest(backend, "GPU Parallel Reduction", RunReductionCases);
 }

@@ -1,0 +1,271 @@
+#include "Raven/Renderer/Compute/GPUParallelReduction.h"
+#include "Raven/Renderer/RHI/RHIDevice.h"
+#include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
+#include "Raven/Renderer/RHI/RHIShaderBinaryLoader.h"
+
+#include <algorithm>
+#include <bit>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <limits>
+#include <thread>
+
+namespace
+{
+using namespace Raven;
+
+bool LoadShader(RHIBackend backend, RHIComputePipelineSpecification& shader)
+{
+    if (backend == RHIBackend::OpenGL)
+    {
+        std::ifstream file("Raven/Assets/Shaders/Compute/Reduction.comp", std::ios::binary);
+        shader.OpenGLSource.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        return shader.OpenGLSource.empty() == false;
+    }
+    const bool isDX12 = backend == RHIBackend::DirectX12;
+    RHIShaderBinary binary;
+    if (RHIShaderBinaryLoader::LoadForBackend(isDX12 ? "../Tests/x64/ComputeShaders/Reduction.dxil" :
+        "../Tests/x64/ComputeShaders/Reduction.spv", backend, binary, isDX12 ? "CSMain" : "main") == false)
+    {
+        return false;
+    }
+    if (isDX12)
+    {
+        shader.DirectX12Bytecode.resize(binary.Code.size());
+        std::memcpy(shader.DirectX12Bytecode.data(), binary.Code.data(), binary.Code.size());
+    }
+    else
+    {
+        shader.VulkanSpirv.resize(binary.Code.size() / sizeof(std::uint32_t));
+        std::memcpy(shader.VulkanSpirv.data(), binary.Code.data(), binary.Code.size());
+    }
+    return true;
+}
+
+bool Check(bool passed, const char* pLabel)
+{
+    if (passed == false)
+    {
+        std::cerr << "[FAIL] Reduction: " << pLabel << '\n';
+    }
+    return passed;
+}
+
+struct TestCase
+{
+    GPUReductionType m_Type;
+    std::vector<std::uint32_t> m_Values;
+    std::uint32_t m_MaxGroups = std::numeric_limits<std::uint32_t>::max();
+};
+
+bool Compare(const TestCase& test, GPUReductionOperation operation, std::uint32_t result)
+{
+    if (test.m_Type == GPUReductionType::Uint32)
+    {
+        auto expected = operation == GPUReductionOperation::Min ? std::numeric_limits<std::uint32_t>::max() : 0u;
+        for (const auto value : test.m_Values)
+        {
+            switch (operation)
+            {
+            case GPUReductionOperation::Sum: expected += value; break;
+            case GPUReductionOperation::Min: expected = std::min(expected, value); break;
+            case GPUReductionOperation::Max: expected = std::max(expected, value); break;
+            }
+        }
+        return result == expected;
+    }
+    const auto actual = std::bit_cast<float>(result);
+    if (std::ranges::any_of(test.m_Values, [](std::uint32_t bits) { return std::isnan(std::bit_cast<float>(bits)); }))
+    {
+        return result == 0x7fc00000u;
+    }
+    const double infinity = std::numeric_limits<double>::infinity();
+    double expected = operation == GPUReductionOperation::Min ? infinity : 0.0;
+    if (operation == GPUReductionOperation::Max)
+    {
+        expected = -infinity;
+    }
+    double absoluteSum = 0.0;
+    for (const auto bits : test.m_Values)
+    {
+        const double value = std::bit_cast<float>(bits);
+        switch (operation)
+        {
+        case GPUReductionOperation::Sum:
+            expected += value;
+            absoluteSum += std::abs(value);
+            break;
+        case GPUReductionOperation::Min:
+            if (value < expected || (value == 0.0 && expected == 0.0 && std::signbit(value)))
+            {
+                expected = value;
+            }
+            break;
+        case GPUReductionOperation::Max:
+            if (value > expected || (value == 0.0 && expected == 0.0 && std::signbit(value) == false))
+            {
+                expected = value;
+            }
+            break;
+        }
+    }
+    if (std::isnan(expected))
+    {
+        return result == 0x7fc00000u;
+    }
+    const auto rounded = static_cast<float>(expected);
+    if (operation != GPUReductionOperation::Sum)
+    {
+        return result == std::bit_cast<std::uint32_t>(rounded);
+    }
+    if (std::isinf(rounded))
+    {
+        return actual == rounded;
+    }
+    return std::isfinite(actual) && std::abs(actual - expected) <= 1e-6 + 1e-5 * absoluteSum;
+}
+
+std::vector<TestCase> MakeCases()
+{
+    std::vector<TestCase> cases;
+    for (const auto count : {1u, 63u, 64u, 65u, 4097u, 1048576u})
+    {
+        std::vector<std::uint32_t> integers(count);
+        std::vector<std::uint32_t> floats(count);
+        for (std::uint32_t index = 0; index < count; ++index)
+        {
+            integers[index] = (index & 1u) == 0u ? 0xffffffffu - index : index;
+            floats[index] = std::bit_cast<std::uint32_t>(static_cast<float>(static_cast<int>(index % 101) - 49) / 37.0f);
+        }
+        cases.push_back({GPUReductionType::Uint32, std::move(integers)});
+        cases.push_back({GPUReductionType::Float32, std::move(floats)});
+    }
+    cases.push_back({GPUReductionType::Uint32, std::vector<std::uint32_t>(257, 11), 2});
+    cases.back().m_Values.back() = 1024;
+    cases.push_back({GPUReductionType::Float32, {0x80000000u, 0u}});
+    cases.push_back({GPUReductionType::Float32, {0x7f800000u, 0xff800000u}});
+    cases.push_back({GPUReductionType::Float32, {0x7f7fffffu, 0x7f7fffffu}});
+    cases.push_back({GPUReductionType::Float32, std::vector<std::uint32_t>(65, 0x3f800000u)});
+    cases.back().m_Values.back() = 0x7fc01234u;
+    return cases;
+}
+} // namespace
+
+bool RunReductionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    using namespace Raven;
+    RHIComputePipelineSpecification shader;
+    const auto encoder = device.CreateComputeCommandEncoder();
+    if (Check(encoder != nullptr && LoadShader(device.GetBackend(), shader), "encoder and shader") == false)
+    {
+        return false;
+    }
+    const auto caps = device.QueryComputeCapabilities();
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    GPUParallelReduction invalid(resources, caps);
+    if (Check(invalid.Prepare(shader, 0, GPUReductionType::Uint32, GPUReductionOperation::Sum) == false &&
+        encoder->GetStatistics().Dispatches == 0, "empty input is rejected") == false)
+    {
+        return false;
+    }
+
+    struct Work
+    {
+        Ref<GPUParallelReduction> m_Reduction;
+        Ref<RHIComputeResource> m_Input;
+        const TestCase* m_pTest;
+        GPUReductionOperation m_Operation;
+        Ref<RHIComputeReadback> m_Ticket;
+    };
+    const auto cases = MakeCases();
+    auto work = CreateRef<std::vector<Work>>();
+    auto consumer = CreateRef<GPUParallelReduction>(resources, caps);
+    if (Check(consumer->Prepare(shader, 1, GPUReductionType::Uint32, GPUReductionOperation::Max) &&
+        consumer->PrepareScratch(), "prepare downstream GPU consumer") == false)
+    {
+        return false;
+    }
+    for (const auto& test : cases)
+    {
+        const auto input = encoder->CreateStorageBuffer(test.m_Values.size() * sizeof(std::uint32_t), test.m_Values.data());
+        for (const auto operation : {GPUReductionOperation::Sum, GPUReductionOperation::Min, GPUReductionOperation::Max})
+        {
+            auto limits = caps;
+            limits.MaxGroups[0] = std::min(limits.MaxGroups[0], test.m_MaxGroups);
+            auto plan = CreateRef<GPUParallelReduction>(resources, limits);
+            if (Check(input != nullptr && plan->Prepare(shader, static_cast<std::uint32_t>(test.m_Values.size()),
+                test.m_Type, operation) && plan->PrepareScratch(), "prepare Reduction case") == false)
+            {
+                return false;
+            }
+            work->push_back({std::move(plan), input, &test, operation, nullptr});
+        }
+    }
+
+    const auto record = [work, consumer](RHIComputeCommandEncoder& commands)
+    {
+        for (auto& item : *work)
+        {
+            if (item.m_Reduction->Record(commands, item.m_Input) == false)
+            {
+                return false;
+            }
+        }
+        // 最後の結果を GPU 上で再利用し、後段の結果だけをテスト用に読む。
+        if (consumer->Record(commands, work->front().m_Reduction->GetResult()) == false ||
+            commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+        {
+            return false;
+        }
+        for (auto& item : *work)
+        {
+            const auto& result = &item == &work->front() ? consumer->GetResult() : item.m_Reduction->GetResult();
+            item.m_Ticket = commands.RequestBufferReadback(result, 0, sizeof(std::uint32_t));
+            if (item.m_Ticket == nullptr)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    const bool isSubmitted = pFrame == nullptr ? record(*encoder) :
+        encoder->QueueFrame(record) && pFrame->BeginFrame() == RHIFrameResult::Success &&
+        pFrame->EndFrame() == RHIFrameResult::Success && pFrame->Present() != RHIFrameResult::FatalError &&
+        pFrame->Resize(320, 240);
+    if (Check(isSubmitted, "record, submit and retire Frame") == false)
+    {
+        return false;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    for (const auto& item : *work)
+    {
+        std::vector<std::byte> bytes;
+        auto status = item.m_Ticket->Poll(bytes);
+        while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            status = item.m_Ticket->Poll(bytes);
+        }
+        std::uint32_t result = 0;
+        if (Check(status == RHIComputeReadbackStatus::Ready && bytes.size() == sizeof(result), "read result") == false)
+        {
+            return false;
+        }
+        std::memcpy(&result, bytes.data(), bytes.size());
+        if (Compare(*item.m_pTest, item.m_Operation, result) == false)
+        {
+            std::cerr << "[FAIL] reduction count=" << item.m_pTest->m_Values.size()
+                << " type=" << static_cast<unsigned>(item.m_pTest->m_Type)
+                << " operation=" << static_cast<unsigned>(item.m_Operation) << " result=" << result << '\n';
+            return false;
+        }
+    }
+    const auto stats = encoder->GetStatistics();
+    std::cout << pBackend << " reduction cases=" << work->size() << " dispatches=" << stats.Dispatches
+        << " pipelines=" << stats.Pipelines << " readbacks=" << stats.Readbacks << '\n';
+    return Check(stats.Pipelines == 1 && stats.Readbacks == work->size(), "reuse pipeline and read only test outputs");
+}

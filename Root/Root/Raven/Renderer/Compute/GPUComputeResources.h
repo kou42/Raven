@@ -13,6 +13,7 @@ public:
     GPUComputeResources& operator=(const GPUComputeResources&) = delete;
 
     Ref<RHIComputePipeline> AcquirePipeline(const RHIComputePipelineSpecification& specification);
+    const Ref<RHIComputeCommandEncoder>& GetEncoder() const;
 
     // count * stride を指定境界へ切り上げる。無効・容量超過なら 0。
     std::size_t QueryScratchBytes(std::size_t count, std::size_t stride, std::size_t alignment = 4) const;

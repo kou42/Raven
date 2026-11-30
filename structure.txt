@@ -180,6 +180,10 @@ D:.
     |   |   |   |   |   SparseSDF.hlsl
     |   |   |   |   |   SparseSDF.inc
     |   |   |   |   |
+    |   |   |   |   +---Compute
+    |   |   |   |   |       Reduction.comp
+    |   |   |   |   |       Reduction.hlsl
+    |   |   |   |   |
     |   |   |   |   +---DirectX12
     |   |   |   |   |       BuildSceneMesh.ps1
     |   |   |   |   |       BuildUI.ps1
@@ -1108,6 +1112,8 @@ D:.
     |   |   |   +---Compute
     |   |   |   |       GPUComputeResources.cpp
     |   |   |   |       GPUComputeResources.h
+    |   |   |   |       GPUParallelReduction.cpp
+    |   |   |   |       GPUParallelReduction.h
     |   |   |   |
     |   |   |   +---Layer
     |   |   |   |       Layer.cpp
