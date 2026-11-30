@@ -1,0 +1,242 @@
+# Raven GPU Compute Foundation Roadmap
+
+- 対象: kou42/Raven
+- 作成日: 2026-11-30
+- 状態: 計画案（実装・ビルド・実機計測未実施）
+- 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
+
+## 1. 目的
+
+GPU物理演算で必要になる並列アルゴリズムを、Animation、Rendering、Procedural Generation、画像処理でも再利用できる共通基盤として整備する。GPU常駐を基本とし、CPUへの全量Readbackや不要な同期を避ける。既存RHIを再利用し、実際の利用箇所から段階的に汎用化する。
+
+## 2. 現状と課題
+
+2026-11-30時点のmasterの `Renderer/RHI/RHICompute.h` と関連コード検索を確認した。
+
+| 既存機能 | 内容 |
+|---|---|
+| RHIComputeCapabilities | Group数、LocalSize、Invocation数、Storage Slot・容量制限 |
+| RHIComputePipelineSpecification | OpenGL GLSL、Vulkan SPIR-V、DirectX12 Bytecode、Binding Layout |
+| RHIComputeCommandEncoder | Pipeline/Storage Buffer/3D Image生成、Dispatch、Barrier、Readback |
+| RHIComputeTimestamp | 非同期PollによるGPU時間取得 |
+| RHIComputeStatistics / CpuTimings | Dispatch、生成、Readback、Descriptor、CPU呼び出し時間 |
+| QueueFrame / RHIComputeFrameWork | Explicit Backendの描画前記録と完了までの寿命管理 |
+| GPUSPH / GPUGridFluid / DenseSDF / SparseSDF | 既存Compute利用箇所 |
+
+現行ヘッダのBarrier consumerはStorage、TextureSampling、BufferReadback。Indirect Command、Vertex/Index入力などの追加用途はBackendごとの必要性を確認する。共通APIの存在は全Backendでの動作保証を意味しない。汎用アルゴリズムの既存実装有無はC0で全体調査する。
+
+## 3. アーキテクチャ
+
+```text
+Physics / Animation / Rendering / Procedural / PostProcess
+                         |
+               GPU Parallel Algorithms
+       Reduction / Scan / Compaction / Radix Sort
+                         |
+           Compute Resource / Scratch Management
+                         |
+                   RHI Compute
+                         |
+              OpenGL / Vulkan / DirectX12
+```
+
+RHIはリソース・コマンド・同期の抽象化、Compute層はアルゴリズムと一時領域の管理、各Subsystemはデータの意味と実行順序を担当する。Physics固有の粒子型を共通Compute層へ持ち込まない。
+
+## 4. マイルストーン
+
+| Phase | 内容 | 依存 | 概算 |
+|---|---|---|---|
+| C0 | RHI Compute現状調査・契約整理 | なし | 1–2週 |
+| C1 | Pipeline・Scratch Buffer管理 | C0 | 1–2週 |
+| C2 | Parallel Reduction | C1 | 1–2週 |
+| C3 | Prefix Sum / Scan | C1 | 2–3週 |
+| C4 | Stream Compaction | C3 | 1–2週 |
+| C5 | Radix Sort | C3 | 2–4週 |
+| C6 | Histogram | C1 | 1–2週 |
+| C7 | Spatial Hash / Uniform Grid | C3、必要に応じC5/C6 | 2–3週 |
+| C8 | Indirect Dispatch / Draw | C0、C4 | 2–4週 |
+| C9 | Backend横断・性能最適化 | C1–C8 | 2–4週 |
+
+逐次実施の概算15–28週。実測・既存機能の再利用範囲により改訂する。C6はC5で必要なら前倒し。C7のCount–Scan–Scatter方式にRadix Sortは必須ではない。
+
+## 5. C0 — RHI Compute基盤の整理
+
+- [ ] C0-1: RHI、Backend実装、Shaderビルド、既存GPUテスト、Compute利用箇所を棚卸しする。
+- [ ] C0-2: Backend別Capability表を作る。Storage、Atomic、Shared Memory、Timestamp、Indirect、Subgroup等の対応と制限を確認する。
+- [ ] C0-3: Dispatch、Barrier、Readback、QueueFrame、Context/Device寿命の契約を文書化する。
+- [ ] C0-4: CPU/GPU計測を分離し、既存Timestamp/Statisticsを再利用する。非同期Pollを基本とする。
+- [ ] C0-5: 共通テスト用のCPU参照実装とGPU実行ハーネスを整備する。
+
+完了条件: 対応Backend・未対応機能・必要なRHI変更が明確で、既存GPUテストを壊さず基準計測できる。
+
+## 6. C1 — Resource / Scratch管理
+
+- [ ] C1-1: Pipelineの再利用キー（Shader、LocalSize、Layout、Backend、Device）を定義する。
+- [ ] C1-2: Scratch必要サイズ照会、容量拡張、アラインメント、整数オーバーフロー検査を実装する。
+- [ ] C1-3: GPU完了前の一時Buffer再利用を禁止する。Frame/Fenceに対応した寿命管理を行う。
+- [ ] C1-4: 同時利用、別Encoder/Device、失敗時の解放を検証する。既存RHIリソース管理と重複させない。
+- [ ] C1-5: 定常実行でPipeline/Bufferの再生成を避け、統計で確認する。
+
+完了条件: ウォームアップ後の同容量反復で不要な生成がなく、複数のCompute処理が安全にScratchを利用できる。
+
+## 7. C2 — Parallel Reduction
+
+- [ ] C2-1: uint32のSum/Min/Max、floatのSum/Min/Maxから必要な型を実装する。
+- [ ] C2-2: Workgroup内Reductionと複数Groupの階層Reductionを実装する。
+- [ ] C2-3: 空入力、端数、NaN/Inf、整数オーバーフロー、浮動小数点の丸め方針を定義する。
+- [ ] C2-4: SPH CFL最大速度・加速度集計への適用を比較する。既存専用実装が速ければ維持する。
+
+完了条件: CPU参照との一致または許容誤差、GPU上の結果Buffer、不要なReadbackなし。既存CFLの安全性を維持する。
+
+## 8. C3 — Prefix Sum / Scan
+
+- [ ] C3-1: uint32 Exclusive Scanを優先し、Inclusive Scanは必要に応じ追加する。
+- [ ] C3-2: Block Scan → Block Sum Scan → Offset Addの階層方式を実装する。
+- [ ] C3-3: 任意長、非2冪、複数階層、空入力、合計値オーバーフローを検証する。
+- [ ] C3-4: In-place可否、入力/出力Alias制約、総和出力、Scratchサイズを明示する。
+- [ ] C3-5: Workgroup Size 64/128/256をCapability内で比較する。
+
+完了条件: CPU Exclusive Scanと一致し、結果と総和をGPUに保持したまま次のDispatchへ渡せる。
+
+## 9. C4 — Stream Compaction
+
+- [ ] C4-1: Flag → Scan → Scatterにより有効要素のIndex Listを生成する。
+- [ ] C4-2: GPU上の有効要素数Bufferを出力し、CPUへの件数Readbackを必須にしない。
+- [ ] C4-3: 全有効、全無効、疎/密分布、出力容量不足を検証する。
+- [ ] C4-4: 順序保持を保証する方式と必要に応じ非安定方式を比較する。
+
+完了条件: CPUフィルタ結果と一致し、Cullingや有効粒子抽出で再利用できる。
+
+## 10. C5 — Radix Sort
+
+- [ ] C5-1: uint32 Key/Value（元Index）を対象とするLSD Radix Sortを実装する。
+- [ ] C5-2: Digit Histogram → Scan → Stable Scatter、Ping-Pong Bufferを構築する。
+- [ ] C5-3: 重複Key、全同値、逆順、乱数、最大値、端数を検証する。
+- [ ] C5-4: Radix幅、Pass数、Scratch、帯域を比較する。signed/float Keyは必要時に変換規則を追加する。
+
+完了条件: Key順序とKey/Value対応を維持し、安定性をCPU参照で検証する。SPHやBVHへの適用は総時間で判断する。
+
+## 11. C6 — Histogram
+
+- [ ] C6-1: 整数BinのHistogram、範囲外値の扱い、カウンタ容量を定義する。
+- [ ] C6-2: Global AtomicとWorkgroup局所集計を比較する。
+- [ ] C6-3: 偏りの強い分布、空Bin、全同値、総数保存を検証する。
+- [ ] C6-4: SortのDigit集計、セル占有率、将来の自動露出に利用する。
+
+完了条件: Binごとの件数がCPU参照と一致し、競合の強いケースでも正確に動作する。
+
+## 12. C7 — Spatial Hash / Uniform Grid
+
+- [ ] C7-1: Cell ID生成、Count、Scan、Scatter、Cell Rangeを構築する。
+- [ ] C7-2: 座標範囲、負座標、セル境界、Hash衝突、容量超過を定義する。
+- [ ] C7-3: Dense GridとSparse/Hash方式を分離し、粒子型に依存しないIndex/Range出力にする。
+- [ ] C7-4: 既存SPH Linked CellとCompact Cell Listを比較する。元粒子IDを維持する。
+- [ ] C7-5: SoftBody、Cloth、群衆への再利用条件を整理する。
+
+完了条件: 近傍集合がCPU参照と一致し、構築と探索を含む総時間が改善する。小規模で有利な既存方式は残す。
+
+## 13. C8 — GPU Indirect Dispatch / Draw
+
+- [ ] C8-1: Backend別Indirect Command形式、Alignment、Usage、同期・Resource Stateを確認する。
+- [ ] C8-2: GPU生成の要素数からDispatch引数を生成し、上限・容量を検証する。
+- [ ] C8-3: Compaction結果からIndirect Draw Commandを生成する。
+- [ ] C8-4: Compute→Indirect/Graphicsの可視性をRHIで保証する。未対応Backendには明示的な代替経路を用意する。
+- [ ] C8-5: ゼロ件、最大件数、異常値、複数Frame、Resource寿命を検証する。
+
+完了条件: 対応BackendでCPUへの件数Readbackなしに後続Dispatch/Drawを実行できる。未対応機能は明示する。
+
+## 14. C9 — 性能最適化・Backend横断
+
+- [ ] C9-1: GPU Timestamp、CPU記録時間、Dispatch/Barrier数、Readback量、Scratch容量を計測する。
+- [ ] C9-2: Shared Memory、Occupancy、Register Pressure、Atomic競合、メモリ局所性を調査する。
+- [ ] C9-3: Subgroup/Wave最適化はCapability付きの追加経路とし、Portable経路を維持する。
+- [ ] C9-4: Backend間の数値差、Shader Layout、Resource寿命、エラー処理を回帰検証する。
+- [ ] C9-5: 実利用SubsystemのEnd-to-End時間を測定し、改善のない最適化を採用しない。
+
+完了条件: 対応Backendの正確性と性能結果を記録し、共通API利用による過剰な同期・生成・転送がない。
+
+## 15. API・ディレクトリ設計案
+
+```cpp
+// 概念API。既存APIではなく、C0/C1で型・所有権を確定する。
+GPUScan::Exclusive(encoder, input, output, count, scratch);
+GPUReduction::Max(encoder, input, output, count, scratch);
+GPUCompaction::Execute(encoder, flags, indices, outputCount, count, scratch);
+GPUSort::RadixSort(encoder, keys, values, count, scratch);
+```
+
+結果はGPU Resourceとして返し、Readbackは呼び出し側が必要時に要求する。記録成功とGPU完了を区別し、失敗理由、対応型、容量、Alias制約、Barrier責務を明文化する。アルゴリズム内部のPass間Barrierと、呼び出し側の後続ConsumerへのBarrierを区別する。
+
+```text
+Raven/Renderer/
+  RHI/                     # 既存
+  Compute/                 # 提案
+    GPUComputeScratch.h
+    GPUReduction.h/.cpp
+    GPUScan.h/.cpp
+    GPUCompaction.h/.cpp
+    GPUSort.h/.cpp
+    GPUHistogram.h/.cpp
+    GPUSpatialGrid.h/.cpp
+Raven/Assets/Shaders/Compute/
+    Reduction.comp
+    Scan.comp
+    Compaction.comp
+    RadixSort.comp
+    Histogram.comp
+    SpatialGrid.comp
+```
+
+配置・名称は提案。既存ビルドとShader生成経路に合わせ、必要なBackend向けバイナリ/ソースを整備する。既存Shaderの一括移動は行わない。
+
+## 16. テスト・ベンチマーク
+
+| 観点 | 基準 |
+|---|---|
+| 要素数 | 0, 1, 63, 64, 65, 255, 256, 257, 1K, 4K, 16K, 64K, 128K, 1M（容量内） |
+| 分布 | 均一、乱数固定seed、重複、偏り、全同値、逆順 |
+| 正確性 | 整数完全一致、floatは演算別許容誤差・非有限値方針 |
+| 安全性 | 容量不足、未対応、Alias、異なるDevice、GPU完了前再利用 |
+| 性能 | Warmup後の中央値/p95、GPU時間、CPU時間、転送量、Scratch、Dispatch数 |
+| 再現性 | GPU、Driver、Backend、Build、commit、設定、seedを記録 |
+
+計測用Readbackは計測区間から分離し、必要なEnd-to-End測定も別途行う。GPU実測前に固定の性能閾値を設定しない。Debug/Releaseと利用可能なBackendで回帰テストを行う。
+
+## 17. GPU物理演算ロードマップとの連携
+
+| Physics側 | Compute側 | 方針 |
+|---|---|---|
+| M0 計測 | C0 | Timestamp・統計・検証ハーネスを共用 |
+| M0.5 / M0.6 | C0/C1 | 実行方式・Scene統合はPhysics側、寿命とResource管理は共通側 |
+| M1 近傍探索 | C3/C7、必要に応じC5/C6 | Count–Scan–Scatterを共通化しSPHで実証 |
+| M2 Shader | C2/C9 | CFL ReductionやWorkgroup最適化を比較 |
+| M3 Resident | C1/C8 | Scratch再利用、GPU常駐、Indirect対応 |
+| M4/M5 | C7/C9 | Grid/SDF・大規模化で必要な機能を再利用 |
+
+C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとする。C2はCFL計測結果に応じ並行実施する。C4/C5/C8の全完了をSPH M1の前提にしない。既存Physicsロードマップの変更は別作業とする。
+
+## 18. 将来の利用先
+
+- Animation: Compute Skinning、Morph Target。
+- Rendering: Frustum/Occlusion Culling、LOD、Indirect Draw、Clustered Lighting。
+- Procedural: Marching Cubes、地形・植生生成。
+- PostProcess: Histogram、自動露出、Blur。
+- Physics: SPH、SoftBody、Cloth、Broad Phase。
+
+これらは共通基盤の利用候補であり、各Subsystemの実装は別ロードマップで管理する。FFT、BVH構築、GPU AI等は具体的な需要が生じた時点で追加する。
+
+## 19. 次の実装単位
+
+**C0-1: 既存RHI ComputeとBackend・Shader・テストの棚卸し**。
+
+既存GPU物理演算の計測結果も確認し、Capability表、同期契約、既存実装との重複を整理する。その後C1の最小Scratch管理とC3 Scanの試作へ進む。実機検証なしに全Backend対応を宣言しない。
+
+## 20. 参照
+
+- [RHICompute.h](https://github.com/kou42/Raven/blob/master/Root/Root/Raven/Renderer/RHI/RHICompute.h)
+- [RHIDevice.h](https://github.com/kou42/Raven/blob/master/Root/Root/Raven/Renderer/RHI/RHIDevice.h)
+- [Physics/Fluid](https://github.com/kou42/Raven/tree/master/Root/Root/Raven/Physics/Fluid)
+- [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
+- [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
+
+本計画は現行RHIヘッダと関連コード検索を基にした提案。全Backendの詳細調査、実装、ビルド、GPU実測は未実施。リポジトリへのコミットは行っていない。
