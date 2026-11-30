@@ -14,22 +14,20 @@
 #include <limits>
 #include <thread>
 
-namespace
+bool LoadComputeTestShader(Raven::RHIBackend backend, const std::string& sourceName,
+    const std::string& binaryName, Raven::RHIComputePipelineSpecification& shader)
 {
-using namespace Raven;
-
-bool LoadShader(RHIBackend backend, RHIComputePipelineSpecification& shader)
-{
+    using namespace Raven;
     if (backend == RHIBackend::OpenGL)
     {
-        std::ifstream file("Raven/Assets/Shaders/Compute/Reduction.comp", std::ios::binary);
+        std::ifstream file("Raven/Assets/Shaders/Compute/" + sourceName + ".comp", std::ios::binary);
         shader.OpenGLSource.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
         return shader.OpenGLSource.empty() == false;
     }
     const bool isDX12 = backend == RHIBackend::DirectX12;
     RHIShaderBinary binary;
-    if (RHIShaderBinaryLoader::LoadForBackend(isDX12 ? "../Tests/x64/ComputeShaders/Reduction.dxil" :
-        "../Tests/x64/ComputeShaders/Reduction.spv", backend, binary, isDX12 ? "CSMain" : "main") == false)
+    if (RHIShaderBinaryLoader::LoadForBackend("../Tests/x64/ComputeShaders/" + binaryName +
+        (isDX12 ? ".dxil" : ".spv"), backend, binary, isDX12 ? "CSMain" : "main") == false)
     {
         return false;
     }
@@ -45,6 +43,10 @@ bool LoadShader(RHIBackend backend, RHIComputePipelineSpecification& shader)
     }
     return true;
 }
+
+namespace
+{
+using namespace Raven;
 
 bool Check(bool passed, const char* pLabel)
 {
@@ -160,7 +162,8 @@ bool RunReductionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RH
     using namespace Raven;
     RHIComputePipelineSpecification shader;
     const auto encoder = device.CreateComputeCommandEncoder();
-    if (Check(encoder != nullptr && LoadShader(device.GetBackend(), shader), "encoder and shader") == false)
+    if (Check(encoder != nullptr && LoadComputeTestShader(device.GetBackend(), "Reduction", "Reduction", shader),
+        "encoder and shader") == false)
     {
         return false;
     }

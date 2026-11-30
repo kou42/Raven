@@ -183,6 +183,8 @@ D:.
     |   |   |   |   +---Compute
     |   |   |   |   |       Reduction.comp
     |   |   |   |   |       Reduction.hlsl
+    |   |   |   |   |       Scan.comp
+    |   |   |   |   |       Scan.hlsl
     |   |   |   |   |
     |   |   |   |   +---DirectX12
     |   |   |   |   |       BuildSceneMesh.ps1
@@ -1112,6 +1114,8 @@ D:.
     |   |   |   +---Compute
     |   |   |   |       GPUComputeResources.cpp
     |   |   |   |       GPUComputeResources.h
+    |   |   |   |       GPUExclusiveScan.cpp
+    |   |   |   |       GPUExclusiveScan.h
     |   |   |   |       GPUParallelReduction.cpp
     |   |   |   |       GPUParallelReduction.h
     |   |   |   |

@@ -343,6 +343,7 @@ bool LoadSDFTestShader(Raven::RHIBackend backend, bool sparse, Raven::RHICompute
 
 bool RunSparseSDFCases(Raven::RHIDevice& device, const char* backend, Raven::RHISceneFrameLifecycle* frame);
 bool RunReductionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
+bool RunScanCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 
 namespace
 {
@@ -399,4 +400,9 @@ bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse)
 bool RunReductionGPUIntegrationTests(Raven::RHIBackend backend)
 {
     return RunComputeTest(backend, "GPU Parallel Reduction", RunReductionCases);
+}
+
+bool RunScanGPUIntegrationTests(Raven::RHIBackend backend)
+{
+    return RunComputeTest(backend, "GPU Exclusive Scan", RunScanCases);
 }
