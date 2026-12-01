@@ -1,0 +1,158 @@
+#version 430 core
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer BufferA { uint a[]; };
+layout(std430, binding = 1) buffer BufferB { uint b[]; };
+layout(std430, binding = 2) buffer BufferC { uint c[]; };
+layout(std430, binding = 3) writeonly buffer BufferD { uint d[]; };
+layout(std430, binding = 4) writeonly buffer BufferE { uint e[]; };
+layout(std430, binding = 5) readonly buffer Parameters { uint parameters[]; };
+#define A(i) a[i]
+#define B(i) b[i]
+#define C(i) c[i]
+#define P(i) parameters[i]
+#define WRITE_B(i, value) b[i] = value
+#define WRITE_C(i, value) c[i] = value
+#define WRITE_D(i, value) d[i] = value
+#define WRITE_E(i, value) e[i] = value
+#define INCREMENT(cell) atomicAdd(b[cell], 1u)
+#define ALLOCATE(cell, cursor) cursor = atomicAdd(b[cell], 1u)
+
+const uint invalidCell = 0xffffffffu;
+
+uint FindCell(uint index)
+{
+    vec3 position = uintBitsToFloat(uvec3(A(index * 4u), A(index * 4u + 1u), A(index * 4u + 2u)));
+    vec3 origin = uintBitsToFloat(uvec3(P(8), P(9), P(10)));
+    vec3 cell = floor((position - origin) / uintBitsToFloat(P(7)));
+    vec3 dimensions = vec3(P(4), P(5), P(6));
+    if (all(greaterThanEqual(cell, vec3(0.0))) && all(lessThan(cell, dimensions)))
+    {
+        uvec3 coordinate = uvec3(cell);
+        return (coordinate.z * P(5) + coordinate.y) * P(4) + coordinate.x;
+    }
+    return invalidCell;
+}
+
+// ソート済み Key の上限を求める。無効点の番兵は有効な Cell gl_GlobalInvocationID.x と衝突しない。
+uint FindEnd(uint key, uint count, bool inclusive)
+{
+    uint begin = 0u;
+    uint end = count;
+    while (begin < end)
+    {
+        uint middle = begin + (end - begin) / 2u;
+        uint candidate = A(middle * 2u);
+        if (candidate < key || (inclusive && candidate == key))
+        {
+            begin = middle + 1u;
+        }
+        else
+        {
+            end = middle;
+        }
+    }
+    return begin;
+}
+
+void WriteRange(uint slot, uint cell, uint begin, uint end)
+{
+    WRITE_D(slot * 3u, cell);
+    WRITE_D(slot * 3u + 1u, begin);
+    WRITE_D(slot * 3u + 2u, end);
+}
+
+void main()
+{
+    const uint pointCount = P(0);
+    const uint cellCount = P(1);
+    const uint stride = P(2);
+    const uint mode = P(3);
+    if (gl_GlobalInvocationID.x == 0u)
+    {
+        if (mode == 0u)
+        {
+            WRITE_C(0u, cellCount);
+        }
+        else if (mode == 5u)
+        {
+            WRITE_C(0u, FindEnd(invalidCell, pointCount, false));
+        }
+    }
+    uint count = pointCount;
+    if (mode == 0u || mode == 2u)
+    {
+        count = cellCount;
+    }
+    else if (mode == 6u)
+    {
+        count = C(0u);
+    }
+    for (uint index = gl_GlobalInvocationID.x; index < count;)
+    {
+        if (mode == 0u)
+        {
+            WRITE_B(index, 0u);
+        }
+        else if (mode == 1u)
+        {
+            const uint cell = FindCell(index);
+            WRITE_C(index, cell);
+            if (cell != invalidCell)
+            {
+                INCREMENT(cell);
+            }
+        }
+        else if (mode == 2u)
+        {
+            uint end = C(0u);
+            if (index + 1u < cellCount)
+            {
+                end = A(index + 1u);
+            }
+            WriteRange(index, index, A(index), end);
+            // Count Buffer を Scatter のセル内 Cursor として再利用する。
+            WRITE_B(index, 0u);
+        }
+        else if (mode == 3u)
+        {
+            const uint cell = A(index);
+            if (cell != invalidCell)
+            {
+                uint cursor;
+                ALLOCATE(cell, cursor);
+                WRITE_E(C(cell) + cursor, index);
+            }
+        }
+        else if (mode == 4u)
+        {
+            WRITE_B(index * 2u, FindCell(index));
+            WRITE_B(index * 2u + 1u, index);
+        }
+        else if (mode == 5u)
+        {
+            const uint key = A(index * 2u);
+            const bool valid = key != invalidCell;
+            bool starts = valid;
+            if (valid && index != 0u)
+            {
+                starts = A((index - 1u) * 2u) != key;
+            }
+            WRITE_B(index, starts ? 1u : 0u);
+            if (valid)
+            {
+                WRITE_E(index, A(index * 2u + 1u));
+            }
+        }
+        else
+        {
+            const uint begin = B(index);
+            const uint key = A(begin * 2u);
+            WriteRange(index, key, begin, FindEnd(key, pointCount, true));
+        }
+        if (count - index <= stride)
+        {
+            break;
+        }
+        index += stride;
+    }
+}

@@ -332,6 +332,8 @@
     <None Include="Raven\Assets\Shaders\Compute\HistogramGroup.inc"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\StreamCompaction.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\StreamCompaction.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\UniformGrid.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\UniformGrid.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\DenseSDF.comp"><Filter>Raven\Assets\Shaders</Filter></None>
     <None Include="Raven\Assets\Shaders\DenseSDF.hlsl"><Filter>Raven\Assets\Shaders</Filter></None>
     <None Include="Raven\Assets\Shaders\DenseSDF.inc"><Filter>Raven\Assets\Shaders</Filter></None>

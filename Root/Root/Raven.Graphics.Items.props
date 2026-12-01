@@ -75,6 +75,7 @@
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUHistogram.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPURadixSort.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUStreamCompaction.cpp" />
+    <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUUniformGrid.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUParallelReduction.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\ClearBackendDemo.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\IExplicitSceneRuntime.cpp" />
@@ -182,6 +183,7 @@
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUHistogram.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPURadixSort.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUStreamCompaction.h" />
+    <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUUniformGrid.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUParallelReduction.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIExplicitComputeFrame.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIExplicitSceneSpecification.h" />

@@ -192,6 +192,8 @@ D:.
     |   |   |   |   |       Scan.hlsl
     |   |   |   |   |       StreamCompaction.comp
     |   |   |   |   |       StreamCompaction.hlsl
+    |   |   |   |   |       UniformGrid.comp
+    |   |   |   |   |       UniformGrid.hlsl
     |   |   |   |   |
     |   |   |   |   +---DirectX12
     |   |   |   |   |       BuildSceneMesh.ps1
@@ -1131,6 +1133,8 @@ D:.
     |   |   |   |       GPURadixSort.h
     |   |   |   |       GPUStreamCompaction.cpp
     |   |   |   |       GPUStreamCompaction.h
+    |   |   |   |       GPUUniformGrid.cpp
+    |   |   |   |       GPUUniformGrid.h
     |   |   |   |
     |   |   |   +---Layer
     |   |   |   |       Layer.cpp
