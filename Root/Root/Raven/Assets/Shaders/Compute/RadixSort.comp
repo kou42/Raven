@@ -1,0 +1,67 @@
+#version 430 core
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer InputPairs { uvec2 inputPairs[]; };
+layout(std430, binding = 1) writeonly buffer OutputPairs { uvec2 outputPairs[]; };
+layout(std430, binding = 2) writeonly buffer Histogram { uint histogram[]; };
+layout(std430, binding = 3) readonly buffer Prefix { uint prefix[]; };
+layout(std430, binding = 4) readonly buffer Parameters
+{
+    uint count;
+    uint blocks;
+    uint bins;
+    uint shift;
+    uint groups;
+    uint mode;
+};
+
+shared uint counts[16];
+shared uint digits[64];
+
+void main()
+{
+    const uint lane = gl_LocalInvocationID.x;
+    for (uint block = gl_WorkGroupID.x; block < blocks; block += groups)
+    {
+        const uint index = block * 64u + lane;
+        uint digit = bins;
+        if (index < count)
+        {
+            digit = (inputPairs[index].x >> shift) & (bins - 1u);
+        }
+        if (mode == 0u)
+        {
+            if (lane < bins)
+            {
+                counts[lane] = 0u;
+            }
+            barrier();
+            if (digit < bins)
+            {
+                atomicAdd(counts[digit], 1u);
+            }
+            barrier();
+            if (lane < bins)
+            {
+                histogram[lane * blocks + block] = counts[lane];
+            }
+        }
+        else
+        {
+            digits[lane] = digit;
+            barrier();
+            if (digit < bins)
+            {
+                // Digit 優先の Scan で Block の先頭を決め、同じ Digit の先行レーン数で入力順を保つ。
+                uint rank = 0u;
+                for (uint previous = 0u; previous < lane; ++previous)
+                {
+                    rank += digits[previous] == digit ? 1u : 0u;
+                }
+                const uint target = prefix[digit * blocks + block] + rank;
+                outputPairs[target] = inputPairs[index];
+            }
+        }
+        // 次の Block で共有配列を上書きする前に、全レーンの利用が終わるまで待つ。
+        barrier();
+    }
+}

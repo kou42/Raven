@@ -2,7 +2,7 @@
 
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
-- 状態: C0〜C4 完了。C5 以降は計画。
+- 状態: C0〜C5 完了。C6 以降は計画。
 - 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
@@ -236,12 +236,58 @@ if ($LASTEXITCODE -ne 0) { throw 'Compaction DXIL compilation failed' }
 
 ## 10. C5 — Radix Sort
 
-- [ ] C5-1: uint32 Key/Value（元Index）を対象とするLSD Radix Sortを実装する。
-- [ ] C5-2: Digit Histogram → Scan → Stable Scatter、Ping-Pong Bufferを構築する。
-- [ ] C5-3: 重複Key、全同値、逆順、乱数、最大値、端数を検証する。
-- [ ] C5-4: Radix幅、Pass数、Scratch、帯域を比較する。signed/float Keyは必要時に変換規則を追加する。
+- [x] C5-1: uint32 Key/Value（元Index）を対象とするLSD Radix Sortを実装する。
+- [x] C5-2: Digit Histogram → Scan → Stable Scatter、Ping-Pong Bufferを構築する。
+- [x] C5-3: 重複Key、全同値、逆順、乱数、最大値、端数を検証する。
+- [x] C5-4: Radix幅、Pass数、Scratch、帯域を比較する。signed/float Keyは必要時に変換規則を追加する。
 
 完了条件: Key順序とKey/Value対応を維持し、安定性をCPU参照で検証する。SPHやBVHへの適用は総時間で判断する。
+
+### C5 の利用契約
+
+- `GPURadixSort::Prepare` は要素数と Radix 幅（2 bit または 4 bit）を固定する。入力は同じ Encoder の Storage Buffer にある連続した `GPURadixPair`（8 byte、uint32 Key の後に uint32 Value）。呼び出し側で入力容量と先行書き込みの同期を保証する。Key は昇順、同値のペアは入力順を保持し、Value はペアとともに移動する。
+- 各 Digit の Workgroup Histogram を Digit 優先の順に並べ、C3 Scan の Prefix を各 Block の開始位置に使う。Scatter では同じ Digit を持つ先行レーン数を加え、Block 間と Block 内の両方で順序を保つ。入力を読みながら結果と一時 Pair Buffer を交互に書く。
+- Frame 記録前に `PrepareScratch` を呼ぶ。全 Digit が同じ Frame の Storage Barrier を通して Scan の作業領域を再利用する。`GetResult` は最終結果の GPU Buffer。結果の消費は同じ計画の次の記録より前に順序付ける。結果 Buffer を入力として渡す Alias は拒否する。空入力では `nullptr` を渡し、0要素の結果として扱う。
+- `GetScratchBytes()` は一時 Pair、Histogram、Histogram の Prefix、C3 Scan の階層作業領域を合計する。結果、パラメータ、Scan Total の4 byte とプールの余剰容量は別に管理する。
+
+### C5 の再検証
+
+C3 の `Scan-64` と合わせて、リポジトリルートからテスト用 Shader を生成する。OpenGL は実行時に GLSL を読み込む。
+
+```powershell
+$out = New-Item -ItemType Directory -Force Root/Tests/x64/ComputeShaders
+$shader = 'Root/Root/Raven/Assets/Shaders/Compute/RadixSort'
+& "$env:VULKAN_SDK/Bin/glslc.exe" "$shader.comp" -o "$out/RadixSort.spv"
+if ($LASTEXITCODE -ne 0) { throw 'Radix SPIR-V compilation failed' }
+& "$env:VULKAN_SDK/Bin/dxc.exe" -WX -T cs_6_0 -E CSMain "$shader.hlsl" -Fo "$out/RadixSort.dxil"
+if ($LASTEXITCODE -ne 0) { throw 'Radix DXIL compilation failed' }
+```
+
+`RavenUIGPUTest=true` でビルドし、`Root/Root` から `RavenUIGPUTests.exe --radix=<backend>` を実行する。Backend 名は `opengl`、`vulkan`、`dx12`。
+
+### C5 の検証結果
+
+- RTX 3080、NVIDIA 610.60 で Debug／Release x64 をビルドした。Radix Sort、Compaction、Scan、Reduction、Compute Smoke、Dense SDF、Sparse SDF は各構成で21件すべて成功した。
+- 各 Backend で両幅合計16ケースを CPU の安定ソートと比較した。空、端数、全同値、重複、逆順、固定シードの乱数、最大 Key、Group 数を2に制限したケースを確認した。同じ Frame 内で後続 Sort に GPU 結果を渡した。
+- Debug の Vulkan／DX12 Validation エラーは0件。C0 の PDB 回避設定で、Debug リンクの LNK4075／LNK4098 が各1件、Release の警告は0件。
+
+Release x64 で各条件を3回ウォームアップし、8サンプルの GPU 時間を測った。表は中央値 / p95（µs）。Digit Histogram、Scan、Scatter を含み、Scratch の準備と結果 Readback は計測区間外。
+
+| Backend | 要素数 | 2 bit、16 Digit | 4 bit、8 Digit |
+|---|---:|---:|---:|
+| OpenGL | 4,097 | 420.864 / 1366.02 | 943.616 / 1124.35 |
+| OpenGL | 262,145 | 880.640 / 1263.62 | 662.528 / 1468.42 |
+| Vulkan | 4,097 | 217.024 / 230.016 | 136.752 / 138.880 |
+| Vulkan | 262,145 | 8323.82 / 8569.15 | 13319.4 / 14241.6 |
+| DX12 | 4,097 | 303.520 / 305.152 | 151.424 / 156.672 |
+| DX12 | 262,145 | 779.264 / 781.312 | 447.424 / 448.384 |
+
+| 要素数 | 2 bit Scratch / 推定転送量（byte） | 4 bit Scratch / 推定転送量（byte） |
+|---:|---:|---:|
+| 4,097 | 34,896 / 1,936,320 | 41,232 / 1,119,072 |
+| 262,145 | 2,230,360 / 123,833,664 | 2,629,912 / 71,504,928 |
+
+推定転送量は Shader の論理 Buffer アクセスから集計し、GPU キャッシュや物理メモリの実測帯域とは区別する。262,145要素の推定有効帯域（2 bit / 4 bit）は OpenGL 140.6 / 107.9、Vulkan 14.9 / 5.4、DX12 158.9 / 159.8 GB/s。4 bit では一時領域が増える一方、Digit 数と推定転送量が減る。今回の中央値では最速幅が Backend と要素数で異なったため、利用側が幅を指定する。
 
 ## 11. C6 — Histogram
 
@@ -354,9 +400,9 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 
 ## 19. 次の実装単位
 
-**C5-1: uint32 Key／Value の LSD Radix Sort を実装する**。
+**C6-1: 整数 Bin の共通 Histogram を定義する**。
 
-C5 の承認後に、Digit Histogram、Scan、Stable Scatter の実行順を定義し、Key と元 Index の対応を検証する。
+C6 の承認後に、入力範囲とカウンタ容量の契約を決め、Global Atomic と Workgroup 局所集計を比較する。
 
 ## 20. 参照
 
@@ -366,4 +412,4 @@ C5 の承認後に、Digit Histogram、Scan、Stable Scatter の実行順を定�
 - [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-C0 の調査・実機計測は基準文書、C1〜C4 の利用契約と検証結果は第6節〜第9節に記録した。C5 以降の設計案と検証条件は各フェーズで確定する。
+C0 の調査・実機計測は基準文書、C1〜C5 の利用契約と検証結果は第6節〜第10節に記録した。C6 以降の設計案と検証条件は各フェーズで確定する。

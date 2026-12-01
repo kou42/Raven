@@ -345,6 +345,7 @@ bool RunSparseSDFCases(Raven::RHIDevice& device, const char* backend, Raven::RHI
 bool RunReductionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunScanCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunCompactionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
+bool RunRadixCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 
 namespace
 {
@@ -411,4 +412,9 @@ bool RunScanGPUIntegrationTests(Raven::RHIBackend backend)
 bool RunCompactionGPUIntegrationTests(Raven::RHIBackend backend)
 {
     return RunComputeTest(backend, "GPU Stream Compaction", RunCompactionCases);
+}
+
+bool RunRadixGPUIntegrationTests(Raven::RHIBackend backend)
+{
+    return RunComputeTest(backend, "GPU Radix Sort", RunRadixCases);
 }
