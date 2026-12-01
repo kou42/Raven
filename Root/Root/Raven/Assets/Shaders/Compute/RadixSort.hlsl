@@ -6,6 +6,9 @@ RWByteAddressBuffer parameters : register(u4);
 
 groupshared uint counts[16];
 groupshared uint digits[64];
+#define HISTOGRAM_GROUP_SYNC() GroupMemoryBarrierWithGroupSync()
+#define HISTOGRAM_GROUP_ADD(target, value) InterlockedAdd(target, value)
+#include "HistogramGroup.inc"
 
 [numthreads(64, 1, 1)]
 void CSMain(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
@@ -26,15 +29,8 @@ void CSMain(uint3 group : SV_GroupID, uint lane : SV_GroupIndex)
         }
         if (mode == 0u)
         {
-            if (lane < bins)
-            {
-                counts[lane] = 0u;
-            }
-            GroupMemoryBarrierWithGroupSync();
-            if (digit < bins)
-            {
-                InterlockedAdd(counts[digit], 1u);
-            }
+            ClearGroupHistogram(lane, bins);
+            AddGroupHistogram(digit, bins);
             GroupMemoryBarrierWithGroupSync();
             if (lane < bins)
             {

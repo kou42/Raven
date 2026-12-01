@@ -327,6 +327,9 @@
     <None Include="Raven\Assets\Shaders\Compute\Scan.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\RadixSort.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\RadixSort.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\Histogram.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\Histogram.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\HistogramGroup.inc"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\StreamCompaction.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\StreamCompaction.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\DenseSDF.comp"><Filter>Raven\Assets\Shaders</Filter></None>

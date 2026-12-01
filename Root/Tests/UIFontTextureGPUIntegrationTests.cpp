@@ -1465,13 +1465,14 @@ bool RunReductionGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunScanGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunCompactionGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunRadixGPUIntegrationTests(Raven::RHIBackend backend);
+bool RunHistogramGPUIntegrationTests(Raven::RHIBackend backend);
 
 int main(int argc, char** argv)
 {
     if (argc == 2 && (std::string_view(argv[1]).starts_with("--dense-sdf=") ||
         std::string_view(argv[1]).starts_with("--sparse-sdf=") || std::string_view(argv[1]).starts_with("--reduction=") ||
         std::string_view(argv[1]).starts_with("--scan=") || std::string_view(argv[1]).starts_with("--compaction=") ||
-        std::string_view(argv[1]).starts_with("--radix=")))
+        std::string_view(argv[1]).starts_with("--radix=") || std::string_view(argv[1]).starts_with("--histogram=")))
     {
         const auto argument = std::string_view(argv[1]);
         const bool sparse = argument.starts_with("--sparse-sdf=");
@@ -1504,6 +1505,10 @@ int main(int argc, char** argv)
         if (argument.starts_with("--radix="))
         {
             return RunRadixGPUIntegrationTests(selected) ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        if (argument.starts_with("--histogram="))
+        {
+            return RunHistogramGPUIntegrationTests(selected) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
         const bool passed = argument.starts_with("--reduction=") ? RunReductionGPUIntegrationTests(selected) :
             RunDenseSDFGPUIntegrationTests(selected, sparse);

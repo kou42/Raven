@@ -2,7 +2,7 @@
 
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
-- 状態: C0〜C5 完了。C6 以降は計画。
+- 状態: C0〜C6 完了。C7 以降は計画。
 - 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
@@ -291,12 +291,55 @@ Release x64 で各条件を3回ウォームアップし、8サンプルの GPU �
 
 ## 11. C6 — Histogram
 
-- [ ] C6-1: 整数BinのHistogram、範囲外値の扱い、カウンタ容量を定義する。
-- [ ] C6-2: Global AtomicとWorkgroup局所集計を比較する。
-- [ ] C6-3: 偏りの強い分布、空Bin、全同値、総数保存を検証する。
-- [ ] C6-4: SortのDigit集計、セル占有率、将来の自動露出に利用する。
+- [x] C6-1: 整数BinのHistogram、範囲外値の扱い、カウンタ容量を定義する。
+- [x] C6-2: Global AtomicとWorkgroup局所集計を比較する。
+- [x] C6-3: 偏りの強い分布、空Bin、全同値、総数保存を検証する。
+- [x] C6-4: SortのDigit集計、セル占有率、将来の自動露出に利用する。
 
 完了条件: Binごとの件数がCPU参照と一致し、競合の強いケースでも正確に動作する。
+
+### C6 の利用契約
+
+- `GPUHistogram::Prepare` で要素数、1〜256 の Bin 数、`GlobalAtomic` または `Workgroup` を指定する。入力は同じ Encoder の Storage Buffer に連続した `uint32` 値として並べる。値を Bin 番号として扱い、`binCount` 以上は除外する。入力容量 `count * 4` バイトと先行書き込みの同期は呼び出し側が保証する。
+- 出力の先頭 `binCount` 要素が Bin 件数、末尾1要素が有効入力数。各入力は最大1回だけ加算するため、件数は入力要素数の上限 `UINT32_MAX` 以下になる。実際の要素数は Encoder の Storage Buffer 容量にも制約される。
+- 各 `Record` は出力をクリアし、集計、Bin 合計の順に記録する。空入力では `nullptr` を渡し、クリアだけで全 Bin と有効入力数を0にする。`GetResult` は後続 Compute が参照できる GPU Buffer を返す。同じ計画で再記録する場合は結果の消費を先に順序付ける。
+- Workgroup 版は共有メモリ上で集計し、非ゼロ Bin を Global Atomic で出力へ加算する。C5 の Radix Sort は同じ共有 Bin 初期化・加算処理を用い、Workgroup ごとの件数を Scan 用に保持する。セル占有率ではセル ID を入力にできる。自動露出への適用では、明度から Bin 番号への写像を呼び出し側で定義する。
+
+### C6 の再検証
+
+C3 の `Scan-64` と合わせて、リポジトリルートから Histogram と Radix Sort の Shader を生成する。OpenGL に渡す GLSL は `HistogramGroup.inc` を展開する。テストローダーが展開を行う。
+
+```powershell
+$out = New-Item -ItemType Directory -Force Root/Tests/x64/ComputeShaders
+$shader = 'Root/Root/Raven/Assets/Shaders/Compute'
+foreach ($name in @('Histogram', 'RadixSort')) {
+    & "$env:VULKAN_SDK/Bin/glslc.exe" "$shader/$name.comp" -o "$out/$name.spv"
+    if ($LASTEXITCODE -ne 0) { throw "SPIR-V compilation failed ($name)" }
+    & "$env:VULKAN_SDK/Bin/dxc.exe" -WX -T cs_6_0 -E CSMain "$shader/$name.hlsl" -Fo "$out/$name.dxil"
+    if ($LASTEXITCODE -ne 0) { throw "DXIL compilation failed ($name)" }
+}
+```
+
+`RavenUIGPUTest=true` でビルドし、`Root/Root` から `RavenUIGPUTests.exe --histogram=<backend>` と `--radix=<backend>` を実行する。Backend 名は `opengl`、`vulkan`、`dx12`。
+
+### C6 の検証結果
+
+- RTX 3080、NVIDIA 610.60 で Debug／Release x64 をビルドした。Histogram、Radix Sort、Compaction、Scan、Reduction、Compute Smoke、Dense SDF、Sparse SDF は各構成で24件すべて成功した。
+- 各 Backend で両方式合計12ケースを CPU 参照と照合した。空入力、範囲外値のみ、空 Bin、1／256 Bin、全同値、疎なセル ID 相当、Group 上限と再記録後のクリアを確認した。後続 GPU Scan で Bin 件数を合計し、有効入力数と一致することを確認した。
+- Debug の Vulkan／DX12 Validation エラーは0件。PDB 回避設定で Debug リンクの警告は LNK4075／LNK4098 が各1件、Release は0件。
+
+Release x64 で524,288要素・256 Bin を比較した。表は3回のウォームアップ後の8サンプルの中央値 / p95（µs）。クリア、集計、Bin 合計を含む。均等分布は全 Bin に同数を配分し、集中分布は全入力を Bin 7 に入れた。
+
+| Backend | 分布 | Global Atomic | Workgroup |
+|---|---|---:|---:|
+| OpenGL | 均等 | 37.888 / 38.912 | 26.624 / 27.648 |
+| OpenGL | 集中 | 23.552 / 32.768 | 25.088 / 25.600 |
+| Vulkan | 均等 | 224.752 / 319.264 | 224.736 / 229.856 |
+| Vulkan | 集中 | 416.976 / 940.448 | 262.864 / 265.664 |
+| DX12 | 均等 | 58.336 / 59.392 | 58.368 / 59.392 |
+| DX12 | 集中 | 342.016 / 342.016 | 30.720 / 30.720 |
+
+集中分布では Workgroup 版が Vulkan と DX12 の中央値を短縮した。OpenGL は Global Atomic 版の中央値が短く、Workgroup 版の p95 が短かった。利用側は分布と Backend の測定値に基づいて方式を指定できる。
 
 ## 12. C7 — Spatial Hash / Uniform Grid
 
@@ -400,9 +443,9 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 
 ## 19. 次の実装単位
 
-**C6-1: 整数 Bin の共通 Histogram を定義する**。
+**C7-1: Cell ID と Cell Range を GPU 上で構築する**。
 
-C6 の承認後に、入力範囲とカウンタ容量の契約を決め、Global Atomic と Workgroup 局所集計を比較する。
+C7 の承認後に、座標と容量の契約を決め、Count–Scan–Scatter で Cell Range を生成する。
 
 ## 20. 参照
 
@@ -412,4 +455,4 @@ C6 の承認後に、入力範囲とカウンタ容量の契約を決め、Globa
 - [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-C0 の調査・実機計測は基準文書、C1〜C5 の利用契約と検証結果は第6節〜第10節に記録した。C6 以降の設計案と検証条件は各フェーズで確定する。
+C0 の調査・実機計測は基準文書、C1〜C6 の利用契約と検証結果は第6節〜第11節に記録した。C7 以降の設計案と検証条件は各フェーズで確定する。

@@ -72,6 +72,7 @@
     <RavenGraphicsSource Include="Raven\Renderer\RendererFrameDiagnostics.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUComputeResources.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUExclusiveScan.cpp" />
+    <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUHistogram.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPURadixSort.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUStreamCompaction.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUParallelReduction.cpp" />
@@ -178,6 +179,7 @@
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIDevice.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUComputeResources.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUExclusiveScan.h" />
+    <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUHistogram.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPURadixSort.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUStreamCompaction.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUParallelReduction.h" />

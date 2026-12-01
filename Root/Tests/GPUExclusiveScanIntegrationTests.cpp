@@ -1,6 +1,7 @@
 #include "Raven/Renderer/Compute/GPUExclusiveScan.h"
 #include "Raven/Renderer/Compute/GPUStreamCompaction.h"
 #include "Raven/Renderer/Compute/GPURadixSort.h"
+#include "Raven/Renderer/Compute/GPUHistogram.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 
@@ -579,4 +580,156 @@ bool RunRadixCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISce
     }
     std::cout << pBackend << " radix correctnessCases=16\n";
     return Check(encoder->GetStatistics().Pipelines == 2, "reuse Scan and Radix pipelines");
+}
+
+namespace
+{
+bool MeasureHistogram(const Ref<GPUComputeResources>& resources, const RHIComputeCapabilities& caps,
+    RHISceneFrameLifecycle* pFrame, const char* pBackend, const RHIComputePipelineSpecification& shader,
+    GPUHistogramMode mode, bool isSkewed)
+{
+    constexpr std::uint32_t BinCount = 256;
+    constexpr std::uint32_t ElementCount = 524288;
+    std::vector<std::uint32_t> values(ElementCount);
+    for (std::uint32_t index = 0; index < ElementCount; ++index)
+    {
+        values[index] = isSkewed ? 7u : index % BinCount;
+    }
+    const auto& encoder = resources->GetEncoder();
+    const auto input = encoder->CreateStorageBuffer(values.size() * WordBytes, values.data());
+    auto histogram = CreateRef<GPUHistogram>(resources, caps);
+    if (Check(input != nullptr && histogram->Prepare(shader, ElementCount, BinCount, mode), "prepare Histogram benchmark") == false)
+    {
+        return false;
+    }
+    const auto initial = encoder->GetStatistics();
+    std::array<double, 8> samples{};
+    constexpr std::size_t WarmupCount = 3;
+    for (std::size_t sample = 0; sample < samples.size() + WarmupCount; ++sample)
+    {
+        auto timestamp = CreateRef<Ref<RHIComputeTimestamp>>();
+        const auto record = [histogram, input, timestamp](RHIComputeCommandEncoder& commands)
+        {
+            return commands.MeasureGpuWork([&](RHIComputeCommandEncoder& measured)
+            {
+                return histogram->Record(measured, input);
+            }, *timestamp);
+        };
+        if (Check(Submit(*encoder, pFrame, record) && *timestamp != nullptr, "record Histogram benchmark") == false)
+        {
+            return false;
+        }
+        double nanoseconds = 0.0;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        auto status = (*timestamp)->Poll(nanoseconds);
+        while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            status = (*timestamp)->Poll(nanoseconds);
+        }
+        if (Check(status == RHIComputeReadbackStatus::Ready, "Histogram timestamp completes") == false)
+        {
+            return false;
+        }
+        if (sample >= WarmupCount)
+        {
+            samples[sample - WarmupCount] = nanoseconds / 1000.0;
+        }
+    }
+    std::ranges::sort(samples);
+    std::cout << pBackend << " histogram count=" << ElementCount << " bins=" << BinCount
+        << " mode=" << (mode == GPUHistogramMode::GlobalAtomic ? "global" : "workgroup")
+        << " distribution=" << (isSkewed ? "skewed" : "uniform")
+        << " gpuMedianUs=" << (samples[3] + samples[4]) / 2.0 << " gpuP95Us=" << samples.back() << '\n';
+    return Check(encoder->GetStatistics().Readbacks == initial.Readbacks, "Histogram benchmark uses no result readback");
+}
+} // namespace
+
+bool RunHistogramCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    using namespace Raven;
+    const auto encoder = device.CreateComputeCommandEncoder();
+    RHIComputePipelineSpecification shader;
+    RHIComputePipelineSpecification scanShader;
+    if (Check(encoder != nullptr && LoadComputeTestShader(device.GetBackend(), "Histogram", "Histogram", shader) &&
+        LoadComputeTestShader(device.GetBackend(), "Scan", "Scan-64", scanShader), "Histogram shaders") == false)
+    {
+        return false;
+    }
+    const auto caps = device.QueryComputeCapabilities();
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    auto limited = caps;
+    limited.MaxGroups[0] = std::min(2u, caps.MaxGroups[0]);
+    GPUHistogram invalid(resources, caps);
+    if (Check(invalid.Prepare(shader, 1, 0, GPUHistogramMode::GlobalAtomic) == false &&
+        invalid.Prepare(shader, 1, 257, GPUHistogramMode::Workgroup) == false, "reject invalid Bin counts") == false)
+    {
+        return false;
+    }
+    struct Case
+    {
+        std::uint32_t m_Bins;
+        std::vector<std::uint32_t> m_Values;
+    };
+    const Case cases[] = {
+        {256, {}}, {1, {0, 1, 0xffffffffu, 0}}, {17, std::vector<std::uint32_t>(67, 0xffffffffu)},
+        {65, std::vector<std::uint32_t>(513, 64)}, {256, std::vector<std::uint32_t>(8193, 192)},
+        {8, {0, 0, 0, 0, 2, 2, 7, 7, 8, 9, 0xffffffffu}}
+    };
+    for (const auto mode : {GPUHistogramMode::GlobalAtomic, GPUHistogramMode::Workgroup})
+    {
+        for (const auto& test : cases)
+        {
+            const auto count = static_cast<std::uint32_t>(test.m_Values.size());
+            auto histogram = CreateRef<GPUHistogram>(resources, limited);
+            auto consumer = CreateRef<GPUExclusiveScan>(resources, limited);
+            Ref<RHIComputeResource> input;
+            if (count != 0)
+            {
+                input = encoder->CreateStorageBuffer(count * WordBytes, test.m_Values.data());
+            }
+            if (Check((count == 0 || input != nullptr) && histogram->Prepare(shader, count, test.m_Bins, mode) &&
+                consumer->Prepare(scanShader, test.m_Bins, 64) && consumer->PrepareScratch(), "prepare Histogram case") == false)
+            {
+                return false;
+            }
+            std::vector<std::uint32_t> expected(test.m_Bins + 1);
+            for (const auto value : test.m_Values)
+            {
+                if (value < test.m_Bins)
+                {
+                    ++expected[value];
+                    ++expected.back();
+                }
+            }
+            auto tickets = CreateRef<std::array<Ref<RHIComputeReadback>, 2>>();
+            const auto record = [histogram, consumer, input, tickets, bytes = expected.size() * WordBytes](
+                RHIComputeCommandEncoder& commands)
+            {
+                // 同じ計画を2回記録し、2回目に Bin が初期化されることも確認する。
+                if (histogram->Record(commands, histogram->GetResult()) || histogram->Record(commands, input) == false ||
+                    histogram->Record(commands, input) == false ||
+                    consumer->Record(commands, histogram->GetResult()) == false ||
+                    commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+                {
+                    return false;
+                }
+                (*tickets)[0] = commands.RequestBufferReadback(histogram->GetResult(), 0, bytes);
+                (*tickets)[1] = commands.RequestBufferReadback(consumer->GetTotal(), 0, WordBytes);
+                return (*tickets)[0] != nullptr && (*tickets)[1] != nullptr;
+            };
+            if (Check(Submit(*encoder, pFrame, record) && Read((*tickets)[0], expected) &&
+                Read((*tickets)[1], std::span(&expected.back(), 1)), "CPU counts and GPU conservation") == false)
+            {
+                return false;
+            }
+        }
+        if (MeasureHistogram(resources, caps, pFrame, pBackend, shader, mode, false) == false ||
+            MeasureHistogram(resources, caps, pFrame, pBackend, shader, mode, true) == false)
+        {
+            return false;
+        }
+    }
+    std::cout << pBackend << " histogram correctnessCases=12\n";
+    return Check(encoder->GetStatistics().Pipelines == 2, "reuse Histogram and Scan pipelines");
 }

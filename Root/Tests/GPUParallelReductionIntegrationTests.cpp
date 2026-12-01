@@ -12,6 +12,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <string_view>
 #include <thread>
 
 bool LoadComputeTestShader(Raven::RHIBackend backend, const std::string& sourceName,
@@ -22,6 +23,18 @@ bool LoadComputeTestShader(Raven::RHIBackend backend, const std::string& sourceN
     {
         std::ifstream file("Raven/Assets/Shaders/Compute/" + sourceName + ".comp", std::ios::binary);
         shader.OpenGLSource.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        constexpr std::string_view groupInclude = "#include \"HistogramGroup.inc\"";
+        const auto include = shader.OpenGLSource.find(groupInclude);
+        if (include != std::string::npos)
+        {
+            std::ifstream helper("Raven/Assets/Shaders/Compute/HistogramGroup.inc", std::ios::binary);
+            const std::string source{std::istreambuf_iterator<char>(helper), std::istreambuf_iterator<char>()};
+            if (source.empty())
+            {
+                return false;
+            }
+            shader.OpenGLSource.replace(include, groupInclude.size(), source);
+        }
         return shader.OpenGLSource.empty() == false;
     }
     const bool isDX12 = backend == RHIBackend::DirectX12;

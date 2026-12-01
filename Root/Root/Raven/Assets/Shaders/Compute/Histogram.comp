@@ -1,0 +1,81 @@
+#version 430 core
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer InputValues { uint inputValues[]; };
+layout(std430, binding = 1) buffer Result { uint result[]; };
+layout(std430, binding = 2) readonly buffer Parameters { uint count; uint bins; uint stride; uint mode; };
+
+shared uint counts[256];
+#define HISTOGRAM_GROUP_SYNC() barrier()
+#define HISTOGRAM_GROUP_ADD(target, value) atomicAdd(target, value)
+#include "HistogramGroup.inc"
+
+void main()
+{
+    const uint lane = gl_LocalInvocationID.x;
+    const uint inputCount = min(count, uint(inputValues.length()));
+    if (mode == 0u)
+    {
+        for (uint bin = lane; bin <= bins; bin += 64u)
+        {
+            result[bin] = 0u;
+        }
+        return;
+    }
+    if (mode == 3u)
+    {
+        uint sum = 0u;
+        for (uint bin = lane; bin < bins; bin += 64u)
+        {
+            sum += result[bin];
+        }
+        counts[lane] = sum;
+        HISTOGRAM_GROUP_SYNC();
+        for (uint offset = 32u; offset > 0u; offset >>= 1u)
+        {
+            if (lane < offset)
+            {
+                counts[lane] += counts[lane + offset];
+            }
+            HISTOGRAM_GROUP_SYNC();
+        }
+        if (lane == 0u)
+        {
+            result[bins] = counts[0];
+        }
+        return;
+    }
+
+    if (mode == 2u)
+    {
+        ClearGroupHistogram(lane, bins);
+    }
+    for (uint index = gl_GlobalInvocationID.x; index < inputCount;)
+    {
+        const uint bin = inputValues[index];
+        if (mode == 2u)
+        {
+            AddGroupHistogram(bin, bins);
+        }
+        else if (bin < bins)
+        {
+            atomicAdd(result[bin], 1u);
+        }
+        if (inputCount - index <= stride)
+        {
+            break;
+        }
+        index += stride;
+    }
+    if (mode == 2u)
+    {
+        // 共有 Bin の集計を確定してから、非ゼロ Bin だけを全体へ反映する。
+        HISTOGRAM_GROUP_SYNC();
+        for (uint bin = lane; bin < bins; bin += 64u)
+        {
+            if (counts[bin] != 0u)
+            {
+                atomicAdd(result[bin], counts[bin]);
+            }
+        }
+    }
+}
