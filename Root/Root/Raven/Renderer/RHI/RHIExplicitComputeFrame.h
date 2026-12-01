@@ -7,7 +7,8 @@ namespace Raven
 
 // ContextがFrame Slotへ保持する記録単位です。DescriptorやReadbackが
 // Encoderの呼び出し元から解放されても、記録後はこのFrameが所有します。
-class RHIExplicitComputeFrame final : public RHIComputeFrameWork
+class RHIExplicitComputeFrame final : public RHIComputeFrameWork,
+    public std::enable_shared_from_this<RHIExplicitComputeFrame>
 {
 public:
     using RecordFunction = std::function<bool(RHIExplicitComputeFrame&)>;

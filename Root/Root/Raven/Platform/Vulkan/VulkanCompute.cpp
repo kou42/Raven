@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 
 namespace Raven
 {
@@ -31,6 +32,9 @@ struct Resource final : RHIComputeResource
     RHIComputeBindingType Type = RHIComputeBindingType::StorageBuffer;
     Ref<Buffer> Storage;
     std::size_t Size = 0;
+    std::optional<RHIIndirectCommand> m_IndirectType;
+    std::weak_ptr<RHIExplicitComputeFrame> m_PreparedFrame;
+    bool m_WasPreparedIndirect = false;
     VkImage Image = VK_NULL_HANDLE;
     VkImageView View = VK_NULL_HANDLE;
     VkDeviceMemory Memory = VK_NULL_HANDLE;
@@ -151,6 +155,8 @@ RHIComputeCapabilities Capabilities(const Ref<VulkanInstance>& instance)
     const auto& limits = properties.limits;
     RHIComputeCapabilities caps{};
     caps.Supported = true;
+    caps.SupportsIndirectDispatch = true;
+    caps.SupportsIndirectDraw = true;
     for (std::size_t i = 0; i < 3; ++i)
     {
         caps.MaxGroups[i] = limits.maxComputeWorkGroupCount[i];
@@ -410,6 +416,16 @@ public:
 
     Ref<RHIComputeResource> CreateStorageBuffer(std::size_t size, const void* initialData) override
     {
+        return CreateBuffer(size, initialData, {});
+    }
+
+    Ref<RHIComputeResource> CreateIndirectBuffer(RHIIndirectCommand command) override
+    {
+        return CreateBuffer(RHIIndirectCommandBytes(command), nullptr, command);
+    }
+
+    Ref<RHIComputeResource> CreateBuffer(std::size_t size, const void* initialData, std::optional<RHIIndirectCommand> command)
+    {
         if (CanPrepare() == false || size == 0 || size > m_Caps.MaxStorageBufferBytes)
         {
             return nullptr;
@@ -418,8 +434,10 @@ public:
         resource->Instance = m_Instance;
         resource->Owner = m_Owner;
         resource->Size = size;
+        resource->m_IndirectType = command;
         resource->Storage = CreateHostBuffer(m_Instance, size,
-            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+            (command.has_value() ? VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT : 0));
         if (resource->Storage == nullptr)
         {
             return nullptr;
@@ -486,13 +504,82 @@ public:
         return resource;
     }
 
+    bool PrepareIndirect(const Ref<RHIComputeResource>& arguments) override
+    {
+        const auto commands = GetCommands();
+        const auto resource = std::dynamic_pointer_cast<Resource>(arguments);
+        if (commands == VK_NULL_HANDLE || resource == nullptr || resource->Owner != m_Owner ||
+            resource->m_IndirectType.has_value() == false)
+        {
+            return false;
+        }
+        VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+        barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.buffer = resource->Storage->Handle;
+        barrier.size = VK_WHOLE_SIZE;
+        vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
+            0, 0, nullptr, 1, &barrier, 0, nullptr);
+        resource->m_PreparedFrame = m_ActiveFrame->weak_from_this();
+        resource->m_WasPreparedIndirect = true;
+        // 描画コマンドが記録される前から実行完了まで引数 Buffer を保持する。
+        m_ActiveFrame->Retain(resource);
+        return true;
+    }
+
+    bool DrawIndirect(const Ref<RHIComputeResource>& arguments) override
+    {
+        const auto resource = std::dynamic_pointer_cast<Resource>(arguments);
+        if (IsValid() == false || resource == nullptr || resource->Owner != m_Owner ||
+            resource->m_IndirectType != RHIIndirectCommand::Draw)
+        {
+            return false;
+        }
+        const auto frame = resource->m_PreparedFrame.lock();
+        if (frame == nullptr || m_Context.CanDrawComputeIndirect(frame.get()) == false)
+        {
+            return false;
+        }
+        vkCmdDrawIndirect(m_Context.GetActiveCommandBuffer(), resource->Storage->Handle, 0, 1,
+            static_cast<std::uint32_t>(RHIIndirectCommandBytes(RHIIndirectCommand::Draw)));
+        return true;
+    }
+
+    bool DrawInstanced(std::uint32_t vertices, std::uint32_t instances) override
+    {
+        if (IsValid() == false || m_Context.CanDrawComputeIndirect(nullptr) == false)
+        {
+            return false;
+        }
+        vkCmdDraw(m_Context.GetActiveCommandBuffer(), vertices, instances, 0, 0);
+        return true;
+    }
+
     bool Dispatch(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
         const RHIComputeExtent& groups) override
+    {
+        return DispatchInternal(pipeline, bindings, groups, nullptr);
+    }
+
+    bool DispatchIndirect(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
+        const Ref<RHIComputeResource>& arguments) override
+    {
+        const auto resource = std::dynamic_pointer_cast<Resource>(arguments);
+        return m_ActiveFrame != nullptr && resource != nullptr && resource->Owner == m_Owner &&
+            resource->m_IndirectType == RHIIndirectCommand::Dispatch &&
+            resource->m_PreparedFrame.lock().get() == m_ActiveFrame &&
+            DispatchInternal(pipeline, bindings, {}, resource.get());
+    }
+
+    bool DispatchInternal(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
+        const RHIComputeExtent& groups, const Resource* pArguments)
     {
         const auto commands = GetCommands();
         const auto native = std::dynamic_pointer_cast<Pipeline>(pipeline);
         if (commands == VK_NULL_HANDLE || native == nullptr || native->Owner != m_Owner ||
-            bindings.size() != native->Bindings.size() || Fits(groups, m_Caps.MaxGroups) == false)
+            bindings.size() != native->Bindings.size() || (pArguments == nullptr && Fits(groups, m_Caps.MaxGroups) == false))
         {
             return false;
         }
@@ -508,7 +595,7 @@ public:
                 return false;
             }
             auto resource = std::dynamic_pointer_cast<Resource>(binding->Resource);
-            if (resource == nullptr || resource->Owner != m_Owner || resource->Type != layout.Type ||
+            if (resource == nullptr || resource.get() == pArguments || resource->Owner != m_Owner || resource->Type != layout.Type ||
                 std::find(work->Resources.begin(), work->Resources.end(), resource) != work->Resources.end())
             {
                 return false;
@@ -537,6 +624,21 @@ public:
         m_ActiveFrame->Retain(work);
         for (const auto& resource : work->Resources)
         {
+            if (resource->m_WasPreparedIndirect)
+            {
+                // 前の Indirect 読み取りが完了してから、次の Compute が同じ Buffer を使う。
+                VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+                barrier.srcAccessMask = VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+                barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+                barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+                barrier.buffer = resource->Storage->Handle;
+                barrier.size = VK_WHOLE_SIZE;
+                vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                    0, 0, nullptr, 1, &barrier, 0, nullptr);
+                resource->m_WasPreparedIndirect = false;
+                resource->m_PreparedFrame.reset();
+            }
             if (resource->Type == RHIComputeBindingType::StorageImage3D)
             {
                 Transition(commands, *resource, VK_IMAGE_LAYOUT_GENERAL);
@@ -552,7 +654,14 @@ public:
             vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, native->Layout,
                 0, 1, &work->Set, 0, nullptr);
         }
-        vkCmdDispatch(commands, groups[0], groups[1], groups[2]);
+        if (pArguments != nullptr)
+        {
+            vkCmdDispatchIndirect(commands, pArguments->Storage->Handle, 0);
+        }
+        else
+        {
+            vkCmdDispatch(commands, groups[0], groups[1], groups[2]);
+        }
         ++m_Statistics.Dispatches;
         return true;
     }
@@ -566,6 +675,15 @@ public:
         }
         switch (consumer)
         {
+        case RHIComputeConsumer::GraphicsStorage:
+        {
+            VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+            barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+            barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
+            return true;
+        }
         case RHIComputeConsumer::Storage:
         {
             VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};

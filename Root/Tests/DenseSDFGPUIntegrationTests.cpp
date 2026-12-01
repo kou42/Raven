@@ -348,6 +348,7 @@ bool RunCompactionCases(Raven::RHIDevice& device, const char* pBackend, Raven::R
 bool RunRadixCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunHistogramCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunUniformGridCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
+bool RunIndirectCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 
 namespace
 {
@@ -429,4 +430,9 @@ bool RunHistogramGPUIntegrationTests(Raven::RHIBackend backend)
 bool RunUniformGridGPUIntegrationTests(Raven::RHIBackend backend)
 {
     return RunComputeTest(backend, "GPU Uniform Grid", RunUniformGridCases);
+}
+
+bool RunIndirectGPUIntegrationTests(Raven::RHIBackend backend)
+{
+    return RunComputeTest(backend, "GPU Indirect Dispatch", RunIndirectCases);
 }

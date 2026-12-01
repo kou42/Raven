@@ -119,6 +119,12 @@ ID3D12GraphicsCommandList* DX12SceneContext::GetComputeCommandList() const
     return m_RecordingCompute ? GetActiveCommandList() : nullptr;
 }
 
+bool DX12SceneContext::CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const
+{
+    return m_FrameActive && m_RecordingCompute == false && m_GraphicsPipelineBound &&
+        (pWork == nullptr || (m_CurrentFrame < m_Frames.size() && m_Frames[m_CurrentFrame].ComputeWork.get() == pWork));
+}
+
 bool DX12SceneContext::GetGraphicsTimestampFrequency(std::uint64_t& frequency) const
 {
     return m_Shared != nullptr && m_Shared->Queue.IsValid() &&

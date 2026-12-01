@@ -314,6 +314,8 @@
   <ItemGroup>
     <None Include="..\Tests\ComputeShaders\Smoke.hlsl"><Filter>Tests</Filter></None>
     <None Include="..\Tests\ComputeShaders\Smoke.comp"><Filter>Tests</Filter></None>
+    <None Include="..\Tests\ComputeShaders\IndirectCheck.comp"><Filter>Tests</Filter></None>
+    <None Include="..\Tests\ComputeShaders\IndirectCheck.hlsl"><Filter>Tests</Filter></None>
     <None Include="..\Tests\ComputeShaders\Smoke.vert"><Filter>Tests</Filter></None>
     <None Include="..\Tests\ComputeShaders\Smoke.frag"><Filter>Tests</Filter></None>
   </ItemGroup>
@@ -330,6 +332,8 @@
     <None Include="Raven\Assets\Shaders\Compute\Histogram.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\Histogram.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\HistogramGroup.inc"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\IndirectArguments.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\IndirectArguments.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\StreamCompaction.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\StreamCompaction.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\UniformGrid.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>

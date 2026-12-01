@@ -184,6 +184,8 @@ D:.
     |   |   |   |   |       Histogram.comp
     |   |   |   |   |       Histogram.hlsl
     |   |   |   |   |       HistogramGroup.inc
+    |   |   |   |   |       IndirectArguments.comp
+    |   |   |   |   |       IndirectArguments.hlsl
     |   |   |   |   |       RadixSort.comp
     |   |   |   |   |       RadixSort.hlsl
     |   |   |   |   |       Reduction.comp
@@ -1127,6 +1129,8 @@ D:.
     |   |   |   |       GPUExclusiveScan.h
     |   |   |   |       GPUHistogram.cpp
     |   |   |   |       GPUHistogram.h
+    |   |   |   |       GPUIndirectArguments.cpp
+    |   |   |   |       GPUIndirectArguments.h
     |   |   |   |       GPUParallelReduction.cpp
     |   |   |   |       GPUParallelReduction.h
     |   |   |   |       GPURadixSort.cpp

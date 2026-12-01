@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <optional>
 
 namespace Raven
 {
@@ -28,6 +29,9 @@ struct Resource final : RHIComputeResource
     RHIComputeBindingType Type = RHIComputeBindingType::StorageBuffer;
     std::size_t Size = 0;
     Ref<ComputeOwner> Owner;
+    std::optional<RHIIndirectCommand> m_IndirectType;
+    ComPtr<ID3D12CommandSignature> m_IndirectSignature;
+    std::weak_ptr<RHIExplicitComputeFrame> m_PreparedFrame;
 };
 
 struct Readback final : RHIComputeReadback
@@ -78,6 +82,8 @@ RHIComputeCapabilities Capabilities(ID3D12Device* device)
     }
     RHIComputeCapabilities caps{};
     caps.Supported = true;
+    caps.SupportsIndirectDispatch = true;
+    caps.SupportsIndirectDraw = true;
     caps.MaxGroups = {65535, 65535, 65535};
     caps.MaxLocalSize = {1024, 1024, 64};
     caps.MaxInvocations = 1024;
@@ -356,13 +362,99 @@ public:
         return resource;
     }
 
+    Ref<RHIComputeResource> CreateIndirectBuffer(RHIIndirectCommand command) override
+    {
+        const auto size = RHIIndirectCommandBytes(command);
+        auto resource = std::static_pointer_cast<Resource>(CreateStorageBuffer(size, nullptr));
+        if (resource == nullptr)
+        {
+            return nullptr;
+        }
+        D3D12_INDIRECT_ARGUMENT_DESC argument{};
+        argument.Type = command == RHIIndirectCommand::Dispatch ?
+            D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH : D3D12_INDIRECT_ARGUMENT_TYPE_DRAW;
+        D3D12_COMMAND_SIGNATURE_DESC description{};
+        description.ByteStride = static_cast<UINT>(size);
+        description.NumArgumentDescs = 1;
+        description.pArgumentDescs = &argument;
+        if (FAILED(m_Device->CreateCommandSignature(&description, nullptr, IID_PPV_ARGS(&resource->m_IndirectSignature))))
+        {
+            return nullptr;
+        }
+        resource->m_IndirectType = command;
+        return resource;
+    }
+
+    bool PrepareIndirect(const Ref<RHIComputeResource>& arguments) override
+    {
+        auto* pCommands = GetCommands();
+        const auto resource = std::dynamic_pointer_cast<Resource>(arguments);
+        if (pCommands == nullptr || resource == nullptr || resource->Owner != m_Owner ||
+            resource->m_IndirectType.has_value() == false)
+        {
+            return false;
+        }
+        BeginBufferUse(*resource);
+        Transition(*pCommands, *resource, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+        resource->m_PreparedFrame = m_ActiveFrame->weak_from_this();
+        m_ActiveFrame->Retain(resource);
+        return true;
+    }
+
+    bool DrawIndirect(const Ref<RHIComputeResource>& arguments) override
+    {
+        const auto resource = std::dynamic_pointer_cast<Resource>(arguments);
+        if (IsValid() == false || resource == nullptr || resource->Owner != m_Owner ||
+            resource->m_IndirectType != RHIIndirectCommand::Draw || resource->State != D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT)
+        {
+            return false;
+        }
+        const auto frame = resource->m_PreparedFrame.lock();
+        if (frame == nullptr || m_Context.CanDrawComputeIndirect(frame.get()) == false)
+        {
+            return false;
+        }
+        auto* pCommands = m_Context.GetActiveCommandList();
+        pCommands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        pCommands->ExecuteIndirect(resource->m_IndirectSignature.Get(), 1, resource->Native.Get(), 0, nullptr, 0);
+        return true;
+    }
+
+    bool DrawInstanced(std::uint32_t vertices, std::uint32_t instances) override
+    {
+        if (IsValid() == false || m_Context.CanDrawComputeIndirect(nullptr) == false)
+        {
+            return false;
+        }
+        auto* pCommands = m_Context.GetActiveCommandList();
+        pCommands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        pCommands->DrawInstanced(vertices, instances, 0, 0);
+        return true;
+    }
+
     bool Dispatch(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
         const RHIComputeExtent& groups) override
+    {
+        return DispatchInternal(pipeline, bindings, groups, nullptr);
+    }
+
+    bool DispatchIndirect(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
+        const Ref<RHIComputeResource>& arguments) override
+    {
+        const auto resource = std::dynamic_pointer_cast<Resource>(arguments);
+        return m_ActiveFrame != nullptr && resource != nullptr && resource->Owner == m_Owner &&
+            resource->m_IndirectType == RHIIndirectCommand::Dispatch && resource->State == D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT &&
+            resource->m_PreparedFrame.lock().get() == m_ActiveFrame &&
+            DispatchInternal(pipeline, bindings, {}, resource.get());
+    }
+
+    bool DispatchInternal(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
+        const RHIComputeExtent& groups, const Resource* pArguments)
     {
         auto* commands = GetCommands();
         const auto native = std::dynamic_pointer_cast<Pipeline>(pipeline);
         if (commands == nullptr || native == nullptr || native->Owner != m_Owner ||
-            bindings.size() != native->Layout.size() || Fits(groups, m_Caps.MaxGroups) == false)
+            bindings.size() != native->Layout.size() || (pArguments == nullptr && Fits(groups, m_Caps.MaxGroups) == false))
         {
             return false;
         }
@@ -376,7 +468,7 @@ public:
                 return false;
             }
             const auto resource = std::dynamic_pointer_cast<Resource>(binding->Resource);
-            if (resource == nullptr || resource->Owner != m_Owner || resource->Type != layout.Type ||
+            if (resource == nullptr || resource.get() == pArguments || resource->Owner != m_Owner || resource->Type != layout.Type ||
                 std::find(work->Bindings.begin(), work->Bindings.end(), resource) != work->Bindings.end())
             {
                 return false;
@@ -407,6 +499,7 @@ public:
         for (const auto& resource : work->Bindings)
         {
             BeginBufferUse(*resource);
+            resource->m_PreparedFrame.reset();
             if (resource->Upload != nullptr)
             {
                 Transition(*commands, *resource, D3D12_RESOURCE_STATE_COPY_DEST);
@@ -429,7 +522,14 @@ public:
             commands->SetDescriptorHeaps(1, heaps);
             commands->SetComputeRootDescriptorTable(0, work->Heap->GetGPUDescriptorHandleForHeapStart());
         }
-        commands->Dispatch(groups[0], groups[1], groups[2]);
+        if (pArguments != nullptr)
+        {
+            commands->ExecuteIndirect(pArguments->m_IndirectSignature.Get(), 1, pArguments->Native.Get(), 0, nullptr, 0);
+        }
+        else
+        {
+            commands->Dispatch(groups[0], groups[1], groups[2]);
+        }
         ++m_Statistics.Dispatches;
         return true;
     }
@@ -444,6 +544,7 @@ public:
         switch (consumer)
         {
         case RHIComputeConsumer::Storage:
+        case RHIComputeConsumer::GraphicsStorage:
         {
             // UAV状態を維持するDispatch間でもShader書き込みを順序付けます。
             D3D12_RESOURCE_BARRIER barrier{};

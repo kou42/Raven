@@ -179,6 +179,8 @@
     <ClInclude Include="Raven\Renderer\Compute\GPUExclusiveScan.h"><Filter>Raven\Renderer\Compute</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\Compute\GPUHistogram.cpp"><Filter>Raven\Renderer\Compute</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\Compute\GPUHistogram.h"><Filter>Raven\Renderer\Compute</Filter></ClInclude>
+    <ClCompile Include="Raven\Renderer\Compute\GPUIndirectArguments.cpp"><Filter>Raven\Renderer\Compute</Filter></ClCompile>
+    <ClInclude Include="Raven\Renderer\Compute\GPUIndirectArguments.h"><Filter>Raven\Renderer\Compute</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\Compute\GPURadixSort.cpp"><Filter>Raven\Renderer\Compute</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\Compute\GPURadixSort.h"><Filter>Raven\Renderer\Compute</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\Compute\GPUStreamCompaction.cpp"><Filter>Raven\Renderer\Compute</Filter></ClCompile>

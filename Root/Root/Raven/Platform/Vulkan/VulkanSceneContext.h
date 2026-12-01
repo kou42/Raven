@@ -41,6 +41,7 @@ public:
     RHIFrameResult BeginFrame() override;
     bool QueueComputeWork(const Ref<RHIComputeFrameWork>& work);
     VkCommandBuffer GetComputeCommandBuffer() const;
+    bool CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const;
     const Ref<VulkanInstance>& GetComputeDeviceOwner() const { return m_Instance; }
     RHIFrameResult EndFrame() override;
     RHIFrameResult Present() override;

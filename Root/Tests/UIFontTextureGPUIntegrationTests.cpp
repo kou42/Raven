@@ -3,6 +3,8 @@
 // 通常のUITextReflowTestsはGPU不要のまま維持します。
 #include "ComputeSmokeReference.h"
 #include "Raven/Renderer/Compute/GPUComputeResources.h"
+#include "Raven/Renderer/Compute/GPUIndirectArguments.h"
+#include "Raven/Renderer/Compute/GPUStreamCompaction.h"
 #include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Texture/Texture.h"
 #include "Raven/Renderer/RHI/RHITypes.h"
@@ -38,6 +40,9 @@
 #include <string>
 #include <cmath>
 #include <array>
+
+bool LoadComputeTestShader(Raven::RHIBackend backend, const std::string& sourceName,
+    const std::string& binaryName, Raven::RHIComputePipelineSpecification& shader);
 
 namespace
 {
@@ -993,6 +998,18 @@ bool CheckVolumePixels(const std::uint8_t* pixels, std::size_t redChannel)
     return true;
 }
 
+bool CheckInstanceRows(const std::uint8_t* pPixels, std::size_t stride, std::size_t redChannel, std::uint32_t instances)
+{
+    for (std::uint32_t row = 0; row < instances; ++row)
+    {
+        if (pPixels[row * stride + 1] != 255 || CheckVolumePixels(pPixels + row * stride, redChannel) == false)
+        {
+            return false;
+        }
+    }
+    return pPixels[instances * stride + 1] != 255;
+}
+
 class ComputeSmokeScene final : public Raven::Scene
 {
 public:
@@ -1000,7 +1017,7 @@ public:
 };
 
 using ComputeSmokeDraw = std::function<bool(const Raven::Ref<Raven::RHIComputeResource>&,
-    const std::function<bool()>&)>;
+    const std::function<bool()>&, const std::function<bool()>&, std::uint32_t)>;
 
 bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& draw)
 {
@@ -1121,7 +1138,8 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
             return false;
         }
         pFirstScratch = scratch->get();
-        if (encoder->QueueFrame(record) == false || draw(volume, switchScene) == false)
+        if (encoder->QueueFrame(record) == false ||
+            draw(volume, switchScene, [&] { return encoder->DrawInstanced(3, 1); }, 1) == false)
         {
             return Check(false, "Compute and Graphics frame");
         }
@@ -1159,9 +1177,45 @@ bool RunExplicitComputeSmoke(Raven::RHIDevice& device, const ComputeSmokeDraw& d
         << " readbackUs=" << totalReadbackUs << " dispatches=" << stats.Dispatches << " descriptorAllocations=" << stats.DescriptorAllocations
         << " descriptorReuses=" << stats.DescriptorReuses << " bufferBytes=" << stats.BufferBytes
         << " imageBytes=" << stats.ImageBytes << " readbackBytes=" << stats.ReadbackBytes << '\n';
-    return Check(stats.Dispatches == 6 && stats.DescriptorAllocations == 4 && stats.DescriptorReuses == 2 &&
+    if (Check(stats.Dispatches == 6 && stats.DescriptorAllocations == 4 && stats.DescriptorReuses == 2 &&
         stats.Pipelines == 1 && stats.Buffers == 2 && stats.Images == 2 && stats.Readbacks == 4,
-        "Compute resource and descriptor counters");
+        "Compute resource and descriptor counters") == false)
+    {
+        return false;
+    }
+    RHIComputePipelineSpecification argumentsShader;
+    RHIComputePipelineSpecification scanShader;
+    RHIComputePipelineSpecification compactShader;
+    auto arguments = CreateRef<GPUIndirectArguments>(resources, caps);
+    auto compact = CreateRef<GPUStreamCompaction>(resources, caps);
+    if (Check(LoadComputeTestShader(device.GetBackend(), "IndirectArguments", "IndirectArguments", argumentsShader) &&
+        LoadComputeTestShader(device.GetBackend(), "Scan", "Scan-64", scanShader) &&
+        LoadComputeTestShader(device.GetBackend(), "StreamCompaction", "StreamCompaction", compactShader) &&
+        caps.SupportsIndirectDraw && arguments->Prepare(argumentsShader, 3, 64, 3) &&
+        compact->Prepare(compactShader, scanShader, 3, 3, 64), "prepare Indirect Draw") == false)
+    {
+        return false;
+    }
+    const auto beforeDraw = encoder->GetStatistics().Readbacks;
+    for (const auto sourceCount : {0u, 2u, 0xffffffffu})
+    {
+        const auto expectedInstances = std::min(sourceCount, 3u);
+        std::array<std::uint32_t, 3> flags{};
+        std::fill_n(flags.begin(), expectedInstances, 1u);
+        const auto flagsBuffer = encoder->CreateStorageBuffer(sizeof(flags), flags.data());
+        const auto invalid = sourceCount == 0xffffffffu ? encoder->CreateStorageBuffer(sizeof(sourceCount), &sourceCount) : nullptr;
+        if (Check(flagsBuffer != nullptr && (sourceCount != 0xffffffffu || invalid != nullptr) && compact->PrepareScratch() &&
+            encoder->QueueFrame([arguments, compact, flagsBuffer, invalid](RHIComputeCommandEncoder& commands)
+            {
+                return compact->Record(commands, flagsBuffer) &&
+                    arguments->Record(commands, invalid != nullptr ? invalid : compact->GetWrittenCount());
+            }) && draw(volume, switchScene, [&] { return arguments->Draw(*encoder); }, expectedInstances),
+            "GPU-generated Draw count and covered rows") == false)
+        {
+            return false;
+        }
+    }
+    return Check(encoder->GetStatistics().Readbacks == beforeDraw, "Draw uses no count readback");
 }
 
 bool TestVulkanComputeSmoke()
@@ -1174,7 +1228,8 @@ bool TestVulkanComputeSmoke()
         return Check(false, "Vulkan Compute Context");
     }
     VulkanSceneRHIDevice device(context);
-    return RunExplicitComputeSmoke(device, [&](const Ref<RHIComputeResource>& volume, const auto& switchScene)
+    return RunExplicitComputeSmoke(device, [&](const Ref<RHIComputeResource>& volume, const auto& switchScene,
+        const std::function<bool()>& indirect, std::uint32_t instances)
     {
         const auto pipeline = std::dynamic_pointer_cast<VulkanGraphicsPipeline>(CreateComputeSmokeGraphics(device));
         const auto native = context.GetDevice().GetHandle();
@@ -1230,7 +1285,10 @@ bool TestVulkanComputeSmoke()
             }
             const auto commands = context.GetActiveCommandBuffer();
             vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->GetLayout(), 0, 1, &set, 0, nullptr);
-            vkCmdDraw(commands, 3, 1, 0, 0);
+            if (indirect() == false)
+            {
+                return false;
+            }
             if (context.CopyColorToBuffer(pixels.Buffer, pixels.Size) == false ||
                 context.EndFrame() != RHIFrameResult::Success || context.Present() == RHIFrameResult::FatalError ||
                 switchScene() == false ||
@@ -1244,8 +1302,8 @@ bool TestVulkanComputeSmoke()
                 return false;
             }
             const auto format = context.GetColorFormat();
-            const bool passed = CheckVolumePixels(static_cast<std::uint8_t*>(mapped),
-                format == VK_FORMAT_B8G8R8A8_UNORM ? 2 : 0);
+            const bool passed = CheckInstanceRows(static_cast<std::uint8_t*>(mapped),
+                static_cast<std::size_t>(extent.width) * 4, format == VK_FORMAT_B8G8R8A8_UNORM ? 2 : 0, instances);
             vkUnmapMemory(native, pixels.Memory);
             return passed;
         }();
@@ -1267,7 +1325,8 @@ bool TestDX12ComputeSmoke()
         return Check(false, "DX12 Compute Context");
     }
     DX12SceneRHIDevice device(context);
-    return RunExplicitComputeSmoke(device, [&](const Ref<RHIComputeResource>& volume, const auto& switchScene)
+    return RunExplicitComputeSmoke(device, [&](const Ref<RHIComputeResource>& volume, const auto& switchScene,
+        const std::function<bool()>& indirect, std::uint32_t instances)
     {
         using Microsoft::WRL::ComPtr;
         const auto pipeline = std::dynamic_pointer_cast<DX12SceneGraphicsPipeline>(CreateComputeSmokeGraphics(device));
@@ -1329,7 +1388,10 @@ bool TestDX12ComputeSmoke()
             commands->SetDescriptorHeaps(1, tables);
             commands->SetGraphicsRootDescriptorTable(2, table->GetGPUDescriptorHandleForHeapStart());
             commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            commands->DrawInstanced(3, 1, 0, 0);
+            if (indirect() == false)
+            {
+                return false;
+            }
             if (context.EndOffscreenRenderTarget(target) == false)
             {
                 return false;
@@ -1359,7 +1421,8 @@ bool TestDX12ComputeSmoke()
             {
                 return false;
             }
-            const bool passed = CheckVolumePixels(static_cast<std::uint8_t*>(mapped) + footprint.Offset, 0);
+            const bool passed = CheckInstanceRows(static_cast<std::uint8_t*>(mapped) + footprint.Offset,
+                footprint.Footprint.RowPitch, 0, instances);
             const D3D12_RANGE written{0, 0};
             pixels->Unmap(0, &written);
             return passed;
@@ -1467,6 +1530,7 @@ bool RunCompactionGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunRadixGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunHistogramGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunUniformGridGPUIntegrationTests(Raven::RHIBackend backend);
+bool RunIndirectGPUIntegrationTests(Raven::RHIBackend backend);
 
 int main(int argc, char** argv)
 {
@@ -1474,7 +1538,7 @@ int main(int argc, char** argv)
         std::string_view(argv[1]).starts_with("--sparse-sdf=") || std::string_view(argv[1]).starts_with("--reduction=") ||
         std::string_view(argv[1]).starts_with("--scan=") || std::string_view(argv[1]).starts_with("--compaction=") ||
         std::string_view(argv[1]).starts_with("--radix=") || std::string_view(argv[1]).starts_with("--histogram=") ||
-        std::string_view(argv[1]).starts_with("--grid=")))
+        std::string_view(argv[1]).starts_with("--grid=") || std::string_view(argv[1]).starts_with("--indirect=")))
     {
         const auto argument = std::string_view(argv[1]);
         const bool sparse = argument.starts_with("--sparse-sdf=");
@@ -1515,6 +1579,10 @@ int main(int argc, char** argv)
         if (argument.starts_with("--grid="))
         {
             return RunUniformGridGPUIntegrationTests(selected) ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        if (argument.starts_with("--indirect="))
+        {
+            return RunIndirectGPUIntegrationTests(selected) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
         const bool passed = argument.starts_with("--reduction=") ? RunReductionGPUIntegrationTests(selected) :
             RunDenseSDFGPUIntegrationTests(selected, sparse);

@@ -17,7 +17,12 @@ using RHIComputeExtent = std::array<std::uint32_t, 3>;
 
 enum class RHIComputeBindingType { StorageBuffer, StorageImage3D };
 enum class RHIComputeAccess { Read, Write, ReadWrite };
-enum class RHIComputeConsumer { Storage, TextureSampling, BufferReadback };
+enum class RHIComputeConsumer { Storage, TextureSampling, BufferReadback, GraphicsStorage };
+enum class RHIIndirectCommand { Dispatch, Draw };
+constexpr std::size_t RHIIndirectCommandBytes(RHIIndirectCommand command)
+{
+    return (command == RHIIndirectCommand::Dispatch ? 3u : 4u) * sizeof(std::uint32_t);
+}
 enum class RHIComputeReadbackStatus { Pending, Ready, Failed };
 
 struct RHIComputeCapabilities
@@ -30,6 +35,8 @@ struct RHIComputeCapabilities
     std::uint32_t MaxStorageImageSlots = 0;
     std::uint32_t MaxStorageTexture3DSize = 0;
     std::uint64_t MaxStorageBufferBytes = 0;
+    bool SupportsIndirectDispatch = false;
+    bool SupportsIndirectDraw = false;
 };
 
 struct RHIComputeBindingLayout
@@ -146,6 +153,14 @@ public:
     virtual bool Dispatch(const Ref<RHIComputePipeline>& pipeline,
         std::span<const RHIComputeBinding> bindings, const RHIComputeExtent& groups) = 0;
     virtual bool Barrier(RHIComputeConsumer consumer) = 0;
+    // 引数専用の Storage Buffer。1コマンド、offset 0 に固定する。
+    virtual Ref<RHIComputeResource> CreateIndirectBuffer(RHIIndirectCommand) { return nullptr; }
+    virtual bool PrepareIndirect(const Ref<RHIComputeResource>&) { return false; }
+    virtual bool DispatchIndirect(const Ref<RHIComputePipeline>&, std::span<const RHIComputeBinding>,
+        const Ref<RHIComputeResource>&) { return false; }
+    // 呼び出し側が Triangle List の描画 Pipeline を bind する。Explicit は同じ Frame 内で利用する。
+    virtual bool DrawIndirect(const Ref<RHIComputeResource>&) { return false; }
+    virtual bool DrawInstanced(std::uint32_t, std::uint32_t) { return false; }
     virtual Ref<RHIComputeReadback> RequestBufferReadback(
         const Ref<RHIComputeResource>& resource, std::size_t offset, std::size_t size) = 0;
     // 直前までの GPU 利用を非同期で追跡する。Explicit Backend では記録中の Frame を対象とする。

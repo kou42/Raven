@@ -2,7 +2,7 @@
 
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
-- 状態: C0〜C7 完了。C8 以降は計画。
+- 状態: C0〜C8 完了。C9 以降は計画。
 - 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
@@ -392,13 +392,54 @@ OpenGL Release x64、支持半径0.25、セル幅0.5。SPH の Cell 境界と同
 
 ## 13. C8 — GPU Indirect Dispatch / Draw
 
-- [ ] C8-1: Backend別Indirect Command形式、Alignment、Usage、同期・Resource Stateを確認する。
-- [ ] C8-2: GPU生成の要素数からDispatch引数を生成し、上限・容量を検証する。
-- [ ] C8-3: Compaction結果からIndirect Draw Commandを生成する。
-- [ ] C8-4: Compute→Indirect/Graphicsの可視性をRHIで保証する。未対応Backendには明示的な代替経路を用意する。
-- [ ] C8-5: ゼロ件、最大件数、異常値、複数Frame、Resource寿命を検証する。
+- [x] C8-1: Backend別Indirect Command形式、Alignment、Usage、同期・Resource Stateを確認する。
+- [x] C8-2: GPU生成の要素数からDispatch引数を生成し、上限・容量を検証する。
+- [x] C8-3: Compaction結果からIndirect Draw Commandを生成する。
+- [x] C8-4: Compute→Indirect/Graphicsの可視性をRHIで保証する。未対応Backendには明示的な代替経路を用意する。
+- [x] C8-5: ゼロ件、最大件数、異常値、複数Frame、Resource寿命を検証する。
 
 完了条件: 対応BackendでCPUへの件数Readbackなしに後続Dispatch/Drawを実行できる。未対応機能は明示する。
+
+### C8 の利用契約
+
+- `GPUIndirectArguments` は C4 の書き込み件数 Buffer（uint32 1要素）を入力とする。実容量、`maxGroups.x * localSize.x`、符号付き32 bitの上限から有効件数を制限する。後続の Compute は指定した Local Size X、Y/Z は1でコンパイルし、`GetEffectiveCount` で余剰レーンを除外する。Graphics も同じ件数を上限に一覧を参照する。
+- 1コマンド、offset 0、ワード単位のアラインメントに固定する。Dispatch は `{groupX, 1, 1}` の12バイト、非 Indexed Draw は `{vertexCount, instanceCount, 0, 0}` の16バイト。0件では Group／Instance 数を0に設定する。Draw の Triangle List Pipeline と一覧の Graphics Binding は呼び出し側が用意する。
+- 生成は `SupportsIndirectDispatch`／`SupportsIndirectDraw` を参照する。対応時は専用 Storage Buffer へ記録し、未対応時は既知の上限で直接実行し、Shader が有効件数を超える処理を除外する。両経路とも CPU の件数 Readback を必要としない。
+- Explicit Backend は `QueueFrame` の Recorder で引数を生成し、同じ Frame の Compute または Graphics で使う。`PrepareIndirect` が引数 Buffer を Frame 完了まで保持する。次の利用で引数を書き換える際も各 Backend が Indirect から Compute への依存を扱う。一般の一覧 Buffer は C4 の同期・寿命契約に従う。
+
+| Backend | 引数の用途と実行 | Compute → Indirect／Graphics |
+|---|---|---|
+| OpenGL | Storage Buffer を `GL_DISPATCH_INDIRECT_BUFFER`／`GL_DRAW_INDIRECT_BUFFER` に bind | `GL_COMMAND_BARRIER_BIT` と Shader Storage Barrier |
+| Vulkan | `VK_BUFFER_USAGE_STORAGE_BUFFER_BIT` と `VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT` | Compute Shader Write → Draw Indirect Read、Graphics Storage は Vertex／Fragment Shader Read へ可視化 |
+| DX12 | UAV として作成し Dispatch／Draw 用 Command Signature から `ExecuteIndirect` | `D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT` へ遷移。Graphics の UAV アクセスには UAV Barrier |
+
+### C8 の再検証
+
+C3 の `Scan-64`、C4 の `StreamCompaction`、C0 の Smoke と合わせて、リポジトリルートから Shader を生成する。Smoke の Vertex／Fragment も再生成する。
+
+```powershell
+$out = New-Item -ItemType Directory -Force Root/Tests/x64/ComputeShaders
+$sources = @{
+    IndirectArguments = 'Root/Root/Raven/Assets/Shaders/Compute/IndirectArguments'
+    IndirectCheck = 'Root/Tests/ComputeShaders/IndirectCheck'
+}
+foreach ($name in $sources.Keys) {
+    $shader = $sources[$name]
+    & "$env:VULKAN_SDK/Bin/glslc.exe" "$shader.comp" -o "$out/$name.spv"
+    if ($LASTEXITCODE -ne 0) { throw "SPIR-V compilation failed ($name)" }
+    & "$env:VULKAN_SDK/Bin/dxc.exe" -WX -T cs_6_0 -E CSMain "$shader.hlsl" -Fo "$out/$name.dxil"
+    if ($LASTEXITCODE -ne 0) { throw "DXIL compilation failed ($name)" }
+}
+```
+
+`RavenUIGPUTest=true` でビルドし、`Root/Root` で `RavenUIGPUTests.exe --indirect=<backend>` と `--<backend>-compute` を実行する。Backend 名は `opengl`、`vulkan`、`dx12`。
+
+### C8 の検証結果
+
+- RTX 3080、NVIDIA 610.60 で Debug／Release x64 をビルドし、Indirect と既存の GPU 統合テストが各構成で30件すべて通過した。
+- 各 Backend の Dispatch 8ケースで、C4 の一覧、実行レーン数、書き込み範囲を検証した。容量65、入力0・1・65・`UINT32_MAX` を使い、Capability を無効にした直接方式では Group 上限を1に絞って有効件数64への制限も確認した。
+- Compute Smoke は3 Backend で C4 の件数と異常値から Draw を生成し、0・2・上限3インスタンスの描画行を確認した。OpenGL では直接方式で Graphics Shader が GPU の有効件数を超えるインスタンスを除外することも確認した。Explicit では同じ引数 Buffer を複数 Frame で利用した。
+- Dispatch の検証用出力と Draw のピクセルを読み戻して判定した。入力件数の CPU Readback は0件。Debug の Vulkan／DX12 Validation エラーは0件。PDB 回避設定で Debug リンクの LNK4075／LNK4098 が各1件、Release の警告は0件。
 
 ## 14. C9 — 性能最適化・Backend横断
 
@@ -482,9 +523,9 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 
 ## 19. 次の実装単位
 
-**C8-1: Backend ごとの Indirect Command と同期の契約を確認する**。
+**C9-1: Backend 横断で Compute の実行コストを計測する**。
 
-C8 の承認後に、引数 Buffer の形式・用途・アラインメントと、Compute 出力を後続実行へ渡す同期の契約を整理する。
+C9 の承認後に、GPU 時間、CPU 記録時間、Dispatch／Barrier 数、Readback 量と Scratch 容量を同じ計測条件で比較する。
 
 ## 20. 参照
 
@@ -494,4 +535,4 @@ C8 の承認後に、引数 Buffer の形式・用途・アラインメントと
 - [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-C0 の調査・実機計測は基準文書、C1〜C7 の利用契約と検証結果は第6節〜第12節に記録した。C8 以降の設計案と検証条件は各フェーズで確定する。
+C0 の調査・実機計測は基準文書、C1〜C8 の利用契約と検証結果は第6節〜第13節に記録した。C9 の設計案と検証条件は着手前に確定する。

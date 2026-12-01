@@ -8,6 +8,7 @@
 #include <chrono>
 #include <iostream>
 #include <limits>
+#include <optional>
 
 namespace Raven
 {
@@ -59,6 +60,8 @@ RHIComputeCapabilities QueryCapabilities()
         return caps;
     }
     caps.Supported = true;
+    caps.SupportsIndirectDispatch = glDispatchComputeIndirect != nullptr;
+    caps.SupportsIndirectDraw = glDrawArraysIndirect != nullptr;
     for (GLuint axis = 0; axis < 3; ++axis)
     {
         GLint groups = 0;
@@ -119,6 +122,8 @@ struct OpenGLResource final : RHIComputeResource
     RHIComputeBindingType Type = RHIComputeBindingType::StorageBuffer;
     GLuint Name = 0;
     std::size_t Size = 0;
+    std::optional<RHIIndirectCommand> m_IndirectType;
+    bool m_IsIndirectReady = false;
 };
 
 class OpenGLCompletion final : public RHIComputeCompletion
@@ -508,13 +513,83 @@ public:
         return resource;
     }
 
+    Ref<RHIComputeResource> CreateIndirectBuffer(RHIIndirectCommand command) override
+    {
+        if ((command == RHIIndirectCommand::Dispatch && m_Caps.SupportsIndirectDispatch == false) ||
+            (command == RHIIndirectCommand::Draw && m_Caps.SupportsIndirectDraw == false))
+        {
+            return nullptr;
+        }
+        auto resource = std::static_pointer_cast<OpenGLResource>(CreateStorageBuffer(RHIIndirectCommandBytes(command), nullptr));
+        if (resource != nullptr)
+        {
+            resource->m_IndirectType = command;
+        }
+        return resource;
+    }
+
+    bool PrepareIndirect(const Ref<RHIComputeResource>& arguments) override
+    {
+        const auto resource = std::dynamic_pointer_cast<OpenGLResource>(arguments);
+        if (IsCurrent() == false || resource == nullptr || resource->Owner != m_Owner ||
+            resource->m_IndirectType.has_value() == false)
+        {
+            return false;
+        }
+        glMemoryBarrier(GL_COMMAND_BARRIER_BIT);
+        resource->m_IsIndirectReady = glGetError() == GL_NO_ERROR;
+        return resource->m_IsIndirectReady;
+    }
+
+    bool DrawIndirect(const Ref<RHIComputeResource>& arguments) override
+    {
+        const auto resource = std::dynamic_pointer_cast<OpenGLResource>(arguments);
+        if (IsCurrent() == false || m_Caps.SupportsIndirectDraw == false || resource == nullptr ||
+            resource->Owner != m_Owner || resource->m_IndirectType != RHIIndirectCommand::Draw ||
+            resource->m_IsIndirectReady == false)
+        {
+            return false;
+        }
+        const auto previous = GetInteger(GL_DRAW_INDIRECT_BUFFER_BINDING);
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, resource->Name);
+        glDrawArraysIndirect(GL_TRIANGLES, nullptr);
+        glBindBuffer(GL_DRAW_INDIRECT_BUFFER, previous);
+        return glGetError() == GL_NO_ERROR;
+    }
+
+    bool DrawInstanced(std::uint32_t vertices, std::uint32_t instances) override
+    {
+        constexpr auto MaxDrawCount = static_cast<std::uint32_t>(std::numeric_limits<GLsizei>::max());
+        if (IsCurrent() == false || vertices > MaxDrawCount || instances > MaxDrawCount)
+        {
+            return false;
+        }
+        glDrawArraysInstanced(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices), static_cast<GLsizei>(instances));
+        return glGetError() == GL_NO_ERROR;
+    }
+
     bool Dispatch(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
         const RHIComputeExtent& groups) override
+    {
+        return DispatchInternal(pipeline, bindings, groups, nullptr);
+    }
+
+    bool DispatchIndirect(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
+        const Ref<RHIComputeResource>& arguments) override
+    {
+        const auto resource = std::dynamic_pointer_cast<OpenGLResource>(arguments);
+        return m_Caps.SupportsIndirectDispatch && resource != nullptr && resource->Owner == m_Owner &&
+            resource->m_IndirectType == RHIIndirectCommand::Dispatch && resource->m_IsIndirectReady &&
+            DispatchInternal(pipeline, bindings, {}, resource.get());
+    }
+
+    bool DispatchInternal(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
+        const RHIComputeExtent& groups, const OpenGLResource* pArguments)
     {
         const ScopedCpuTiming timing(m_IsCpuTimingEnabled, m_CpuTimings.Dispatch);
         const auto native = std::dynamic_pointer_cast<OpenGLPipeline>(pipeline);
         if (IsCurrent() == false || native == nullptr || native->Owner != m_Owner ||
-            bindings.size() != native->Layout.size() || Fits(groups, m_Caps.MaxGroups) == false)
+            bindings.size() != native->Layout.size() || (pArguments == nullptr && Fits(groups, m_Caps.MaxGroups) == false))
         {
             return false;
         }
@@ -529,7 +604,8 @@ public:
                 return false;
             }
             const auto resource = std::dynamic_pointer_cast<OpenGLResource>(binding->Resource);
-            if (resource == nullptr || resource->Owner != m_Owner || resource->Type != layout.Type)
+            if (resource == nullptr || resource.get() == pArguments || resource->Owner != m_Owner ||
+                resource->Type != layout.Type)
             {
                 return false;
             }
@@ -546,11 +622,29 @@ public:
         for (std::size_t i = 0; i < resources.size(); ++i)
         {
             Bind(native->Layout[i], resources[i]->Name);
+            if (native->Layout[i].Access != RHIComputeAccess::Read)
+            {
+                if (resources[i]->m_IsIndirectReady)
+                {
+                    glMemoryBarrier(GL_COMMAND_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT);
+                }
+                resources[i]->m_IsIndirectReady = false;
+            }
         }
         const bool bound = glGetError() == GL_NO_ERROR;
         if (bound == true)
         {
-            glDispatchCompute(groups[0], groups[1], groups[2]);
+            if (pArguments != nullptr)
+            {
+                const auto previous = GetInteger(GL_DISPATCH_INDIRECT_BUFFER_BINDING);
+                glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, pArguments->Name);
+                glDispatchComputeIndirect(0);
+                glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, previous);
+            }
+            else
+            {
+                glDispatchCompute(groups[0], groups[1], groups[2]);
+            }
         }
         // Storageのindexed bindingはCompute専用とし、Graphicsが共有するProgramと
         // 汎用Buffer bindingを復元します。
@@ -580,6 +674,7 @@ public:
         switch (consumer)
         {
         case RHIComputeConsumer::Storage:
+        case RHIComputeConsumer::GraphicsStorage:
             bits = GL_SHADER_STORAGE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT;
             break;
         case RHIComputeConsumer::TextureSampling: bits = GL_TEXTURE_FETCH_BARRIER_BIT; break;
