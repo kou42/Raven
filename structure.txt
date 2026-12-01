@@ -181,6 +181,9 @@ D:.
     |   |   |   |   |   SparseSDF.inc
     |   |   |   |   |
     |   |   |   |   +---Compute
+    |   |   |   |   |       Histogram.comp
+    |   |   |   |   |       Histogram.hlsl
+    |   |   |   |   |       HistogramGroup.inc
     |   |   |   |   |       RadixSort.comp
     |   |   |   |   |       RadixSort.hlsl
     |   |   |   |   |       Reduction.comp
@@ -1120,6 +1123,8 @@ D:.
     |   |   |   |       GPUComputeResources.h
     |   |   |   |       GPUExclusiveScan.cpp
     |   |   |   |       GPUExclusiveScan.h
+    |   |   |   |       GPUHistogram.cpp
+    |   |   |   |       GPUHistogram.h
     |   |   |   |       GPUParallelReduction.cpp
     |   |   |   |       GPUParallelReduction.h
     |   |   |   |       GPURadixSort.cpp

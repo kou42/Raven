@@ -16,6 +16,9 @@ layout(std430, binding = 4) readonly buffer Parameters
 
 shared uint counts[16];
 shared uint digits[64];
+#define HISTOGRAM_GROUP_SYNC() barrier()
+#define HISTOGRAM_GROUP_ADD(target, value) atomicAdd(target, value)
+#include "HistogramGroup.inc"
 
 void main()
 {
@@ -30,15 +33,8 @@ void main()
         }
         if (mode == 0u)
         {
-            if (lane < bins)
-            {
-                counts[lane] = 0u;
-            }
-            barrier();
-            if (digit < bins)
-            {
-                atomicAdd(counts[digit], 1u);
-            }
+            ClearGroupHistogram(lane, bins);
+            AddGroupHistogram(digit, bins);
             barrier();
             if (lane < bins)
             {
