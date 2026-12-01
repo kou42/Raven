@@ -131,6 +131,12 @@ bool GPUExclusiveScan::PrepareScratch()
 
 bool GPUExclusiveScan::Record(RHIComputeCommandEncoder& encoder, const Ref<RHIComputeResource>& input)
 {
+    return RecordInternal(encoder, input, true);
+}
+
+bool GPUExclusiveScan::RecordInternal(RHIComputeCommandEncoder& encoder, const Ref<RHIComputeResource>& input,
+    bool shouldRetireScratch)
+{
     if (m_IsScratchPrepared == false || m_Resources->GetEncoder().get() != &encoder ||
         (input == nullptr) != (m_EmptyInput != nullptr) || input == m_Prefix || input == m_Total)
     {
@@ -161,6 +167,10 @@ bool GPUExclusiveScan::Record(RHIComputeCommandEncoder& encoder, const Ref<RHICo
     {
         const auto& level = m_Levels[index - 1];
         isRecorded = dispatch(level.m_Groups, prefixAt(index), prefixAt(index - 1), m_Total, level.m_OffsetParameters);
+    }
+    if (isRecorded && shouldRetireScratch == false)
+    {
+        return true;
     }
     // 部分記録の失敗でも、それまでの Dispatch に必要な Scratch は GPU 完了まで再利用しない。
     for (auto& level : m_Levels)

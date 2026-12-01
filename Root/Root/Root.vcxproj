@@ -169,6 +169,7 @@
     <None Include="Raven\Assets\Shaders\GPUSPH.comp" />
     <None Include="Raven\Assets\Shaders\Compute\Reduction.comp;Raven\Assets\Shaders\Compute\Reduction.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\Scan.comp;Raven\Assets\Shaders\Compute\Scan.hlsl" />
+    <None Include="Raven\Assets\Shaders\Compute\RadixSort.comp;Raven\Assets\Shaders\Compute\RadixSort.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\StreamCompaction.comp;Raven\Assets\Shaders\Compute\StreamCompaction.hlsl" />
     <None Include="Raven\Assets\Shaders\DenseSDF.comp;Raven\Assets\Shaders\DenseSDF.hlsl;Raven\Assets\Shaders\DenseSDF.inc" />
     <None Include="..\Tests\ComputeShaders\Smoke.hlsl;..\Tests\ComputeShaders\Smoke.comp;..\Tests\ComputeShaders\Smoke.vert;..\Tests\ComputeShaders\Smoke.frag" />

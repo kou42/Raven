@@ -181,6 +181,8 @@ D:.
     |   |   |   |   |   SparseSDF.inc
     |   |   |   |   |
     |   |   |   |   +---Compute
+    |   |   |   |   |       RadixSort.comp
+    |   |   |   |   |       RadixSort.hlsl
     |   |   |   |   |       Reduction.comp
     |   |   |   |   |       Reduction.hlsl
     |   |   |   |   |       Scan.comp
@@ -1120,6 +1122,8 @@ D:.
     |   |   |   |       GPUExclusiveScan.h
     |   |   |   |       GPUParallelReduction.cpp
     |   |   |   |       GPUParallelReduction.h
+    |   |   |   |       GPURadixSort.cpp
+    |   |   |   |       GPURadixSort.h
     |   |   |   |       GPUStreamCompaction.cpp
     |   |   |   |       GPUStreamCompaction.h
     |   |   |   |

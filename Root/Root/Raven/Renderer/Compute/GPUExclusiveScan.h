@@ -25,6 +25,9 @@ public:
     const Ref<RHIComputeResource>& GetTotal() const;
 
 private:
+    friend class GPURadixSort;
+    bool RecordInternal(RHIComputeCommandEncoder& encoder, const Ref<RHIComputeResource>& input, bool shouldRetireScratch);
+
     struct Level
     {
         std::uint32_t m_Groups = 0;

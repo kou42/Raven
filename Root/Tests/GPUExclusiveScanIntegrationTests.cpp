@@ -1,5 +1,6 @@
 #include "Raven/Renderer/Compute/GPUExclusiveScan.h"
 #include "Raven/Renderer/Compute/GPUStreamCompaction.h"
+#include "Raven/Renderer/Compute/GPURadixSort.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 
@@ -9,6 +10,7 @@
 #include <iostream>
 #include <limits>
 #include <numeric>
+#include <random>
 #include <thread>
 
 bool LoadComputeTestShader(Raven::RHIBackend backend, const std::string& sourceName,
@@ -372,4 +374,209 @@ bool RunCompactionCases(Raven::RHIDevice& device, const char* pBackend, Raven::R
     }
     std::cout << pBackend << " compaction cases=" << std::size(cases) << '\n';
     return Check(encoder->GetStatistics().Pipelines == 2, "reuse Scan and Compaction pipelines");
+}
+
+namespace
+{
+std::uint64_t EstimateRadixTraffic(std::uint32_t count, std::uint32_t bits)
+{
+    std::uint64_t histogram = ((static_cast<std::uint64_t>(count) + 63) / 64) * (std::uint64_t{1} << bits);
+    // Histogram: Key 読み取り＋集計表書き込み。Scatter: Key・Pair・オフセット読み取り＋Pair 書き込み。
+    std::uint64_t perDigit = 28ull * count + 4 * histogram;
+    for (;;)
+    {
+        const auto blocks = (histogram + 63) / 64;
+        perDigit += 8 * histogram + 4 * blocks;
+        if (blocks == 1)
+        {
+            break;
+        }
+        perDigit += 12 * histogram; // Prefix 読み書きと上位オフセット読み取り。
+        histogram = blocks;
+    }
+    return perDigit * (32u / bits);
+}
+
+bool MeasureRadix(const Ref<GPUComputeResources>& resources, const RHIComputeCapabilities& caps,
+    RHISceneFrameLifecycle* pFrame, const char* pBackend, const RHIComputePipelineSpecification& shader,
+    const RHIComputePipelineSpecification& scanShader, std::uint32_t bits, std::uint32_t count)
+{
+    std::mt19937 random(7305);
+    std::vector<GPURadixPair> pairs(count);
+    for (std::uint32_t index = 0; index < count; ++index)
+    {
+        pairs[index] = {static_cast<std::uint32_t>(random()), index};
+    }
+    const auto& encoder = resources->GetEncoder();
+    const auto input = encoder->CreateStorageBuffer(pairs.size() * sizeof(GPURadixPair), pairs.data());
+    auto sort = CreateRef<GPURadixSort>(resources, caps);
+    if (input == nullptr || sort->Prepare(shader, scanShader, count, bits) == false)
+    {
+        return Check(false, "prepare Radix benchmark");
+    }
+    const auto initial = encoder->GetStatistics();
+    std::array<double, 8> samples{};
+    constexpr std::size_t WarmupCount = 3;
+    for (std::size_t sample = 0; sample < samples.size() + WarmupCount; ++sample)
+    {
+        auto timestamp = CreateRef<Ref<RHIComputeTimestamp>>();
+        const auto record = [sort, input, timestamp](RHIComputeCommandEncoder& commands)
+        {
+            return commands.MeasureGpuWork([&](RHIComputeCommandEncoder& measured)
+            {
+                return sort->Record(measured, input);
+            }, *timestamp);
+        };
+        if (sort->PrepareScratch() == false || Submit(*encoder, pFrame, record) == false || *timestamp == nullptr)
+        {
+            return Check(false, "record Radix benchmark");
+        }
+        double nanoseconds = 0.0;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        auto status = (*timestamp)->Poll(nanoseconds);
+        while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            status = (*timestamp)->Poll(nanoseconds);
+        }
+        if (Check(status == RHIComputeReadbackStatus::Ready, "Radix timestamp completes") == false)
+        {
+            return false;
+        }
+        if (sample >= WarmupCount)
+        {
+            samples[sample - WarmupCount] = nanoseconds / 1000.0;
+        }
+    }
+    std::ranges::sort(samples);
+    const auto traffic = EstimateRadixTraffic(count, bits);
+    const auto median = (samples[3] + samples[4]) / 2.0;
+    std::cout << pBackend << " radix count=" << count << " bits=" << bits << " passes=" << 32u / bits
+        << " scratchBytes=" << sort->GetScratchBytes() << " estimatedBytes=" << traffic
+        << " gpuMedianUs=" << median << " gpuP95Us=" << samples.back()
+        << " estimatedGBps=" << (median > 0.0 ? static_cast<double>(traffic) / (median * 1000.0) : 0.0) << '\n';
+    return Check(encoder->GetStatistics().Readbacks == initial.Readbacks, "Radix benchmark uses no result readback");
+}
+} // namespace
+
+bool RunRadixCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    using namespace Raven;
+    const auto encoder = device.CreateComputeCommandEncoder();
+    RHIComputePipelineSpecification shader;
+    RHIComputePipelineSpecification scanShader;
+    if (Check(encoder != nullptr && LoadComputeTestShader(device.GetBackend(), "RadixSort", "RadixSort", shader) &&
+        LoadComputeTestShader(device.GetBackend(), "Scan", "Scan-64", scanShader), "Radix shaders") == false)
+    {
+        return false;
+    }
+    const auto caps = device.QueryComputeCapabilities();
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    for (const auto bits : {2u, 4u})
+    {
+        const std::uint32_t counts[] = {0, 1, 63, 64, 65, 257, 4097, 65537};
+        for (std::size_t scenario = 0; scenario < std::size(counts); ++scenario)
+        {
+            const auto count = counts[scenario];
+            std::mt19937 random(7305);
+            std::vector<GPURadixPair> pairs(count);
+            for (std::uint32_t index = 0; index < count; ++index)
+            {
+                std::uint32_t key = static_cast<std::uint32_t>(random());
+                switch (scenario)
+                {
+                case 1:
+                case 2: key = 0xffffffffu; break;
+                case 3: key = count - index; break;
+                case 4:
+                case 5: key %= 7u; break;
+                default: break;
+                }
+                // Value は順位の決定に使わない。逆順の Value により Key 同値時の安定性を検証する。
+                pairs[index] = {key, count - 1u - index};
+            }
+            Ref<RHIComputeResource> input;
+            if (count != 0)
+            {
+                input = encoder->CreateStorageBuffer(pairs.size() * sizeof(GPURadixPair), pairs.data());
+            }
+            auto limits = caps;
+            if (scenario == 5)
+            {
+                limits.MaxGroups[0] = std::min(2u, limits.MaxGroups[0]);
+            }
+            auto sort = CreateRef<GPURadixSort>(resources, limits);
+            if (Check((count == 0 || input != nullptr) && sort->Prepare(shader, scanShader, count, bits) &&
+                sort->PrepareScratch(), "prepare Radix case") == false)
+            {
+                return false;
+            }
+            Ref<GPURadixSort> consumer;
+            if (scenario == 5)
+            {
+                consumer = CreateRef<GPURadixSort>(resources, limits);
+                if (Check(consumer->Prepare(shader, scanShader, count, bits) && consumer->PrepareScratch(),
+                    "prepare GPU consumer") == false)
+                {
+                    return false;
+                }
+            }
+            auto ticket = CreateRef<Ref<RHIComputeReadback>>();
+            const auto record = [sort, consumer, input, ticket, count](RHIComputeCommandEncoder& commands)
+            {
+                if (sort->Record(commands, sort->GetResult()) || sort->Record(commands, input) == false)
+                {
+                    return false;
+                }
+                if (count == 0)
+                {
+                    return true;
+                }
+                if ((consumer != nullptr && consumer->Record(commands, sort->GetResult()) == false) ||
+                    commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+                {
+                    return false;
+                }
+                const auto& result = consumer != nullptr ? consumer->GetResult() : sort->GetResult();
+                *ticket = commands.RequestBufferReadback(result, 0, count * sizeof(GPURadixPair));
+                return *ticket != nullptr;
+            };
+            const auto dispatches = encoder->GetStatistics().Dispatches;
+            if (Check(Submit(*encoder, pFrame, record), "record Radix case") == false)
+            {
+                return false;
+            }
+            if (count == 0)
+            {
+                if (Check(encoder->GetStatistics().Dispatches == dispatches, "empty sort records no dispatch") == false)
+                {
+                    return false;
+                }
+                continue;
+            }
+            std::stable_sort(pairs.begin(), pairs.end(), [](const auto& left, const auto& right)
+            {
+                return left.m_Key < right.m_Key;
+            });
+            std::vector<std::uint32_t> expected;
+            expected.reserve(pairs.size() * 2);
+            for (const auto& pair : pairs)
+            {
+                expected.push_back(pair.m_Key);
+                expected.push_back(pair.m_Value);
+            }
+            if (Check(Read(*ticket, expected), "Radix Key, Value and stable order") == false)
+            {
+                std::cerr << " count=" << count << " bits=" << bits << '\n';
+                return false;
+            }
+        }
+        if (MeasureRadix(resources, caps, pFrame, pBackend, shader, scanShader, bits, 4097) == false ||
+            MeasureRadix(resources, caps, pFrame, pBackend, shader, scanShader, bits, 262145) == false)
+        {
+            return false;
+        }
+    }
+    std::cout << pBackend << " radix correctnessCases=16\n";
+    return Check(encoder->GetStatistics().Pipelines == 2, "reuse Scan and Radix pipelines");
 }
