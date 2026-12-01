@@ -1,0 +1,41 @@
+#version 430 core
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer InputValues { uint inputValues[]; };
+layout(std430, binding = 1) writeonly buffer OutputValues { uint outputValues[]; };
+layout(std430, binding = 2) readonly buffer Prefix { uint prefix[]; };
+layout(std430, binding = 3) readonly buffer Total { uint total; };
+layout(std430, binding = 4) writeonly buffer Written { uint written; };
+layout(std430, binding = 5) readonly buffer Parameters { uint count; uint capacity; uint stride; uint mode; };
+
+void main()
+{
+    const uint lane = gl_GlobalInvocationID.x;
+    const uint inputCount = uint(inputValues.length());
+    const uint limit = min(capacity, uint(outputValues.length()));
+    if (mode != 0u && lane == 0u)
+    {
+        written = min(total, limit);
+    }
+    for (uint index = lane; index < count;)
+    {
+        const uint flag = index < inputCount ? inputValues[index] : 0u;
+        if (mode == 0u)
+        {
+            outputValues[index] = flag != 0u ? 1u : 0u;
+        }
+        else if (flag != 0u)
+        {
+            // Exclusive Prefix は元の順序を保つ。容量不足時は先頭の有効要素を残す。
+            const uint slot = prefix[index];
+            if (slot < limit)
+            {
+                outputValues[slot] = index;
+            }
+        }
+        if (count - index <= stride)
+        {
+            break;
+        }
+        index += stride;
+    }
+}

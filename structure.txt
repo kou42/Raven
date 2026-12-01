@@ -185,6 +185,8 @@ D:.
     |   |   |   |   |       Reduction.hlsl
     |   |   |   |   |       Scan.comp
     |   |   |   |   |       Scan.hlsl
+    |   |   |   |   |       StreamCompaction.comp
+    |   |   |   |   |       StreamCompaction.hlsl
     |   |   |   |   |
     |   |   |   |   +---DirectX12
     |   |   |   |   |       BuildSceneMesh.ps1
@@ -1118,6 +1120,8 @@ D:.
     |   |   |   |       GPUExclusiveScan.h
     |   |   |   |       GPUParallelReduction.cpp
     |   |   |   |       GPUParallelReduction.h
+    |   |   |   |       GPUStreamCompaction.cpp
+    |   |   |   |       GPUStreamCompaction.h
     |   |   |   |
     |   |   |   +---Layer
     |   |   |   |       Layer.cpp
