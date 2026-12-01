@@ -183,6 +183,8 @@
     <ClInclude Include="Raven\Renderer\Compute\GPURadixSort.h"><Filter>Raven\Renderer\Compute</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\Compute\GPUStreamCompaction.cpp"><Filter>Raven\Renderer\Compute</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\Compute\GPUStreamCompaction.h"><Filter>Raven\Renderer\Compute</Filter></ClInclude>
+    <ClCompile Include="Raven\Renderer\Compute\GPUUniformGrid.cpp"><Filter>Raven\Renderer\Compute</Filter></ClCompile>
+    <ClInclude Include="Raven\Renderer\Compute\GPUUniformGrid.h"><Filter>Raven\Renderer\Compute</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\Compute\GPUParallelReduction.cpp"><Filter>Raven\Renderer\Compute</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\Compute\GPUParallelReduction.h"><Filter>Raven\Renderer\Compute</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\ClearBackendDemo.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>

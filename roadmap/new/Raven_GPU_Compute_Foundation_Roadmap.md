@@ -2,7 +2,7 @@
 
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
-- 状態: C0〜C6 完了。C7 以降は計画。
+- 状態: C0〜C7 完了。C8 以降は計画。
 - 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
@@ -343,13 +343,52 @@ Release x64 で524,288要素・256 Bin を比較した。表は3回のウォー�
 
 ## 12. C7 — Spatial Hash / Uniform Grid
 
-- [ ] C7-1: Cell ID生成、Count、Scan、Scatter、Cell Rangeを構築する。
-- [ ] C7-2: 座標範囲、負座標、セル境界、Hash衝突、容量超過を定義する。
-- [ ] C7-3: Dense GridとSparse/Hash方式を分離し、粒子型に依存しないIndex/Range出力にする。
-- [ ] C7-4: 既存SPH Linked CellとCompact Cell Listを比較する。元粒子IDを維持する。
-- [ ] C7-5: SoftBody、Cloth、群衆への再利用条件を整理する。
+- [x] C7-1: Cell ID生成、Count、Scan、Scatter、Cell Rangeを構築する。
+- [x] C7-2: 座標範囲、負座標、セル境界、Hash衝突、容量超過を定義する。
+- [x] C7-3: Dense GridとSparse/Hash方式を分離し、粒子型に依存しないIndex/Range出力にする。
+- [x] C7-4: 既存SPH Linked CellとCompact Cell Listを比較する。元粒子IDを維持する。
+- [x] C7-5: SoftBody、Cloth、群衆への再利用条件を整理する。
 
 完了条件: 近傍集合がCPU参照と一致し、構築と探索を含む総時間が改善する。小規模で有利な既存方式は残す。
+
+### C7 の利用契約
+
+- 入力は同じ Encoder の Storage Buffer に連続する `GPUGridPosition`（float32 XYZ と16バイト境界の Padding）。有限の原点、正の有限セル幅、各軸1〜2²⁴のセル数を指定する。セル座標は `floor((position - origin) / cellSize)`。下端を含み上端を含まない。格子外および非有限の座標は除外する。境界判定は float32 の演算に従う。
+- Cell ID は X を最内周とした線形番号。セル数の積を `UINT32_MAX` 以下に制限し、`UINT32_MAX` を無効点専用に予約する。各 Buffer のサイズを準備時に検査する。入力容量と先行アクセスの同期は呼び出し側が保証する。
+- Dense は Clear → Count → Exclusive Scan → Range／Cursor 初期化 → Scatter。全セル分の Range をセル番号で直接引ける。Sparse は Cell ID／元 Index の Radix Sort → Run の開始位置を Compaction → 占有 Range の生成。Range は Cell ID 昇順なので二分探索で引ける。線形 Cell ID をキーにするため有効なセル間にハッシュ衝突はない。
+- `GetRanges` は `{cell, begin, end}` の配列、`GetIndices` は元 Index の配列。Range は半開区間で、同一セル内の順序に依存しない。`GetValidCount` と `GetRangeCount` は GPU Buffer。Dense の Range 件数は全セル数、Sparse は占有セル数。空入力に対しては `nullptr` を渡し、両方式とも有効点数0を返す。
+- Frame 記録前に `PrepareScratch` を呼ぶ。同じ計画の出力を再利用する場合は、既存結果の消費を次の書き込みより先に順序付ける。GPU が使う位置とインデックスの元となる配列は、利用側の Frame が完了するまで同じ順序で保持する。
+- SoftBody／Cloth／群衆は、局所点を共通座標にそろえ、粒子等の元 Index と位置を対応付けて使う。探索では半径とセル幅からセルの探索幅を決め、候補を距離・形状・自己衝突の条件で絞る。面・辺・大型オブジェクトの複数セル登録には別の列挙処理が必要。
+
+### C7 の再検証
+
+C3 の `Scan-64`、C4 の `StreamCompaction`、C6 の `RadixSort` を用意し、リポジトリルートから Grid Shader を生成する。
+
+```powershell
+$out = New-Item -ItemType Directory -Force Root/Tests/x64/ComputeShaders
+$shader = 'Root/Root/Raven/Assets/Shaders/Compute/UniformGrid'
+& "$env:VULKAN_SDK/Bin/glslc.exe" "$shader.comp" -o "$out/UniformGrid.spv"
+if ($LASTEXITCODE -ne 0) { throw 'Grid SPIR-V compilation failed' }
+& "$env:VULKAN_SDK/Bin/dxc.exe" -WX -Gis -T cs_6_0 -E CSMain "$shader.hlsl" -Fo "$out/UniformGrid.dxil"
+if ($LASTEXITCODE -ne 0) { throw 'Grid DXIL compilation failed' }
+```
+
+`RavenUIGPUTest=true` でビルドし、`Root/Root` で `RavenUIGPUTests.exe --grid=<backend>` を実行する。OpenGL のケースは同一粒子配置・支持半径・セル幅で、Linked Cell、Compact Cell List、Dense、Sparse の構築＋Poly6 密度計算を比較する。
+
+### C7 の検証結果
+
+- RTX 3080、NVIDIA 610.60 で Debug／Release x64 をビルドし、Grid と既存の GPU 統合テストを各構成で27件実行した。各 Backend で Dense／Sparse の合計6ケースを照合し、空、境界、負座標、範囲外、NaN／Inf、Group 上限、容量と Cell ID の検査を確認した。
+- GPU が出力した Cell Range・元 Index を CPU 参照と照合した。その Range を使って得た近傍集合も CPU の全点探索と一致した。OpenGL の GPU 密度計算は4方式で CPU SPH と一致した（許容誤差は `0.0005 * (1 + abs(expected))`）。
+- Release の `Root.exe --test-gpu-sph` で既存 Density、固定ステップ、Adaptive CFL、Fallback の回帰が成功した。Debug の Vulkan／DX12 Validation エラーは0件。PDB 回避設定での最終ビルド警告は Debug の LNK4075／LNK4098 各1件、Release 0件。
+
+OpenGL Release x64、支持半径0.25、セル幅0.5。SPH の Cell 境界と同じ1セルの余白を含む一様配置で、3回のウォームアップ後に12サンプルのグリッド構築＋Poly6 密度計算を計測した。単位は µs、中央値 / p95。
+
+| 粒子数 | SPH Linked Cell | SPH Compact Cell List | 共通 Dense | 共通 Sparse |
+|---:|---:|---:|---:|---:|
+| 64 | 29.696 / 30.720 | 37.888 / 37.888 | 39.936 / 40.960 | 163.840 / 806.912 |
+| 4,096 | 432.128 / 435.200 | 405.504 / 422.912 | 337.920 / 423.936 | 609.792 / 876.544 |
+
+4,096粒子の中央値は全回帰後の初回で Dense が Compact Cell List より約17%短く、全回帰後の再測定でも 385.024 µs 対406.528 µs だった。一方、Grid 単独で再測定すると Dense 968.704 µs、Compact Cell List 406.528 µs と逆転し、全回帰後の再測定でも Dense の p95（1134.59 µs）は Compact（421.888 µs）を上回った。64粒子の最速は各測定で Linked Cell だった。SPH での本採用には、異なる分布・GPU と Force／Integration を含む計測で改善の再現性を確認する。
 
 ## 13. C8 — GPU Indirect Dispatch / Draw
 
@@ -443,9 +482,9 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 
 ## 19. 次の実装単位
 
-**C7-1: Cell ID と Cell Range を GPU 上で構築する**。
+**C8-1: Backend ごとの Indirect Command と同期の契約を確認する**。
 
-C7 の承認後に、座標と容量の契約を決め、Count–Scan–Scatter で Cell Range を生成する。
+C8 の承認後に、引数 Buffer の形式・用途・アラインメントと、Compute 出力を後続実行へ渡す同期の契約を整理する。
 
 ## 20. 参照
 
@@ -455,4 +494,4 @@ C7 の承認後に、座標と容量の契約を決め、Count–Scan–Scatter 
 - [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-C0 の調査・実機計測は基準文書、C1〜C6 の利用契約と検証結果は第6節〜第11節に記録した。C7 以降の設計案と検証条件は各フェーズで確定する。
+C0 の調査・実機計測は基準文書、C1〜C7 の利用契約と検証結果は第6節〜第12節に記録した。C8 以降の設計案と検証条件は各フェーズで確定する。

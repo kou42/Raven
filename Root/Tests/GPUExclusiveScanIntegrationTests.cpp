@@ -2,11 +2,17 @@
 #include "Raven/Renderer/Compute/GPUStreamCompaction.h"
 #include "Raven/Renderer/Compute/GPURadixSort.h"
 #include "Raven/Renderer/Compute/GPUHistogram.h"
+#include "Raven/Renderer/Compute/GPUUniformGrid.h"
+#include "Raven/Physics/Fluid/GPUSPH.h"
+#include "Raven/Physics/Fluid/SceneFluidSimulation.h"
+#include "Raven/Physics/Fluid/SPHSolver.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <iostream>
 #include <limits>
@@ -732,4 +738,451 @@ bool RunHistogramCases(Raven::RHIDevice& device, const char* pBackend, Raven::RH
     }
     std::cout << pBackend << " histogram correctnessCases=12\n";
     return Check(encoder->GetStatistics().Pipelines == 2, "reuse Histogram and Scan pipelines");
+}
+
+namespace
+{
+bool LoadGridShaders(RHIBackend backend, GPUGridShaders& shaders)
+{
+    return LoadComputeTestShader(backend, "UniformGrid", "UniformGrid", shaders.m_Grid) &&
+        LoadComputeTestShader(backend, "Scan", "Scan-64", shaders.m_Scan) &&
+        LoadComputeTestShader(backend, "RadixSort", "RadixSort", shaders.m_Radix) &&
+        LoadComputeTestShader(backend, "StreamCompaction", "StreamCompaction", shaders.m_Compaction);
+}
+
+bool ReadGridWords(const Ref<RHIComputeReadback>& ticket, std::span<std::uint32_t> result)
+{
+    if (ticket == nullptr)
+    {
+        return false;
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    std::vector<std::byte> bytes;
+    auto status = ticket->Poll(bytes);
+    while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        status = ticket->Poll(bytes);
+    }
+    if (status != RHIComputeReadbackStatus::Ready || result.size_bytes() != bytes.size())
+    {
+        return false;
+    }
+    std::memcpy(result.data(), bytes.data(), bytes.size());
+    return true;
+}
+
+std::uint32_t CpuGridCell(const GPUGridDescription& description, const GPUGridPosition& position)
+{
+    const std::array coordinates{position.m_X, position.m_Y, position.m_Z};
+    RHIComputeExtent cell{};
+    for (std::size_t axis = 0; axis < cell.size(); ++axis)
+    {
+        const float relative = std::floor((coordinates[axis] - description.m_Origin[axis]) / description.m_CellSize);
+        if ((relative >= 0.0f && relative < static_cast<float>(description.m_Dimensions[axis])) == false)
+        {
+            return std::numeric_limits<std::uint32_t>::max();
+        }
+        cell[axis] = static_cast<std::uint32_t>(relative);
+    }
+    return (cell[2] * description.m_Dimensions[1] + cell[1]) * description.m_Dimensions[0] + cell[0];
+}
+
+bool VerifyGrid(const Ref<GPUComputeResources>& resources, const RHIComputeCapabilities& caps,
+    RHISceneFrameLifecycle* pFrame, const GPUGridShaders& shaders, const GPUGridDescription& description,
+    std::span<const GPUGridPosition> positions)
+{
+    const auto& encoder = resources->GetEncoder();
+    auto grid = CreateRef<GPUUniformGrid>(resources, caps);
+    const auto count = static_cast<std::uint32_t>(positions.size());
+    const auto& dims = description.m_Dimensions;
+    const auto cells = dims[0] * dims[1] * dims[2];
+    const bool isDense = description.m_Storage == GPUGridStorage::Dense;
+    Ref<RHIComputeResource> input;
+    if (count != 0)
+    {
+        input = encoder->CreateStorageBuffer(positions.size_bytes(), positions.data());
+    }
+    if (Check((count == 0 || input != nullptr) && grid->Prepare(shaders, description, count) && grid->PrepareScratch(),
+        "prepare Grid") == false)
+    {
+        return false;
+    }
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> expected;
+    for (std::uint32_t index = 0; index < count; ++index)
+    {
+        const auto cell = CpuGridCell(description, positions[index]);
+        if (cell != std::numeric_limits<std::uint32_t>::max())
+        {
+            expected.emplace_back(cell, index);
+        }
+    }
+    std::ranges::sort(expected);
+    std::vector<GPUGridRange> expectedRanges;
+    std::uint32_t begin = 0;
+    for (std::uint32_t cell = 0; cell < cells;)
+    {
+        if (isDense == false)
+        {
+            if (begin == expected.size())
+            {
+                break;
+            }
+            cell = expected[begin].first;
+        }
+        auto end = begin;
+        while (end < expected.size() && expected[end].first == cell)
+        {
+            ++end;
+        }
+        expectedRanges.push_back({cell, begin, end});
+        begin = end;
+        ++cell;
+    }
+    const auto rangeCount = static_cast<std::uint32_t>(expectedRanges.size());
+    const auto valid = static_cast<std::uint32_t>(expected.size());
+    auto tickets = CreateRef<std::array<Ref<RHIComputeReadback>, 4>>();
+    const auto record = [grid, input, tickets, rangeCount, valid](RHIComputeCommandEncoder& commands)
+    {
+        if (grid->Record(commands, input) == false || commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+        {
+            return false;
+        }
+        (*tickets)[0] = commands.RequestBufferReadback(grid->GetRangeCount(), 0, WordBytes);
+        (*tickets)[1] = commands.RequestBufferReadback(grid->GetValidCount(), 0, WordBytes);
+        if (rangeCount != 0)
+        {
+            (*tickets)[2] = commands.RequestBufferReadback(grid->GetRanges(), 0, rangeCount * sizeof(GPUGridRange));
+        }
+        if (valid != 0)
+        {
+            (*tickets)[3] = commands.RequestBufferReadback(grid->GetIndices(), 0, valid * WordBytes);
+        }
+        return true;
+    };
+    std::vector<std::uint32_t> ranges(rangeCount * 3u);
+    std::vector<std::uint32_t> indices(valid);
+    if (Check(Submit(*encoder, pFrame, record) && Read((*tickets)[0], std::span(&rangeCount, 1)) &&
+        Read((*tickets)[1], std::span(&valid, 1)) &&
+        (rangeCount == 0 || ReadGridWords((*tickets)[2], ranges)) &&
+        (valid == 0 || ReadGridWords((*tickets)[3], indices)), "read Grid counts and output") == false)
+    {
+        return false;
+    }
+    for (std::size_t slot = 0; slot < expectedRanges.size(); ++slot)
+    {
+        const auto& range = expectedRanges[slot];
+        if (Check(ranges[slot * 3] == range.m_Cell && ranges[slot * 3 + 1] == range.m_Begin &&
+            ranges[slot * 3 + 2] == range.m_End, "Cell Range matches CPU") == false)
+        {
+            return false;
+        }
+        std::ranges::sort(indices.begin() + range.m_Begin, indices.begin() + range.m_End);
+        for (auto entry = range.m_Begin; entry < range.m_End; ++entry)
+        {
+            if (Check(indices[entry] == expected[entry].second, "Cell member keeps original index") == false)
+            {
+                return false;
+            }
+        }
+    }
+    // GPU から得た Cell Range を使う近傍問合せを、全点走査と比較する。
+    const auto isNear = [&](std::uint32_t left, std::uint32_t right)
+    {
+        const auto x = positions[left].m_X - positions[right].m_X;
+        const auto y = positions[left].m_Y - positions[right].m_Y;
+        const auto z = positions[left].m_Z - positions[right].m_Z;
+        return x * x + y * y + z * z <= description.m_CellSize * description.m_CellSize * 0.25f;
+    };
+    const auto coordinates = [&](std::uint32_t cell)
+    {
+        return std::array{static_cast<int>(cell % dims[0]), static_cast<int>(cell / dims[0] % dims[1]),
+            static_cast<int>(cell / dims[0] / dims[1])};
+    };
+    for (const auto& point : expected)
+    {
+        std::vector<std::uint32_t> reference;
+        std::vector<std::uint32_t> found;
+        for (const auto& candidate : expected)
+        {
+            if (isNear(point.second, candidate.second))
+            {
+                reference.push_back(candidate.second);
+            }
+        }
+        const auto center = coordinates(point.first);
+        for (std::size_t slot = 0; slot < rangeCount; ++slot)
+        {
+            const auto cell = coordinates(ranges[slot * 3]);
+            if (std::abs(cell[0] - center[0]) <= 1 && std::abs(cell[1] - center[1]) <= 1 &&
+                std::abs(cell[2] - center[2]) <= 1)
+            {
+                for (auto entry = ranges[slot * 3 + 1]; entry < ranges[slot * 3 + 2]; ++entry)
+                {
+                    if (isNear(point.second, indices[entry]))
+                    {
+                        found.push_back(indices[entry]);
+                    }
+                }
+            }
+        }
+        std::ranges::sort(reference);
+        std::ranges::sort(found);
+        if (Check(reference == found, "neighbor set matches brute force") == false)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// SPH と同じ Poly6・距離判定で、共通 Range を通した Density までを計測する。
+constexpr auto GridDensityShader = R"(#version 430 core
+layout(local_size_x = 64) in;
+layout(std430, binding = 0) readonly buffer Positions { vec4 positions[]; };
+layout(std430, binding = 1) readonly buffer Ranges { uint ranges[]; };
+layout(std430, binding = 2) readonly buffer Indices { uint indices[]; };
+layout(std430, binding = 3) readonly buffer Count { uint rangeCount; };
+layout(std430, binding = 4) writeonly buffer Density { uint density[]; };
+layout(std430, binding = 5) readonly buffer Params { uint parameters[]; };
+uint FindRange(uint key)
+{
+    if (parameters[4] == 0u)
+    {
+        return key;
+    }
+    uint lo = 0u;
+    uint hi = rangeCount;
+    while (lo < hi)
+    {
+        uint mid = lo + (hi - lo) / 2u;
+        if (ranges[mid * 3u] < key) { lo = mid + 1u; }
+        else { hi = mid; }
+    }
+    if (lo < rangeCount && ranges[lo * 3u] == key) { return lo; }
+    return rangeCount;
+}
+void main()
+{
+    uint point = gl_GlobalInvocationID.x;
+    if (point >= parameters[0]) { return; }
+    ivec3 dims = ivec3(parameters[1], parameters[2], parameters[3]);
+    vec3 position = positions[point].xyz;
+    // この固定計測ケースでは原点 -1.5、セル幅 0.5、支持半径 0.25。
+    ivec3 center = ivec3(floor((position + vec3(1.5)) * 2.0));
+    float sum = 0.0;
+    for (int z = -1; z <= 1; ++z)
+    for (int y = -1; y <= 1; ++y)
+    for (int x = -1; x <= 1; ++x)
+    {
+        ivec3 cell = center + ivec3(x,y,z);
+        if (any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, dims))) { continue; }
+        uint key = uint((cell.z * dims.y + cell.y) * dims.x + cell.x);
+        uint range = FindRange(key);
+        if (range == rangeCount) { continue; }
+        uint begin = ranges[range * 3u + 1u];
+        uint end = ranges[range * 3u + 2u];
+        for (uint index = begin; index < end; ++index)
+        {
+            vec3 r = position - positions[indices[index]].xyz;
+            float distanceSquared = dot(r,r);
+            if (distanceSquared <= 0.0625)
+            {
+                float gap = 0.0625 - distanceSquared;
+                sum += uintBitsToFloat(parameters[5]) * gap * gap * gap;
+            }
+        }
+    }
+    density[point] = floatBitsToUint(sum);
+}
+)";
+
+bool CheckGridDensities(std::span<const std::uint32_t> density, std::span<const ph::FluidParticle> cpu)
+{
+    for (std::size_t index = 0; index < cpu.size(); ++index)
+    {
+        const auto actual = std::bit_cast<float>(density[index]);
+        const auto expected = cpu[index].Density;
+        if (Check(std::abs(actual - expected) <= 0.0005f * (1.0f + std::abs(expected)),
+            "Grid / SPH density matches CPU") == false)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool CompareSPHGrid(const Ref<RHIComputeCommandEncoder>& encoder, const RHIComputeCapabilities& caps,
+    const GPUGridShaders& shaders)
+{
+    const auto source = ph::ReadFluidShader("GPUSPH.comp");
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    RHIComputePipelineSpecification shader;
+    shader.OpenGLSource = GridDensityShader;
+    shader.LocalSize = {64, 1, 1};
+    for (std::uint32_t slot = 0; slot < 6; ++slot)
+    {
+        shader.Layout.push_back({slot, RHIComputeBindingType::StorageBuffer,
+            slot == 4 ? RHIComputeAccess::Write : RHIComputeAccess::Read});
+    }
+    const auto densityPipeline = resources->AcquirePipeline(shader);
+    if (Check(densityPipeline != nullptr && source.empty() == false, "SPH / Grid comparison shaders") == false)
+    {
+        return false;
+    }
+    ph::SPHSettings settings;
+    settings.SmoothingRadius = 0.25f;
+    settings.BoundaryEnabled = false;
+    const float h3 = 0.25f * 0.25f * 0.25f;
+    const float poly6 = 315.0f / (64.0f * math::Pi * (h3 * h3 * h3));
+    for (const auto side : {4u, 16u})
+    {
+        const auto count = side * side * side;
+        const auto dimension = side / 4u + 2u;
+        std::vector<GPUGridPosition> points;
+        std::vector<ph::FluidParticle> particles;
+        for (std::uint32_t index = 0; index < count; ++index)
+        {
+            const auto offset = [](std::uint32_t coordinate) { return static_cast<float>(coordinate) / 8.0f - 0.96875f; };
+            const GPUGridPosition point{offset(index % side), offset(index / side % side), offset(index / side / side), 0};
+            points.push_back(point);
+            ph::FluidParticle particle;
+            particle.Position = {point.m_X, point.m_Y, point.m_Z};
+            particles.push_back(particle);
+        }
+        ph::SPHSolver cpu(settings);
+        cpu.ComputeDensity(particles);
+        const auto input = encoder->CreateStorageBuffer(points.size() * sizeof(GPUGridPosition), points.data());
+        const auto density = encoder->CreateStorageBuffer(count * WordBytes, nullptr);
+        if (input == nullptr || density == nullptr)
+        {
+            return false;
+        }
+        for (std::uint32_t route = 0; route < 4; ++route)
+        {
+            const bool isExisting = route < 2;
+            const bool isSparse = route == 3;
+            ph::GPUSPH sph;
+            GPUUniformGrid grid(resources, caps);
+            const GPUGridDescription description{{-1.5f, -1.5f, -1.5f}, 0.5f, {dimension, dimension, dimension},
+                isSparse ? GPUGridStorage::Sparse : GPUGridStorage::Dense};
+            const std::uint32_t values[] = {count, dimension, dimension, dimension, isSparse ? 1u : 0u,
+                std::bit_cast<std::uint32_t>(poly6)};
+            const auto parameters = encoder->CreateStorageBuffer(sizeof(values), values);
+            if (isExisting)
+            {
+                const auto mode = route == 0 ? ph::GPUSPH::Neighborhood::LinkedCell : ph::GPUSPH::Neighborhood::CompactCell;
+                if (sph.PrepareFixedStep(encoder, caps, particles, settings, 1.0f / 60.0f, source, false, mode) !=
+                    ph::GPUSPH::PrepareResult::Ready)
+                {
+                    return Check(false, "prepare existing SPH grid");
+                }
+            }
+            else if (parameters == nullptr || grid.Prepare(shaders, description, count) == false)
+            {
+                return Check(false, "prepare common SPH grid");
+            }
+            std::array<double, 12> samples{};
+            constexpr std::size_t Warmup = 3;
+            for (std::size_t sample = 0; sample < samples.size() + Warmup; ++sample)
+            {
+                Ref<RHIComputeTimestamp> timestamp;
+                const auto common = [&](RHIComputeCommandEncoder& commands)
+                {
+                    const RHIComputeBinding bindings[] = {{0, input}, {1, grid.GetRanges()}, {2, grid.GetIndices()},
+                        {3, grid.GetRangeCount()}, {4, density}, {5, parameters}};
+                    return grid.Record(commands, input) &&
+                        commands.Dispatch(densityPipeline, bindings, {1u + (count - 1u) / 64u, 1, 1});
+                };
+                if (Check(isExisting ? sph.DispatchDensity(timestamp) :
+                    grid.PrepareScratch() && encoder->MeasureGpuWork(common, timestamp), "record grid and Density") == false ||
+                    timestamp == nullptr)
+                {
+                    return false;
+                }
+                double nanoseconds = 0.0;
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                auto status = timestamp->Poll(nanoseconds);
+                while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    status = timestamp->Poll(nanoseconds);
+                }
+                if (status != RHIComputeReadbackStatus::Ready)
+                {
+                    return Check(false, "Density timestamp");
+                }
+                if (sample >= Warmup)
+                {
+                    samples[sample - Warmup] = nanoseconds / 1000.0;
+                }
+            }
+            if (encoder->Barrier(RHIComputeConsumer::BufferReadback) == false)
+            {
+                return false;
+            }
+            const auto ticket = isExisting ? sph.RequestDensityReadback() :
+                encoder->RequestBufferReadback(density, 0, count * WordBytes);
+            std::vector<std::uint32_t> actual(count + (isExisting ? 1u : 0u));
+            const auto densities = std::span(actual).subspan(isExisting ? 1u : 0u);
+            if (Check(ReadGridWords(ticket, actual) && (isExisting == false || actual.front() == 0u) &&
+                CheckGridDensities(densities, particles), "SPH comparison result") == false)
+            {
+                return false;
+            }
+            std::ranges::sort(samples);
+            const char* names[] = {"linked", "compact", "dense", "sparse"};
+            std::cout << "opengl sph-grid points=" << count << " path=" << names[route]
+                << " gpuMedianUs=" << (samples[5] + samples[6]) / 2.0 << " gpuP95Us=" << samples.back() << '\n';
+        }
+    }
+    return true;
+}
+} // namespace
+
+bool RunUniformGridCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    using namespace Raven;
+    const auto encoder = device.CreateComputeCommandEncoder();
+    GPUGridShaders shaders;
+    if (Check(encoder != nullptr && LoadGridShaders(device.GetBackend(), shaders), "Grid shaders") == false)
+    {
+        return false;
+    }
+    const auto nativeCaps = device.QueryComputeCapabilities();
+    auto caps = nativeCaps;
+    caps.MaxGroups[0] = std::min(2u, caps.MaxGroups[0]);
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    GPUGridDescription description{{-2.0f, -2.0f, -2.0f}, 0.5f, {8, 8, 8}};
+    const float infinity = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    std::vector<GPUGridPosition> points{
+        {-2, -2, -2, 0}, {-2.01f, -2, -2, 0}, {2, 0, 0, 0}, {-0.01f, 0, 0, 0},
+        {0, 0, 0, 0}, {0.01f, 0, 0, 0}, {infinity, 0, 0, 0}, {0, nan, 0, 0}
+    };
+    for (std::uint32_t index = 0; index < 521; ++index)
+    {
+        points.push_back({static_cast<float>(index % 31) / 8.0f - 2.0f,
+            static_cast<float>(index % 23) / 8.0f - 2.0f, static_cast<float>(index % 19) / 8.0f - 2.0f, 0});
+    }
+    for (const auto storage : {GPUGridStorage::Dense, GPUGridStorage::Sparse})
+    {
+        description.m_Storage = storage;
+        if (VerifyGrid(resources, caps, pFrame, shaders, description, {}) == false ||
+            VerifyGrid(resources, caps, pFrame, shaders, description, points) == false ||
+            VerifyGrid(resources, caps, pFrame, shaders, description, std::span(points).subspan(6, 2)) == false)
+        {
+            return false;
+        }
+    }
+    auto smallCaps = caps;
+    smallCaps.MaxStorageBufferBytes = 64;
+    GPUUniformGrid small(CreateRef<GPUComputeResources>(encoder, smallCaps), smallCaps);
+    const bool rejectsCapacity = small.Prepare(shaders, description, 8) == false;
+    description.m_Dimensions = {1u << 24, 256, 2};
+    GPUUniformGrid invalid(resources, caps);
+    std::cout << pBackend << " grid correctnessCases=6\n";
+    return Check(rejectsCapacity && invalid.Prepare(shaders, description, 1) == false,
+        "reject Buffer capacity and Cell ID overflow") &&
+        (device.GetBackend() != RHIBackend::OpenGL || CompareSPHGrid(encoder, nativeCaps, shaders));
 }
