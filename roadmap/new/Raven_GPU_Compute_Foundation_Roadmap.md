@@ -2,7 +2,7 @@
 
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
-- 状態: C0〜C3 完了。C4 以降は計画。
+- 状態: C0〜C4 完了。C5 以降は計画。
 - 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
@@ -199,12 +199,40 @@ Release x64 で3回のウォームアップ後に12サンプルを計測した�
 
 ## 9. C4 — Stream Compaction
 
-- [ ] C4-1: Flag → Scan → Scatterにより有効要素のIndex Listを生成する。
-- [ ] C4-2: GPU上の有効要素数Bufferを出力し、CPUへの件数Readbackを必須にしない。
-- [ ] C4-3: 全有効、全無効、疎/密分布、出力容量不足を検証する。
-- [ ] C4-4: 順序保持を保証する方式と必要に応じ非安定方式を比較する。
+- [x] C4-1: Flag → Scan → Scatterにより有効要素のIndex Listを生成する。
+- [x] C4-2: GPU上の有効要素数Bufferを出力し、CPUへの件数Readbackを必須にしない。
+- [x] C4-3: 全有効、全無効、疎/密分布、出力容量不足を検証する。
+- [x] C4-4: 順序保持を保証する方式と必要に応じ非安定方式を比較する。
 
 完了条件: CPUフィルタ結果と一致し、Cullingや有効粒子抽出で再利用できる。
+
+### C4 の利用契約
+
+- `GPUStreamCompaction::Prepare` で入力要素数と出力容量を固定する。入力には同じ Encoder の `uint32` Storage Buffer を使い、先頭から入力要素数分の領域と、先行書き込みの同期を呼び出し側で保証する。空入力では `Record` に `nullptr` を渡す。
+- 正規化 Dispatch が非ゼロのフラグを1に変換し、C3 の Exclusive Scan が書き込み先と全有効件数を生成する。Scatter は出力スロットが容量内の要素を書き込み、元のインデックス順を保持する。
+- `GetTotalCount` は全有効件数、`GetWrittenCount` は全有効件数と出力容量の小さい方を GPU Buffer で返す。後段は `GetIndices` の有効範囲を `[0, writtenCount)` として扱う。空入力では両件数が0。容量0では書き込み件数が0で、全有効件数を取得できる。
+- Frame 記録前に `PrepareScratch` を呼ぶ。`Record` が各パス間と Scatter 後の Storage Barrier を記録する。結果は次の記録で上書きするため、同じ計画での再記録は前の結果の消費後に順序付ける。順序保持版を採用し、非安定方式の比較は順序を問わない利用箇所で性能上の必要が生じた時点で行う。
+
+### C4 の再検証
+
+C3 の `Scan-64` と合わせて、リポジトリルートからテスト用 Shader を生成する。OpenGL は実行時に GLSL を読み込む。
+
+```powershell
+$out = New-Item -ItemType Directory -Force Root/Tests/x64/ComputeShaders
+$shader = 'Root/Root/Raven/Assets/Shaders/Compute/StreamCompaction'
+& "$env:VULKAN_SDK/Bin/glslc.exe" "$shader.comp" -o "$out/StreamCompaction.spv"
+if ($LASTEXITCODE -ne 0) { throw 'Compaction SPIR-V compilation failed' }
+& "$env:VULKAN_SDK/Bin/dxc.exe" -WX -T cs_6_0 -E CSMain "$shader.hlsl" -Fo "$out/StreamCompaction.dxil"
+if ($LASTEXITCODE -ne 0) { throw 'Compaction DXIL compilation failed' }
+```
+
+`RavenUIGPUTest=true` でビルドし、`Root/Root` から `RavenUIGPUTests.exe --compaction=<backend>` を実行する。Backend 名は `opengl`、`vulkan`、`dx12`。
+
+### C4 の検証結果
+
+- RTX 3080、NVIDIA 610.60 で Debug／Release x64 をビルドした。Compaction、Scan、Reduction、Compute Smoke、Dense SDF、Sparse SDF は各構成で18件すべて成功した。
+- 各 Backend の8ケースで CPU フィルタと順序・両件数が一致した。空、全有効、全無効、疎・密分布、非二値フラグ、容量不足と容量0を確認した。Group 数を最大2に制限し、同じ Frame 内で後段の Scan に一覧と書き込み件数を渡した。
+- Debug の Vulkan／DX12 Validation エラーは0件。C0 の PDB 回避設定で、Debug リンクの LNK4075／LNK4098 が各1件、Release の警告は0件。
 
 ## 10. C5 — Radix Sort
 
@@ -326,9 +354,9 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 
 ## 19. 次の実装単位
 
-**C4-1: Flag → Scan → Scatter で有効要素を詰める**。
+**C5-1: uint32 Key／Value の LSD Radix Sort を実装する**。
 
-C4 の承認後に、C3 の Prefix と Total を使って、元の順序を維持した Index List と有効要素数を GPU 上で生成する。
+C5 の承認後に、Digit Histogram、Scan、Stable Scatter の実行順を定義し、Key と元 Index の対応を検証する。
 
 ## 20. 参照
 
@@ -338,4 +366,4 @@ C4 の承認後に、C3 の Prefix と Total を使って、元の順序を維�
 - [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-C0 の調査・実機計測は基準文書、C1〜C3 の利用契約と検証結果は第6節〜第8節に記録した。C4 以降の設計案と検証条件は各フェーズで確定する。
+C0 の調査・実機計測は基準文書、C1〜C4 の利用契約と検証結果は第6節〜第9節に記録した。C5 以降の設計案と検証条件は各フェーズで確定する。

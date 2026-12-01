@@ -1,4 +1,5 @@
 #include "Raven/Renderer/Compute/GPUExclusiveScan.h"
+#include "Raven/Renderer/Compute/GPUStreamCompaction.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 
@@ -272,4 +273,103 @@ bool RunScanCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHIScen
     }
     std::cout << pBackend << " scan correctnessCases=" << testedSizes * 8 << " workgroupSizes=" << testedSizes << '\n';
     return Check(testedSizes != 0 && encoder->GetStatistics().Pipelines == testedSizes, "one pipeline per workgroup size");
+}
+
+bool RunCompactionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    using namespace Raven;
+    const auto encoder = device.CreateComputeCommandEncoder();
+    RHIComputePipelineSpecification shader;
+    RHIComputePipelineSpecification scanShader;
+    if (Check(encoder != nullptr && LoadComputeTestShader(device.GetBackend(), "StreamCompaction", "StreamCompaction", shader) &&
+        LoadComputeTestShader(device.GetBackend(), "Scan", "Scan-64", scanShader), "Compaction shaders") == false)
+    {
+        return false;
+    }
+    auto caps = device.QueryComputeCapabilities();
+    // Group 上限を下げ、同じ Group が複数区間を処理する経路を実機で通す。
+    caps.MaxGroups[0] = std::min(2u, caps.MaxGroups[0]);
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    struct Case
+    {
+        std::uint32_t m_Count;
+        std::uint32_t m_Capacity;
+        std::uint32_t m_Period;
+        std::uint32_t m_ActivePerPeriod;
+    };
+    const Case cases[] = {
+        {0, 0, 1, 0}, {1, 1, 1, 1}, {65, 65, 1, 1}, {257, 257, 1, 0}, {4097, 4097, 17, 1},
+        {513, 513, 5, 4}, {513, 7, 5, 4}, {513, 0, 1, 1}
+    };
+    for (const auto& test : cases)
+    {
+        std::vector<std::uint32_t> flags(test.m_Count);
+        std::vector<std::uint32_t> expected;
+        for (std::uint32_t index = 0; index < test.m_Count; ++index)
+        {
+            if (index % test.m_Period < test.m_ActivePerPeriod)
+            {
+                flags[index] = index % 2u == 0u ? 2u : 0xffffffffu;
+                expected.push_back(index);
+            }
+        }
+        const auto total = static_cast<std::uint32_t>(expected.size());
+        expected.resize(std::min(total, test.m_Capacity));
+        const auto written = static_cast<std::uint32_t>(expected.size());
+        const auto indexSum = std::accumulate(expected.begin(), expected.end(), 0u);
+        Ref<RHIComputeResource> input;
+        if (test.m_Count != 0)
+        {
+            input = encoder->CreateStorageBuffer(flags.size() * WordBytes, flags.data());
+        }
+        auto compaction = CreateRef<GPUStreamCompaction>(resources, caps);
+        auto consumeCount = CreateRef<GPUExclusiveScan>(resources, caps);
+        auto consumeIndices = CreateRef<GPUExclusiveScan>(resources, caps);
+        if (Check((test.m_Count == 0 || input != nullptr) &&
+            compaction->Prepare(shader, scanShader, test.m_Count, test.m_Capacity, 64) && compaction->PrepareScratch() &&
+            consumeCount->Prepare(scanShader, 1, 64) && consumeCount->PrepareScratch() &&
+            consumeIndices->Prepare(scanShader, written, 64) && consumeIndices->PrepareScratch(),
+            "prepare Compaction and GPU consumers") == false)
+        {
+            return false;
+        }
+        struct Tickets
+        {
+            Ref<RHIComputeReadback> m_Indices;
+            Ref<RHIComputeReadback> m_Total;
+            Ref<RHIComputeReadback> m_Written;
+            Ref<RHIComputeReadback> m_IndexSum;
+        };
+        auto tickets = CreateRef<Tickets>();
+        const auto record = [compaction, consumeCount, consumeIndices, input, written, tickets](RHIComputeCommandEncoder& commands)
+        {
+            if (compaction->Record(commands, compaction->GetIndices()) ||
+                compaction->Record(commands, input) == false ||
+                consumeCount->Record(commands, compaction->GetWrittenCount()) == false ||
+                consumeIndices->Record(commands, written == 0 ? nullptr : compaction->GetIndices()) == false ||
+                commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+            {
+                return false;
+            }
+            if (written != 0)
+            {
+                tickets->m_Indices = commands.RequestBufferReadback(compaction->GetIndices(), 0, written * WordBytes);
+            }
+            tickets->m_Total = commands.RequestBufferReadback(compaction->GetTotalCount(), 0, WordBytes);
+            tickets->m_Written = commands.RequestBufferReadback(consumeCount->GetTotal(), 0, WordBytes);
+            tickets->m_IndexSum = commands.RequestBufferReadback(consumeIndices->GetTotal(), 0, WordBytes);
+            return true;
+        };
+        if (Check(Submit(*encoder, pFrame, record) &&
+            (written == 0 || Read(tickets->m_Indices, expected)) &&
+            Read(tickets->m_Total, std::span(&total, 1)) &&
+            Read(tickets->m_Written, std::span(&written, 1)) &&
+            Read(tickets->m_IndexSum, std::span(&indexSum, 1)), "stable Compaction and GPU consumer results") == false)
+        {
+            std::cerr << " input=" << test.m_Count << " capacity=" << test.m_Capacity << '\n';
+            return false;
+        }
+    }
+    std::cout << pBackend << " compaction cases=" << std::size(cases) << '\n';
+    return Check(encoder->GetStatistics().Pipelines == 2, "reuse Scan and Compaction pipelines");
 }
