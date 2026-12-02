@@ -203,6 +203,31 @@ std::size_t DenseSDFGrid::GetVoxelCount() const
     return IsFinite(GetCellCenter(Size[0] - 1, Size[1] - 1, Size[2] - 1)) ? count : 0;
 }
 
+std::optional<numerical::GridGeometry> DenseSDFGrid::TryGetNumericalGeometry() const
+{
+    if (GetVoxelCount() == 0)
+    {
+        return std::nullopt;
+    }
+    return numerical::GridGeometry::Create({ Origin.x, Origin.y, Origin.z },
+        { Spacing.x, Spacing.y, Spacing.z }, { Size[0], Size[1], Size[2] });
+}
+
+std::optional<numerical::FieldView<const float>> DenseSDFGrid::TryGetDistanceView(std::span<const float> distances) const
+{
+    const auto geometry = TryGetNumericalGeometry();
+    if (geometry.has_value() == false)
+    {
+        return std::nullopt;
+    }
+    const auto layout = numerical::GridLayout::Create(*geometry, numerical::GridPlacement::CellCentered);
+    if (layout.has_value() == false || distances.size() != layout->GetSampleCount())
+    {
+        return std::nullopt;
+    }
+    return numerical::FieldView<const float>::Create(distances, *layout);
+}
+
 bool DenseSDFGrid::TryGetNormal(std::span<const float> distances, const RHIComputeExtent& cell,
     Vec3& normal) const
 {

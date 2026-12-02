@@ -55,6 +55,7 @@
 
 #include "Raven/Diagnostics/Tests/DiagnosticSelfTests.h"
 #include "Raven/Physics/Tests/ElectromagnetismSelfTests.h"
+#include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
 #include "Raven/Physics/Tests/ThermalWorldSelfTests.h"
 #ifdef _DEBUG
 #include "Raven/Core/Tests/ExplicitSceneFrameSelfTests.h"
@@ -75,7 +76,6 @@
 #include "Raven/Physics/Astro/Tests/AstroWorldSelfTests.h"
 #include "Raven/Physics/Tests/FluidCouplingMeasurementSelfTests.h"
 #include "Raven/Physics/Tests/FluidWorldSelfTests.h"
-#include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
 #include "Raven/Physics/Tests/PhysicsSimulationWorldSelfTests.h"
 #include "Raven/Physics/Tests/SoftBodyIntegratedStepSelfTests.h"
 #include "Raven/Physics/Tests/StaticMeshTriangleBVHSelfTests.h"
@@ -296,6 +296,16 @@ int main(int argc, char* argv[])
                 return 1;
             }
             std::cout << "Thermal self-tests passed.\n";
+            return 0;
+        }
+        if (backendArgument == "--test-numerical-grid")
+        {
+            if (Raven::ph::tests::RunNumericalGridSelfTests() == false)
+            {
+                std::cerr << "Numerical grid self-tests failed.\n";
+                return 1;
+            }
+            std::cout << "Numerical grid self-tests passed.\n";
             return 0;
         }
         if (backendArgument == "--test-electromagnetism")

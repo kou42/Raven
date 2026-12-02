@@ -65,11 +65,15 @@ Physics/
 - 完了条件: 再現可能なベースラインと共通化対象一覧がある。
 
 ### Phase 1 — 格子・Field基盤
-- [ ] `GridGeometry`（原点、セル幅、解像度、座標変換）と非所有 `FieldView<T>` を設計。
-- [ ] CellCentered / FaceCentered / EdgeCentered の配置と各成分のextentを明示。
-- [ ] 既存DenseSDFとのアダプターを用意し、所有権を変更せず接続。
-- [ ] SoA、stride、境界インデックス、精度型を定義。
+- [x] `GridGeometry`（原点、セル幅、解像度、座標変換）と非所有 `FieldView<T>` を設計。
+- [x] CellCentered / FaceCentered / EdgeCentered の配置と各成分のextentを明示。
+- [x] 既存DenseSDFとのアダプターを用意し、所有権を変更せず接続。
+- [x] SoA、stride、境界インデックス、精度型を定義。
 - 完了条件: 座標往復、境界、非立方格子、配置ごとのサイズをテストし、既存結果が変わらない。
+
+実装契約: `GridGeometry` の座標とセル幅は `double`。整数の格子座標はセル境界、セル所属は `[原点, 上端)`。`GridLayout` は面の法線軸または辺の接線軸から成分ごとのサンプル位置と extent を求める。`FieldView<T>` は `float` / `double`（読み取り専用は `const T`）を要素単位の stride で参照し、SoA は成分ごとに span を渡す。DenseSDF アダプターは既存格子と CPU 距離配列を参照し、既存の GPU バッファ配置と 32-bit バイトオフセット制約を維持する。
+
+検証: Debug / Release x64 の MSBuild と `--test-numerical-grid` が成功。Debug の静電・熱・CPU SPH と Release の OpenGL 格子流体／SDF・GPU SPH・Scene Fluid が合格。Debug では型変換とランタイムライブラリ競合の警告が出た。
 
 ### Phase 2 — 離散微分演算・境界条件
 - [ ] Gradient、Divergence、Curl、Laplacianを配置別に実装。
