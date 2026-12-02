@@ -20,6 +20,8 @@
     <Filter Include="Raven\Physics\Electromagnetism" />
     <Filter Include="Raven\Physics\Electromagnetism\Spatial" />
     <Filter Include="Raven\Physics\Field" />
+    <Filter Include="Raven\Physics\Numerical" />
+    <Filter Include="Raven\Physics\Numerical\Grid" />
     <Filter Include="Raven\Physics\Fluid" />
     <Filter Include="Raven\Physics\Fluid\Debug" />
     <Filter Include="Raven\Physics\Particle" />
@@ -266,6 +268,12 @@
     <ClInclude Include="Raven\Physics\Electromagnetism\Spatial\CoulombOctree.h"><Filter>Raven\Physics\Electromagnetism\Spatial</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Field\DenseSDF.cpp"><Filter>Raven\Physics\Field</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Field\DenseSDF.h"><Filter>Raven\Physics\Field</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Numerical\Grid\GridGeometry.cpp"><Filter>Raven\Physics\Numerical\Grid</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Numerical\Grid\GridLayout.cpp"><Filter>Raven\Physics\Numerical\Grid</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Numerical\Grid\FieldView.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Grid\GridGeometry.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Grid\GridLayout.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
+    <None Include="Raven\Physics\Numerical\Grid\FieldView.inl"><Filter>Raven\Physics\Numerical\Grid</Filter></None>
     <ClInclude Include="Raven\Physics\Field\GravityField.h"><Filter>Raven\Physics\Field</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Field\PhysicsField.h"><Filter>Raven\Physics\Field</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Field\SparseSDF.cpp"><Filter>Raven\Physics\Field</Filter></ClCompile>

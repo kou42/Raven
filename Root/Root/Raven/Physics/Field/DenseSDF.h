@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Raven/Physics/Field/PhysicsField.h"
+#include "Raven/Physics/Numerical/Grid/FieldView.h"
 #include "Raven/Renderer/RHI/RHICompute.h"
 
 #include <optional>
@@ -44,6 +45,9 @@ struct DenseSDFGrid
 
     math::Vec3 GetCellCenter(std::uint32_t x, std::uint32_t y, std::uint32_t z) const;
     std::size_t GetVoxelCount() const;
+    std::optional<numerical::GridGeometry> TryGetNumericalGeometry() const;
+    // CPU 側の距離配列の寿命は呼び出し側が管理する。GPU リソースの Readback は既存経路で行う。
+    std::optional<numerical::FieldView<const float>> TryGetDistanceView(std::span<const float> distances) const;
     bool TryGetNormal(std::span<const float> distances, const RHIComputeExtent& cell,
         math::Vec3& normal) const;
 };

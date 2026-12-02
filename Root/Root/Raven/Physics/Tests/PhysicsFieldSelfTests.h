@@ -5,5 +5,6 @@ namespace Raven::ph::tests
 
 // ScalarField系の回帰テストをDebug Startupから一括実行するための入口です。
 void RunPhysicsFieldSelfTests();
+bool RunNumericalGridSelfTests();
 
 } // namespace Raven::ph::tests

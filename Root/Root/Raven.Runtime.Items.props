@@ -98,6 +98,8 @@
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\MagneticField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\Spatial\CoulombOctree.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Field\DenseSDF.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\GridGeometry.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\GridLayout.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Field\SparseSDF.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\Debug\FluidSPHDemoLayer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\Debug\RunGPUGridFluidDemo.cpp" />
@@ -331,6 +333,9 @@
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\MagneticField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\Spatial\CoulombOctree.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Field\DenseSDF.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\FieldView.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\GridGeometry.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\GridLayout.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Field\GravityField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Field\PhysicsField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Field\SparseSDF.h" />
@@ -494,6 +499,7 @@
     <RavenRuntimeHeader Include="Raven\UI\Widgets\UITreeView.h" />
     <RavenRuntimeHeader Include="Raven\UI\Widgets\UIWindow.h" />
     <RavenRuntimeInline Include="Raven\Physics\Collision\BroadPhase.inl" />
+    <RavenRuntimeInline Include="Raven\Physics\Numerical\Grid\FieldView.inl" />
     <RavenRuntimeInline Include="Raven\Scene\ComponentStorage.inl" />
     <RavenRuntimeInline Include="Raven\Scene\Scene.inl" />
     <RavenRuntimeInline Include="Raven\UI\Core\UIFocusNavigation.inl" />

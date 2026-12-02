@@ -857,6 +857,15 @@ D:.
     |   |   |   |           RunGPUGridFluidDemo.cpp
     |   |   |   |           RunGPUGridFluidDemo.h
     |   |   |   |
+    |   |   |   +---Numerical
+    |   |   |   |   \---Grid
+    |   |   |   |           FieldView.h
+    |   |   |   |           FieldView.inl
+    |   |   |   |           GridGeometry.cpp
+    |   |   |   |           GridGeometry.h
+    |   |   |   |           GridLayout.cpp
+    |   |   |   |           GridLayout.h
+    |   |   |   |
     |   |   |   +---Particle
     |   |   |   |       ParticleSpatialHashGrid.cpp
     |   |   |   |       ParticleSpatialHashGrid.h
