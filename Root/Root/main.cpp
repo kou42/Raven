@@ -458,6 +458,11 @@ int main(int argc, char* argv[])
         {
             return Raven::ph::tests::RunCoulombBenchmark();
         }
+        if (backendArgument == "--benchmark-electrostatic-grid")
+        {
+            return Raven::ph::tests::RunElectrostaticGridBenchmark(
+                argumentIndex + 1 < argc ? argv[argumentIndex + 1] : "");
+        }
         if (backendArgument == "--physics-field-debug" || backendArgument == "--physics-field-demo")
         {
             physicsFieldDebug = true;

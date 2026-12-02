@@ -38,6 +38,13 @@ struct ElectromagneticMaterialGrid
 enum class ElectromagneticPotentialMode { Electrostatic, SteadyCurrent };
 enum class ElectromagneticSolveStatus { InvalidInput, MissingReference, IterationLimit, Converged };
 
+struct ElectromagneticSolveDiagnostics
+{
+    std::uint32_t Iterations = 0;
+    // 自由セルの積分流束残差の最大絶対値。静電は C、定常電流は A。
+    std::optional<double> MaximumAbsoluteResidual;
+};
+
 struct ElectromagneticPotentialResult
 {
     DenseSDFGrid Grid;
@@ -58,7 +65,8 @@ struct ElectromagneticPotentialResult
 ElectromagneticSolveStatus SolveElectromagneticPotential(const ElectromagneticMaterialGrid& material,
     ElectromagneticPotentialMode mode, std::span<const std::optional<double>> fixedPotential,
     std::span<const double> chargeDensity, std::uint32_t maxIterations, double relativeTolerance,
-    std::shared_ptr<const ElectromagneticPotentialResult>& result);
+    std::shared_ptr<const ElectromagneticPotentialResult>& result,
+    ElectromagneticSolveDiagnostics* pDiagnostics = nullptr);
 
 class GridElectricPotentialField final : public ElectricPotentialField
 {

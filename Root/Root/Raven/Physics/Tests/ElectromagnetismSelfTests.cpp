@@ -1,9 +1,19 @@
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#include <Psapi.h>
+#endif
+
 #include "Raven/Physics/Tests/ElectromagnetismSelfTests.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <numbers>
 #include <cassert>
+#include <charconv>
+#include <chrono>
 #include <cmath>
 
 #include "Raven/Physics/Electromagnetism/CoulombForce.h"
@@ -93,7 +103,7 @@ bool RunElectromagneticGridSelfTests()
     };
 
     const DenseSDFGrid grid{ {}, { 0.25f, 0.5f, 2.0f }, { 9, 2, 1 } };
-    const PlaneDistance interface(0, 1.0f);
+    const PlaneDistance materialInterface(0, 1.0f);
     const PlaneDistance insulator(1, 0.5f);
     const std::array materials{
         ElectromagneticMaterial{ 0.0, 1.0, 1.0 },
@@ -102,7 +112,7 @@ bool RunElectromagneticGridSelfTests()
     };
     const std::array regions{
         ElectromagneticMaterialRegion{ 0, insulator },
-        ElectromagneticMaterialRegion{ 1, interface }
+        ElectromagneticMaterialRegion{ 1, materialInterface }
     };
     const auto material = ElectromagneticMaterialGrid::Build(grid, materials, 2, regions);
     if (material.has_value() == false || material->MaterialIDs[9] != 1 ||
@@ -117,12 +127,18 @@ bool RunElectromagneticGridSelfTests()
     std::vector<std::optional<double>> electrodes(18);
     electrodes[9] = 5.0;
     electrodes[17] = 0.0;
+    ElectromagneticSolveDiagnostics diagnostics;
     const auto solve = [&](Mode mode, std::span<const double> charge, std::uint32_t maxIterations)
     {
-        return SolveElectromagneticPotential(*material, mode, electrodes, charge, maxIterations, 1.0e-12, result);
+        return SolveElectromagneticPotential(*material, mode, electrodes, charge, maxIterations, 1.0e-12, result,
+            &diagnostics);
     };
     if (solve(Mode::SteadyCurrent, {}, 1) != Status::IterationLimit || result != nullptr ||
-        solve(Mode::SteadyCurrent, {}, 2000) != Status::Converged)
+        diagnostics.Iterations != 1 || diagnostics.MaximumAbsoluteResidual.has_value() == false ||
+        *diagnostics.MaximumAbsoluteResidual <= 0.0 ||
+        solve(Mode::SteadyCurrent, {}, 2000) != Status::Converged || diagnostics.Iterations <= 1 ||
+        diagnostics.MaximumAbsoluteResidual.has_value() == false ||
+        *diagnostics.MaximumAbsoluteResidual > 1.0e-10)
     {
         return false;
     }
@@ -162,7 +178,8 @@ bool RunElectromagneticGridSelfTests()
 
     electrodes[9].reset();
     electrodes[17].reset();
-    if (solve(Mode::SteadyCurrent, {}, 2000) != Status::MissingReference || result != nullptr)
+    if (solve(Mode::SteadyCurrent, {}, 2000) != Status::MissingReference || result != nullptr ||
+        diagnostics.Iterations != 0 || diagnostics.MaximumAbsoluteResidual.has_value())
     {
         return false;
     }
@@ -239,6 +256,95 @@ bool RunElectromagneticGridSelfTests()
     return true;
 }
 
+
+int RunElectrostaticGridBenchmark(std::string_view sizeArgument)
+{
+    std::uint32_t size = 0;
+    if (sizeArgument.empty() == false)
+    {
+        const auto* pEnd = sizeArgument.data() + sizeArgument.size();
+        const auto parsed = std::from_chars(sizeArgument.data(), pEnd, size);
+        if (parsed.ec != std::errc{} || parsed.ptr != pEnd)
+        {
+            size = 0;
+        }
+    }
+    if (size != 32 && size != 64 && size != 128 && size != 256)
+    {
+        std::fprintf(stderr, "Usage: --benchmark-electrostatic-grid <32|64|128|256>\n");
+        return 2;
+    }
+
+    using Clock = std::chrono::steady_clock;
+    constexpr std::uint32_t electrodeInterval = 4;
+    constexpr std::uint32_t maxIterations = 500;
+    constexpr double relativeTolerance = 1.0e-8;
+    constexpr double potentialTolerance = 1.0e-6;
+    constexpr std::size_t sampleCount = 5;
+    const DenseSDFGrid grid{ {}, { 0.25f, 0.25f, 0.25f }, { size, size, size } };
+    const std::array materials{ ElectromagneticMaterial{} };
+    const auto material = ElectromagneticMaterialGrid::Build(grid, materials, 0, {});
+    if (material.has_value() == false)
+    {
+        return 1;
+    }
+
+    // 電極間隔と解析解を固定して、格子規模を変えても同じ局所問題を解く。
+    const auto expectedPotential = [](std::uint32_t x)
+    {
+        const auto phase = x % (2 * electrodeInterval);
+        return static_cast<double>(std::min(phase, 2 * electrodeInterval - phase)) / electrodeInterval;
+    };
+    std::vector<std::optional<double>> electrodes(grid.GetVoxelCount());
+    for (std::size_t index = 0; index < electrodes.size(); ++index)
+    {
+        const auto x = static_cast<std::uint32_t>(index % size);
+        if (x % electrodeInterval == 0 || x == size - 1)
+        {
+            electrodes[index] = expectedPotential(x);
+        }
+    }
+
+    std::array<double, sampleCount> elapsedMs{};
+    ElectromagneticSolveDiagnostics diagnostics;
+    double maximumPotentialError = 0.0;
+    for (std::size_t run = 0; run <= sampleCount; ++run)
+    {
+        std::shared_ptr<const ElectromagneticPotentialResult> result;
+        const auto start = Clock::now();
+        const auto status = SolveElectromagneticPotential(*material, ElectromagneticPotentialMode::Electrostatic,
+            electrodes, {}, maxIterations, relativeTolerance, result, &diagnostics);
+        const auto elapsed = Clock::now() - start;
+        if (status != ElectromagneticSolveStatus::Converged || diagnostics.MaximumAbsoluteResidual.has_value() == false)
+        {
+            std::fprintf(stderr, "Electrostatic grid did not converge (status=%d).\n", static_cast<int>(status));
+            return 1;
+        }
+        if (run > 0)
+        {
+            elapsedMs[run - 1] = std::chrono::duration<double, std::milli>(elapsed).count();
+        }
+        for (std::size_t index = 0; index < result->Potential.size(); ++index)
+        {
+            const auto x = static_cast<std::uint32_t>(index % size);
+            maximumPotentialError = std::max(maximumPotentialError,
+                std::abs(result->Potential[index] - expectedPotential(x)));
+        }
+    }
+
+    std::sort(elapsedMs.begin(), elapsedMs.end());
+    std::printf("electrostatic_grid=%u, warmup=1, samples=%zu, cpu_median_ms=%.6f, cpu_min_ms=%.6f, cpu_max_ms=%.6f, "
+        "iterations=%u, residual_C=%.9g, potential_error_V=%.9g\n", size, sampleCount, elapsedMs[sampleCount / 2],
+        elapsedMs.front(), elapsedMs.back(), diagnostics.Iterations, *diagnostics.MaximumAbsoluteResidual, maximumPotentialError);
+#ifdef _WIN32
+    PROCESS_MEMORY_COUNTERS counters{};
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)) != FALSE)
+    {
+        std::printf("peak_process_working_set_bytes=%zu\n", static_cast<std::size_t>(counters.PeakWorkingSetSize));
+    }
+#endif
+    return maximumPotentialError <= potentialTolerance ? 0 : 1;
+}
 
 void RunElectromagnetismSelfTests()
 {
