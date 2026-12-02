@@ -115,10 +115,15 @@ std::optional<std::size_t> ElectromagneticPotentialResult::FindCell(const math::
 ElectromagneticSolveStatus SolveElectromagneticPotential(const ElectromagneticMaterialGrid& material,
     ElectromagneticPotentialMode mode, std::span<const std::optional<double>> fixedPotential,
     std::span<const double> chargeDensity, std::uint32_t maxIterations, double relativeTolerance,
-    std::shared_ptr<const ElectromagneticPotentialResult>& result)
+    std::shared_ptr<const ElectromagneticPotentialResult>& result,
+    ElectromagneticSolveDiagnostics* pDiagnostics)
 {
     using Status = ElectromagneticSolveStatus;
     result.reset();
+    if (pDiagnostics != nullptr)
+    {
+        *pDiagnostics = {};
+    }
     const auto& grid = material.Grid;
     const auto count = grid.GetVoxelCount();
     const bool current = mode == ElectromagneticPotentialMode::SteadyCurrent;
@@ -271,7 +276,8 @@ ElectromagneticSolveStatus SolveElectromagneticPotential(const ElectromagneticMa
         return value;
     };
     bool converged = scale == 0.0;
-    for (std::uint32_t iteration = 0; iteration < maxIterations && converged == false; ++iteration)
+    std::uint32_t iterations = 0;
+    for (; iterations < maxIterations && converged == false; ++iterations)
     {
         for (const auto cell : freeCells)
         {
@@ -281,6 +287,23 @@ ElectromagneticSolveStatus SolveElectromagneticPotential(const ElectromagneticMa
         {
             return std::abs(residual(cell)) <= relativeTolerance * scale;
         });
+    }
+    if (pDiagnostics != nullptr)
+    {
+        // 終了時だけ全自由セルを確認し、通常の収束判定の短絡を維持する。
+        double maximum = 0.0;
+        for (const auto cell : freeCells)
+        {
+            const double magnitude = std::abs(residual(cell));
+            if (std::isfinite(magnitude) == false)
+            {
+                maximum = std::numeric_limits<double>::infinity();
+                break;
+            }
+            maximum = std::max(maximum, magnitude);
+        }
+        pDiagnostics->Iterations = iterations;
+        pDiagnostics->MaximumAbsoluteResidual = maximum;
     }
     if (converged == false)
     {
