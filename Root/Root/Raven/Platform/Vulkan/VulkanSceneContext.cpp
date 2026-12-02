@@ -126,6 +126,14 @@ VkCommandBuffer VulkanSceneContext::GetComputeCommandBuffer() const
     return m_RecordingCompute ? GetActiveCommandBuffer() : VK_NULL_HANDLE;
 }
 
+bool VulkanSceneContext::CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const
+{
+    return m_FrameActive && m_RecordingCompute == false && m_BoundGraphicsPipeline != nullptr &&
+        (m_SwapChainRenderPassActive || m_ActiveOffscreenRenderTarget != nullptr || m_EntityPickingPassActive) &&
+        (pWork == nullptr || (m_ActiveFrame < m_RecordedComputeWork.size() &&
+            m_RecordedComputeWork[m_ActiveFrame].get() == pWork));
+}
+
 RHIFrameResult VulkanSceneContext::BeginFrame()
 {
     if (m_FatalError == true || m_FrameActive == true || (m_Instance == nullptr || m_Instance->IsValid() == false) ||

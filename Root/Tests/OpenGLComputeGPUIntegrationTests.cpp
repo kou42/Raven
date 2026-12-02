@@ -1,5 +1,7 @@
 #include "ComputeSmokeReference.h"
 #include "Raven/Renderer/Compute/GPUComputeResources.h"
+#include "Raven/Renderer/Compute/GPUIndirectArguments.h"
+#include "Raven/Renderer/Compute/GPUStreamCompaction.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
 #include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
@@ -7,12 +9,16 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
 #include <iostream>
 #include <limits>
 #include <thread>
+
+bool LoadComputeTestShader(Raven::RHIBackend backend, const std::string& sourceName,
+    const std::string& binaryName, Raven::RHIComputePipelineSpecification& shader);
 
 namespace
 {
@@ -61,23 +67,30 @@ GLuint CompileDrawShader(GLenum type, const char* source)
     return shader;
 }
 
-bool VerifyDraw(const Ref<RHIComputeResource>& image)
+bool VerifyDraw(const Ref<RHIComputeResource>& image, const std::function<bool()>& issueDraw = {},
+    std::uint32_t instances = 1, const Ref<RHIComputeResource>& effectiveCount = nullptr)
 {
     const GLuint vertex = CompileDrawShader(GL_VERTEX_SHADER, R"(#version 330 core
+flat out int instance;
 void main()
 {
     const vec2 vertices[3] = vec2[3](vec2(-1,-1), vec2(3,-1), vec2(-1,3));
     gl_Position = vec4(vertices[gl_VertexID], 0, 1);
+    instance = gl_InstanceID;
 }
 )");
-    const GLuint fragment = CompileDrawShader(GL_FRAGMENT_SHADER, R"(#version 330 core
+    const GLuint fragment = CompileDrawShader(GL_FRAGMENT_SHADER, R"(#version 430 core
 uniform sampler3D volume;
+uniform bool guardInstances;
+layout(std430, binding = 0) readonly buffer Count { uint effectiveCount; };
 out vec4 color;
+flat in int instance;
 void main()
 {
+    if (int(gl_FragCoord.y) != instance || (guardInstances && uint(instance) >= effectiveCount)) { discard; }
     int i = int(gl_FragCoord.x);
     vec3 uvw = (vec3(i & 1, (i >> 1) & 1, i >> 2) + 0.5) / 2.0;
-    color = vec4(texture(volume, uvw).r, 0, 0, 1);
+    color = vec4(texture(volume, uvw).r, 1, 0, 1);
 }
 )");
     if (vertex == 0 || fragment == 0)
@@ -102,25 +115,58 @@ void main()
     GLuint vao = 0;
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
-    glViewport(0, 0, 8, 1);
+    glViewport(0, 0, 8, 4);
     glDisable(GL_DITHER);
+    glClearColor(0, 0, 0, 0);
+    glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(program);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_3D, GetOpenGLComputeTextureID(image));
     glUniform1i(glGetUniformLocation(program, "volume"), 0);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-    std::array<std::uint8_t, 32> pixels{};
-    glReadPixels(0, 0, 8, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    glUniform1i(glGetUniformLocation(program, "guardInstances"), effectiveCount != nullptr);
+    GLint previousStorage = 0;
+    GLint previousIndexed = 0;
+    if (effectiveCount != nullptr)
+    {
+        glGetIntegerv(GL_SHADER_STORAGE_BUFFER_BINDING, &previousStorage);
+        glGetIntegeri_v(GL_SHADER_STORAGE_BUFFER_BINDING, 0, &previousIndexed);
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, GetOpenGLComputeBufferID(effectiveCount));
+    }
+    bool isDrawn = true;
+    if (issueDraw)
+    {
+        isDrawn = issueDraw();
+    }
+    else
+    {
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    std::array<std::uint8_t, 128> pixels{};
+    glReadPixels(0, 0, 8, 4, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    if (effectiveCount != nullptr)
+    {
+        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, previousIndexed);
+        glBindBuffer(GL_SHADER_STORAGE_BUFFER, previousStorage);
+    }
     glBindTexture(GL_TEXTURE_3D, 0);
     glUseProgram(0);
     glDeleteVertexArrays(1, &vao);
     glDeleteProgram(program);
-    for (int i = 0; i < 8; ++i)
+    if (isDrawn == false || pixels[instances * 32 + 1] == 255)
     {
-        const int expected = i * 255 / 8;
-        if (std::abs(static_cast<int>(pixels[4 * i]) - expected) > 1 || pixels[4 * i + 3] != 255)
+        return false;
+    }
+    for (std::uint32_t row = 0; row < instances; ++row)
+    {
+        for (std::uint32_t i = 0; i < 8; ++i)
         {
-            return false;
+            const auto offset = row * 32 + 4 * i;
+            const int expected = static_cast<int>(i * 255 / 8);
+            if (std::abs(static_cast<int>(pixels[offset]) - expected) > 1 || pixels[offset + 1] != 255 ||
+                pixels[offset + 3] != 255)
+            {
+                return false;
+            }
         }
     }
     return glGetError() == GL_NO_ERROR;
@@ -353,7 +399,52 @@ bool VerifyCompute()
         return false;
     }
     ComputeSmoke::ApplyReference(values, 2);
-    return Check(std::memcmp(bytes.data(), values.data(), sizeof(values)) == 0, "CPU reference array equality");
+    if (Check(std::memcmp(bytes.data(), values.data(), sizeof(values)) == 0, "CPU reference array equality") == false)
+    {
+        return false;
+    }
+    auto indirectResources = CreateRef<GPUComputeResources>(encoder, caps);
+    GPUIndirectArguments arguments(indirectResources, caps);
+    RHIComputePipelineSpecification argumentsShader;
+    RHIComputePipelineSpecification scanShader;
+    RHIComputePipelineSpecification compactShader;
+    GPUStreamCompaction compact(indirectResources, caps);
+    auto fallbackCaps = caps;
+    fallbackCaps.SupportsIndirectDispatch = false;
+    fallbackCaps.SupportsIndirectDraw = false;
+    GPUIndirectArguments fallback(indirectResources, fallbackCaps);
+    if (Check(LoadComputeTestShader(RHIBackend::OpenGL, "IndirectArguments", "IndirectArguments", argumentsShader) &&
+        LoadComputeTestShader(RHIBackend::OpenGL, "Scan", "Scan-64", scanShader) &&
+        LoadComputeTestShader(RHIBackend::OpenGL, "StreamCompaction", "StreamCompaction", compactShader) &&
+        caps.SupportsIndirectDraw && arguments.Prepare(argumentsShader, 3, 64, 3) &&
+        fallback.Prepare(argumentsShader, 3, 64, 3) && compact.Prepare(compactShader, scanShader, 3, 3, 64),
+        "prepare GL Indirect Draw") == false)
+    {
+        return false;
+    }
+    for (const auto sourceCount : {0u, 2u, 0xffffffffu})
+    {
+        const auto expectedInstances = std::min(sourceCount, 3u);
+        std::array<std::uint32_t, 3> flags{};
+        std::fill_n(flags.begin(), expectedInstances, 1u);
+        const auto flagsBuffer = encoder->CreateStorageBuffer(sizeof(flags), flags.data());
+        const auto invalid = sourceCount == 0xffffffffu ? encoder->CreateStorageBuffer(sizeof(sourceCount), &sourceCount) : nullptr;
+        if (Check(flagsBuffer != nullptr && (sourceCount != 0xffffffffu || invalid != nullptr) &&
+            compact.PrepareScratch() && compact.Record(*encoder, flagsBuffer), "prepare GL compacted Draw count") == false)
+        {
+            return false;
+        }
+        const auto& count = invalid != nullptr ? invalid : compact.GetWrittenCount();
+        if (Check(arguments.Record(*encoder, count) &&
+            VerifyDraw(image, [&] { return arguments.Draw(*encoder); }, expectedInstances) &&
+            fallback.Record(*encoder, count) &&
+            VerifyDraw(image, [&] { return fallback.Draw(*encoder); }, expectedInstances, fallback.GetEffectiveCount()),
+            "GL GPU-generated Draw count and covered rows") == false)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 } // namespace
 

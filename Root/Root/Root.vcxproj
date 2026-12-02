@@ -171,10 +171,12 @@
     <None Include="Raven\Assets\Shaders\Compute\Scan.comp;Raven\Assets\Shaders\Compute\Scan.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\RadixSort.comp;Raven\Assets\Shaders\Compute\RadixSort.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\Histogram.comp;Raven\Assets\Shaders\Compute\Histogram.hlsl;Raven\Assets\Shaders\Compute\HistogramGroup.inc" />
+    <None Include="Raven\Assets\Shaders\Compute\IndirectArguments.comp;Raven\Assets\Shaders\Compute\IndirectArguments.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\StreamCompaction.comp;Raven\Assets\Shaders\Compute\StreamCompaction.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\UniformGrid.comp;Raven\Assets\Shaders\Compute\UniformGrid.hlsl" />
     <None Include="Raven\Assets\Shaders\DenseSDF.comp;Raven\Assets\Shaders\DenseSDF.hlsl;Raven\Assets\Shaders\DenseSDF.inc" />
     <None Include="..\Tests\ComputeShaders\Smoke.hlsl;..\Tests\ComputeShaders\Smoke.comp;..\Tests\ComputeShaders\Smoke.vert;..\Tests\ComputeShaders\Smoke.frag" />
+    <None Include="..\Tests\ComputeShaders\IndirectCheck.comp;..\Tests\ComputeShaders\IndirectCheck.hlsl" />
     <ClCompile Include="@(RavenRootSource)" />
   </ItemGroup>
   <ItemGroup>

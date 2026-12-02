@@ -18,18 +18,28 @@ void CSMain(uint3 id : SV_DispatchThreadID)
         volume[uint3(i & 1, (i >> 1) & 1, i >> 2)] = float(i) / 8.0;
 }
 
-float4 VSMain(uint id : SV_VertexID) : SV_Position
+struct VertexOutput
+{
+    float4 position : SV_Position;
+    nointerpolation uint instance : TEXCOORD0;
+};
+
+VertexOutput VSMain(uint id : SV_VertexID, uint instance : SV_InstanceID)
 {
     const float2 vertices[3] = {float2(-1, -1), float2(3, -1), float2(-1, 3)};
-    return float4(vertices[id], 0, 1);
+    VertexOutput output;
+    output.position = float4(vertices[id], 0, 1);
+    output.instance = instance;
+    return output;
 }
 
 Texture3D<float> sampled : register(t0);
 SamplerState volumeSampler : register(s0);
 
-float4 PSMain(float4 position : SV_Position) : SV_Target
+float4 PSMain(VertexOutput input) : SV_Target
 {
-    const int i = int(position.x);
+    if (uint(input.position.y) != input.instance) { discard; }
+    const int i = int(input.position.x);
     const float3 uvw = (float3(i & 1, (i >> 1) & 1, i >> 2) + 0.5) / 2.0;
-    return float4(sampled.SampleLevel(volumeSampler, uvw, 0), 0, 0, 1);
+    return float4(sampled.SampleLevel(volumeSampler, uvw, 0), 1, 0, 1);
 }

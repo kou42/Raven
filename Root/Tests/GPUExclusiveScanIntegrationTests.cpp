@@ -3,6 +3,7 @@
 #include "Raven/Renderer/Compute/GPURadixSort.h"
 #include "Raven/Renderer/Compute/GPUHistogram.h"
 #include "Raven/Renderer/Compute/GPUUniformGrid.h"
+#include "Raven/Renderer/Compute/GPUIndirectArguments.h"
 #include "Raven/Physics/Fluid/GPUSPH.h"
 #include "Raven/Physics/Fluid/SceneFluidSimulation.h"
 #include "Raven/Physics/Fluid/SPHSolver.h"
@@ -14,7 +15,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <numeric>
 #include <random>
@@ -1185,4 +1188,99 @@ bool RunUniformGridCases(Raven::RHIDevice& device, const char* pBackend, Raven::
     return Check(rejectsCapacity && invalid.Prepare(shaders, description, 1) == false,
         "reject Buffer capacity and Cell ID overflow") &&
         (device.GetBackend() != RHIBackend::OpenGL || CompareSPHGrid(encoder, nativeCaps, shaders));
+}
+
+bool RunIndirectCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    using namespace Raven;
+    const auto caps = device.QueryComputeCapabilities();
+    const auto encoder = device.CreateComputeCommandEncoder();
+    RHIComputePipelineSpecification argumentsShader;
+    RHIComputePipelineSpecification scanShader;
+    RHIComputePipelineSpecification compactionShader;
+    RHIComputePipelineSpecification consumerShader;
+    if (device.GetBackend() == RHIBackend::OpenGL)
+    {
+        std::ifstream file("../Tests/ComputeShaders/IndirectCheck.comp", std::ios::binary);
+        consumerShader.OpenGLSource.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+    else if (LoadComputeTestShader(device.GetBackend(), "IndirectCheck", "IndirectCheck", consumerShader) == false)
+    {
+        return Check(false, "load Indirect consumer shader");
+    }
+    if (Check(encoder != nullptr && caps.SupportsIndirectDispatch &&
+        LoadComputeTestShader(device.GetBackend(), "IndirectArguments", "IndirectArguments", argumentsShader) &&
+        LoadComputeTestShader(device.GetBackend(), "Scan", "Scan-64", scanShader) &&
+        LoadComputeTestShader(device.GetBackend(), "StreamCompaction", "StreamCompaction", compactionShader),
+        "prepare Indirect shaders") == false)
+    {
+        return false;
+    }
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    consumerShader.LocalSize = {64, 1, 1};
+    consumerShader.Layout = {
+        {0, RHIComputeBindingType::StorageBuffer, RHIComputeAccess::Read},
+        {1, RHIComputeBindingType::StorageBuffer, RHIComputeAccess::Read},
+        {2, RHIComputeBindingType::StorageBuffer, RHIComputeAccess::ReadWrite}
+    };
+    const auto consumer = resources->AcquirePipeline(consumerShader);
+    constexpr std::uint32_t Capacity = 65;
+    if (Check(consumer != nullptr, "create Indirect consumer pipeline") == false)
+    {
+        return false;
+    }
+    // 同じ計画と引数 Buffer を複数 Frame で再利用し、取り出し元の件数だけを変える。
+    for (const bool isFallback : {false, true})
+    {
+        auto limits = caps;
+        limits.SupportsIndirectDispatch = isFallback == false;
+        limits.SupportsIndirectDraw = isFallback == false;
+        if (isFallback)
+        {
+            limits.MaxGroups[0] = 1;
+        }
+        auto arguments = CreateRef<GPUIndirectArguments>(resources, limits);
+        auto compact = CreateRef<GPUStreamCompaction>(resources, caps);
+        if (Check(arguments->Prepare(argumentsShader, Capacity, 64, 3) &&
+            compact->Prepare(compactionShader, scanShader, Capacity, Capacity, 64), "prepare Indirect plans") == false)
+        {
+            return false;
+        }
+        for (const auto count : {0u, 1u, Capacity, 0xffffffffu})
+        {
+            const auto effective = std::min(count, isFallback ? 64u : Capacity);
+            std::array<std::uint32_t, Capacity> flags{};
+            std::fill_n(flags.begin(), effective, 1u);
+            const auto input = encoder->CreateStorageBuffer(sizeof(flags), flags.data());
+            const auto invalid = count == 0xffffffffu ? encoder->CreateStorageBuffer(sizeof(count), &count) : nullptr;
+            std::array<std::uint32_t, Capacity + 1> zeros{};
+            const auto output = encoder->CreateStorageBuffer(sizeof(zeros), zeros.data());
+            auto ticket = CreateRef<Ref<RHIComputeReadback>>();
+            const auto record = [arguments, compact, consumer, input, invalid, output, ticket](RHIComputeCommandEncoder& commands)
+            {
+                const RHIComputeBinding bindings[] = {{0, arguments->GetEffectiveCount()}, {1, compact->GetIndices()}, {2, output}};
+                if (compact->Record(commands, input) == false ||
+                    arguments->Record(commands, invalid != nullptr ? invalid : compact->GetWrittenCount()) == false ||
+                    arguments->Dispatch(commands, consumer, bindings) == false ||
+                    commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+                {
+                    return false;
+                }
+                *ticket = commands.RequestBufferReadback(output, 0, (Capacity + 1) * WordBytes);
+                return *ticket != nullptr;
+            };
+            const auto readbacks = encoder->GetStatistics().Readbacks;
+            std::array<std::uint32_t, Capacity + 1> expected{};
+            expected[0] = isFallback ? 64u : (effective == 0 ? 0u : (1u + (effective - 1u) / 64u) * 64u);
+            std::iota(expected.begin() + 1, expected.begin() + 1 + effective, 1u);
+            if (Check(input != nullptr && output != nullptr && (count != 0xffffffffu || invalid != nullptr) &&
+                compact->PrepareScratch() && Submit(*encoder, pFrame, record) && Read(*ticket, expected) &&
+                encoder->GetStatistics().Readbacks == readbacks + 1, "Indirect dispatch groups and guarded output") == false)
+            {
+                return false;
+            }
+        }
+    }
+    std::cout << pBackend << " indirect dispatch cases=8\n";
+    return true;
 }
