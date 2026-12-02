@@ -685,7 +685,12 @@ public:
             return false;
         }
         glMemoryBarrier(bits);
-        return glGetError() == GL_NO_ERROR;
+        if (glGetError() != GL_NO_ERROR)
+        {
+            return false;
+        }
+        ++m_Statistics.BarrierCalls;
+        return true;
     }
 
     Ref<RHIComputeReadback> RequestBufferReadback(const Ref<RHIComputeResource>& resource,

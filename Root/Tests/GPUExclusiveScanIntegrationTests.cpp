@@ -11,9 +11,11 @@
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -51,6 +53,92 @@ bool Submit(RHIComputeCommandEncoder& encoder, RHISceneFrameLifecycle* pFrame,
     return encoder.QueueFrame(record) && pFrame->BeginFrame() == RHIFrameResult::Success &&
         pFrame->EndFrame() == RHIFrameResult::Success && pFrame->Present() != RHIFrameResult::FatalError &&
         pFrame->Resize(320, 240);
+}
+
+bool MeasureComputeBenchmark(RHIComputeCommandEncoder& encoder, RHISceneFrameLifecycle* pFrame,
+    const std::string& label, std::size_t scratchBytes, std::uint64_t estimatedBytes,
+    const std::function<bool()>& prepare, const RHIComputeCommandEncoder::FrameRecorder& work)
+{
+    constexpr std::size_t Warmups = 3;
+    constexpr std::size_t Samples = 12;
+    std::array<double, Samples> gpuUs{};
+    std::array<double, Samples> cpuUs{};
+    auto initial = encoder.GetStatistics();
+    for (std::size_t index = 0; index < Warmups + Samples; ++index)
+    {
+        if (index == Warmups)
+        {
+            initial = encoder.GetStatistics();
+        }
+        auto timestamp = CreateRef<Ref<RHIComputeTimestamp>>();
+        auto cpu = CreateRef<double>(0.0);
+        const auto record = [work, timestamp, cpu](RHIComputeCommandEncoder& commands)
+        {
+            return commands.MeasureGpuWork([&](RHIComputeCommandEncoder& measured)
+            {
+                // Scratch 準備・Timestamp 設定・Frame Submit と待機を CPU 記録時間から除く。
+                const auto start = std::chrono::steady_clock::now();
+                const bool isRecorded = work(measured);
+                *cpu = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+                return isRecorded;
+            }, *timestamp);
+        };
+        if ((prepare && prepare() == false) || Submit(encoder, pFrame, record) == false || *timestamp == nullptr)
+        {
+            return Check(false, "record benchmark and timestamp");
+        }
+        double nanoseconds = 0.0;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        auto status = (*timestamp)->Poll(nanoseconds);
+        while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            status = (*timestamp)->Poll(nanoseconds);
+        }
+        if (Check(status == RHIComputeReadbackStatus::Ready, "benchmark timestamp completes") == false)
+        {
+            return false;
+        }
+        if (index >= Warmups)
+        {
+            gpuUs[index - Warmups] = nanoseconds / 1000.0;
+            cpuUs[index - Warmups] = *cpu;
+        }
+    }
+    std::ranges::sort(gpuUs);
+    std::ranges::sort(cpuUs);
+    const auto stats = encoder.GetStatistics();
+    const auto gpuMedian = (gpuUs[Samples / 2 - 1] + gpuUs[Samples / 2]) / 2.0;
+    std::cout << "compute_benchmark " << label << " samples=" << Samples << " warmups=" << Warmups
+        << " gpuMedianUs=" << gpuMedian << " gpuP95Us=" << gpuUs.back()
+        << " cpuMedianUs=" << (cpuUs[Samples / 2 - 1] + cpuUs[Samples / 2]) / 2.0
+        << " cpuP95Us=" << cpuUs.back()
+        << " dispatches=" << stats.Dispatches - initial.Dispatches
+        << " barriers=" << stats.BarrierCalls - initial.BarrierCalls
+        << " readbackBytes=" << stats.ReadbackBytes - initial.ReadbackBytes
+        << " allocationBytes=" << stats.BufferBytes - initial.BufferBytes
+        << " scratchBytes=" << scratchBytes << " estimatedBytes=" << estimatedBytes << '\n';
+    return Check(stats.Readbacks == initial.Readbacks && stats.ReadbackBytes == initial.ReadbackBytes &&
+        stats.BufferBytes == initial.BufferBytes &&
+        stats.Dispatches > initial.Dispatches && stats.BarrierCalls > initial.BarrierCalls,
+        "benchmark counters without result readback or buffer allocation");
+}
+
+std::uint64_t EstimateScanTraffic(std::uint64_t count, std::uint32_t workgroupSize)
+{
+    std::uint64_t words = 0;
+    for (;;)
+    {
+        const auto blocks = (count + workgroupSize - 1u) / workgroupSize;
+        words += 2 * count + blocks;
+        if (blocks == 1)
+        {
+            return words * WordBytes;
+        }
+        // Prefix 読み書きと上位オフセット読み取り。
+        words += 3 * count;
+        count = blocks;
+    }
 }
 
 bool Read(const Ref<RHIComputeReadback>& ticket, std::span<const std::uint32_t> expected)
@@ -190,45 +278,12 @@ bool Measure(const Ref<GPUComputeResources>& resources, const RHIComputeCapabili
     {
         return Check(false, "prepare benchmark");
     }
-    constexpr std::size_t WarmupCount = 3;
-    std::array<double, 12> samples{};
-    const auto prior = encoder->GetStatistics();
-    for (std::size_t index = 0; index < samples.size() + WarmupCount; ++index)
-    {
-        auto timestamp = CreateRef<Ref<RHIComputeTimestamp>>();
-        const auto record = [scan, input, timestamp](RHIComputeCommandEncoder& commands)
-        {
-            return commands.MeasureGpuWork([&](RHIComputeCommandEncoder& measured)
-            {
-                return scan->Record(measured, input);
-            }, *timestamp);
-        };
-        if (scan->PrepareScratch() == false || Submit(*encoder, pFrame, record) == false || *timestamp == nullptr)
-        {
-            return Check(false, "record Scan benchmark and timestamp");
-        }
-        double nanoseconds = 0.0;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        auto status = (*timestamp)->Poll(nanoseconds);
-        while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            status = (*timestamp)->Poll(nanoseconds);
-        }
-        if (Check(status == RHIComputeReadbackStatus::Ready, "Scan timestamp completes") == false)
-        {
-            return false;
-        }
-        if (index >= WarmupCount)
-        {
-            samples[index - WarmupCount] = nanoseconds / 1000.0;
-        }
-    }
-    std::ranges::sort(samples);
-    std::cout << pBackend << " scan count=" << count << " workgroup=" << workgroupSize
-        << " gpuMedianUs=" << (samples[5] + samples[6]) / 2.0 << " gpuP95Us=" << samples.back()
-        << " scratchBytes=" << scan->GetScratchBytes() << '\n';
-    return Check(encoder->GetStatistics().Readbacks == prior.Readbacks, "benchmark uses no result readback");
+    const std::string label = std::string("backend=") + pBackend + " workload=scan count=" +
+        std::to_string(count) + " workgroup=" + std::to_string(workgroupSize);
+    return MeasureComputeBenchmark(*encoder, pFrame, label, scan->GetScratchBytes(),
+        EstimateScanTraffic(count, workgroupSize),
+        [scan] { return scan->PrepareScratch(); },
+        [scan, input](auto& commands) { return scan->Record(commands, input); });
 }
 } // namespace
 
@@ -390,26 +445,15 @@ namespace
 {
 std::uint64_t EstimateRadixTraffic(std::uint32_t count, std::uint32_t bits)
 {
-    std::uint64_t histogram = ((static_cast<std::uint64_t>(count) + 63) / 64) * (std::uint64_t{1} << bits);
+    const std::uint64_t histogram = ((static_cast<std::uint64_t>(count) + 63) / 64) * (std::uint64_t{1} << bits);
     // Histogram: Key 読み取り＋集計表書き込み。Scatter: Key・Pair・オフセット読み取り＋Pair 書き込み。
-    std::uint64_t perDigit = 28ull * count + 4 * histogram;
-    for (;;)
-    {
-        const auto blocks = (histogram + 63) / 64;
-        perDigit += 8 * histogram + 4 * blocks;
-        if (blocks == 1)
-        {
-            break;
-        }
-        perDigit += 12 * histogram; // Prefix 読み書きと上位オフセット読み取り。
-        histogram = blocks;
-    }
+    const auto perDigit = 28ull * count + WordBytes * histogram + EstimateScanTraffic(histogram, 64);
     return perDigit * (32u / bits);
 }
 
 bool MeasureRadix(const Ref<GPUComputeResources>& resources, const RHIComputeCapabilities& caps,
     RHISceneFrameLifecycle* pFrame, const char* pBackend, const RHIComputePipelineSpecification& shader,
-    const RHIComputePipelineSpecification& scanShader, std::uint32_t bits, std::uint32_t count)
+    const RHIComputePipelineSpecification& scanShader, std::uint32_t bits, std::uint32_t count, bool isMask)
 {
     std::mt19937 random(7305);
     std::vector<GPURadixPair> pairs(count);
@@ -424,61 +468,36 @@ bool MeasureRadix(const Ref<GPUComputeResources>& resources, const RHIComputeCap
     {
         return Check(false, "prepare Radix benchmark");
     }
-    const auto initial = encoder->GetStatistics();
-    std::array<double, 8> samples{};
-    constexpr std::size_t WarmupCount = 3;
-    for (std::size_t sample = 0; sample < samples.size() + WarmupCount; ++sample)
-    {
-        auto timestamp = CreateRef<Ref<RHIComputeTimestamp>>();
-        const auto record = [sort, input, timestamp](RHIComputeCommandEncoder& commands)
-        {
-            return commands.MeasureGpuWork([&](RHIComputeCommandEncoder& measured)
-            {
-                return sort->Record(measured, input);
-            }, *timestamp);
-        };
-        if (sort->PrepareScratch() == false || Submit(*encoder, pFrame, record) == false || *timestamp == nullptr)
-        {
-            return Check(false, "record Radix benchmark");
-        }
-        double nanoseconds = 0.0;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        auto status = (*timestamp)->Poll(nanoseconds);
-        while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            status = (*timestamp)->Poll(nanoseconds);
-        }
-        if (Check(status == RHIComputeReadbackStatus::Ready, "Radix timestamp completes") == false)
-        {
-            return false;
-        }
-        if (sample >= WarmupCount)
-        {
-            samples[sample - WarmupCount] = nanoseconds / 1000.0;
-        }
-    }
-    std::ranges::sort(samples);
-    const auto traffic = EstimateRadixTraffic(count, bits);
-    const auto median = (samples[3] + samples[4]) / 2.0;
-    std::cout << pBackend << " radix count=" << count << " bits=" << bits << " passes=" << 32u / bits
-        << " scratchBytes=" << sort->GetScratchBytes() << " estimatedBytes=" << traffic
-        << " gpuMedianUs=" << median << " gpuP95Us=" << samples.back()
-        << " estimatedGBps=" << (median > 0.0 ? static_cast<double>(traffic) / (median * 1000.0) : 0.0) << '\n';
-    return Check(encoder->GetStatistics().Readbacks == initial.Readbacks, "Radix benchmark uses no result readback");
+    const std::string label = std::string("backend=") + pBackend + " workload=radix count=" +
+        std::to_string(count) + " radixBits=" + std::to_string(bits) + (isMask ? " variant=mask" : " variant=portable");
+    return MeasureComputeBenchmark(*encoder, pFrame, label, sort->GetScratchBytes(), EstimateRadixTraffic(count, bits),
+        [sort] { return sort->PrepareScratch(); },
+        [sort, input](auto& commands) { return sort->Record(commands, input); });
 }
 } // namespace
 
-bool RunRadixCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+namespace
+{
+bool RunRadixVariant(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame, bool isMask)
 {
     using namespace Raven;
     const auto encoder = device.CreateComputeCommandEncoder();
     RHIComputePipelineSpecification shader;
     RHIComputePipelineSpecification scanShader;
-    if (Check(encoder != nullptr && LoadComputeTestShader(device.GetBackend(), "RadixSort", "RadixSort", shader) &&
+    if (Check(encoder != nullptr && LoadComputeTestShader(device.GetBackend(), "RadixSort",
+        isMask ? "RadixSort-Mask" : "RadixSort", shader) &&
         LoadComputeTestShader(device.GetBackend(), "Scan", "Scan-64", scanShader), "Radix shaders") == false)
     {
         return false;
+    }
+    if (isMask && device.GetBackend() == RHIBackend::OpenGL)
+    {
+        const auto versionEnd = shader.OpenGLSource.find('\n');
+        if (versionEnd == std::string::npos)
+        {
+            return false;
+        }
+        shader.OpenGLSource.insert(versionEnd + 1, "#define RAVEN_RADIX_MASK 1\n");
     }
     const auto caps = device.QueryComputeCapabilities();
     auto resources = CreateRef<GPUComputeResources>(encoder, caps);
@@ -581,14 +600,33 @@ bool RunRadixCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISce
                 return false;
             }
         }
-        if (MeasureRadix(resources, caps, pFrame, pBackend, shader, scanShader, bits, 4097) == false ||
-            MeasureRadix(resources, caps, pFrame, pBackend, shader, scanShader, bits, 262145) == false)
+        if (MeasureRadix(resources, caps, pFrame, pBackend, shader, scanShader, bits, 4097, isMask) == false ||
+            MeasureRadix(resources, caps, pFrame, pBackend, shader, scanShader, bits, 262145, isMask) == false)
         {
             return false;
         }
     }
-    std::cout << pBackend << " radix correctnessCases=16\n";
+    std::cout << pBackend << " radix correctnessCases=16 variant=" << (isMask ? "mask" : "portable") << '\n';
     return Check(encoder->GetStatistics().Pipelines == 2, "reuse Scan and Radix pipelines");
+}
+} // namespace
+
+bool RunRadixCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    const char* pBenchmark = nullptr;
+#ifdef _WIN32
+    char value[2]{};
+    std::size_t length = 0;
+    if (getenv_s(&length, value, std::size(value), "RAVEN_RADIX_MASK_BENCHMARK") == 0)
+    {
+        pBenchmark = value;
+    }
+#else
+    pBenchmark = std::getenv("RAVEN_RADIX_MASK_BENCHMARK");
+#endif
+    const bool shouldVerifyMask = pBenchmark != nullptr && std::strcmp(pBenchmark, "1") == 0;
+    return RunRadixVariant(device, pBackend, pFrame, false) &&
+        (shouldVerifyMask == false || RunRadixVariant(device, pBackend, pFrame, true));
 }
 
 namespace
@@ -611,46 +649,12 @@ bool MeasureHistogram(const Ref<GPUComputeResources>& resources, const RHIComput
     {
         return false;
     }
-    const auto initial = encoder->GetStatistics();
-    std::array<double, 8> samples{};
-    constexpr std::size_t WarmupCount = 3;
-    for (std::size_t sample = 0; sample < samples.size() + WarmupCount; ++sample)
-    {
-        auto timestamp = CreateRef<Ref<RHIComputeTimestamp>>();
-        const auto record = [histogram, input, timestamp](RHIComputeCommandEncoder& commands)
-        {
-            return commands.MeasureGpuWork([&](RHIComputeCommandEncoder& measured)
-            {
-                return histogram->Record(measured, input);
-            }, *timestamp);
-        };
-        if (Check(Submit(*encoder, pFrame, record) && *timestamp != nullptr, "record Histogram benchmark") == false)
-        {
-            return false;
-        }
-        double nanoseconds = 0.0;
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-        auto status = (*timestamp)->Poll(nanoseconds);
-        while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            status = (*timestamp)->Poll(nanoseconds);
-        }
-        if (Check(status == RHIComputeReadbackStatus::Ready, "Histogram timestamp completes") == false)
-        {
-            return false;
-        }
-        if (sample >= WarmupCount)
-        {
-            samples[sample - WarmupCount] = nanoseconds / 1000.0;
-        }
-    }
-    std::ranges::sort(samples);
-    std::cout << pBackend << " histogram count=" << ElementCount << " bins=" << BinCount
-        << " mode=" << (mode == GPUHistogramMode::GlobalAtomic ? "global" : "workgroup")
-        << " distribution=" << (isSkewed ? "skewed" : "uniform")
-        << " gpuMedianUs=" << (samples[3] + samples[4]) / 2.0 << " gpuP95Us=" << samples.back() << '\n';
-    return Check(encoder->GetStatistics().Readbacks == initial.Readbacks, "Histogram benchmark uses no result readback");
+    const std::string label = std::string("backend=") + pBackend + " workload=histogram count=" +
+        std::to_string(ElementCount) + " bins=" + std::to_string(BinCount) +
+        (mode == GPUHistogramMode::GlobalAtomic ? " mode=global" : " mode=workgroup") +
+        (isSkewed ? " distribution=skewed" : " distribution=uniform");
+    return MeasureComputeBenchmark(*encoder, pFrame, label, 0, 0, {},
+        [histogram, input](auto& commands) { return histogram->Record(commands, input); });
 }
 } // namespace
 

@@ -2200,6 +2200,10 @@ bool VerifyCompactSPH(const Ref<RHIComputeCommandEncoder>& encoder, const RHICom
             }
             constexpr std::size_t samples = 30u;
             std::array<Ref<RHIComputeTimestamp>, samples> timestamps;
+            // Warmup 完了後から、構築・密度・Force・Integration が全て完了するまでを測る。
+            glFinish();
+            const auto initial = encoder->GetStatistics();
+            const auto cpuStart = std::chrono::steady_clock::now();
             for (auto& timestamp : timestamps)
             {
                 if (gpu.DispatchFixedStep(timestamp) == false)
@@ -2207,6 +2211,10 @@ bool VerifyCompactSPH(const Ref<RHIComputeCommandEncoder>& encoder, const RHICom
                     return false;
                 }
             }
+            const auto submitEnd = std::chrono::steady_clock::now();
+            profile.Measure(DemoCpuProfile::Phase::Finish, [] { glFinish(); });
+            const auto completed = std::chrono::steady_clock::now();
+            const auto stats = encoder->GetStatistics();
             GPUSPH::PassTimestamps passTimestamps;
             if (gpu.DispatchFixedStep(passTimestamps) == false)
             {
@@ -2230,6 +2238,16 @@ bool VerifyCompactSPH(const Ref<RHIComputeCommandEncoder>& encoder, const RHICom
                 << ", samples=" << samples << ", bytes=" << gpu.GetNeighborhoodBytes()
                 << ", median_ms=" << (milliseconds[samples / 2u - 1u] + milliseconds[samples / 2u]) / 2.0
                 << ", p95_ms=" << milliseconds[28u] << '\n';
+            std::cout << "sph_compute_benchmark mode=" << pMode << " scenario=" << fixture.m_pName
+                << " count=" << fixture.m_Particles.size() << " samples=" << samples
+                << " gpuMedianUs=" << ((milliseconds[samples / 2u - 1u] + milliseconds[samples / 2u]) / 2.0) * 1000.0
+                << " gpuP95Us=" << milliseconds[28u] * 1000.0
+                << " cpuSubmitUsPerStep=" << std::chrono::duration<double, std::micro>(submitEnd - cpuStart).count() / samples
+                << " wallUsPerStep=" << std::chrono::duration<double, std::micro>(completed - cpuStart).count() / samples
+                << " dispatches=" << stats.Dispatches - initial.Dispatches
+                << " barriers=" << stats.BarrierCalls - initial.BarrierCalls
+                << " readbackBytes=" << stats.ReadbackBytes - initial.ReadbackBytes
+                << " neighborhoodBytes=" << gpu.GetNeighborhoodBytes() << '\n';
             if (Check(ReportSPHPassTimestamps(passTimestamps, pMode, fixture.m_pName), "SPH neighborhood pass timestamps") == false)
             {
                 return false;

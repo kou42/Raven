@@ -2,7 +2,7 @@
 
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
-- 状態: C0〜C8 完了。C9 以降は計画。
+- 状態: C0〜C8 完了。C9 の計測・検証と残課題は第14節。
 - 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
@@ -443,13 +443,64 @@ foreach ($name in $sources.Keys) {
 
 ## 14. C9 — 性能最適化・Backend横断
 
-- [ ] C9-1: GPU Timestamp、CPU記録時間、Dispatch/Barrier数、Readback量、Scratch容量を計測する。
-- [ ] C9-2: Shared Memory、Occupancy、Register Pressure、Atomic競合、メモリ局所性を調査する。
-- [ ] C9-3: Subgroup/Wave最適化はCapability付きの追加経路とし、Portable経路を維持する。
-- [ ] C9-4: Backend間の数値差、Shader Layout、Resource寿命、エラー処理を回帰検証する。
-- [ ] C9-5: 実利用SubsystemのEnd-to-End時間を測定し、改善のない最適化を採用しない。
+- [x] C9-1: GPU Timestamp、CPU記録時間、Dispatch/Barrier数、Readback量、Scratch容量を計測する。
+- [ ] C9-2: Shared Memory、Occupancy、Register Pressure、Atomic競合、メモリ局所性を調査する。Occupancy・Register Pressure・キャッシュの実機カウンターは未計測。
+- [x] C9-3: Subgroup/Wave最適化はCapability付きの追加経路とし、Portable経路を維持する。今回は Portable 経路を維持し、Subgroup/Wave 経路の追加を見送った。
+- [x] C9-4: Backend間の数値差、Shader Layout、Resource寿命、エラー処理を回帰検証する。
+- [x] C9-5: 実利用SubsystemのEnd-to-End時間を測定し、改善のない最適化を採用しない。
 
 完了条件: 対応Backendの正確性と性能結果を記録し、共通API利用による過剰な同期・生成・転送がない。
+
+### C9 の計測手順
+
+1. `RavenUIGPUTest=true` で x64 Release の `RavenUIGPUTests.exe` をビルドする。
+2. リポジトリのルートで `./scripts/measure-windows-gpu-compute.ps1` を実行する。Vulkan SDK の `glslc`／`dxc` で比較対象を生成し、3 Backend の生ログ・CSV・実行環境を出力する。
+3. SPH は通常の x64 Release ビルドで、`RAVEN_SPH_COMPACT_BENCHMARK=1` を設定し、`Root/Root` から `../x64/Release/Root.exe --test-gpu-sph` を実行する。`sph_compute_benchmark` はセル構築から積分までの固定ステップ全体を集計する。
+
+Scan／Radix／Histogram はウォームアップ3回、計測12回。GPU Timestamp と CPU コマンド記録時間を μs で出力する。CPU 記録区間から Scratch の準備・Timestamp 操作・Frame 提出・完了待ちを外す。Dispatch／Barrier／Readback／Storage Buffer 生成の差分は12回の合計。Barrier は成功した共通 RHI 呼び出しを数えるため、ネイティブ API の遷移命令数とは別の値になる。Scratch は一時 Buffer の容量。推定バイト数は Scan／Radix の1回あたりの論理アクセス量で、キャッシュや DRAM の実測値は含まない。Histogram の推定値は未算出で、CSV では 0 とする。
+
+SPH はウォームアップ完了後、固定ステップ30回を連続提出する。CPU 提出時間と GPU 完了を待った経過時間は1ステップあたりの平均。GPU Timestamp は per-step の中央値と p95 を出力する。初期化と正確性検証の結果 Readback は計測区間の外で行う。
+
+### C9 の調査対象
+
+- Scan の Shared Memory は1 Workgroup あたり 256／512／1024 B（64／128／256 lanes）。入力・出力を連続アクセスし、階層化によって部分和と追加 Dispatch が発生する。
+- Radix の Shared Memory は既存経路が 320 B、試作が 192 B。試作では桁ごとの lane mask を2語に分け、Atomic OR と popcount で安定順位を求める。同じ桁の lane が同じ語を更新するため、桁分布によっては Atomic が競合する。試作は計測スクリプトまたは `RAVEN_RADIX_MASK_BENCHMARK=1` でテスト時に有効になる。
+- Histogram の Shared Memory 宣言は 1024 B。Global Atomic と Workgroup 内集約を一様・偏り分布で比較し、同一 Bin に集中するケースの影響を見る。
+- Shared Memory はシェーダーの宣言から算出する。Occupancy・Register Pressure・キャッシュのハードウェアカウンターは GPU プロファイラーで未計測。試作は OpenGL／Vulkan／DX12 で動作する Workgroup 内演算を使用し、Subgroup／Wave 経路は追加しない。
+
+### Backend 横断の結果
+
+Windows x64 Release、RTX 3080、ドライバー 610.60、Vulkan SDK 1.4.357.0。Validation を環境変数で明示的に有効化せず、3プロセス分の中央値をさらに集計した。表は GPU 時間（μs）。
+
+| 入力・方式 | OpenGL | Vulkan | DX12 |
+|---|---:|---:|---:|
+| Scan 1,048,576件、64 lanes | 116.7 | 1275.4 | 96.3 |
+| Scan 同入力、128 lanes | 97.3 | 1401.4 | 88.1 |
+| Scan 同入力、256 lanes | 102.4 | 1312.9 | 95.2 |
+| Radix 262,145件、4 bit、既存 | 680.4 | 9221.3 | 514.6 |
+| Radix 同入力、lane mask | 1016.8 | 9335.1 | 1358.3 |
+| Histogram 524,288件、偏りあり、Global Atomic | 22.5 | 557.9 | 342.0 |
+| Histogram 同入力、Workgroup 集約 | 24.6 | 255.5 | 30.7 |
+
+- Scan 64／128／256 lanes の Dispatch／Barrier は大規模入力で各7／5／5回、Scratch は 133,152／66,048／32,896 B。CPU 記録時間も含めて最適な幅は Backend に依存した。
+- Radix 試作と既存方式は大規模 4 bit の1回あたり Dispatch／Barrier 各56、Scratch 2,629,912 B。DX12 で試作が約2.6倍遅く、OpenGL も実行ごとのばらつきが大きかったため、既定の Shader を切り替えない。
+- 偏りのある Histogram は Vulkan／DX12 で Workgroup 集約が短縮した。一様入力の両方式は同じ2 Backend では同程度で、偏り時の差は Global Atomic の競合と整合する。OpenGL を含む一律の方式変更は行わない。
+- 162行すべてで計測区間中の結果 Readback と追加 Storage Buffer 生成は 0 B。SPIR-V の試作は `spirv-val` を通過し、DXIL の試作は DXC でコンパイルされた。Radix の各方式について、2／4 bit と端数を含む16ケースで CPU 安定ソートと照合した。
+
+### SPH 固定ステップの結果
+
+OpenGL の Release で既存の近傍5方式を比較した。GPU 欄は30回の中央値、完了込みは30回をまとめて提出した経過時間の1ステップ平均。表は LinkedCell と、各入力で完了込み時間が最短だった代替方式を抜粋した。
+
+| 入力 | LinkedCell GPU / 完了込み (μs) | 代替方式 | 代替方式 GPU / 完了込み (μs) |
+|---|---:|---|---:|
+| 一様 5120粒子 | 560.1 / 591.2 | Sorted SoA | 398.3 / 432.6 |
+| 密集 513粒子 | 468.0 / 475.4 | Sorted AoSoA | 374.8 / 408.0 |
+| 疎 64粒子 | 37.9 / 48.3 | Sorted SoA | 48.1 / 55.6 |
+| 境界 8粒子 | 31.7 / 39.5 | Sorted SoA | 44.0 / 54.8 |
+
+30回の Dispatch／Barrier は LinkedCell が各150、Compact 系が各240。計測中の結果 Readback は全方式 0 B。一様ケースの近傍 Buffer は LinkedCell 22,272 B と Sorted SoA 189,724 B だった。密集の Sorted AoSoA は GPU p95 が 692.2 μs で、LinkedCell の 469.0 μs を上回った。入力規模によって得失が変わるため、既定方式は維持する。C7 の汎用 Grid 接続は Density までの実証であり、この表は既存 SPH の近傍方式を比較した結果。
+
+Debug／Release それぞれで3 Backend の GPU 回帰30件が通過した。SPH の Density、固定ステップ、Adaptive CFL、Fallback の回帰も Release で通過した。ビルドでは既存の型変換警告 C4244 と、Debug の PDB 回避設定に伴うリンク警告 LNK4075／LNK4098 が発生した。
 
 ## 15. API・ディレクトリ設計案
 
@@ -523,9 +574,7 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 
 ## 19. 次の実装単位
 
-**C9-1: Backend 横断で Compute の実行コストを計測する**。
-
-C9 の承認後に、GPU 時間、CPU 記録時間、Dispatch／Barrier 数、Readback 量と Scratch 容量を同じ計測条件で比較する。
+次の Subsystem への適用時は、GPU Physics ロードマップに沿って固定ステップ全体を計測する。既存経路と同じ粒子入力を用い、セル構築の短縮が Density・Force・積分を含む時間に反映されるか確認する。
 
 ## 20. 参照
 
@@ -535,4 +584,4 @@ C9 の承認後に、GPU 時間、CPU 記録時間、Dispatch／Barrier 数、Re
 - [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
 - [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
 
-C0 の調査・実機計測は基準文書、C1〜C8 の利用契約と検証結果は第6節〜第13節に記録した。C9 の設計案と検証条件は着手前に確定する。
+C0 の調査・実機計測は基準文書、C1〜C9 の利用契約・検証条件・計測結果は第6節〜第14節に記録した。

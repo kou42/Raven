@@ -104,6 +104,8 @@ struct RHIComputeStatistics
     std::uint64_t ReadbackBytes = 0;
     std::uint64_t DescriptorAllocations = 0;
     std::uint64_t DescriptorReuses = 0;
+    // 成功した RHI Barrier 呼び出し数。Backend 内部の状態遷移や Indirect 準備は別。
+    std::uint64_t BarrierCalls = 0;
 };
 
 struct RHIComputeCpuTimings

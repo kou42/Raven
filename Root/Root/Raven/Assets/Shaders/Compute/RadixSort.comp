@@ -15,7 +15,11 @@ layout(std430, binding = 4) readonly buffer Parameters
 };
 
 shared uint counts[16];
+#ifdef RAVEN_RADIX_MASK
+shared uint laneMasks[32];
+#else
 shared uint digits[64];
+#endif
 #define HISTOGRAM_GROUP_SYNC() barrier()
 #define HISTOGRAM_GROUP_ADD(target, value) atomicAdd(target, value)
 #include "HistogramGroup.inc"
@@ -43,16 +47,40 @@ void main()
         }
         else
         {
+#ifdef RAVEN_RADIX_MASK
+            if (lane < bins * 2u)
+            {
+                laneMasks[lane] = 0u;
+            }
+            barrier();
+            const uint halfIndex = lane / 32u;
+            const uint laneBit = 1u << (lane % 32u);
+            if (digit < bins)
+            {
+                atomicOr(laneMasks[digit * 2u + halfIndex], laneBit);
+            }
+            barrier();
+#else
             digits[lane] = digit;
             barrier();
+#endif
             if (digit < bins)
             {
                 // Digit 優先の Scan で Block の先頭を決め、同じ Digit の先行レーン数で入力順を保つ。
+#ifdef RAVEN_RADIX_MASK
+                // 同じ Digit の先行レーンだけを数える。32 bit シフトの境界を避ける。
+                uint rank = uint(bitCount(laneMasks[digit * 2u + halfIndex] & (laneBit - 1u)));
+                if (halfIndex != 0u)
+                {
+                    rank += uint(bitCount(laneMasks[digit * 2u]));
+                }
+#else
                 uint rank = 0u;
                 for (uint previous = 0u; previous < lane; ++previous)
                 {
                     rank += digits[previous] == digit ? 1u : 0u;
                 }
+#endif
                 const uint target = prefix[digit * blocks + block] + rank;
                 outputPairs[target] = inputPairs[index];
             }

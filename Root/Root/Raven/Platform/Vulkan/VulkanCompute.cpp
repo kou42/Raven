@@ -682,7 +682,7 @@ public:
             barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-            return true;
+            break;
         }
         case RHIComputeConsumer::Storage:
         {
@@ -691,7 +691,7 @@ public:
             barrier.dstAccessMask = barrier.srcAccessMask;
             vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 1, &barrier, 0, nullptr, 0, nullptr);
-            return true;
+            break;
         }
         case RHIComputeConsumer::TextureSampling:
             for (const auto& resource : m_StorageImages)
@@ -699,11 +699,14 @@ public:
                 Transition(commands, *resource, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
             }
             m_StorageImages.clear();
-            return true;
+            break;
         case RHIComputeConsumer::BufferReadback:
-            return true;
+            break;
+        default:
+            return false;
         }
-        return false;
+        ++m_Statistics.BarrierCalls;
+        return true;
     }
 
     Ref<RHIComputeReadback> RequestBufferReadback(const Ref<RHIComputeResource>& resource,

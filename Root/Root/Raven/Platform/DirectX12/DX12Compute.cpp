@@ -550,7 +550,7 @@ public:
             D3D12_RESOURCE_BARRIER barrier{};
             barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
             commands->ResourceBarrier(1, &barrier);
-            return true;
+            break;
         }
         case RHIComputeConsumer::TextureSampling:
             for (const auto& resource : m_StorageImages)
@@ -558,12 +558,15 @@ public:
                 Transition(*commands, *resource, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
             }
             m_StorageImages.clear();
-            return true;
+            break;
         case RHIComputeConsumer::BufferReadback:
             // RequestBufferReadbackが指定したBufferだけをCOPY_SOURCEへ遷移します。
-            return true;
+            break;
+        default:
+            return false;
         }
-        return false;
+        ++m_Statistics.BarrierCalls;
+        return true;
     }
 
     Ref<RHIComputeReadback> RequestBufferReadback(const Ref<RHIComputeResource>& resource,
