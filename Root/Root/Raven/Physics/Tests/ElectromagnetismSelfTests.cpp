@@ -211,6 +211,29 @@ bool RunElectromagneticGridSelfTests()
         return false;
     }
 
+    // 片方に有効な電極があっても、絶縁セルを挟んだ隣の導体には個別の電位基準が必要。
+    const ElectromagneticMaterialGrid islands{
+        DenseSDFGrid{ {}, { 1.0f, 1.0f, 1.0f }, { 5, 1, 1 } },
+        { materials[0], materials[1] }, { 1, 1, 0, 1, 1 }
+    };
+    std::array<std::optional<double>, 5> islandElectrodes{ 2.0 };
+    std::shared_ptr<const ElectromagneticPotentialResult> islandResult;
+    if (SolveElectromagneticPotential(islands, Mode::SteadyCurrent, islandElectrodes, {}, 100, 1.0e-12,
+            islandResult) != Status::MissingReference || islandResult != nullptr)
+    {
+        return false;
+    }
+    islandElectrodes[4] = -3.0;
+    if (SolveElectromagneticPotential(islands, Mode::SteadyCurrent, islandElectrodes, {}, 100, 1.0e-12,
+            islandResult) != Status::Converged || islandResult == nullptr ||
+        std::abs(islandResult->Potential[1] - 2.0) > 1.0e-12 ||
+        std::abs(islandResult->Potential[3] + 3.0) > 1.0e-12 ||
+        islandResult->Potential[2] != 0.0 || islandResult->PositiveFaceFlux[1][0] != 0.0 ||
+        islandResult->PositiveFaceFlux[2][0] != 0.0 || islandResult->JouleHeat[2] != 0.0)
+    {
+        return false;
+    }
+
     std::array<math::Vec3, 128> coil{};
     for (std::size_t i = 0; i < coil.size(); ++i)
     {
