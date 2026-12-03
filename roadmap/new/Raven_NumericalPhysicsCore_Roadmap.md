@@ -181,11 +181,25 @@ CPU 診断: MSVC 14.44 x64 の `/O2 /fp:precise /Qvec-report:2 /FAcs` で確認�
 Debug / Release x64 のビルドと、奇数サイズの可変係数・周期端を含む純 Neumann の専用検証が成功。格子、離散差分、線形解法、MAC 流体、電磁気、熱格子の回帰も合格。V-cycle 数は今回の規模範囲で増加しており、係数比や境界条件を変えた場合の性能は別途検証する。
 
 ### Phase 8 — GPU Compute Backend
-- [ ] Backend選択はSolver / Batch / Dispatch単位とし、セル単位の実行時ディスパッチを避ける。GPU固有のリソース・同期契約を維持する。
-- [ ] 既存RHI/Computeのバッファ、dispatch、barrier、タイムスタンプを調査。
-- [ ] stencil、reduction、線形ソルバーを段階的にGPU化。
-- [ ] GPU residentな場と作業領域を維持し、不要なreadbackを除去。
+- [x] Backend選択はSolver / Batch / Dispatch単位とし、セル単位の実行時ディスパッチを避ける。GPU固有のリソース・同期契約を維持する。
+- [x] 既存RHI/Computeのバッファ、dispatch、barrier、タイムスタンプを調査。
+- [x] stencil、reduction、固定反復 Jacobi を GPU 化。
+- [x] GPU residentな場と作業領域を維持し、不要なreadbackを除去。
 - 完了条件: CPU/GPUの許容誤差内一致、GPU時間・転送量・VRAM計測、同期と寿命の検証。
+
+実装契約: GPU 参照経路は、CPU の Poisson 演算子と整形済み右辺から FP32 のステンシルを一括作成する。Dirichlet 寄与、周期端、基準セルの列消去を CPU と同様に扱う。重み付き Jacobi の固定反復で 2 本の解バッファを交互に使い、各 dispatch 後に Storage Barrier を記録する。最後に最大絶対残差を `GPUParallelReduction` で求める。OpenGL は同一 Context、Vulkan/DX12 は Frame 前に準備し QueueFrame 内で記録する。結果の Readback は消費側が必要なときだけ要求する。
+
+再現方法: `RavenUIGPUTest=true` でビルドし、`Root/Root` を作業ディレクトリにして `RavenUIGPUTests.exe --poisson=opengl|vulkan|dx12` のいずれかを実行する。Explicit Backend 用に `GridPoisson` と `Reduction` の `.comp` を SDK の `glslc`、`.hlsl` を `dxc -T cs_6_0 -E CSMain` でコンパイルし、`Root/Tests/x64/ComputeShaders` に同名の `.spv` と `.dxil` を置く。
+
+検証: RTX 3080（ドライバー 610.60）で通常版・GPU テスト版の Debug / Release x64 ビルドと、OpenGL / Vulkan / DX12 の統合検証が成功した。可変係数の `7×5×3` 格子で 256 反復、周期端を含む純 Neumann の `2×2×1` 格子で 257 反復を実行。計画解放後に結果を取得し、CPU 解析解との照合、CPU で再評価した残差、反復中の Readback がゼロであることを確認した。DX12 の GPU-Based Validation を有効にした Debug 実行と既存 Reduction の 3 Backend 回帰も合格した。
+
+| Backend | 105 セル GPU 時間 ms | 105 セル最大解差 | 105 セル GPU 最大残差 | 4 セル GPU 時間 ms |
+| --- | ---: | ---: | ---: | ---: |
+| OpenGL | 2.250 | 5.25e-6 | 9.35e-5 | 2.020 |
+| Vulkan | 0.432 | 5.01e-6 | 8.96e-5 | 0.385 |
+| DirectX 12 | 0.989 | 5.01e-6 | 8.96e-5 | 0.946 |
+
+時刻は Release の単発 GPU timestamp（反復・残差集約のみ）。105 セルでは求解計画の直接アップロード `6,736 B`、最終 Readback `424 B`、Reduction を含む論理バッファ確保 `7,620 B`。4 セルでは順に `272 B`、`20 B`、`324 B`。WDDM 下の NVIDIA ツールはプロセス別使用量を N/A と報告したため、VRAM 常駐の実測値は得られていない。既定ソルバーは現状維持。GPU PCG、Multigrid、適応停止と大規模格子の性能評価は今後の対象。
 
 ### Phase 9 — 動的電磁場への拡張
 - [ ] Yee格子のE/H配置、離散curl、leapfrog、CFL条件を実装。
