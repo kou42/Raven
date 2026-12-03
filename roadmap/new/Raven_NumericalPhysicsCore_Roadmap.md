@@ -111,12 +111,18 @@ Physics/
 検証: Debug / Release x64 で `--test-grid-differential` が成功。異方間隔の格子で 3 つの離散恒等式を絶対誤差 `1e-11` 以下で確認した。格子幅を半分にすると、周期 Laplacian の最大誤差は `3.92696` 分の1、Dirichlet 面 Gradient の最大誤差は `1.99518` 分の1になった。Debug の静電・熱・CPU SPH と Release の OpenGL 格子流体／SDF・Scene Fluid 回帰も合格した。
 
 ### Phase 3 — 線形ソルバー・Poisson基盤
-- [ ] 演算子・反復法・前処理の契約を定義し、必要に応じてテンプレートPolicyとConceptsで組み合わせる。実行時選択はSolve / Apply等の一括処理境界に置く。
-- [ ] 行列フリー `LinearOperator`、作業領域、残差・停止条件・失敗状態を定義。
-- [ ] Jacobi参照実装、CG、Jacobi前処理付きPCGを実装。
-- [ ] 可変係数の -div(a grad x)=b を面流束ベースで構築。
-- [ ] 純Neumannの零空間、右辺の適合条件、基準値を処理。
+- [x] 演算子・反復法・前処理の契約を定義し、必要に応じてテンプレートPolicyとConceptsで組み合わせる。実行時選択はSolve / Apply等の一括処理境界に置く。
+- [x] 行列フリー `LinearOperator`、作業領域、残差・停止条件・失敗状態を定義。
+- [x] Jacobi参照実装、CG、Jacobi前処理付きPCGを実装。
+- [x] 可変係数の -div(a grad x)=b を面流束ベースで構築。
+- [x] 純Neumannの零空間、右辺の適合条件、基準値を処理。
 - 完了条件: SPD問題で解析解と一致し、残差・反復上限・不正入力を検証。非SPD問題にCGを無条件適用しない。
+
+実装契約: CPU の `double` で行列フリー演算子を扱い、Jacobi と Jacobi 前処理は演算子から対角を取得する。CG / PCG では構築側が SPD を保証した演算子を受け付け、反復中も正の曲率と有限性を確認する。停止判定は実残差の L2 ノルムを使う。
+
+Poisson は正の面係数を取り込み、同じ内部面流束を隣接セルに反対符号で配る。境界の既知項は右辺に移す。Dirichlet を持たない場合は、境界項込みの右辺の平均が最大絶対値に対する許容比率内であることを確認し、丸め誤差分を補正する。セル `(0,0,0)` に基準値を入れ、対称性を保ったまま対応する行と列を処理する。
+
+検証: Debug / Release x64 のビルドと `--test-linear-solver`、`--test-numerical-grid`、`--test-grid-differential`、静電・熱の回帰が成功。CPU SPH の SelfTests は Debug で合格。可変係数・Neumann／指定流束・周期 Poisson の既知解を絶対誤差 `1e-9` 以下で確認した。
 
 ### Phase 4 — 電磁気への最初の適用
 - [ ] `GridElectromagnetism` の静電・定常電流を共通線形ソルバーへ段階移行。

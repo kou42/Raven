@@ -7,5 +7,6 @@ namespace Raven::ph::tests
 void RunPhysicsFieldSelfTests();
 bool RunNumericalGridSelfTests();
 bool RunGridDifferentialSelfTests();
+bool RunLinearSolverSelfTests();
 
 } // namespace Raven::ph::tests
