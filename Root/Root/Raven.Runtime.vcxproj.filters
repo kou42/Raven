@@ -285,6 +285,8 @@
     <ClCompile Include="Raven\Physics\Fluid\MacFluidReference.cpp"><Filter>Raven\Physics\Fluid</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Fluid\MacFluidReference.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Linear\LinearSolver.cpp"><Filter>Raven\Physics\Numerical\Linear</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Numerical\Linear\GeometricMultigrid.cpp"><Filter>Raven\Physics\Numerical\Linear</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Numerical\Linear\GeometricMultigrid.h"><Filter>Raven\Physics\Numerical\Linear</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Linear\LinearSolver.h"><Filter>Raven\Physics\Numerical\Linear</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Linear\PoissonOperator.cpp"><Filter>Raven\Physics\Numerical\Linear</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Linear\PoissonOperator.h"><Filter>Raven\Physics\Numerical\Linear</Filter></ClInclude>

@@ -26,6 +26,7 @@ public:
         double compatibilityTolerance = 1e-12) const;
 
 private:
+    friend class GeometricMultigrid;
     explicit PoissonOperator(const GridLayout& cells, std::optional<double> referenceValue);
     std::size_t PositiveNeighbor(std::size_t cell, std::size_t axis) const;
 

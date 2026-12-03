@@ -872,6 +872,8 @@ D:.
     |   |   |   |   |       GridLayout.h
     |   |   |   |   |
     |   |   |   |   +---Linear
+    |   |   |   |   |       GeometricMultigrid.cpp
+    |   |   |   |   |       GeometricMultigrid.h
     |   |   |   |   |       LinearSolver.cpp
     |   |   |   |   |       LinearSolver.h
     |   |   |   |   |       PoissonOperator.cpp
