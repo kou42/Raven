@@ -336,6 +336,12 @@ int main(int argc, char* argv[])
             std::cout << "Numerical grid self-tests passed.\n";
             return 0;
         }
+        if (backendArgument == "--test-yee-fdtd")
+        {
+            const bool passed = Raven::ph::tests::RunYeeFDTDSelfTests();
+            std::cout << (passed ? "Yee FDTD self-tests passed.\n" : "Yee FDTD self-tests failed.\n");
+            return passed ? 0 : 1;
+        }
         if (backendArgument == "--test-electromagnetism")
         {
 #ifdef _DEBUG

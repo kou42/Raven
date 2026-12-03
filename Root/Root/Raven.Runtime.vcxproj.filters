@@ -267,6 +267,8 @@
     <ClInclude Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Electromagnetism\GridElectromagnetism.cpp"><Filter>Raven\Physics\Electromagnetism</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Electromagnetism\GridElectromagnetism.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Electromagnetism\YeeFDTD.cpp"><Filter>Raven\Physics\Electromagnetism</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Electromagnetism\YeeFDTD.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Electromagnetism\MagneticField.cpp"><Filter>Raven\Physics\Electromagnetism</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Electromagnetism\MagneticField.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Electromagnetism\Spatial\CoulombOctree.cpp"><Filter>Raven\Physics\Electromagnetism\Spatial</Filter></ClCompile>

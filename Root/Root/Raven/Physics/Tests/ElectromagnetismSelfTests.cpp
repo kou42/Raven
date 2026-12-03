@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <numbers>
+#include <numeric>
 #include <cassert>
 #include <charconv>
 #include <chrono>
@@ -22,6 +23,7 @@
 #include "Raven/Physics/Electromagnetism/ElectricField.h"
 #include "Raven/Physics/Electromagnetism/ElectromagneticSystem.h"
 #include "Raven/Physics/Electromagnetism/GridElectromagnetism.h"
+#include "Raven/Physics/Electromagnetism/YeeFDTD.h"
 #include "Raven/Physics/Electromagnetism/MagneticField.h"
 #include "Raven/Physics/Electromagnetism/Spatial/CoulombOctree.h"
 #include "Raven/Physics/Astro/CelestialBody.h"
@@ -279,6 +281,155 @@ bool RunElectromagneticGridSelfTests()
     return true;
 }
 
+
+namespace
+{
+using namespace numerical;
+
+template <typename TSample>
+YeeField MakeYeeField(const GridGeometry& geometry, GridPlacement placement, const TSample& sample)
+{
+    YeeField field;
+    for (std::size_t axis = 0; axis < field.size(); ++axis)
+    {
+        const auto layout = *GridLayout::Create(geometry, placement, static_cast<GridAxis>(axis));
+        const auto& extent = layout.GetExtent();
+        const auto& offset = layout.GetSampleOffset();
+        field[axis].resize(layout.GetSampleCount());
+        for (std::uint32_t z = 0; z < extent[2]; ++z)
+        {
+            for (std::uint32_t y = 0; y < extent[1]; ++y)
+            {
+                for (std::uint32_t x = 0; x < extent[0]; ++x)
+                {
+                    field[axis][*layout.FindIndex({ x, y, z })] = sample(axis,
+                        geometry.GridToWorld({ x + offset[0], y + offset[1], z + offset[2] }));
+                }
+            }
+        }
+    }
+    return field;
+}
+
+bool VerifyYeeWave()
+{
+    constexpr std::uint32_t length = 300;
+    constexpr double center = 80.0;
+    constexpr double dt = 0.8;
+    const auto geometry = *GridGeometry::Create({}, { 1.0, 1.0, 1.0 }, { length, 1, 1 });
+    const auto pulse = [](double x)
+    {
+        const double width = (x - center) / 10.0;
+        return std::exp(-0.5 * width * width);
+    };
+    const auto electric = MakeYeeField(geometry, GridPlacement::EdgeCentered,
+        [&](std::size_t axis, GridPosition p) { return axis == 1 ? pulse(p[0]) : 0.0; });
+    const auto magnetic = MakeYeeField(geometry, GridPlacement::FaceCentered,
+        [&](std::size_t axis, GridPosition p) { return axis == 2 ? pulse(p[0] + dt / 2.0) : 0.0; });
+    YeeBoundarySettings boundary{};
+    boundary.m_Axes[0] = YeeBoundary::PerfectConductor;
+    auto conductor = YeeFDTD::Create(geometry, {}, boundary, electric, magnetic);
+    boundary.m_Axes[0] = YeeBoundary::Absorbing;
+    boundary.m_AbsorbingCells = 32;
+    boundary.m_MaxDampingPerSecond = 0.25;
+    auto absorbing = YeeFDTD::Create(geometry, {}, boundary, electric, magnetic);
+    if (conductor.has_value() == false || absorbing.has_value() == false || conductor->GetMaximumTimeStep() != 1.0)
+    {
+        return false;
+    }
+    const auto initialElectric = conductor->GetElectric();
+    const auto initialMagnetic = conductor->GetMagnetic();
+    if (conductor->Step(1.01) || conductor->GetTime() != 0.0 ||
+        conductor->GetElectric() != initialElectric || conductor->GetMagnetic() != initialMagnetic)
+    {
+        return false;
+    }
+    double waveSpeed = 0.0;
+    for (int step = 0; step < 400; ++step)
+    {
+        if (conductor->Step(dt) == false || absorbing->Step(dt) == false)
+        {
+            return false;
+        }
+        if (step == 99)
+        {
+            const auto& values = conductor->GetElectric()[1];
+            const auto peak = std::max_element(values.begin(), values.begin() + length + 1) - values.begin();
+            waveSpeed = (static_cast<double>(peak) - center) / conductor->GetTime();
+        }
+    }
+    const auto& reflected = conductor->GetElectric()[1];
+    const auto& damped = absorbing->GetElectric()[1];
+    const double reflection = *std::min_element(reflected.begin(), reflected.begin() + length + 1);
+    const double reflectedEnergy = std::inner_product(reflected.begin(), reflected.end(), reflected.begin(), 0.0);
+    const double dampedEnergy = std::inner_product(damped.begin(), damped.end(), damped.begin(), 0.0);
+    const double ratio = dampedEnergy / reflectedEnergy;
+    std::printf("Yee wave: speed=%.9g PEC_reflected_peak=%.9g absorbing_electric_ratio=%.9g\n", waveSpeed, reflection, ratio);
+    const auto previousElectric = conductor->GetElectric();
+    const auto previousMagnetic = conductor->GetMagnetic();
+    const auto previousTime = conductor->GetTime();
+    return std::abs(waveSpeed - 1.0) < 0.02 && reflection < -0.9 && ratio < 0.15 &&
+        reflected.front() == 0.0 && reflected[length] == 0.0 && conductor->Step(1.01) == false &&
+        conductor->Step(dt / 2.0) == false && conductor->GetTime() == previousTime &&
+        conductor->GetElectric() == previousElectric && conductor->GetMagnetic() == previousMagnetic;
+}
+
+bool VerifyYeeConservation(GridIndex extent)
+{
+    const GridPosition width{ 0.2, 0.3, 0.4 };
+    const auto geometry = *GridGeometry::Create({}, width, extent);
+    auto electric = MakeYeeField(geometry, GridPlacement::EdgeCentered, [&](std::size_t axis, GridPosition p)
+    {
+        const auto first = (axis + 1) % 3;
+        const auto second = (axis + 2) % 3;
+        return std::sin(2.0 * std::numbers::pi * p[first] / (width[first] * extent[first])) *
+            std::cos(2.0 * std::numbers::pi * p[second] / (width[second] * extent[second]));
+    });
+    auto magnetic = MakeYeeField(geometry, GridPlacement::FaceCentered,
+        [](std::size_t, GridPosition) { return 0.0; });
+    auto solver = YeeFDTD::Create(geometry, { 2.0, 1.5 }, {}, std::move(electric), std::move(magnetic));
+    if (solver.has_value() == false)
+    {
+        return false;
+    }
+    const double dt = 0.6 * solver->GetMaximumTimeStep();
+    if (solver->Step(dt) == false)
+    {
+        return false;
+    }
+    const auto initial = solver->GetPeriodicDiagnostics();
+    if (initial.has_value() == false || initial->m_Energy <= 0.0)
+    {
+        return false;
+    }
+    double energyError = 0.0;
+    double electricError = 0.0;
+    double magneticError = 0.0;
+    for (int step = 0; step < 60; ++step)
+    {
+        if (solver->Step(dt) == false)
+        {
+            return false;
+        }
+        const auto sample = solver->GetPeriodicDiagnostics();
+        if (sample.has_value() == false)
+        {
+            return false;
+        }
+        energyError = std::max(energyError, std::abs(sample->m_Energy / initial->m_Energy - 1.0));
+        electricError = std::max(electricError, sample->m_MaxElectricDivergence);
+        magneticError = std::max(magneticError, sample->m_MaxMagneticDivergence);
+    }
+    std::printf("Yee periodic %ux%ux%u: energy_error=%.9g divD=%.9g divB=%.9g\n",
+        extent[0], extent[1], extent[2], energyError, electricError, magneticError);
+    return energyError < 1e-11 && electricError < 1e-11 && magneticError < 1e-11;
+}
+} // namespace
+
+bool RunYeeFDTDSelfTests()
+{
+    return VerifyYeeWave() && VerifyYeeConservation({ 8, 6, 1 }) && VerifyYeeConservation({ 8, 6, 4 });
+}
 
 int RunElectrostaticGridBenchmark(std::string_view sizeArgument)
 {
