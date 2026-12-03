@@ -814,6 +814,8 @@ D:.
     |   |   |   |   |   ElectromagneticSystem.h
     |   |   |   |   |   GridElectromagnetism.cpp
     |   |   |   |   |   GridElectromagnetism.h
+    |   |   |   |   |   YeeFDTD.cpp
+    |   |   |   |   |   YeeFDTD.h
     |   |   |   |   |   MagneticField.cpp
     |   |   |   |   |   MagneticField.h
     |   |   |   |   |

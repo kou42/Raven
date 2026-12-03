@@ -95,6 +95,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectricPotentialField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\GridElectromagnetism.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\YeeFDTD.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\MagneticField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\Spatial\CoulombOctree.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Field\DenseSDF.cpp" />
@@ -337,6 +338,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticStatistics.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\GridElectromagnetism.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\YeeFDTD.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\MagneticField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\Spatial\CoulombOctree.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Field\DenseSDF.h" />

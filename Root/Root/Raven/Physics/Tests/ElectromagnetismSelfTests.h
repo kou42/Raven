@@ -6,6 +6,7 @@ namespace Raven::ph::tests
 {
 
 bool RunElectromagneticGridSelfTests();
+bool RunYeeFDTDSelfTests();
 int RunElectrostaticGridBenchmark(std::string_view sizeArgument);
 
 // クーロン力の向き・距離依存・作用反作用をassertで確認します。
