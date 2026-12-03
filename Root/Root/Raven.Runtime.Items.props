@@ -102,6 +102,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\GridLayout.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Operators\GridDifferential.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\GridTransport.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Fluid\MacFluidReference.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\LinearSolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\PoissonOperator.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Field\SparseSDF.cpp" />
@@ -343,6 +344,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Boundary\GridBoundary.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Operators\GridDifferential.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\GridTransport.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Fluid\MacFluidReference.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearSolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\PoissonOperator.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Field\GravityField.h" />

@@ -298,6 +298,12 @@ int main(int argc, char* argv[])
             std::cout << "Thermal self-tests passed.\n";
             return 0;
         }
+        if (backendArgument == "--test-mac-fluid")
+        {
+            const bool passed = Raven::ph::tests::RunMacFluidSelfTests();
+            std::cout << (passed ? "MAC fluid self-tests passed.\n" : "MAC fluid self-tests failed.\n");
+            return passed ? 0 : 1;
+        }
         if (backendArgument == "--test-linear-solver")
         {
             const bool passed = Raven::ph::tests::RunLinearSolverSelfTests();

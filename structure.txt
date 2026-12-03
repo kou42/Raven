@@ -839,6 +839,8 @@ D:.
     |   |   |   |   |   GPUSPH.h
     |   |   |   |   |   GPUSPHFallback.cpp
     |   |   |   |   |   GPUSPHFallback.h
+    |   |   |   |   |   MacFluidReference.cpp
+    |   |   |   |   |   MacFluidReference.h
     |   |   |   |   |   SPHKernel.cpp
     |   |   |   |   |   SPHKernel.h
     |   |   |   |   |   SceneFluidSimulation.cpp
