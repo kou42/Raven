@@ -1,6 +1,7 @@
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
 
 #include "Raven/Physics/Field/DenseSDF.h"
+#include "Raven/Physics/Fluid/MacFluidReference.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
 #include "Raven/Physics/Tests/ElectricPotentialFieldSelfTests.h"
@@ -455,6 +456,161 @@ DifferentialError MeasureConvergence(std::uint32_t count)
     return { maxError, std::max(std::abs(lower.value_or(infinity)), std::abs(upper.value_or(infinity))) };
 }
 } // namespace
+
+namespace
+{
+template <typename TSample>
+MacVelocity SampleMacVelocity(const GridGeometry& geometry, const TSample& sample)
+{
+    MacVelocity velocity;
+    for (std::size_t axis = 0; axis < velocity.size(); ++axis)
+    {
+        const auto field = SampleField(geometry, GridPlacement::FaceCentered, static_cast<GridAxis>(axis),
+            [&](GridIndex index, GridPosition position) { return sample(axis, index, position); });
+        velocity[axis] = field.m_Values;
+    }
+    return velocity;
+}
+
+bool VerifyMacProjection()
+{
+    const auto geometry = *GridGeometry::Create({}, { 0.25, 0.5, 0.75 }, { 5, 4, 2 });
+    const auto initial = SampleMacVelocity(geometry, [](std::size_t axis, GridIndex index, GridPosition position)
+    {
+        return std::sin(position[axis]) + 0.1 * index[(axis + 1) % 3];
+    });
+    MacBoundary boundary{};
+    boundary[1] = { { MacBoundaryType::Periodic }, { MacBoundaryType::Periodic } };
+    LinearWorkspace workspace;
+    const auto closed = ProjectMacVelocity(geometry, boundary, initial, { 500, 1e-12 }, workspace);
+    if (closed.has_value() == false || closed->m_DivergenceBefore < 1.0 || closed->m_DivergenceAfter > 1e-9 ||
+        closed->m_PressureImpulse.front() != 0.0)
+    {
+        return false;
+    }
+    const auto x = *GridLayout::Create(geometry, GridPlacement::FaceCentered, GridAxis::X);
+    const auto y = *GridLayout::Create(geometry, GridPlacement::FaceCentered, GridAxis::Y);
+    const auto z = *GridLayout::Create(geometry, GridPlacement::FaceCentered, GridAxis::Z);
+    for (std::uint32_t k = 0; k < 2; ++k)
+    {
+        for (std::uint32_t j = 0; j < 4; ++j)
+        {
+            if (closed->m_Velocity[0][*x.FindIndex({ 0, j, k })] != 0.0 ||
+                closed->m_Velocity[0][*x.FindIndex({ 5, j, k })] != 0.0)
+            {
+                return false;
+            }
+        }
+        for (std::uint32_t i = 0; i < 5; ++i)
+        {
+            if (closed->m_Velocity[1][*y.FindIndex({ i, 0, k })] != closed->m_Velocity[1][*y.FindIndex({ i, 4, k })])
+            {
+                return false;
+            }
+        }
+    }
+    for (std::uint32_t j = 0; j < 4; ++j)
+    {
+        for (std::uint32_t i = 0; i < 5; ++i)
+        {
+            if (closed->m_Velocity[2][*z.FindIndex({ i, j, 0 })] != 0.0 ||
+                closed->m_Velocity[2][*z.FindIndex({ i, j, 2 })] != 0.0)
+            {
+                return false;
+            }
+        }
+    }
+    boundary[0].m_Upper = { MacBoundaryType::FreeSurface, 2.0 };
+    const auto still = SampleMacVelocity(geometry, [](std::size_t, GridIndex, GridPosition) { return 0.0; });
+    const auto open = ProjectMacVelocity(geometry, boundary, still, { 500, 1e-12 }, workspace);
+    std::printf("MAC projection: divergence L2 %.9g -> %.9g\n", closed->m_DivergenceBefore, closed->m_DivergenceAfter);
+    return open.has_value() && open->m_DivergenceAfter < 1e-9 &&
+        std::all_of(open->m_PressureImpulse.begin(), open->m_PressureImpulse.end(),
+            [](double pressure) { return std::abs(pressure - 2.0) < 1e-9; });
+}
+
+MacBoundary PeriodicMacBoundary()
+{
+    MacBoundary boundary{};
+    boundary.fill({ { MacBoundaryType::Periodic }, { MacBoundaryType::Periodic } });
+    return boundary;
+}
+
+bool VerifyMacAdvection()
+{
+    const auto geometry = *GridGeometry::Create({}, { 0.25, 0.5, 0.75 }, { 4, 3, 2 });
+    const auto initial = SampleMacVelocity(geometry, [](std::size_t axis, GridIndex index, GridPosition)
+    {
+        if (axis == 0)
+        {
+            return 1.0;
+        }
+        return axis == 1 ? static_cast<double>(index[0]) : 0.0;
+    });
+    const auto moved = AdvectMacVelocity(geometry, PeriodicMacBoundary(), initial, 0.25);
+    const auto expected = SampleMacVelocity(geometry, [](std::size_t axis, GridIndex index, GridPosition)
+    {
+        if (axis == 0)
+        {
+            return 1.0;
+        }
+        return axis == 1 ? static_cast<double>((index[0] + 3) % 4) : 0.0;
+    });
+    return moved.has_value() && *moved == expected;
+}
+
+double TaylorGreenError(std::uint32_t count)
+{
+    constexpr double viscosity = 0.1;
+    constexpr double duration = 0.2;
+    const auto geometry = *GridGeometry::Create({}, { 2.0 * std::numbers::pi / count, 2.0 * std::numbers::pi / count, 1.0 },
+        { count, count, 1 });
+    const auto initial = SampleMacVelocity(geometry, [](std::size_t axis, GridIndex index, GridPosition p)
+    {
+        const auto x = axis == 0 && index[0] == 0 ? 0.0 : p[0];
+        if (axis == 0)
+        {
+            return std::sin(x) * std::cos(p[1]);
+        }
+        return axis == 1 ? -std::cos(p[0]) * std::sin(p[1]) : 0.0;
+    });
+    auto velocity = initial;
+    const auto steps = count * count / 4;
+    const auto boundary = PeriodicMacBoundary();
+    if (DiffuseMacVelocity(geometry, boundary, velocity, duration, 100.0).has_value())
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    for (std::uint32_t step = 0; step < steps; ++step)
+    {
+        auto next = DiffuseMacVelocity(geometry, boundary, velocity, duration / steps, viscosity);
+        if (next.has_value() == false)
+        {
+            return std::numeric_limits<double>::infinity();
+        }
+        velocity = std::move(*next);
+    }
+    const double decay = std::exp(-2.0 * viscosity * duration);
+    double error = 0.0;
+    for (std::size_t axis = 0; axis < velocity.size(); ++axis)
+    {
+        for (std::size_t i = 0; i < velocity[axis].size(); ++i)
+        {
+            error = std::max(error, std::abs(velocity[axis][i] - decay * initial[axis][i]));
+        }
+    }
+    return error;
+}
+} // namespace
+
+bool RunMacFluidSelfTests()
+{
+    const auto coarse = TaylorGreenError(8);
+    const auto fine = TaylorGreenError(16);
+    const auto ratio = coarse / fine;
+    std::printf("Taylor-Green diffusion: coarse %.9g, fine %.9g, ratio %.5f\n", coarse, fine, ratio);
+    return VerifyMacProjection() && VerifyMacAdvection() && fine < 1e-3 && ratio > 3.5 && ratio < 4.3;
+}
 
 bool RunLinearSolverSelfTests()
 {

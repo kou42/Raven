@@ -8,5 +8,6 @@ void RunPhysicsFieldSelfTests();
 bool RunNumericalGridSelfTests();
 bool RunGridDifferentialSelfTests();
 bool RunLinearSolverSelfTests();
+bool RunMacFluidSelfTests();
 
 } // namespace Raven::ph::tests
