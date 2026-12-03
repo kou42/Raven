@@ -101,10 +101,14 @@ Physics/
 
 ### Phase 2 — 離散微分演算・境界条件
 - [ ] Phase 0・1の既存成果を参照し、対象経路の間接呼び出しと Grid / FieldView の型契約を確認。内部セルの演算は静的ディスパッチを基本とする。
-- [ ] Gradient、Divergence、Curl、Laplacianを配置別に実装。
-- [ ] Dirichlet、Neumann、Periodic、指定面流束を明示的に扱う。
-- [ ] MAC/Yeeで整合する離散演算子を構築。材料界面の係数補間は物理モデルに合わせる。
+- [x] Gradient、Divergence、Curl、Laplacianを配置別に実装。
+- [x] Dirichlet、Neumann、Periodic、指定面流束を明示的に扱う。
+- [x] MAC/Yeeで整合する離散演算子を構築。材料界面の係数補間は物理モデルに合わせる。
 - 完了条件: 解析関数の収束試験、適用可能な配置で div(curl)=0、curl(grad)=0、Laplacian=div(grad) を検証。
+
+実装契約: MAC の Gradient はセルから正軸面、Divergence は正軸面からセルへ写す。Yee の Curl は辺から面へ、双対の Curl は周囲の4面が揃う内部辺へ写す。Laplacian は係数 1 の面微分を Divergence と同じ差分で合成する。面係数は物理モデル側が選び、Gradient の呼び出しに渡す。境界値と外向き法線微分・流束の符号は `GridBoundary` で明示する。周期軸は両端で同じ面係数を渡し、両端の面が同一の継ぎ目を表す。Dirichlet 面の微分は面値と最近傍セル中心の半セル差分で評価する。
+
+検証: Debug / Release x64 で `--test-grid-differential` が成功。異方間隔の格子で 3 つの離散恒等式を絶対誤差 `1e-11` 以下で確認した。格子幅を半分にすると、周期 Laplacian の最大誤差は `3.92696` 分の1、Dirichlet 面 Gradient の最大誤差は `1.99518` 分の1になった。Debug の静電・熱・CPU SPH と Release の OpenGL 格子流体／SDF・Scene Fluid 回帰も合格した。
 
 ### Phase 3 — 線形ソルバー・Poisson基盤
 - [ ] 演算子・反復法・前処理の契約を定義し、必要に応じてテンプレートPolicyとConceptsで組み合わせる。実行時選択はSolve / Apply等の一括処理境界に置く。
