@@ -22,6 +22,8 @@
     <Filter Include="Raven\Physics\Field" />
     <Filter Include="Raven\Physics\Numerical" />
     <Filter Include="Raven\Physics\Numerical\Grid" />
+    <Filter Include="Raven\Physics\Numerical\Boundary" />
+    <Filter Include="Raven\Physics\Numerical\Operators" />
     <Filter Include="Raven\Physics\Fluid" />
     <Filter Include="Raven\Physics\Fluid\Debug" />
     <Filter Include="Raven\Physics\Particle" />
@@ -273,6 +275,9 @@
     <ClInclude Include="Raven\Physics\Numerical\Grid\FieldView.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Grid\GridGeometry.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Grid\GridLayout.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Boundary\GridBoundary.h"><Filter>Raven\Physics\Numerical\Boundary</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Numerical\Operators\GridDifferential.cpp"><Filter>Raven\Physics\Numerical\Operators</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Numerical\Operators\GridDifferential.h"><Filter>Raven\Physics\Numerical\Operators</Filter></ClInclude>
     <None Include="Raven\Physics\Numerical\Grid\FieldView.inl"><Filter>Raven\Physics\Numerical\Grid</Filter></None>
     <ClInclude Include="Raven\Physics\Field\GravityField.h"><Filter>Raven\Physics\Field</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Field\PhysicsField.h"><Filter>Raven\Physics\Field</Filter></ClInclude>

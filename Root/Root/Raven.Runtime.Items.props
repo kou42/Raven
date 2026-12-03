@@ -100,6 +100,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Field\DenseSDF.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\GridGeometry.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\GridLayout.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\Operators\GridDifferential.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Field\SparseSDF.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\Debug\FluidSPHDemoLayer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\Debug\RunGPUGridFluidDemo.cpp" />
@@ -336,6 +337,8 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\FieldView.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\GridGeometry.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\GridLayout.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Boundary\GridBoundary.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Operators\GridDifferential.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Field\GravityField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Field\PhysicsField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Field\SparseSDF.h" />
