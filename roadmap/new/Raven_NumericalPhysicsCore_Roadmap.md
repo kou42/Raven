@@ -125,10 +125,14 @@ Poisson は正の面係数を取り込み、同じ内部面流束を隣接セル
 検証: Debug / Release x64 のビルドと `--test-linear-solver`、`--test-numerical-grid`、`--test-grid-differential`、静電・熱の回帰が成功。CPU SPH の SelfTests は Debug で合格。可変係数・Neumann／指定流束・周期 Poisson の既知解を絶対誤差 `1e-9` 以下で確認した。
 
 ### Phase 4 — 電磁気への最初の適用
-- [ ] `GridElectromagnetism` の静電・定常電流を共通線形ソルバーへ段階移行。
-- [ ] 誘電率・伝導率の材料界面、電極、絶縁領域、連結成分を検証。
-- [ ] 既存Potential/Current/JouleHeat/FaceFluxの公開契約を維持。
+- [x] `GridElectromagnetism` の静電・定常電流を共通線形ソルバーへ段階移行。
+- [x] 誘電率・伝導率の材料界面、電極、絶縁領域、連結成分を検証。
+- [x] 既存Potential/Current/JouleHeat/FaceFluxの公開契約を維持。
 - 完了条件: 平行平板、抵抗体、異種材料で電荷・電流収支とジュール熱を検証。旧経路との誤差・速度比較を記録。
+
+実装契約: 電磁気が調和平均の面係数、内部電極、絶縁による連結成分を管理し、固定電位の列を右辺へ移して自由セルだけを共通 PCG に渡す。解は既存のセル順に戻し、面流束・電場・電流密度・ジュール熱を従来と同じ公開形式で生成する。最終判定と診断値には物理単位で再計算した自由セルの最大残差を使う。
+
+検証: Debug / Release x64 のビルドと、線形ソルバー・静電／定常電流・熱連成の SelfTests が成功。[ベースライン](Raven_NumericalPhysicsCore_Phase0_Baseline.md#phase-4-での再計測)に `32³` から `256³` の旧・新経路を記録した。共通 PCG で反復数と誤差は減少し、この固定入力では CPU 時間が約 26〜45% 増加した。
 
 ### Phase 5 — 輸送・拡散と熱への適用
 - [ ] 保存型面流束、上流差分、拡散演算を共通化。

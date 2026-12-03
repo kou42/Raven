@@ -1,4 +1,5 @@
 #include "Raven/Physics/Electromagnetism/GridElectromagnetism.h"
+#include "Raven/Physics/Numerical/Linear/LinearSolver.h"
 
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,74 @@ struct Stencil
 {
     std::array<double, 3> Positive{};
     double Diagonal = 0.0;
+};
+
+template <typename TVisit>
+void VisitNeighbors(const CellTopology& topology, std::span<const Stencil> stencil, std::size_t cell, const TVisit& visit)
+{
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const auto step = topology.Stride[axis];
+        if (stencil[cell].Positive[axis] > 0.0)
+        {
+            visit(cell + step, stencil[cell].Positive[axis]);
+        }
+        if (topology.Coordinate(cell, axis) > 0 && stencil[cell - step].Positive[axis] > 0.0)
+        {
+            visit(cell - step, stencil[cell - step].Positive[axis]);
+        }
+    }
+}
+
+class FreePotentialOperator final : public numerical::LinearOperator
+{
+public:
+    static constexpr auto FixedIndex = std::numeric_limits<std::uint32_t>::max();
+
+    FreePotentialOperator(const CellTopology& topology, std::span<const Stencil> stencil,
+        std::span<const std::size_t> freeCells, std::span<const std::uint32_t> index, double diagonalScale)
+        : m_Topology(topology), m_Stencil(stencil), m_FreeCells(freeCells), m_Index(index), m_DiagonalScale(diagonalScale)
+    {
+    }
+
+    std::size_t GetSize() const override { return m_FreeCells.size(); }
+
+    // 呼び出し元で全ての自由セルから正の面係数を介して固定電位に到達できることを確認済み。
+    bool IsSymmetricPositiveDefinite() const override { return true; }
+
+    bool Apply(std::span<const double> input, std::span<double> output) const override
+    {
+        for (std::size_t row = 0; row < m_FreeCells.size(); ++row)
+        {
+            const auto cell = m_FreeCells[row];
+            double value = 0.0;
+            VisitNeighbors(m_Topology, m_Stencil, cell, [&](std::size_t neighbor, double weight)
+            {
+                const auto column = m_Index[neighbor];
+                const double adjacent = column == FixedIndex ? 0.0 : input[column];
+                // 差を先に取り、近接した電位に対する保存形の丸め誤差を抑える。
+                value += (weight / m_DiagonalScale) * (input[row] - adjacent);
+            });
+            output[row] = value;
+        }
+        return true;
+    }
+
+    bool GetDiagonal(std::span<double> output) const override
+    {
+        for (std::size_t row = 0; row < m_FreeCells.size(); ++row)
+        {
+            output[row] = m_Stencil[m_FreeCells[row]].Diagonal / m_DiagonalScale;
+        }
+        return true;
+    }
+
+private:
+    const CellTopology& m_Topology;
+    std::span<const Stencil> m_Stencil;
+    std::span<const std::size_t> m_FreeCells;
+    std::span<const std::uint32_t> m_Index;
+    double m_DiagonalScale;
 };
 
 } // namespace
@@ -212,26 +281,10 @@ ElectromagneticSolveStatus SolveElectromagneticPotential(const ElectromagneticMa
         }
     }
 
-    const auto visitNeighbors = [&](std::size_t cell, const auto& visit)
-    {
-        for (int axis = 0; axis < 3; ++axis)
-        {
-            const auto step = topology.Stride[axis];
-            if (stencil[cell].Positive[axis] > 0.0)
-            {
-                visit(cell + step, stencil[cell].Positive[axis]);
-            }
-            if (topology.Coordinate(cell, axis) > 0 && stencil[cell - step].Positive[axis] > 0.0)
-            {
-                visit(cell - step, stencil[cell - step].Positive[axis]);
-            }
-        }
-    };
-
     // 絶縁体で分断された導体にも個別の電位基準が必要。反復を始める前に検出する。
     for (std::size_t head = 0; head < reachable.size(); ++head)
     {
-        visitNeighbors(reachable[head], [&](std::size_t neighbor, double)
+        VisitNeighbors(topology, stencil, reachable[head], [&](std::size_t neighbor, double)
         {
             if (referenced[neighbor] == false)
             {
@@ -243,6 +296,7 @@ ElectromagneticSolveStatus SolveElectromagneticPotential(const ElectromagneticMa
 
     std::vector<std::size_t> freeCells;
     double scale = 0.0;
+    double diagonalScale = 0.0;
     for (std::size_t cell = 0; cell < count; ++cell)
     {
         if (coefficient[cell] == 0.0 || fixedPotential[cell].has_value())
@@ -255,7 +309,7 @@ ElectromagneticSolveStatus SolveElectromagneticPotential(const ElectromagneticMa
         }
         freeCells.push_back(cell);
         double cellScale = std::abs(source[cell]);
-        visitNeighbors(cell, [&](std::size_t neighbor, double weight)
+        VisitNeighbors(topology, stencil, cell, [&](std::size_t neighbor, double weight)
         {
             cellScale += weight * std::abs(potential[neighbor]);
         });
@@ -264,48 +318,68 @@ ElectromagneticSolveStatus SolveElectromagneticPotential(const ElectromagneticMa
             return Status::InvalidInput;
         }
         scale = std::max(scale, cellScale);
+        diagonalScale = std::max(diagonalScale, stencil[cell].Diagonal);
     }
 
     const auto residual = [&](std::size_t cell)
     {
         double value = source[cell];
-        visitNeighbors(cell, [&](std::size_t neighbor, double weight)
+        VisitNeighbors(topology, stencil, cell, [&](std::size_t neighbor, double weight)
         {
             value += weight * (potential[neighbor] - potential[cell]);
         });
         return value;
     };
-    bool converged = scale == 0.0;
     std::uint32_t iterations = 0;
-    for (; iterations < maxIterations && converged == false; ++iterations)
+    auto status = numerical::LinearStatus::Converged;
+    if (scale > 0.0)
     {
-        for (const auto cell : freeCells)
+        // DenseSDF は総セル数を uint32 のバイトオフセットで制限するため、自由セル番号も収まる。
+        std::vector<std::uint32_t> index(count, FreePotentialOperator::FixedIndex);
+        std::vector<double> rhs(freeCells.size());
+        std::vector<double> values(freeCells.size());
+        for (std::size_t row = 0; row < freeCells.size(); ++row)
         {
-            potential[cell] += residual(cell) / stencil[cell].Diagonal;
+            const auto cell = freeCells[row];
+            index[cell] = static_cast<std::uint32_t>(row);
+            // 固定電位の列だけを右辺へ移す。自由セルの初期電位は従来どおりゼロ。
+            rhs[row] = residual(cell) / diagonalScale;
         }
-        converged = std::all_of(freeCells.begin(), freeCells.end(), [&](std::size_t cell)
+
+        const FreePotentialOperator op(topology, stencil, freeCells, index, diagonalScale);
+        numerical::LinearWorkspace workspace;
+        // L2 を従来のセル残差上限以下にすることで、全セルの電荷・電流収支を保証する。
+        const numerical::LinearSolveOptions options{ maxIterations, 0.0, relativeTolerance * (scale / diagonalScale) };
+        const auto solved = numerical::Solve(op, numerical::LinearMethod::JacobiPreconditionedCG,
+            rhs, values, options, workspace);
+        status = solved.m_Status;
+        iterations = static_cast<std::uint32_t>(solved.m_Iterations);
+        for (std::size_t row = 0; row < freeCells.size(); ++row)
         {
-            return std::abs(residual(cell)) <= relativeTolerance * scale;
-        });
+            potential[freeCells[row]] = values[row];
+        }
+    }
+    if (status != numerical::LinearStatus::Converged && status != numerical::LinearStatus::IterationLimit)
+    {
+        return Status::InvalidInput;
+    }
+    // 公開診断と最終判定には正規化前の面流束から再計算した最大残差を使用する。
+    double maximum = 0.0;
+    for (const auto cell : freeCells)
+    {
+        const double magnitude = std::abs(residual(cell));
+        if (std::isfinite(magnitude) == false)
+        {
+            return Status::InvalidInput;
+        }
+        maximum = std::max(maximum, magnitude);
     }
     if (pDiagnostics != nullptr)
     {
-        // 終了時だけ全自由セルを確認し、通常の収束判定の短絡を維持する。
-        double maximum = 0.0;
-        for (const auto cell : freeCells)
-        {
-            const double magnitude = std::abs(residual(cell));
-            if (std::isfinite(magnitude) == false)
-            {
-                maximum = std::numeric_limits<double>::infinity();
-                break;
-            }
-            maximum = std::max(maximum, magnitude);
-        }
         pDiagnostics->Iterations = iterations;
         pDiagnostics->MaximumAbsoluteResidual = maximum;
     }
-    if (converged == false)
+    if (maximum > relativeTolerance * scale)
     {
         return Status::IterationLimit;
     }
