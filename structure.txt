@@ -875,9 +875,13 @@ D:.
     |   |   |   |   |       PoissonOperator.cpp
     |   |   |   |   |       PoissonOperator.h
     |   |   |   |   |
-    |   |   |   |   \---Operators
-    |   |   |   |           GridDifferential.cpp
-    |   |   |   |           GridDifferential.h
+    |   |   |   |   +---Operators
+    |   |   |   |   |       GridDifferential.cpp
+    |   |   |   |   |       GridDifferential.h
+    |   |   |   |   |
+    |   |   |   |   \---Transport
+    |   |   |   |           GridTransport.cpp
+    |   |   |   |           GridTransport.h
     |   |   |   |
     |   |   |   +---Particle
     |   |   |   |       ParticleSpatialHashGrid.cpp

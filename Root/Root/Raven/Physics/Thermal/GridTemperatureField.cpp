@@ -1,4 +1,5 @@
 #include "Raven/Physics/Thermal/GridTemperatureField.h"
+#include "Raven/Physics/Numerical/Transport/GridTransport.h"
 
 #include <algorithm>
 #include <cmath>
@@ -95,49 +96,37 @@ GridHeatStatus GridTemperatureField::Step(double dt, std::span<const math::Vec3>
         return GridHeatStatus::InvalidInput;
     }
 
-    const std::array<std::size_t, 3> stride{ 1, m_Grid.Size[0],
-        static_cast<std::size_t>(m_Grid.Size[0]) * m_Grid.Size[1] };
-    std::vector<double> change(count);
-    std::vector<double> outgoing(count);
-    for (std::size_t cell = 0; cell < count; ++cell)
+    const numerical::GridIndex extent{ m_Grid.Size[0], m_Grid.Size[1], m_Grid.Size[2] };
+    const numerical::GridPosition spacing{ m_Grid.Spacing.x, m_Grid.Spacing.y, m_Grid.Spacing.z };
+    numerical::GridPosition diffusion{};
+    for (std::size_t axis = 0; axis < extent.size(); ++axis)
     {
-        for (int axis = 0; axis < 3; ++axis)
+        if (extent[axis] > 1)
         {
-            if ((cell / stride[axis]) % m_Grid.Size[axis] + 1 == m_Grid.Size[axis])
-            {
-                continue;
-            }
-            const auto neighbor = cell + stride[axis];
-            const double spacing = m_Grid.Spacing[axis];
-            const double diffusion = dt * (m_Conductivity * (m_CellVolume / spacing)) / (spacing * m_CellHeatCapacity);
-            const double speed = positiveFaceVelocity.empty() ? 0.0 : positiveFaceVelocity[cell][axis];
-            if (std::isfinite(speed) == false || Nonnegative(diffusion) == false)
-            {
-                return GridHeatStatus::InvalidInput;
-            }
-            const double flow = dt * speed / spacing;
-            if (std::isfinite(flow) == false)
-            {
-                return GridHeatStatus::UnstableStep;
-            }
-            const double fromCell = diffusion + std::max(0.0, flow);
-            const double fromNeighbor = diffusion + std::max(0.0, -flow);
-            outgoing[cell] += fromCell;
-            outgoing[neighbor] += fromNeighbor;
-            // 同じ面を通る熱量を両セルへ逆符号で適用し、閉領域の総熱量を保存する。
-            const double transfer = fromCell * m_Temperature[cell] - fromNeighbor * m_Temperature[neighbor];
-            change[cell] -= transfer;
-            change[neighbor] += transfer;
+            // 面の熱コンダクタンスをセル熱容量で割り、1ステップの無次元係数にする。
+            const double width = spacing[axis];
+            diffusion[axis] = dt * (m_Conductivity * (m_CellVolume / width)) / (width * m_CellHeatCapacity);
         }
+    }
+    auto transport = numerical::ComputeClosedGridTransport(extent, spacing, dt, diffusion, m_Temperature,
+        positiveFaceVelocity);
+    if (transport.m_Status == numerical::GridTransportStatus::UnstableStep)
+    {
+        return GridHeatStatus::UnstableStep;
+    }
+    if (transport.m_Status != numerical::GridTransportStatus::Advanced)
+    {
+        return GridHeatStatus::InvalidInput;
+    }
 
-        if (heatDensity.empty() == false)
+    auto& change = transport.m_Change;
+    for (std::size_t cell = 0; cell < heatDensity.size(); ++cell)
+    {
+        if (Nonnegative(heatDensity[cell]) == false)
         {
-            if (Nonnegative(heatDensity[cell]) == false)
-            {
-                return GridHeatStatus::InvalidInput;
-            }
-            change[cell] += dt * heatDensity[cell] * (m_CellVolume / m_CellHeatCapacity);
+            return GridHeatStatus::InvalidInput;
         }
+        change[cell] += dt * heatDensity[cell] * (m_CellVolume / m_CellHeatCapacity);
     }
 
     for (const auto& particle : particles)
@@ -154,10 +143,6 @@ GridHeatStatus GridTemperatureField::Step(double dt, std::span<const math::Vec3>
     }
     for (std::size_t cell = 0; cell < count; ++cell)
     {
-        if (outgoing[cell] > 1.0)
-        {
-            return GridHeatStatus::UnstableStep;
-        }
         change[cell] += m_Temperature[cell];
         // 差し引きの丸め誤差だけで絶対零度を下回ることを防ぐ。
         if (change[cell] < 0.0 && change[cell] >= -4.0 * std::numeric_limits<double>::epsilon() * m_Temperature[cell])
