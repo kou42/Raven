@@ -298,6 +298,12 @@ int main(int argc, char* argv[])
             std::cout << "Thermal self-tests passed.\n";
             return 0;
         }
+        if (backendArgument == "--test-linear-solver")
+        {
+            const bool passed = Raven::ph::tests::RunLinearSolverSelfTests();
+            std::cout << (passed ? "Linear solver self-tests passed.\n" : "Linear solver self-tests failed.\n");
+            return passed ? 0 : 1;
+        }
         if (backendArgument == "--test-grid-differential")
         {
             const bool passed = Raven::ph::tests::RunGridDifferentialSelfTests();

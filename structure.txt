@@ -869,6 +869,12 @@ D:.
     |   |   |   |   |       GridLayout.cpp
     |   |   |   |   |       GridLayout.h
     |   |   |   |   |
+    |   |   |   |   +---Linear
+    |   |   |   |   |       LinearSolver.cpp
+    |   |   |   |   |       LinearSolver.h
+    |   |   |   |   |       PoissonOperator.cpp
+    |   |   |   |   |       PoissonOperator.h
+    |   |   |   |   |
     |   |   |   |   \---Operators
     |   |   |   |           GridDifferential.cpp
     |   |   |   |           GridDifferential.h

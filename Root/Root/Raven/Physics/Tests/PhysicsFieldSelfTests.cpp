@@ -1,6 +1,7 @@
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
 
 #include "Raven/Physics/Field/DenseSDF.h"
+#include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
 #include "Raven/Physics/Tests/ElectricPotentialFieldSelfTests.h"
 #include "Raven/Physics/Tests/TemperatureFieldSelfTests.h"
@@ -278,6 +279,155 @@ struct DifferentialError
     double m_DirichletBoundaryGradient;
 };
 
+class TwoCellOperator final : public LinearOperator
+{
+public:
+    TwoCellOperator(double firstDiagonal, bool isSPD) : m_FirstDiagonal(firstDiagonal), m_IsSPD(isSPD) {}
+
+    std::size_t GetSize() const override { return 2; }
+    bool IsSymmetricPositiveDefinite() const override { return m_IsSPD; }
+
+    bool Apply(std::span<const double> input, std::span<double> output) const override
+    {
+        output[0] = m_FirstDiagonal * input[0] - input[1];
+        output[1] = -input[0] + 3.0 * input[1];
+        return true;
+    }
+
+    bool GetDiagonal(std::span<double> output) const override
+    {
+        output[0] = m_FirstDiagonal;
+        output[1] = 3.0;
+        return true;
+    }
+
+private:
+    double m_FirstDiagonal;
+    bool m_IsSPD;
+};
+
+bool VerifyLinearIterations()
+{
+    const TwoCellOperator op(4.0, true);
+    const std::array rhs{ 2.0, 5.0 };
+    const std::array expected{ 1.0, 2.0 };
+    LinearWorkspace workspace;
+    for (const auto method : { LinearMethod::Jacobi, LinearMethod::ConjugateGradient, LinearMethod::JacobiPreconditionedCG })
+    {
+        std::array<double, 2> solution{};
+        const auto result = Solve(op, method, rhs, solution, { 100, 1e-12 }, workspace);
+        if (result.m_Status != LinearStatus::Converged || result.m_Iterations == 0 ||
+            result.m_ResidualNorm > 6e-12 || std::abs(solution[0] - expected[0]) > 1e-11 ||
+            std::abs(solution[1] - expected[1]) > 1e-11)
+        {
+            return false;
+        }
+    }
+
+    auto exact = expected;
+    const auto initial = Solve(op, LinearMethod::ConjugateGradient, rhs, exact, { 0 }, workspace);
+    std::array<double, 2> solution{};
+    const auto limited = Solve(op, LinearMethod::Jacobi, rhs, solution, { 1, 1e-12 }, workspace);
+    const double expectedResidual = std::hypot(solution[1], solution[0]);
+    const auto invalid = Solve(op, LinearMethod::Jacobi, rhs, solution, { 10, -1.0 }, workspace);
+    const auto aliased = Solve(op, LinearMethod::Jacobi, solution, solution, {}, workspace);
+    const TwoCellOperator indefinite(-4.0, false);
+    const auto rejected = Solve(indefinite, LinearMethod::ConjugateGradient, rhs, solution, {}, workspace);
+    const TwoCellOperator misdeclared(-4.0, true);
+    const std::array negativeDirection{ 1.0, 0.0 };
+    solution = {};
+    const auto breakdown = Solve(misdeclared, LinearMethod::ConjugateGradient, negativeDirection, solution, {}, workspace);
+    return initial.m_Status == LinearStatus::Converged && initial.m_Iterations == 0 &&
+        limited.m_Status == LinearStatus::IterationLimit && limited.m_Iterations == 1 &&
+        std::abs(limited.m_ResidualNorm - expectedResidual) < 1e-14 &&
+        invalid.m_Status == LinearStatus::InvalidInput && aliased.m_Status == LinearStatus::InvalidInput &&
+        rejected.m_Status == LinearStatus::RequiresPositiveDefinite &&
+        breakdown.m_Status == LinearStatus::Breakdown && breakdown.m_Iterations == 0 && solution[0] == 0.0;
+}
+
+bool VerifyPoissonSolution(const PoissonOperator& op, std::span<const double> source, std::span<const double> expected)
+{
+    const auto rhs = op.PrepareRhs(source);
+    if (rhs.has_value() == false)
+    {
+        return false;
+    }
+    std::vector<double> applied(op.GetSize());
+    std::vector<double> solution(op.GetSize());
+    if (op.Apply(expected, applied) == false || op.Apply(solution, solution))
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < applied.size(); ++i)
+    {
+        if (std::abs(applied[i] - (*rhs)[i]) > 1e-12)
+        {
+            return false;
+        }
+    }
+    LinearWorkspace workspace;
+    const auto result = Solve(op, LinearMethod::JacobiPreconditionedCG, *rhs, solution, { 300, 1e-12 }, workspace);
+    if (result.m_Status != LinearStatus::Converged)
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < solution.size(); ++i)
+    {
+        if (std::abs(solution[i] - expected[i]) > 1e-9)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool VerifyPoisson()
+{
+    const auto geometry = *GridGeometry::Create({}, { 0.5, 0.25, 0.75 }, { 4, 3, 2 });
+    const auto ones = [](GridIndex, GridPosition) { return 1.0; };
+    const auto ax = SampleField(geometry, GridPlacement::FaceCentered, GridAxis::X,
+        [](GridIndex, GridPosition p) { return 1.0 + p[0]; });
+    const auto uniformX = SampleField(geometry, GridPlacement::FaceCentered, GridAxis::X, ones);
+    const auto ay = SampleField(geometry, GridPlacement::FaceCentered, GridAxis::Y, ones);
+    const auto az = SampleField(geometry, GridPlacement::FaceCentered, GridAxis::Z, ones);
+    const VectorGridView variable{ ax.View(), ay.View(), az.View() };
+    const VectorGridView uniform{ uniformX.View(), ay.View(), az.View() };
+    const auto expected = SampleField(geometry, GridPlacement::CellCentered, std::nullopt,
+        [](GridIndex, GridPosition p) { return 2.0 + p[0]; });
+    GridBoundary boundary{};
+    boundary[0] = { { GridBoundaryType::Dirichlet, 2.0 }, { GridBoundaryType::Dirichlet, 4.0 } };
+    const auto variablePoisson = PoissonOperator::Create(geometry, variable, boundary);
+    std::vector<double> source(expected.m_Values.size(), -1.0);
+    if (variablePoisson.has_value() == false || VerifyPoissonSolution(*variablePoisson, source, expected.m_Values) == false)
+    {
+        return false;
+    }
+
+    boundary[0] = { { GridBoundaryType::Neumann, -1.0 }, { GridBoundaryType::Flux, 1.0 } };
+    const auto neumann = PoissonOperator::Create(geometry, uniform, boundary, expected.m_Values.front());
+    if (neumann.has_value() == false || neumann->PrepareRhs(source).has_value() ||
+        PoissonOperator::Create(geometry, uniform, boundary).has_value())
+    {
+        return false;
+    }
+    std::fill(source.begin(), source.end(), 0.0);
+    if (VerifyPoissonSolution(*neumann, source, expected.m_Values) == false)
+    {
+        return false;
+    }
+
+    boundary[0] = { { GridBoundaryType::Periodic }, { GridBoundaryType::Periodic } };
+    const auto periodic = PoissonOperator::Create(geometry, uniform, boundary, 1.0);
+    const auto periodicExpected = SampleField(geometry, GridPlacement::CellCentered, std::nullopt,
+        [](GridIndex index, GridPosition) { return index[0] % 2 == 0 ? 1.0 : -1.0; });
+    for (std::size_t i = 0; i < source.size(); ++i)
+    {
+        source[i] = 16.0 * periodicExpected.m_Values[i];
+    }
+    return periodic.has_value() && VerifyPoissonSolution(*periodic, source, periodicExpected.m_Values) &&
+        PoissonOperator::Create(geometry, variable, boundary, 1.0).has_value() == false;
+}
+
 DifferentialError MeasureConvergence(std::uint32_t count)
 {
     constexpr double period = 2.0 * std::numbers::pi;
@@ -305,6 +455,11 @@ DifferentialError MeasureConvergence(std::uint32_t count)
     return { maxError, std::max(std::abs(lower.value_or(infinity)), std::abs(upper.value_or(infinity))) };
 }
 } // namespace
+
+bool RunLinearSolverSelfTests()
+{
+    return VerifyLinearIterations() && VerifyPoisson();
+}
 
 bool RunGridDifferentialSelfTests()
 {
