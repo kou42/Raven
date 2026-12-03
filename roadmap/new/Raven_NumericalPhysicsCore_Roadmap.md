@@ -32,6 +32,30 @@
 - 不要なコピー、毎ステップの動的確保、CPU/GPU同期を避ける。
 - 共通化のためだけの仮想関数や巨大な万能Solverを導入しない。
 
+### 3.1 動的・静的ポリモーフィズムの使い分け
+
+基本原則は「外側は実行時ディスパッチ、内側は静的ポリモーフィズムとデータ指向設計」とする。共通化による抽象化コストを数値計算の内部ループに持ち込まない。
+
+| 層 | 採用方針 |
+|---|---|
+| Runtime | World管理、Solver・Backend選択は必要に応じて virtual / enum 等で実行時に選択 |
+| Numerical Algorithm | 関数・クラステンプレート、Concepts、必要最小限の Policy-Based Design |
+| Numerical Kernel | 非仮想関数、インライン化可能な演算、if constexpr、必要に応じた特殊化 |
+| Execution | CPUのSoA・SIMD・Job並列化、GPUのCompute Shaderと一括dispatch |
+
+- 仮想関数は Solver / Grid / Batch 単位の Step、Solve、Execute、Apply 等に限定することを基本とする。固定型で十分なら通常の関数を優先し、既存Worldに仮想基底を強制しない。
+- セル、粒子、近傍粒子、拘束、行列要素ごとのHot Loopでは、virtual、関数ポインタ、std::function 等の間接呼び出しを原則回避する。線形演算子のベクトル全体への Apply は許容する。
+- Grid / Field の型・配置・精度には必要に応じてクラステンプレートを使用し、微分演算やStencilには関数テンプレートまたは通常の非仮想関数を使用する。
+- Concepts（C++20）は既存ビルド設定と整合する場合に型制約として使用する。Concepts自体は高速化を保証しない。
+- Policy-Based Design は演算子、反復アルゴリズム、前処理等の独立した責務に適用する。Backendも契約が整合する場合に限り共有し、CPUとGPUの実行・メモリモデルを無理に統一しない。
+- CRTPは共通処理を基底クラスで提供する必要がある場合に限る。単純な演算では関数テンプレートを優先する。
+- if constexpr、オーバーロード、テンプレート特殊化は次元・配置・SIMD等の有効な静的差異に使用する。材料係数、境界値、時間刻み等の実行時データは通常のデータとして保持する。
+- テンプレートは AGENTS.md に従い原則 .h + .inl に分離する。組み合わせの爆発、コンパイル時間、バイナリサイズ、命令キャッシュへの影響を考慮する。
+- SoA、連続メモリ、作業領域の再利用、境界と内部セルの処理分離を検討する。静的ディスパッチだけでSIMD化や高速化が保証されるとはみなさない。
+- Releaseビルドのベンチマーク、コンパイラのベクトル化診断、必要に応じた生成命令の確認で判断する。脱仮想化済みの呼び出しや性能上問題のない既存処理を機械的に置換しない。
+
+既に完了したPhase 0・1の記録は維持する。追加方針との整合性は次の承認済みマイルストーンで必要範囲を確認し、既存実装の全面改修は前提としない。
+
 ## 4. 提案ディレクトリ構成
 
 既存の `Root/Root/Raven/Physics/` 配下への追加案。名称・配置はPhase 0で既存規約と照合する。
@@ -76,12 +100,14 @@ Physics/
 検証: Debug / Release x64 の MSBuild と `--test-numerical-grid` が成功。Debug の静電・熱・CPU SPH と Release の OpenGL 格子流体／SDF・GPU SPH・Scene Fluid が合格。Debug では型変換とランタイムライブラリ競合の警告が出た。
 
 ### Phase 2 — 離散微分演算・境界条件
+- [ ] Phase 0・1の既存成果を参照し、対象経路の間接呼び出しと Grid / FieldView の型契約を確認。内部セルの演算は静的ディスパッチを基本とする。
 - [ ] Gradient、Divergence、Curl、Laplacianを配置別に実装。
 - [ ] Dirichlet、Neumann、Periodic、指定面流束を明示的に扱う。
 - [ ] MAC/Yeeで整合する離散演算子を構築。材料界面の係数補間は物理モデルに合わせる。
 - 完了条件: 解析関数の収束試験、適用可能な配置で div(curl)=0、curl(grad)=0、Laplacian=div(grad) を検証。
 
 ### Phase 3 — 線形ソルバー・Poisson基盤
+- [ ] 演算子・反復法・前処理の契約を定義し、必要に応じてテンプレートPolicyとConceptsで組み合わせる。実行時選択はSolve / Apply等の一括処理境界に置く。
 - [ ] 行列フリー `LinearOperator`、作業領域、残差・停止条件・失敗状態を定義。
 - [ ] Jacobi参照実装、CG、Jacobi前処理付きPCGを実装。
 - [ ] 可変係数の -div(a grad x)=b を面流束ベースで構築。
@@ -107,12 +133,14 @@ Physics/
 - 完了条件: 投影後の発散ノルム、境界の非貫通、Taylor–Green vortex等の解析/収束試験を満たす。
 
 ### Phase 7 — Multigrid・CPU最適化
+- [ ] ReleaseでHot Loopの間接呼び出し、インライン化、ベクトル化診断と必要な生成命令を確認し、同等精度で性能を比較する。テンプレートによるコードサイズ増加も評価する。
 - [ ] プロファイルに基づきキャッシュ局所性、SIMD、タイル、Job並列化を導入。
 - [ ] Geometric Multigrid（restriction、prolongation、smoother、coarse solve）を追加。
 - [ ] 可変係数・境界・零空間を各レベルで整合させる。
 - 完了条件: 同一誤差でPCG等との速度比較を行い、対象サイズで改善を確認。小規模問題の退行も測定。
 
 ### Phase 8 — GPU Compute Backend
+- [ ] Backend選択はSolver / Batch / Dispatch単位とし、セル単位の実行時ディスパッチを避ける。GPU固有のリソース・同期契約を維持する。
 - [ ] 既存RHI/Computeのバッファ、dispatch、barrier、タイムスタンプを調査。
 - [ ] stencil、reduction、線形ソルバーを段階的にGPU化。
 - [ ] GPU residentな場と作業領域を維持し、不要なreadbackを除去。
