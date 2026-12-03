@@ -181,6 +181,8 @@ D:.
     |   |   |   |   |   SparseSDF.inc
     |   |   |   |   |
     |   |   |   |   +---Compute
+    |   |   |   |   |       GridPoisson.comp
+    |   |   |   |   |       GridPoisson.hlsl
     |   |   |   |   |       Histogram.comp
     |   |   |   |   |       Histogram.hlsl
     |   |   |   |   |       HistogramGroup.inc
@@ -862,6 +864,10 @@ D:.
     |   |   |   +---Numerical
     |   |   |   |   +---Boundary
     |   |   |   |   |       GridBoundary.h
+    |   |   |   |   |
+    |   |   |   |   +---Execution
+    |   |   |   |   |       GPUGridPoisson.cpp
+    |   |   |   |   |       GPUGridPoisson.h
     |   |   |   |   |
     |   |   |   |   +---Grid
     |   |   |   |   |       FieldView.h

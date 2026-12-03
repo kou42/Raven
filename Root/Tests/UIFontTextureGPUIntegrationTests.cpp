@@ -1525,6 +1525,7 @@ bool RunOpenGLComputeGPUIntegrationTests();
 
 bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse);
 bool RunReductionGPUIntegrationTests(Raven::RHIBackend backend);
+bool RunGridPoissonGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunScanGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunCompactionGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunRadixGPUIntegrationTests(Raven::RHIBackend backend);
@@ -1536,6 +1537,7 @@ int main(int argc, char** argv)
 {
     if (argc == 2 && (std::string_view(argv[1]).starts_with("--dense-sdf=") ||
         std::string_view(argv[1]).starts_with("--sparse-sdf=") || std::string_view(argv[1]).starts_with("--reduction=") ||
+        std::string_view(argv[1]).starts_with("--poisson=") ||
         std::string_view(argv[1]).starts_with("--scan=") || std::string_view(argv[1]).starts_with("--compaction=") ||
         std::string_view(argv[1]).starts_with("--radix=") || std::string_view(argv[1]).starts_with("--histogram=") ||
         std::string_view(argv[1]).starts_with("--grid=") || std::string_view(argv[1]).starts_with("--indirect=")))
@@ -1559,6 +1561,10 @@ int main(int argc, char** argv)
         if (selected == Raven::RHIBackend::None)
         {
             return EXIT_FAILURE;
+        }
+        if (argument.starts_with("--poisson="))
+        {
+            return RunGridPoissonGPUIntegrationTests(selected) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
         if (argument.starts_with("--scan="))
         {

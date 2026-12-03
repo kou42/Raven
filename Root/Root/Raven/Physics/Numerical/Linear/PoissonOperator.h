@@ -27,6 +27,7 @@ public:
 
 private:
     friend class GeometricMultigrid;
+    friend class GPUGridPoisson;
     explicit PoissonOperator(const GridLayout& cells, std::optional<double> referenceValue);
     std::size_t PositiveNeighbor(std::size_t cell, std::size_t axis) const;
 

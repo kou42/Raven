@@ -1,4 +1,5 @@
 #include "Raven/Renderer/Compute/GPUParallelReduction.h"
+#include "Raven/Physics/Numerical/Execution/GPUGridPoisson.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 #include "Raven/Renderer/RHI/RHIShaderBinaryLoader.h"
@@ -284,4 +285,197 @@ bool RunReductionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RH
     std::cout << pBackend << " reduction cases=" << work->size() << " dispatches=" << stats.Dispatches
         << " pipelines=" << stats.Pipelines << " readbacks=" << stats.Readbacks << '\n';
     return Check(stats.Pipelines == 1 && stats.Readbacks == work->size(), "reuse pipeline and read only test outputs");
+}
+
+namespace
+{
+bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame,
+    bool useReference)
+{
+    using namespace Raven;
+    using namespace Raven::ph::numerical;
+    const GridIndex extent = useReference ? GridIndex{ 2, 2, 1 } : GridIndex{ 7, 5, 3 };
+    const GridPosition spacing{ 1.0 / extent[0], 0.25, 0.5 };
+    const auto geometry = *GridGeometry::Create({}, spacing, extent);
+    const auto x = *GridLayout::Create(geometry, GridPlacement::FaceCentered, GridAxis::X);
+    const auto y = *GridLayout::Create(geometry, GridPlacement::FaceCentered, GridAxis::Y);
+    const auto z = *GridLayout::Create(geometry, GridPlacement::FaceCentered, GridAxis::Z);
+    std::vector<double> ax(x.GetSampleCount(), 1.0);
+    const std::vector<double> ay(y.GetSampleCount(), 1.0);
+    const std::vector<double> az(z.GetSampleCount(), 1.0);
+    if (useReference == false)
+    {
+        for (std::size_t i = 0; i < ax.size(); ++i)
+        {
+            ax[i] += static_cast<double>(i % x.GetExtent()[0]) * spacing[0];
+        }
+    }
+    const VectorGridView coefficients{ *ScalarGridView::Create(ax, x), *ScalarGridView::Create(ay, y),
+        *ScalarGridView::Create(az, z) };
+    GridBoundary boundary{};
+    boundary[1] = { { GridBoundaryType::Periodic }, { GridBoundaryType::Periodic } };
+    if (useReference == false)
+    {
+        boundary[0] = { { GridBoundaryType::Dirichlet, 2.0 }, { GridBoundaryType::Dirichlet, 3.0 } };
+    }
+    const auto op = PoissonOperator::Create(geometry, coefficients, boundary,
+        useReference ? std::optional<double>(1.5) : std::nullopt);
+    if (op.has_value() == false)
+    {
+        return false;
+    }
+    const auto count = op->GetSize();
+    const std::vector<double> source(count, useReference ? 0.0 : -1.0);
+    const auto rhs = op->PrepareRhs(source);
+    LinearWorkspace cpuWorkspace;
+    std::vector<double> cpu(count);
+    if (rhs.has_value() == false || Solve(*op, LinearMethod::JacobiPreconditionedCG,
+        *rhs, cpu, { 500, 1e-12 }, cpuWorkspace).m_Status != LinearStatus::Converged)
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const double exact = useReference ? 1.5 : 2.0 + (i % extent[0] + 0.5) * spacing[0];
+        if (std::abs(cpu[i] - exact) > 1e-9)
+        {
+            return false;
+        }
+    }
+
+    const auto caps = device.QueryComputeCapabilities();
+    const auto encoder = device.CreateComputeCommandEncoder();
+    RHIComputePipelineSpecification stencil;
+    RHIComputePipelineSpecification reduction;
+    if (encoder == nullptr || LoadComputeTestShader(device.GetBackend(), "GridPoisson", "GridPoisson", stencil) == false ||
+        LoadComputeTestShader(device.GetBackend(), "Reduction", "Reduction", reduction) == false)
+    {
+        return false;
+    }
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    auto plan = CreateRef<GPUGridPoisson>(resources, caps);
+    const std::uint32_t iterations = useReference ? 257 : 256;
+    const auto initial = encoder->GetStatistics();
+    if (plan->Prepare(*op, std::span<const double>(*rhs).first(count - 1), stencil, reduction) ||
+        plan->Prepare(*op, *rhs, std::move(stencil), std::move(reduction)) == false)
+    {
+        return false;
+    }
+    const auto residentBytes = encoder->GetStatistics().BufferBytes - initial.BufferBytes;
+    const auto uploadBytes = plan->GetUploadBytes();
+    const auto valueBytes = count * sizeof(float);
+    struct Output
+    {
+        Ref<RHIComputeReadback> m_Values;
+        Ref<RHIComputeReadback> m_Residual;
+        Ref<RHIComputeTimestamp> m_Time;
+        std::uint64_t m_ReadbacksDuringSolve = 0;
+    };
+    auto output = CreateRef<Output>();
+    {
+        const auto record = [plan, output, valueBytes, iterations](RHIComputeCommandEncoder& commands)
+        {
+            const auto before = commands.GetStatistics();
+            const bool recorded = commands.MeasureGpuWork([&](RHIComputeCommandEncoder& measured)
+            {
+                return plan->Record(measured, iterations);
+            }, output->m_Time);
+            output->m_ReadbacksDuringSolve = commands.GetStatistics().Readbacks - before.Readbacks;
+            if (recorded == false || output->m_ReadbacksDuringSolve != 0 ||
+                commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+            {
+                return false;
+            }
+            output->m_Values = commands.RequestBufferReadback(plan->GetSolution(), 0, valueBytes);
+            output->m_Residual = commands.RequestBufferReadback(plan->GetMaximumResidual(), 0, sizeof(float));
+            return output->m_Values != nullptr && output->m_Residual != nullptr;
+        };
+        const bool submitted = pFrame == nullptr ? record(*encoder) :
+            encoder->QueueFrame(record) && pFrame->BeginFrame() == RHIFrameResult::Success &&
+            pFrame->EndFrame() == RHIFrameResult::Success && pFrame->Present() != RHIFrameResult::FatalError &&
+            pFrame->Resize(320, 240);
+        if (submitted == false)
+        {
+            return false;
+        }
+    }
+    // 計画を解放しても、チケットが完了まで Readback の寿命を保持する。
+    plan.reset();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    const auto read = [&](const Ref<RHIComputeReadback>& ticket, void* pDestination, std::size_t size)
+    {
+        std::vector<std::byte> bytes;
+        auto status = ticket->Poll(bytes);
+        while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            status = ticket->Poll(bytes);
+        }
+        if (status != RHIComputeReadbackStatus::Ready || bytes.size() != size)
+        {
+            return false;
+        }
+        std::memcpy(pDestination, bytes.data(), size);
+        return true;
+    };
+    std::vector<float> gpu(count);
+    float gpuResidual = 0.0f;
+    if (read(output->m_Values, gpu.data(), valueBytes) == false ||
+        read(output->m_Residual, &gpuResidual, sizeof(gpuResidual)) == false)
+    {
+        return false;
+    }
+    double timeNs = 0.0;
+    auto timeStatus = output->m_Time != nullptr ? output->m_Time->Poll(timeNs) : RHIComputeReadbackStatus::Failed;
+    while (timeStatus == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        timeStatus = output->m_Time->Poll(timeNs);
+    }
+    const bool hasTime = timeStatus == RHIComputeReadbackStatus::Ready;
+    const auto stats = encoder->GetStatistics();
+    double maximumError = 0.0;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        if (std::isfinite(gpu[i]) == false)
+        {
+            return false;
+        }
+        maximumError = std::max(maximumError, std::abs(gpu[i] - cpu[i]));
+    }
+    std::vector<double> converted(gpu.begin(), gpu.end());
+    std::vector<double> applied(count);
+    if (op->Apply(converted, applied) == false)
+    {
+        return false;
+    }
+    double cpuResidual = 0.0;
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        cpuResidual = std::max(cpuResidual, std::abs(applied[i] - (*rhs)[i]));
+    }
+    std::cout << pBackend << " grid_poisson cells=" << count << " iterations=" << iterations << " error=" << maximumError
+        << " gpu_residual=" << gpuResidual << " cpu_residual=" << cpuResidual << " gpu_ms=";
+    if (hasTime)
+    {
+        std::cout << timeNs / 1e6;
+    }
+    else
+    {
+        std::cout << "unavailable";
+    }
+    std::cout << " upload_bytes=" << uploadBytes << " readback_bytes=" << stats.ReadbackBytes - initial.ReadbackBytes
+        << " pending_readbacks=" << output->m_ReadbacksDuringSolve << " logical_buffer_bytes=" << residentBytes << '\n';
+    return maximumError < 2e-4 && std::isfinite(gpuResidual) && gpuResidual < 5e-4 && cpuResidual < 5e-4 &&
+        std::abs(gpuResidual - cpuResidual) < 2e-4 && stats.Readbacks - initial.Readbacks == 2 &&
+        stats.ReadbackBytes - initial.ReadbackBytes == valueBytes + sizeof(float);
+}
+} // namespace
+
+bool RunGridPoissonCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    const bool passed = RunGridPoissonCase(device, pBackend, pFrame, false) &&
+        RunGridPoissonCase(device, pBackend, pFrame, true);
+    std::cout << (passed ? "[PASS] " : "[FAIL] ") << pBackend << " GPU Grid Poisson\n";
+    return passed;
 }
