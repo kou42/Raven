@@ -8,8 +8,12 @@
 
 #include <cstdio>
 #include <utility>
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <limits>
+#include <numbers>
 #include <vector>
 
 namespace Raven::ph::tests
@@ -387,8 +391,102 @@ void RunPhysicsSimulationThermalContactTest()
 }
 
 
+namespace
+{
+bool VerifyTransportAndSources()
+{
+    const DenseSDFGrid grid{ {}, { 2.0f, 1.0f, 0.5f }, { 2, 1, 1 } };
+    const std::array initial{ 300.0, 320.0 };
+    auto forward = GridTemperatureField::Create(grid, 4.0, 0.0, initial);
+    auto reverse = GridTemperatureField::Create(grid, 4.0, 0.0, initial);
+    if (forward.has_value() == false || reverse.has_value() == false)
+    {
+        return false;
+    }
+    const auto ignored = std::numeric_limits<float>::quiet_NaN();
+    const std::array forwardSpeed{ math::Vec3{ 2.0f, ignored, ignored }, math::Vec3{ ignored, ignored, ignored } };
+    const std::array reverseSpeed{ math::Vec3{ -2.0f, ignored, ignored }, math::Vec3{ ignored, ignored, ignored } };
+    const std::array source{ 8.0, 0.0 };
+    const std::array particles{ GridHeatParticle{ grid.GetCellCenter(0, 0, 0), 4.0 } };
+    const auto unchanged = [&](const GridTemperatureField& field)
+    {
+        return std::equal(initial.begin(), initial.end(), field.GetTemperatures().begin());
+    };
+    const double originalEnergy = forward->GetTotalEnergy();
+    const double beyondLimit = std::nextafter(1.0, 2.0);
+    const std::array invalidSource{ -8.0, 0.0 };
+    if (forward->Step(beyondLimit, forwardSpeed, source, particles) != GridHeatStatus::UnstableStep ||
+        unchanged(*forward) == false ||
+        forward->Step(1.0, forwardSpeed, invalidSource, particles) != GridHeatStatus::InvalidInput ||
+        unchanged(*forward) == false ||
+        forward->Step(1.0, forwardSpeed, source, particles) != GridHeatStatus::Advanced ||
+        reverse->Step(1.0, reverseSpeed, {}, {}) != GridHeatStatus::Advanced)
+    {
+        return false;
+    }
+    return forward->GetTemperatures()[0] == 3.0 && forward->GetTemperatures()[1] == 620.0 &&
+        forward->GetTotalEnergy() - originalEnergy == 12.0 &&
+        reverse->GetTemperatures()[0] == 620.0 && reverse->GetTemperatures()[1] == 0.0 &&
+        reverse->GetTotalEnergy() == originalEnergy;
+}
+
+double InsulatedDiffusionError(std::uint32_t resolution)
+{
+    constexpr double diffusivity = 0.125;
+    constexpr double initialMean = 300.0;
+    constexpr double initialAmplitude = 20.0;
+    constexpr double time = 0.125;
+    const auto cellWidth = 1.0f / static_cast<float>(resolution);
+    const auto steps = resolution * resolution / 2;
+    const double dt = time / steps;
+    const DenseSDFGrid grid{ {}, { cellWidth, 0.5f, 0.75f }, { resolution, 2, 1 } };
+    std::vector<double> initial(grid.GetVoxelCount());
+    for (std::size_t cell = 0; cell < initial.size(); ++cell)
+    {
+        const double x = (static_cast<double>(cell % resolution) + 0.5) * cellWidth;
+        initial[cell] = initialMean + initialAmplitude * std::cos(std::numbers::pi * x);
+    }
+    auto field = GridTemperatureField::Create(grid, 1.0, diffusivity, initial);
+    const auto infinity = std::numeric_limits<double>::infinity();
+    if (field.has_value() == false)
+    {
+        return infinity;
+    }
+    const double initialEnergy = field->GetTotalEnergy();
+    for (std::uint32_t step = 0; step < steps; ++step)
+    {
+        if (field->Step(dt, {}, {}, {}) != GridHeatStatus::Advanced)
+        {
+            return infinity;
+        }
+    }
+    if (std::abs(field->GetTotalEnergy() - initialEnergy) > 1.0e-10)
+    {
+        return infinity;
+    }
+    const double decay = std::exp(-diffusivity * std::numbers::pi * std::numbers::pi * time);
+    double error = 0.0;
+    for (std::size_t cell = 0; cell < initial.size(); ++cell)
+    {
+        const double expected = initialMean + (initial[cell] - initialMean) * decay;
+        error = std::max(error, std::abs(field->GetTemperatures()[cell] - expected));
+    }
+    return error;
+}
+} // namespace
+
 bool RunGridThermalSelfTests()
 {
+    const double coarseDiffusionError = InsulatedDiffusionError(8);
+    const double fineDiffusionError = InsulatedDiffusionError(16);
+    const double diffusionRatio = coarseDiffusionError / fineDiffusionError;
+    std::printf("Insulated diffusion: coarse error=%.9g K, fine error=%.9g K, ratio=%.5f\n",
+        coarseDiffusionError, fineDiffusionError, diffusionRatio);
+    if (VerifyTransportAndSources() == false || fineDiffusionError > 0.01 ||
+        diffusionRatio < 3.8 || diffusionRatio > 4.2 || std::isfinite(diffusionRatio) == false)
+    {
+        return false;
+    }
     const DenseSDFGrid grid{ {}, { 1.0f, 1.0f, 1.0f }, { 3, 1, 1 } };
     const std::array material{ ElectromagneticMaterial{ 2.0, 1.0, 1.0 } };
     const auto materialGrid = ElectromagneticMaterialGrid::Build(grid, material, 0, {});
