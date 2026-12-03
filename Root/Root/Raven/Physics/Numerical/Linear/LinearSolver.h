@@ -44,6 +44,9 @@ class LinearWorkspace
     std::array<std::vector<double>, 5> m_Buffers;
 };
 
+// スケーリングした L2 ノルム。巨大値の二乗で中間結果をあふれさせない。
+double LinearNorm(std::span<const double> values);
+
 // solution は初期値を入力し、反復を完了した最新値を返す。rhs と同じ領域を使用できない。
 // 停止判定は ||rhs - A*x||₂ <= max(absTol, relTol * ||rhs||₂)。作業領域は同時に共有しない。
 LinearSolveResult Solve(const LinearOperator& op, LinearMethod method, std::span<const double> rhs,

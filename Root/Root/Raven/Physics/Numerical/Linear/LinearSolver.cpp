@@ -8,17 +8,41 @@
 
 namespace Raven::ph::numerical
 {
-namespace
+double LinearNorm(std::span<const double> values)
 {
-double Norm(std::span<const double> values)
-{
-    double norm = 0.0;
+    double scale = 0.0;
     for (const double value : values)
     {
-        norm = std::hypot(norm, value);
+        if (std::isfinite(value) == false)
+        {
+            return std::abs(value);
+        }
+        scale = std::max(scale, std::abs(value));
     }
-    return norm;
-}
+    if (scale == 0.0)
+    {
+        return 0.0;
+    }
+    double squares = 0.0;
+    const double inverse = 1.0 / scale;
+    if (std::isfinite(inverse))
+    {
+        // 正規化ループを連続アクセスの積和に保つ。極小値では逆数のあふれを避ける。
+        for (const double value : values)
+        {
+            const double normalized = value * inverse;
+            squares += normalized * normalized;
+        }
+    }
+    else
+    {
+        for (const double value : values)
+        {
+            const double normalized = value / scale;
+            squares += normalized * normalized;
+        }
+    }
+    return scale * std::sqrt(squares);
 }
 
 LinearSolveResult Solve(const LinearOperator& op, LinearMethod method, std::span<const double> rhs,
@@ -30,11 +54,11 @@ LinearSolveResult Solve(const LinearOperator& op, LinearMethod method, std::span
         (before(rhs.data(), solution.data() + count) && before(solution.data(), rhs.data() + count)) ||
         std::isfinite(options.m_AbsoluteTolerance) == false || options.m_AbsoluteTolerance < 0.0 ||
         std::isfinite(options.m_RelativeTolerance) == false || options.m_RelativeTolerance < 0.0 ||
-        options.m_RelativeTolerance >= 1.0 || std::isfinite(Norm(solution)) == false)
+        options.m_RelativeTolerance >= 1.0 || std::isfinite(LinearNorm(solution)) == false)
     {
         return {};
     }
-    const double rhsNorm = Norm(rhs);
+    const double rhsNorm = LinearNorm(rhs);
     if (std::isfinite(rhsNorm) == false)
     {
         return {};
@@ -79,7 +103,7 @@ LinearSolveResult Solve(const LinearOperator& op, LinearMethod method, std::span
         {
             residual[i] = rhs[i] - applied[i];
         }
-        return Norm(residual);
+        return LinearNorm(residual);
     };
     const double threshold = std::max(options.m_AbsoluteTolerance, options.m_RelativeTolerance * rhsNorm);
     double residualNorm = updateResidual(solution);
@@ -133,7 +157,7 @@ LinearSolveResult Solve(const LinearOperator& op, LinearMethod method, std::span
                 candidate[i] = solution[i] + alpha * direction[i];
             }
         }
-        if (std::isfinite(Norm(candidate)) == false)
+        if (std::isfinite(LinearNorm(candidate)) == false)
         {
             return { LinearStatus::Breakdown, iterations, residualNorm };
         }

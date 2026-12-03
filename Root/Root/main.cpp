@@ -298,6 +298,16 @@ int main(int argc, char* argv[])
             std::cout << "Thermal self-tests passed.\n";
             return 0;
         }
+        if (backendArgument == "--test-multigrid")
+        {
+            const bool passed = Raven::ph::tests::RunMultigridSelfTests();
+            std::cout << (passed ? "Multigrid self-tests passed.\n" : "Multigrid self-tests failed.\n");
+            return passed ? 0 : 1;
+        }
+        if (backendArgument == "--benchmark-multigrid")
+        {
+            return Raven::ph::tests::RunMultigridBenchmark();
+        }
         if (backendArgument == "--test-mac-fluid")
         {
             const bool passed = Raven::ph::tests::RunMacFluidSelfTests();

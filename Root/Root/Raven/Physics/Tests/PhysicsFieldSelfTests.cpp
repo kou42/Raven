@@ -3,11 +3,13 @@
 #include "Raven/Physics/Field/DenseSDF.h"
 #include "Raven/Physics/Fluid/MacFluidReference.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
+#include "Raven/Physics/Numerical/Linear/GeometricMultigrid.h"
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
 #include "Raven/Physics/Tests/ElectricPotentialFieldSelfTests.h"
 #include "Raven/Physics/Tests/TemperatureFieldSelfTests.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -615,6 +617,161 @@ bool RunMacFluidSelfTests()
 bool RunLinearSolverSelfTests()
 {
     return VerifyLinearIterations() && VerifyPoisson();
+}
+
+namespace
+{
+struct MultigridFixture
+{
+    PoissonOperator m_Operator;
+    std::vector<double> m_Rhs;
+    std::vector<double> m_Expected;
+};
+
+std::optional<MultigridFixture> MakeMultigridFixture(GridIndex extent, bool isClosed)
+{
+    const auto geometry = *GridGeometry::Create({}, { 1.0 / extent[0], 1.5 / extent[1], 2.0 / extent[2] }, extent);
+    const auto x = SampleField(geometry, GridPlacement::FaceCentered, GridAxis::X,
+        [](GridIndex, GridPosition p) { return p[1] < 0.75 ? 1.0 : 2.0; });
+    const auto y = SampleField(geometry, GridPlacement::FaceCentered, GridAxis::Y,
+        [](GridIndex, GridPosition p) { return 1.0 + p[1]; });
+    const auto z = SampleField(geometry, GridPlacement::FaceCentered, GridAxis::Z,
+        [](GridIndex, GridPosition p) { return 1.0 + p[0]; });
+    GridBoundary boundary{};
+    if (isClosed)
+    {
+        boundary[0] = { { GridBoundaryType::Periodic }, { GridBoundaryType::Periodic } };
+    }
+    else
+    {
+        boundary[0] = { { GridBoundaryType::Dirichlet }, { GridBoundaryType::Dirichlet } };
+    }
+    auto op = PoissonOperator::Create(geometry, { x.View(), y.View(), z.View() }, boundary,
+        isClosed ? std::optional<double>(0.0) : std::nullopt);
+    if (op.has_value() == false)
+    {
+        return std::nullopt;
+    }
+    auto exact = SampleField(geometry, GridPlacement::CellCentered, std::nullopt,
+        [](GridIndex, GridPosition p) { return std::sin(std::numbers::pi * p[0]) * std::cos(std::numbers::pi * p[1]); });
+    if (isClosed)
+    {
+        const double reference = exact.m_Values.front();
+        for (auto& value : exact.m_Values)
+        {
+            value -= reference;
+        }
+    }
+    std::vector<double> rhs(op->GetSize());
+    // 同じ離散系に対し既知解を製造し、PCG と Multigrid の誤差を直接比較する。
+    if (op->Apply(exact.m_Values, rhs) == false)
+    {
+        return std::nullopt;
+    }
+    return MultigridFixture{ std::move(*op), std::move(rhs), std::move(exact.m_Values) };
+}
+
+bool VerifyMultigridResult(const MultigridFixture& fixture, const std::vector<double>& solution)
+{
+    std::vector<double> residual(solution.size());
+    if (fixture.m_Operator.Apply(solution, residual) == false)
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < solution.size(); ++i)
+    {
+        if (std::isfinite(solution[i]) == false || std::abs(solution[i] - fixture.m_Expected[i]) > 1e-6)
+        {
+            return false;
+        }
+        residual[i] -= fixture.m_Rhs[i];
+    }
+    return LinearNorm(residual) <= 1.001e-9 * LinearNorm(fixture.m_Rhs);
+}
+} // namespace
+
+bool RunMultigridSelfTests()
+{
+    const std::array large{ 1e300, 1e300 };
+    const std::array tiny{ 1e-310, 1e-310 };
+    if (std::abs(LinearNorm(large) / large[0] - std::numbers::sqrt2) > 1e-14 ||
+        std::abs(LinearNorm(tiny) / tiny[0] - std::numbers::sqrt2) > 1e-12)
+    {
+        return false;
+    }
+    for (const bool isClosed : { false, true })
+    {
+        const auto fixture = MakeMultigridFixture({ 9, 5, 3 }, isClosed);
+        if (fixture.has_value() == false)
+        {
+            return false;
+        }
+        auto multigrid = GeometricMultigrid::Create(fixture->m_Operator);
+        std::vector<double> solution(fixture->m_Rhs.size());
+        if (multigrid.has_value() == false || multigrid->Solve(fixture->m_Rhs, solution, { 1, 1e-9 }).m_Status !=
+                LinearStatus::IterationLimit ||
+            multigrid->Solve(fixture->m_Rhs, solution, { 1000, 1e-9 }).m_Status != LinearStatus::Converged ||
+            VerifyMultigridResult(*fixture, solution) == false)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+int RunMultigridBenchmark()
+{
+    using Clock = std::chrono::steady_clock;
+    for (const std::uint32_t size : { 8, 32, 64 })
+    {
+        const auto fixture = MakeMultigridFixture({ size, size, size }, false);
+        if (fixture.has_value() == false)
+        {
+            return 1;
+        }
+        for (const bool useMultigrid : { false, true })
+        {
+            std::array<double, 3> setup{};
+            std::array<double, 3> solve{};
+            std::array<double, 3> total{};
+            LinearSolveResult result;
+            for (std::size_t sample = 0; sample <= setup.size(); ++sample)
+            {
+                const auto start = Clock::now();
+                LinearWorkspace workspace;
+                auto multigrid = useMultigrid ? GeometricMultigrid::Create(fixture->m_Operator) : std::nullopt;
+                if (useMultigrid && multigrid.has_value() == false)
+                {
+                    return 1;
+                }
+                std::vector<double> values(fixture->m_Rhs.size());
+                const auto prepared = Clock::now();
+                const LinearSolveOptions options{ 2000, 1e-9 };
+                result = useMultigrid ? multigrid->Solve(fixture->m_Rhs, values, options) :
+                    Solve(fixture->m_Operator, LinearMethod::JacobiPreconditionedCG, fixture->m_Rhs, values, options, workspace);
+                const auto finished = Clock::now();
+                if (result.m_Status != LinearStatus::Converged || VerifyMultigridResult(*fixture, values) == false)
+                {
+                    std::fprintf(stderr, "Multigrid comparison failed: size=%u method=%s steps=%zu residual=%.9g\n",
+                        size, useMultigrid ? "MG" : "PCG", result.m_Iterations, result.m_ResidualNorm);
+                    return 1;
+                }
+                if (sample > 0)
+                {
+                    setup[sample - 1] = std::chrono::duration<double, std::milli>(prepared - start).count();
+                    solve[sample - 1] = std::chrono::duration<double, std::milli>(finished - prepared).count();
+                    total[sample - 1] = std::chrono::duration<double, std::milli>(finished - start).count();
+                }
+            }
+            std::sort(setup.begin(), setup.end());
+            std::sort(solve.begin(), solve.end());
+            std::sort(total.begin(), total.end());
+            std::printf("grid=%u method=%s setup_ms=%.6f solve_ms=%.6f total_ms=%.6f steps=%zu relative_residual=%.9g\n",
+                size, useMultigrid ? "MG" : "PCG", setup[1], solve[1], total[1], result.m_Iterations,
+                result.m_ResidualNorm / LinearNorm(fixture->m_Rhs));
+        }
+    }
+    return 0;
 }
 
 bool RunGridDifferentialSelfTests()
