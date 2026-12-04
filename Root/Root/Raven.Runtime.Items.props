@@ -84,6 +84,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\GridThermalCoupling.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Coupling\ConservativeGridTransfer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsDebugRenderer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsDebugRendererCameraContext.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsFieldDebugDraw.cpp" />
@@ -323,6 +324,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\GridThermalCoupling.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Coupling\ConservativeGridTransfer.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugImmediatePanel.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugOverlayFont.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugRenderer.h" />

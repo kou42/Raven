@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "Raven/Physics/Astro/AstroWorld.h"
@@ -459,6 +460,10 @@ public:
     const SoftBodyWorld& GetSoftBodyWorld() const;
 
     void SetGridThermalCoupling(std::shared_ptr<GridThermalCoupling> coupling);
+    bool ConfigureGridThermalSchedule(bool isEnabled, std::uint32_t substeps);
+    // 流体側は呼び出し時点で確定済みの温度を読む。熱更新は Fluid Step の後に行う。
+    std::optional<math::Vec3> SampleGridThermalBuoyancy(const math::Vec3& position, const math::Vec3& gravity,
+        double referenceTemperature, double expansionCoefficient) const;
 
     ThermalWorld& GetThermalWorld();
     const ThermalWorld& GetThermalWorld() const;
@@ -486,6 +491,10 @@ private:
     SoftBodyWorld m_SoftBodyWorld;
     std::shared_ptr<GridThermalCoupling> m_GridThermalCoupling;
     bool m_RegisteredGridTemperature = false;
+    bool m_IsGridThermalEnabled = true;
+    std::uint32_t m_GridThermalSubsteps = 1;
+    std::uint64_t m_SimulationTick = 0;
+    double m_SimulationTimeSeconds = 0.0;
     ThermalWorld m_ThermalWorld;
     std::vector<RigidSoftSphereColliderBinding> m_RigidSoftSphereColliderBindings;
     std::vector<CelestialDipoleMagneticFieldBinding> m_CelestialDipoleMagneticFieldBindings;

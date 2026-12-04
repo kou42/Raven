@@ -1,8 +1,12 @@
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
+#include "Raven/Physics/Coupling/ConservativeGridTransfer.h"
 
 #include "Raven/Physics/Electromagnetism/GridElectromagnetism.h"
 #include "Raven/Physics/Fluid/GPUGridFluid.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
 #include <utility>
 
 namespace Raven::ph
@@ -21,19 +25,32 @@ GridThermalCoupling::GridThermalCoupling(GridTemperatureField field) : m_Field(s
 
 bool GridThermalCoupling::SetJouleHeating(std::shared_ptr<const ElectromagneticPotentialResult> result)
 {
-    // 同じセルの W/m³ を使い、別解像度の点サンプリングによる熱源総量の変化を防ぐ。
-    if (result != nullptr && (SameGrid(result->Grid, m_Field.GetGrid()) == false ||
-        result->JouleHeat.size() != m_Field.GetTemperatures().size()))
+    if (result == m_Joule)
     {
-        return false;
+        return true;
+    }
+    std::vector<double> heat;
+    if (result != nullptr)
+    {
+        // スナップショットが変わったときだけ W/m³ を保存型転送する。失敗時は旧入力を保持する。
+        auto mapped = TransferGridDensity(result->Grid, result->JouleHeat, m_Field.GetGrid());
+        if (mapped.has_value() == false || std::any_of(result->JouleHeat.begin(), result->JouleHeat.end(),
+            [](double density) { return density < 0.0; }))
+        {
+            return false;
+        }
+        heat = std::move(*mapped);
     }
     m_Joule = std::move(result);
+    m_JouleHeat = std::move(heat);
+    ++m_JouleGeneration;
     return true;
 }
 
 void GridThermalCoupling::SetFluidVelocity(std::shared_ptr<const VectorField> field)
 {
     m_CPUVelocity = std::move(field);
+    ++m_CPUVelocityGeneration;
     m_GPUFluid.reset();
     m_UseGPU = false;
 }
@@ -65,11 +82,40 @@ bool GridThermalCoupling::SetCombustion(GridCombustionModel model, std::span<con
 
 void GridThermalCoupling::Step(float fixedDeltaTime)
 {
+    Advance(fixedDeltaTime, 1, std::nullopt);
+}
+
+void GridThermalCoupling::StepScheduled(float fixedDeltaTime, std::uint32_t substeps, GridThermalWorldStamp stamp)
+{
+    if (m_LastScheduledCommit.has_value() && stamp.m_Tick <= m_LastScheduledCommit->m_Tick)
+    {
+        return;
+    }
+    Advance(fixedDeltaTime, substeps, stamp);
+}
+
+void GridThermalCoupling::ResetScheduledClock()
+{
+    m_LastScheduledCommit.reset();
+    m_LastExchange.m_World.reset();
+}
+
+void GridThermalCoupling::Advance(float fixedDeltaTime, std::uint32_t substeps, std::optional<GridThermalWorldStamp> stamp)
+{
     m_LastStatus = GridThermalStepStatus::InvalidInput;
+    const double nextTime = m_LastExchange.m_ThermalTimeSeconds + fixedDeltaTime;
+    if (substeps == 0 || std::isfinite(fixedDeltaTime) == false || fixedDeltaTime <= 0.0f ||
+        std::isfinite(nextTime) == false || nextTime <= m_LastExchange.m_ThermalTimeSeconds ||
+        (stamp.has_value() && (stamp->m_Tick == 0 || std::isfinite(stamp->m_EndTimeSeconds) == false ||
+            stamp->m_EndTimeSeconds <= 0.0 || (m_LastScheduledCommit.has_value() &&
+                stamp->m_EndTimeSeconds <= m_LastScheduledCommit->m_EndTimeSeconds))))
+    {
+        return;
+    }
     const auto& grid = m_Field.GetGrid();
     const auto count = m_Field.GetTemperatures().size();
     std::span<const math::Vec3> gpuVelocity;
-    std::uint64_t generation = 0;
+    std::uint64_t generation = m_CPUVelocity != nullptr ? m_CPUVelocityGeneration : 0;
     const auto gpu = m_GPUFluid.lock();
     if (m_UseGPU)
     {
@@ -82,6 +128,10 @@ void GridThermalCoupling::Step(float fixedDeltaTime)
         if (gpuVelocity.empty())
         {
             m_LastStatus = GridThermalStepStatus::WaitingForVelocity;
+            return;
+        }
+        if (gpuVelocity.size() != count)
+        {
             return;
         }
         generation = gpu->GetCompletedVelocityGeneration();
@@ -121,49 +171,86 @@ void GridThermalCoupling::Step(float fixedDeltaTime)
         }
     }
 
-    std::span<const double> heat;
-    if (m_Joule != nullptr)
-    {
-        heat = m_Joule->JouleHeat;
-    }
+    // サブステップ途中で失敗しても、温度と燃料は元の tick に留める。
+    auto field = m_Field;
+    auto fuel = m_Fuel;
     std::vector<double> remaining;
     std::vector<double> reactionHeat;
-    if (m_Combustion.has_value())
+    const double dt = static_cast<double>(fixedDeltaTime) / substeps;
+    for (std::uint32_t step = 0; step < substeps; ++step)
     {
-        if (m_Combustion->Predict(m_Field.GetTemperatures(), m_Fuel,
-            fixedDeltaTime, remaining, reactionHeat) == false)
-        {
-            return;
-        }
-        for (std::size_t cell = 0; cell < heat.size(); ++cell)
-        {
-            reactionHeat[cell] += heat[cell];
-        }
-        heat = reactionHeat;
-    }
-
-    switch (m_Field.Step(fixedDeltaTime, faces, heat, m_Particles))
-    {
-    case GridHeatStatus::Advanced:
+        std::span<const double> heat = m_JouleHeat;
         if (m_Combustion.has_value())
         {
-            m_Fuel.swap(remaining);
+            if (m_Combustion->Predict(field.GetTemperatures(), fuel, dt, remaining, reactionHeat) == false)
+            {
+                return;
+            }
+            for (std::size_t cell = 0; cell < heat.size(); ++cell)
+            {
+                reactionHeat[cell] += heat[cell];
+            }
+            heat = reactionHeat;
         }
-        m_UsedVelocityGeneration = generation;
-        m_LastStatus = GridThermalStepStatus::Advanced;
-        break;
-    case GridHeatStatus::UnstableStep:
-        m_LastStatus = GridThermalStepStatus::UnstableStep;
-        break;
-    case GridHeatStatus::InvalidInput:
-        break;
+        const auto status = field.Step(dt, faces, heat, m_Particles);
+        if (status != GridHeatStatus::Advanced)
+        {
+            if (status == GridHeatStatus::UnstableStep)
+            {
+                m_LastStatus = GridThermalStepStatus::UnstableStep;
+            }
+            return;
+        }
+        if (m_Combustion.has_value())
+        {
+            fuel.swap(remaining);
+        }
     }
+
+    m_Field = std::move(field);
+    m_Fuel = std::move(fuel);
+    const auto velocitySource = m_UseGPU ? GridThermalVelocitySource::GPUGrid :
+        (m_CPUVelocity != nullptr ? GridThermalVelocitySource::CPUField : GridThermalVelocitySource::None);
+    m_LastExchange = { stamp, nextTime, m_LastExchange.m_TemperatureGeneration + 1, m_JouleGeneration,
+        generation, velocitySource };
+    if (stamp.has_value())
+    {
+        m_LastScheduledCommit = stamp;
+    }
+    m_LastStatus = GridThermalStepStatus::Advanced;
+}
+
+std::optional<math::Vec3> GridThermalCoupling::SampleBuoyancyAcceleration(const math::Vec3& position,
+    const math::Vec3& gravity, double referenceTemperature, double expansionCoefficient) const
+{
+    const auto cell = m_Field.FindCell(position);
+    if (cell.has_value() == false || std::isfinite(referenceTemperature) == false || referenceTemperature < 0.0 ||
+        std::isfinite(expansionCoefficient) == false || expansionCoefficient < 0.0)
+    {
+        return std::nullopt;
+    }
+    const double scale = -expansionCoefficient * (m_Field.GetTemperatures()[*cell] - referenceTemperature);
+    math::Vec3 result{};
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const double value = gravity[axis] * scale;
+        if (std::isfinite(value) == false || std::abs(value) > (std::numeric_limits<float>::max)())
+        {
+            return std::nullopt;
+        }
+        result[axis] = static_cast<float>(value);
+    }
+    return result;
 }
 
 TemperatureField& GridThermalCoupling::GetEnvironmentField() { return m_Field; }
 const GridTemperatureField& GridThermalCoupling::GetField() const { return m_Field; }
 std::span<const double> GridThermalCoupling::GetFuelDensity() const { return m_Fuel; }
 GridThermalStepStatus GridThermalCoupling::GetLastStatus() const { return m_LastStatus; }
-std::uint64_t GridThermalCoupling::GetUsedVelocityGeneration() const { return m_UsedVelocityGeneration; }
+std::uint64_t GridThermalCoupling::GetUsedVelocityGeneration() const
+{
+    return m_LastExchange.m_VelocitySource == GridThermalVelocitySource::GPUGrid ? m_LastExchange.m_VelocityGeneration : 0;
+}
+const GridThermalExchange& GridThermalCoupling::GetLastExchange() const { return m_LastExchange; }
 
 } // namespace Raven::ph
