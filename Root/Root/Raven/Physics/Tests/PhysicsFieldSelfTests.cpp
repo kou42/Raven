@@ -4,6 +4,8 @@
 #include "Raven/Physics/Fluid/MacFluidReference.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
 #include "Raven/Physics/Numerical/Linear/GeometricMultigrid.h"
+#include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
+#include "Raven/Physics/Numerical/Transport/AMRDiffusion1D.h"
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
 #include "Raven/Physics/Tests/ElectricPotentialFieldSelfTests.h"
 #include "Raven/Physics/Tests/TemperatureFieldSelfTests.h"
@@ -14,6 +16,7 @@
 #include <cstdio>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <vector>
 
 namespace Raven::ph::tests
@@ -604,6 +607,267 @@ double TaylorGreenError(std::uint32_t count)
     return error;
 }
 } // namespace
+
+namespace
+{
+bool VerifySparseHalo()
+{
+    constexpr std::array tiles{ GridIndex{ 0, 0, 0 }, GridIndex{ 1, 0, 0 } };
+    constexpr std::array duplicates{ GridIndex{}, GridIndex{} };
+    auto grid = SparseTileGrid::Create({ 24, 8, 8 }, tiles);
+    std::array<SparseTileGrid::TileValues, 2> laplacian{};
+    const std::size_t lastX = 7;
+    if (grid.has_value() == false || SparseTileGrid::Create({ 24, 8, 8 }, duplicates).has_value() ||
+        grid->Set({ 16, 0, 0 }, 1.0) || grid->Sample({ 16, 0, 0 }) != 0.0 ||
+        grid->Set({ 8, 0, 0 }, 3.0) == false || grid->ApplyLaplacian({ 1.0, 2.0, 4.0 }, laplacian) == false ||
+        laplacian[0][lastX] != 3.0 || laplacian[1][0] != -7.875 ||
+        grid->Set({ 8, 0, 0 }, 0.0) == false || grid->ApplyLaplacian({ 1.0, 2.0, 4.0 }, laplacian) == false)
+    {
+        return false;
+    }
+    return laplacian[0][lastX] == 0.0;
+}
+
+double AdaptiveMass(std::span<const double> coarse, std::span<const double> fine, std::size_t first, double width)
+{
+    const double before = std::accumulate(coarse.begin(), coarse.begin() + first, 0.0);
+    const double after = std::accumulate(coarse.begin() + first + fine.size() / 2, coarse.end(), 0.0);
+    return width * (before + after + 0.5 * std::accumulate(fine.begin(), fine.end(), 0.0));
+}
+
+bool VerifyAMRFlux()
+{
+    const std::array linear{ 1.0, 2.0, 3.0 };
+    std::array<double, 6> prolonged{};
+    if (ProlongateAMR1D(linear, prolonged) == false ||
+        prolonged != std::array{ 0.75, 1.25, 1.75, 2.25, 2.75, 3.25 })
+    {
+        return false;
+    }
+    std::array coarse{ 2.0, 0.0, 0.0 };
+    std::array fine{ 0.0, 0.0 };
+    const auto flux = AdvanceAMRDiffusion1D(coarse, fine, 1, 1.0, 1.0, 0.1);
+    if (flux.has_value() == false || flux->m_Left <= 0.0 ||
+        std::abs((fine[0] + fine[1]) * 0.5 - (flux->m_Left - flux->m_Right)) > 1e-12 ||
+        std::abs(coarse[0] - (2.0 - flux->m_Left)) > 1e-12 ||
+        std::abs(coarse[2] - flux->m_Right) > 1e-12 || std::abs(AdaptiveMass(coarse, fine, 1, 1.0) - 2.0) > 1e-12)
+    {
+        return false;
+    }
+    const auto oldCoarse = coarse;
+    const auto oldFine = fine;
+    return AdvanceAMRDiffusion1D(coarse, fine, 1, 1.0, 1.0, 0.3).has_value() == false &&
+        coarse == oldCoarse && fine == oldFine;
+}
+
+struct AdaptiveErrors
+{
+    double m_AMR;
+    double m_Fine;
+    double m_MassDrift;
+};
+
+AdaptiveErrors MeasureAMR(int count)
+{
+    constexpr double duration = 0.025;
+    const double width = 1.0 / count;
+    const auto stepCount = count * count / 4;
+    const double dt = duration / stepCount;
+    const auto first = static_cast<std::size_t>(count / 4);
+    const auto average = [](double x, double h, double time)
+    {
+        const double angle = std::numbers::pi * h * 0.5;
+        return 2.0 + std::cos(std::numbers::pi * x) * (std::sin(angle) / angle) *
+            std::exp(-std::numbers::pi * std::numbers::pi * time);
+    };
+    std::vector<double> coarse(count);
+    std::vector<double> fine(count);
+    std::vector<double> uniformFine(2 * count);
+    std::vector<double> nextUniform(uniformFine.size());
+    for (std::size_t i = 0; i < coarse.size(); ++i)
+    {
+        coarse[i] = average((i + 0.5) * width, width, 0.0);
+        fine[i] = average((first + (i + 0.5) * 0.5) * width, width * 0.5, 0.0);
+    }
+    for (std::size_t i = 0; i < uniformFine.size(); ++i)
+    {
+        uniformFine[i] = average((i + 0.5) * width * 0.5, width * 0.5, 0.0);
+    }
+    const double initial = AdaptiveMass(coarse, fine, first, width);
+    const double weight = dt * 2.0 / (width * width);
+    for (int step = 0; step < stepCount; ++step)
+    {
+        if (AdvanceAMRDiffusion1D(coarse, fine, first, width, 1.0, dt).has_value() == false)
+        {
+            const double infinity = std::numeric_limits<double>::infinity();
+            return { infinity, infinity, infinity };
+        }
+        for (int substep = 0; substep < 2; ++substep)
+        {
+            for (std::size_t i = 0; i < uniformFine.size(); ++i)
+            {
+                const auto previous = i == 0 ? i : i - 1;
+                const auto next = i + 1 == uniformFine.size() ? i : i + 1;
+                nextUniform[i] = uniformFine[i] + weight * (uniformFine[previous] + uniformFine[next] - 2.0 * uniformFine[i]);
+            }
+            uniformFine.swap(nextUniform);
+        }
+    }
+    AdaptiveErrors result{ 0.0, 0.0, std::abs(AdaptiveMass(coarse, fine, first, width) - initial) };
+    for (std::size_t i = 0; i < coarse.size(); ++i)
+    {
+        if (i < first || i >= first + fine.size() / 2)
+        {
+            result.m_AMR = std::max(result.m_AMR, std::abs(coarse[i] - average((i + 0.5) * width, width, duration)));
+        }
+        const double fineCenter = (first + (i + 0.5) * 0.5) * width;
+        result.m_AMR = std::max(result.m_AMR, std::abs(fine[i] - average(fineCenter, width * 0.5, duration)));
+    }
+    for (std::size_t i = 0; i < uniformFine.size(); ++i)
+    {
+        result.m_Fine = std::max(result.m_Fine,
+            std::abs(uniformFine[i] - average((i + 0.5) * width * 0.5, width * 0.5, duration)));
+    }
+    return result;
+}
+} // namespace
+
+bool RunAdaptiveGridSelfTests()
+{
+    const auto coarse = MeasureAMR(16);
+    const auto fine = MeasureAMR(32);
+    std::printf("AMR diffusion: error=%.9g -> %.9g, uniform-fine=%.9g, mass_drift=%.9g\n",
+        coarse.m_AMR, fine.m_AMR, fine.m_Fine, fine.m_MassDrift);
+    return VerifySparseHalo() && VerifyAMRFlux() && coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
+        fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
+}
+
+int RunSparseTileBenchmark()
+{
+    using Clock = std::chrono::steady_clock;
+    constexpr std::uint32_t width = 96;
+    constexpr std::uint32_t tileWidth = SparseTileGrid::TileWidth;
+    constexpr std::uint32_t tilesPerAxis = width / tileWidth;
+    constexpr std::size_t row = width + 2;
+    constexpr std::size_t plane = row * row;
+    for (const std::uint32_t interval : { 64, 8, 1 })
+    {
+        std::vector<GridIndex> active;
+        for (std::uint32_t z = 0; z < tilesPerAxis; ++z)
+        {
+            for (std::uint32_t y = 0; y < tilesPerAxis; ++y)
+            {
+                for (std::uint32_t x = 0; x < tilesPerAxis; ++x)
+                {
+                    if ((x + tilesPerAxis * (y + tilesPerAxis * z)) % interval == 0)
+                    {
+                        active.push_back({ x, y, z });
+                    }
+                }
+            }
+        }
+        std::array<double, 5> denseSetup{};
+        std::array<double, 5> sparseSetup{};
+        std::array<double, 5> denseWork{};
+        std::array<double, 5> sparseWork{};
+        std::size_t denseBytes = 0;
+        std::size_t sparseBytes = 0;
+        for (std::size_t trial = 0; trial <= denseWork.size(); ++trial)
+        {
+            const auto visitInterior = [&](const auto& visit)
+            {
+                for (const auto& tile : active)
+                {
+                    for (std::uint32_t z = 1; z + 1 < tileWidth; ++z)
+                    {
+                        for (std::uint32_t y = 1; y + 1 < tileWidth; ++y)
+                        {
+                            for (std::uint32_t x = 1; x + 1 < tileWidth; ++x)
+                            {
+                                visit(GridIndex{ tile[0] * tileWidth + x, tile[1] * tileWidth + y,
+                                    tile[2] * tileWidth + z }, 1.0 + x + 2.0 * y + 3.0 * z);
+                            }
+                        }
+                    }
+                }
+            };
+            const auto denseStart = Clock::now();
+            std::vector<double> dense(row * plane);
+            std::vector<double> expected(width * width * width);
+            visitInterior([&](GridIndex i, double value) { dense[(i[2] + 1) * plane + (i[1] + 1) * row + i[0] + 1] = value; });
+            const auto densePrepared = Clock::now();
+            std::size_t cell = 0;
+            for (std::size_t z = 1; z <= width; ++z)
+            {
+                for (std::size_t y = 1; y <= width; ++y)
+                {
+                    for (std::size_t x = 1; x <= width; ++x)
+                    {
+                        const auto i = z * plane + y * row + x;
+                        const double c = 2.0 * dense[i];
+                        expected[cell++] = (dense[i - 1] + dense[i + 1] - c) +
+                            (dense[i - row] + dense[i + row] - c) + (dense[i - plane] + dense[i + plane] - c);
+                    }
+                }
+            }
+            const auto denseFinished = Clock::now();
+            const auto sparseStart = Clock::now();
+            auto sparse = SparseTileGrid::Create({ width, width, width }, active);
+            if (sparse.has_value() == false)
+            {
+                return 1;
+            }
+            std::vector<SparseTileGrid::TileValues> actual(active.size());
+            visitInterior([&](GridIndex i, double value) { sparse->Set(i, value); });
+            const auto sparsePrepared = Clock::now();
+            if (sparse->ApplyLaplacian({ 1.0, 1.0, 1.0 }, actual) == false)
+            {
+                return 1;
+            }
+            const auto sparseFinished = Clock::now();
+            std::size_t nonzero = 0;
+            for (std::size_t tile = 0; tile < active.size(); ++tile)
+            {
+                const auto origin = active[tile];
+                for (std::size_t i = 0; i < actual[tile].size(); ++i)
+                {
+                    const auto x = origin[0] * tileWidth + i % tileWidth;
+                    const auto y = origin[1] * tileWidth + i / tileWidth % tileWidth;
+                    const auto z = origin[2] * tileWidth + i / (tileWidth * tileWidth);
+                    if (actual[tile][i] != expected[x + width * (y + width * z)])
+                    {
+                        return 1;
+                    }
+                    nonzero += actual[tile][i] != 0.0 ? 1u : 0u;
+                }
+            }
+            if (nonzero != static_cast<std::size_t>(std::count_if(expected.begin(), expected.end(),
+                [](double value) { return value != 0.0; })))
+            {
+                return 1;
+            }
+            denseBytes = (dense.capacity() + expected.capacity()) * sizeof(double);
+            sparseBytes = sparse->GetStorageBytes() + actual.capacity() * sizeof(SparseTileGrid::TileValues);
+            if (trial > 0)
+            {
+                using Ms = std::chrono::duration<double, std::milli>;
+                denseSetup[trial - 1] = Ms(densePrepared - denseStart).count();
+                sparseSetup[trial - 1] = Ms(sparsePrepared - sparseStart).count();
+                denseWork[trial - 1] = Ms(denseFinished - densePrepared).count();
+                sparseWork[trial - 1] = Ms(sparseFinished - sparsePrepared).count();
+            }
+        }
+        std::sort(denseSetup.begin(), denseSetup.end());
+        std::sort(sparseSetup.begin(), sparseSetup.end());
+        std::sort(denseWork.begin(), denseWork.end());
+        std::sort(sparseWork.begin(), sparseWork.end());
+        std::printf("sparse_tiles active=%zu/%u dense_setup_ms=%.6f sparse_setup_ms=%.6f dense_apply_ms=%.6f "
+            "sparse_apply_ms=%.6f dense_bytes=%zu sparse_bytes=%zu\n", active.size(),
+            tilesPerAxis * tilesPerAxis * tilesPerAxis, denseSetup[2], sparseSetup[2], denseWork[2], sparseWork[2],
+            denseBytes, sparseBytes);
+    }
+    return 0;
+}
 
 bool RunMacFluidSelfTests()
 {

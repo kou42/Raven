@@ -10,6 +10,8 @@ bool RunGridDifferentialSelfTests();
 bool RunLinearSolverSelfTests();
 bool RunMultigridSelfTests();
 int RunMultigridBenchmark();
+bool RunAdaptiveGridSelfTests();
+int RunSparseTileBenchmark();
 bool RunMacFluidSelfTests();
 
 } // namespace Raven::ph::tests
