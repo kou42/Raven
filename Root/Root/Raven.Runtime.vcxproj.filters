@@ -241,6 +241,8 @@
     <ClInclude Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Coupling\GridThermalCoupling.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Coupling\GridThermalCoupling.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Coupling\ConservativeGridTransfer.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Coupling\ConservativeGridTransfer.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Debug\PhysicsDebugImmediatePanel.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Debug\PhysicsDebugOverlayFont.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Debug\PhysicsDebugRenderer.cpp"><Filter>Raven\Physics\Debug</Filter></ClCompile>

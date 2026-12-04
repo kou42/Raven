@@ -444,7 +444,9 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
 {
     // Astro/FieldもWorld姿勢を読むため、Rigid Stepより先に入力を確定します。
     // 無効な親Scale等がある場合はDomain全体を進めず、混在した時刻のCouplingを防ぎます。
-    if (fixedDeltaTime <= 0.0f || scene.EvaluateWorldTransforms() == false)
+    const double stepEnd = m_SimulationTimeSeconds + fixedDeltaTime;
+    if (std::isfinite(fixedDeltaTime) == false || fixedDeltaTime <= 0.0f || std::isfinite(stepEnd) == false ||
+        stepEnd <= m_SimulationTimeSeconds || scene.EvaluateWorldTransforms() == false)
     {
         if (fixedDeltaTime > 0.0f)
         {
@@ -452,6 +454,8 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
         }
         return;
     }
+    m_SimulationTimeSeconds = stepEnd;
+    ++m_SimulationTick;
     // ========================================================================
     // Electromagnetism / Rigid / Fluid / Soft / Thermal fixed-step ordering
     // ========================================================================
@@ -506,10 +510,11 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
 
     {
         Diagnostics::TraceScope trace("Physics.Thermal", Diagnostics::DiagnosticCategory::Physics);
-        if (m_GridThermalCoupling != nullptr)
+        if (m_IsGridThermalEnabled && m_GridThermalCoupling != nullptr)
         {
-            // Fluidの更新後に格子温度を確定し、同じStepの環境温度評価へ渡す。
-            m_GridThermalCoupling->Step(fixedDeltaTime);
+            // Fluid 更新後の完了済み速度を固定し、成功した熱サブステップの結果だけを環境へ渡す。
+            m_GridThermalCoupling->StepScheduled(fixedDeltaTime, m_GridThermalSubsteps,
+                { m_SimulationTick, m_SimulationTimeSeconds });
         }
         ThermalSystem::SynchronizeWorld(scene);
         ThermalSystem::AppendRigidBodyContacts(scene, m_RigidBodyWorld.GetContactManifolds());
@@ -862,9 +867,38 @@ void PhysicsSimulationWorld::SetGridThermalCoupling(std::shared_ptr<GridThermalC
     {
         registry.UnregisterField(m_GridThermalCoupling->GetEnvironmentField());
     }
+    if (coupling != nullptr && coupling != m_GridThermalCoupling)
+    {
+        coupling->ResetScheduledClock();
+    }
     m_GridThermalCoupling = std::move(coupling);
-    m_RegisteredGridTemperature = m_GridThermalCoupling != nullptr &&
+    m_RegisteredGridTemperature = m_IsGridThermalEnabled && m_GridThermalCoupling != nullptr &&
         registry.RegisterField(m_GridThermalCoupling->GetEnvironmentField());
+}
+
+bool PhysicsSimulationWorld::ConfigureGridThermalSchedule(bool isEnabled, std::uint32_t substeps)
+{
+    if (substeps == 0)
+    {
+        return false;
+    }
+    m_GridThermalSubsteps = substeps;
+    if (m_IsGridThermalEnabled != isEnabled)
+    {
+        m_IsGridThermalEnabled = isEnabled;
+        SetGridThermalCoupling(m_GridThermalCoupling);
+    }
+    return true;
+}
+
+std::optional<math::Vec3> PhysicsSimulationWorld::SampleGridThermalBuoyancy(const math::Vec3& position,
+    const math::Vec3& gravity, double referenceTemperature, double expansionCoefficient) const
+{
+    if (m_IsGridThermalEnabled == false || m_GridThermalCoupling == nullptr)
+    {
+        return std::nullopt;
+    }
+    return m_GridThermalCoupling->SampleBuoyancyAcceleration(position, gravity, referenceTemperature, expansionCoefficient);
 }
 
 ThermalWorld& PhysicsSimulationWorld::GetThermalWorld()

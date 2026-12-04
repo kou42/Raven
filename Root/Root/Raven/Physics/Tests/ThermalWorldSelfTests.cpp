@@ -1,4 +1,5 @@
 #include "Raven/Physics/Contact.h"
+#include "Raven/Physics/Coupling/ConservativeGridTransfer.h"
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
 #include "Raven/Physics/Electromagnetism/GridElectromagnetism.h"
 #include "Raven/Physics/Thermal/ThermalComponents.h"
@@ -14,6 +15,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <vector>
 
 namespace Raven::ph::tests
@@ -475,8 +477,153 @@ double InsulatedDiffusionError(std::uint32_t resolution)
 }
 } // namespace
 
+namespace
+{
+bool VerifyGridCouplingSchedule()
+{
+    const DenseSDFGrid sourceGrid{ {}, { 1.0f, 1.0f, 2.0f }, { 2, 2, 1 } };
+    const DenseSDFGrid targetGrid{ { 0.5f, 0.5f, 0.0f }, { 0.5f, 0.5f, 1.0f }, { 4, 4, 2 } };
+    const auto source = std::make_shared<ElectromagneticPotentialResult>();
+    source->Grid = sourceGrid;
+    source->JouleHeat = { 2.0, 4.0, 6.0, 8.0 };
+    const auto mapped = TransferGridDensity(sourceGrid, source->JouleHeat, targetGrid);
+    const double power = mapped.has_value() ? std::accumulate(mapped->begin(), mapped->end(), 0.0) * 0.25 : -1.0;
+    auto shiftedGrid = targetGrid;
+    shiftedGrid.Origin = { 0.75f, 0.75f, 0.0f };
+    const auto mixed = TransferGridDensity(sourceGrid, source->JouleHeat, shiftedGrid);
+    if (power != 27.0 || mapped->front() != 2.0 || mapped->back() != 0.0 || mixed.has_value() == false ||
+        mixed->front() != 5.0 || std::accumulate(mixed->begin(), mixed->end(), 0.0) * 0.25 != 21.25)
+    {
+        return false;
+    }
+    std::vector<double> initial(targetGrid.GetVoxelCount(), 300.0);
+    auto field = GridTemperatureField::Create(targetGrid, 1.0, 0.0, initial);
+    if (field.has_value() == false)
+    {
+        return false;
+    }
+    auto coupling = std::make_shared<GridThermalCoupling>(std::move(*field));
+    Scene scene;
+    auto& world = scene.GetPhysicsSimulationWorld();
+    world.SetGridThermalCoupling(coupling);
+    if (coupling->SetJouleHeating(source) == false || world.ConfigureGridThermalSchedule(true, 4) == false ||
+        world.ConfigureGridThermalSchedule(true, 0))
+    {
+        return false;
+    }
+    const double startingEnergy = coupling->GetField().GetTotalEnergy();
+    world.StepSimulation(scene, 0.5f);
+    const auto first = coupling->GetLastExchange();
+    const auto buoyancy = world.SampleGridThermalBuoyancy(targetGrid.GetCellCenter(0, 0, 0),
+        { 0.0f, -10.0f, 0.0f }, 300.0, 0.01);
+    if (coupling->GetLastStatus() != GridThermalStepStatus::Advanced || first.m_World.has_value() == false ||
+        first.m_World->m_Tick != 1 || first.m_World->m_EndTimeSeconds != 0.5 || first.m_ThermalTimeSeconds != 0.5 ||
+        first.m_TemperatureGeneration != 1 || first.m_JouleGeneration != 1 ||
+        coupling->GetField().GetTotalEnergy() - startingEnergy != 13.5 ||
+        buoyancy.has_value() == false || std::abs(buoyancy->y - 0.1f) > 1e-6f)
+    {
+        return false;
+    }
+    coupling->StepScheduled(0.5f, 4, *first.m_World);
+    const auto& registry = world.GetThermalWorld().GetTemperatureFieldRegistry();
+    if (coupling->GetLastExchange().m_TemperatureGeneration != 1 ||
+        world.ConfigureGridThermalSchedule(false, 4) == false || registry.ContainsField(coupling->GetField()) ||
+        world.SampleGridThermalBuoyancy(targetGrid.GetCellCenter(0, 0, 0), {}, 300.0, 0.01).has_value())
+    {
+        return false;
+    }
+    world.StepSimulation(scene, 0.5f);
+    if (coupling->GetField().GetTotalEnergy() - startingEnergy != 13.5 ||
+        world.ConfigureGridThermalSchedule(true, 4) == false || registry.ContainsField(coupling->GetField()) == false ||
+        coupling->SetJouleHeating(source) == false)
+    {
+        return false;
+    }
+    world.StepSimulation(scene, 0.5f);
+    const auto& resumed = coupling->GetLastExchange();
+    std::printf("Coupling transfer: overlap_power=%.9g W, resumed_energy_gain=%.9g J\n",
+        power, coupling->GetField().GetTotalEnergy() - startingEnergy);
+    return coupling->GetLastStatus() == GridThermalStepStatus::Advanced && resumed.m_World.has_value() &&
+        resumed.m_World->m_Tick == 3 && resumed.m_World->m_EndTimeSeconds == 1.5 && resumed.m_ThermalTimeSeconds == 1.0 &&
+        resumed.m_TemperatureGeneration == 2 && resumed.m_JouleGeneration == 1 &&
+        coupling->GetField().GetTotalEnergy() - startingEnergy == 27.0;
+}
+
+bool VerifyGridCouplingRollback()
+{
+    const DenseSDFGrid grid{ {}, { 1.0f, 1.0f, 1.0f }, { 1, 1, 1 } };
+    const std::array initial{ 300.0 };
+    const std::array fuel{ 1.0 };
+    auto field = GridTemperatureField::Create(grid, 1.0, 0.0, initial);
+    if (field.has_value() == false)
+    {
+        return false;
+    }
+    GridThermalCoupling coupling(std::move(*field));
+    const auto source = std::make_shared<ElectromagneticPotentialResult>();
+    source->Grid = grid;
+    source->JouleHeat = { 0.75 * (std::numeric_limits<float>::max)() };
+    if (coupling.SetCombustion({ 100.0, 0.125, 0.0 }, fuel) == false || coupling.SetJouleHeating(source) == false)
+    {
+        return false;
+    }
+    // 最初のサブステップだけなら有効だが、2回目は温度の公開精度を超える。
+    const GridThermalWorldStamp stamp{ 1, 2.0 };
+    coupling.StepScheduled(2.0f, 2, stamp);
+    if (coupling.GetLastStatus() != GridThermalStepStatus::InvalidInput ||
+        coupling.GetLastExchange().m_TemperatureGeneration != 0 ||
+        coupling.GetField().GetTemperatures().front() != 300.0 || coupling.GetFuelDensity().front() != 1.0 ||
+        coupling.SetJouleHeating(nullptr) == false)
+    {
+        return false;
+    }
+    coupling.StepScheduled(2.0f, 2, stamp);
+    coupling.StepScheduled(2.0f, 2, stamp);
+    return coupling.GetLastStatus() == GridThermalStepStatus::Advanced &&
+        coupling.GetLastExchange().m_TemperatureGeneration == 1 &&
+        coupling.GetLastExchange().m_ThermalTimeSeconds == 2.0 && coupling.GetFuelDensity().front() == 0.75;
+}
+
+double GridCouplingTimeError(std::uint32_t substeps)
+{
+    const DenseSDFGrid grid{ {}, { 1.0f, 1.0f, 1.0f }, { 2, 1, 1 } };
+    const std::array initial{ 320.0, 300.0 };
+    auto field = GridTemperatureField::Create(grid, 1.0, 1.0, initial);
+    if (field.has_value() == false)
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    GridThermalCoupling coupling(std::move(*field));
+    const auto source = std::make_shared<ElectromagneticPotentialResult>();
+    source->Grid = DenseSDFGrid{ {}, { 0.5f, 1.0f, 1.0f }, { 4, 1, 1 } };
+    source->JouleHeat = { 4.0, 4.0, 0.0, 0.0 };
+    if (coupling.SetJouleHeating(source) == false)
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    coupling.StepScheduled(0.5f, substeps, { 1, 0.5 });
+    if (coupling.GetLastStatus() != GridThermalStepStatus::Advanced ||
+        std::abs(coupling.GetField().GetTotalEnergy() - 622.0) > 1e-10)
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    // 左セルに 4 W を加えると、平均は 311 K、温度差の半分は 1 + 9 exp(-1) K。
+    return std::abs(coupling.GetField().GetTemperatures().front() - (312.0 + 9.0 * std::exp(-1.0)));
+}
+} // namespace
+
 bool RunGridThermalSelfTests()
 {
+    const double coarseTimeError = GridCouplingTimeError(8);
+    const double fineTimeError = GridCouplingTimeError(16);
+    const double timeRatio = coarseTimeError / fineTimeError;
+    std::printf("Coupling time convergence: coarse=%.9g K fine=%.9g K ratio=%.5f\n",
+        coarseTimeError, fineTimeError, timeRatio);
+    if (VerifyGridCouplingSchedule() == false || VerifyGridCouplingRollback() == false ||
+        std::isfinite(timeRatio) == false || timeRatio < 1.8 || timeRatio > 2.3)
+    {
+        return false;
+    }
     const double coarseDiffusionError = InsulatedDiffusionError(8);
     const double fineDiffusionError = InsulatedDiffusionError(16);
     const double diffusionRatio = coarseDiffusionError / fineDiffusionError;

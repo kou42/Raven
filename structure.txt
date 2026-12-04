@@ -783,6 +783,8 @@ D:.
     |   |   |   |       FluidStaticColliderCoupling.cpp
     |   |   |   |       FluidStaticColliderCoupling.h
     |   |   |   |       GridThermalCoupling.cpp
+    |   |   |   |       ConservativeGridTransfer.cpp
+    |   |   |   |       ConservativeGridTransfer.h
     |   |   |   |       GridThermalCoupling.h
     |   |   |   |
     |   |   |   +---Debug
