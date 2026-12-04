@@ -880,6 +880,8 @@ D:.
     |   |   |   |   |       GridGeometry.h
     |   |   |   |   |       GridLayout.cpp
     |   |   |   |   |       GridLayout.h
+    |   |   |   |   |       SparseTileGrid.cpp
+    |   |   |   |   |       SparseTileGrid.h
     |   |   |   |   |
     |   |   |   |   +---Linear
     |   |   |   |   |       GeometricMultigrid.cpp
@@ -894,6 +896,8 @@ D:.
     |   |   |   |   |       GridDifferential.h
     |   |   |   |   |
     |   |   |   |   \---Transport
+    |   |   |   |           AMRDiffusion1D.cpp
+    |   |   |   |           AMRDiffusion1D.h
     |   |   |   |           GridTransport.cpp
     |   |   |   |           GridTransport.h
     |   |   |   |
