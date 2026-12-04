@@ -1,0 +1,101 @@
+# Physics Numerical Architecture Refactoring Roadmap
+
+状態: 設計提案。基準: 0ff34ce68a266702b70ab58db92e53c9c656e2a1
+従来の数値物理基盤Phase 0〜11とは別の設計修正Phase 0〜10。既存実装・検証履歴を維持する。
+
+## 1. 最終目標
+[Physics Architecture](../Architecture/PhysicsArchitecture.md) の6層設計。上位は粗粒度動的dispatch、下位は静的Kernel、GridとExecutionは独立軸。
+
+## 2. 全体計画
+Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済みマイルストーンに分ける。既存経路→新規参照経路→比較→切替→旧経路整理。
+
+## 3. Phase 0: 現行実装の保護
+- [ ] 既存ロードマップと基準コミット、ビルド設定、テスト入口を記録。
+- [ ] 格子、微分、線形、熱、電磁気、MAC、AMR、GPU、World回帰を再確認。
+- [ ] Releaseで時間、残差、誤差、反復数、メモリ、転送量を取得。
+完了条件: 再現可能な基準と許容誤差。非目標: API変更。
+
+## 4. Phase 1: 階層追加・責務境界
+- [ ] Core/Grid/Boundary/Operators/Interpolation/Transport/Linear/Executionの依存を棚卸し。
+- [ ] Domain→Numericalの一方向依存、World/Domain/Solver境界を明文化。
+- [ ] 新規ファイルだけ段階的に配置し、循環includeを確認。
+完了条件: 責務表、依存図、既存ビルド維持。World/RHIの全面変更はしない。
+
+## 5. Phase 2: Grid / Storage Policy
+- [ ] NumericalConcepts.h、GridConcepts.hの最小契約。
+- [ ] FieldViewとDenseGridViewの非所有アクセス、配置、stride、寿命を整理。
+- [ ] SparseTileGridのTileView、halo、inactive policyを分離。
+- [ ] ApplyLaplacianを互換入口として演算責務を外へ移す。
+完了条件: 同一境界条件のDense/Sparse比較、halo・不正入力・寿命の検証。動的AMRは非目標。
+
+## 6. Phase 3: Differential Operators
+- [ ] Checked APIと内部Stencilを分離。
+- [ ] Gradient/Divergence/Curl/Laplacianを配置別関数テンプレートへ段階移行。
+- [ ] CentralDifference、Laplacian7Point等を必要に応じPolicy化。
+- [ ] 内部セルと境界セルの経路を分け、Dense/Sparse固有高速経路を計測。
+完了条件: 解析解収束、適用可能な離散恒等式、既存境界符号と結果を維持。
+
+## 7. Phase 4: Interpolation / Transport
+- [ ] Linear/Bilinear/Trilinear補間とGridSamplingを整理。
+- [ ] Upwind/SemiLagrangian/ConservativeFluxのScheme契約。
+- [ ] 移流・拡散の安定条件、面流束の逆符号更新、失敗時保持を維持。
+完了条件: 補間再現性、熱収支、移流誤差、安定限界の回帰。
+
+## 8. Phase 5: LinearSolver
+- [ ] LinearOperator Concept、Workspace、Options、Resultの責務分離。
+- [ ] 静的Jacobi/CG/PCGとPreconditioner契約。
+- [ ] 既存virtual Solve/Applyを互換経路として維持し、必要な場合のみ静的経路へ。
+- [ ] Multigridのsmoother/transferを独立評価。
+完了条件: SPD、零空間、残差、失敗状態、同等誤差で性能比較。
+
+## 9. Phase 6: CPU Execution
+- [ ] Serial参照、SIMD、Jobsの順で導入。
+- [ ] 連続stride、tail、alignment、競合、縮約、作業領域再利用を検証。
+完了条件: 数値一致、サイズ別性能と並列固定費の記録。
+
+## 10. Phase 7: GPU Execution
+- [ ] GPUGridPoissonの既存契約を保ち、計画とリソース管理を整理。
+- [ ] stencil/reduction、GPU PCG、Multigridを必要順に検討。
+- [ ] CPU/GPU精度、barrier、寿命、転送、readbackを検証。
+完了条件: 対応RHIで回帰、同等誤差の性能記録。全CPUテンプレートのShader化は非目標。
+
+## 11. Phase 8: Domain統合
+- [ ] Thermal、Fluid、Electromagnetismを適合する数値経路へ段階移行。
+- [ ] MAC/Yee配置、材料、単位、連成時刻・世代を維持。
+完了条件: 熱・電磁気・流体・World回帰、保存則と既存公開API維持。
+
+## 12. Phase 9: Sparse / AMR
+[Grid Storage Policy](../Architecture/GridStoragePolicy.md) の順序に従う。
+- [ ] 動的active tile、pool、index、halo、微分、移流、Poisson、GPU、Fluid。
+- [ ] AMR 1D回帰、Patch/Transfer、固定2D/3D、FluxRegister、多階層、動的regrid、Domain/GPU。
+完了条件: 同等誤差でメモリ・時間比較、粗細界面の保存、動的領域更新の安全性。
+
+## 13. Phase 10: 最終検証・Legacy整理
+- [ ] 階層・依存、静的Hot Loop、Dense/Sparse/AMR、CPU/GPU契約を確認。
+- [ ] 精度、保存則、性能、メモリ、全利用箇所を検証。
+- [ ] 旧APIは移行完了後のみ削除。専用高速経路は根拠を記録して保持。
+完了条件: 回帰・性能基準を満たし、不要な二重実装を解消。
+
+## 14. 最終ディレクトリ
+[Numerical Architecture](../Architecture/NumericalArchitecture.md) を正本とする。Physics配下の既存Domain、Coupling、Collision、Spatial、Debug、Testsを維持する。
+
+## 15. 静的ポリモーフィズム
+[Static Polymorphism](../Architecture/StaticPolymorphism.md) のSP-01〜15を適用する。
+
+## 16. マイルストーン
+| ID | Phase | 目標 |
+|---|---|---|
+| A | 0〜2 | 階層・Grid契約 |
+| B | 3〜5 | 静的演算・線形 |
+| C | 6〜7 | CPU/GPU実行 |
+| D | 8 | Domain統合 |
+| E | 9〜10 | Sparse/AMR・最終検証 |
+
+## 17. 目標到達度
+以前の定性的評価79/100に対し95以上を目標とした。実測性能や完成率ではなく、再評価は各完了条件と証拠に基づく。静的化とBackend分離を重点とする。
+
+## 18. 初期着手
+Phase 0〜2から開始。回帰・性能基準→依存整理→Concepts→FieldView→Sparse責務分離→Dense/Sparse比較。World、LinearSolver、GPUGridPoisson、AMRDiffusion1Dの大規模変更は後段まで保留。
+
+## 19. 最終方針
+Physics Model、Numerical Algorithm、Discretization、Grid/Storage、Executionを独立させる。数学的に成立し検証済みの組み合わせだけを提供する。柔軟性、精度、保存則、性能を両立し、テンプレート化そのものを目的としない。
