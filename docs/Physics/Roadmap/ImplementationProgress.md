@@ -11,7 +11,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 |---|---|
 | 0 | NOT_STARTED |
 | 1 | VERIFIED |
-| 2 | NOT_STARTED |
+| 2 | VERIFIED |
 | 3 | NOT_STARTED |
 | 4 | NOT_STARTED |
 | 5 | NOT_STARTED |
@@ -56,6 +56,21 @@ foreach ($test in 'numerical-grid', 'grid-differential', 'linear-solver', 'multi
 & ../x64/Debug/Root.exe --test-scene-simulation PhysicsSimulationWorld
 if ($LASTEXITCODE -ne 0) { throw 'Regression failed: PhysicsSimulationWorld' }
 ```
+
+## Phase 2 の検証記録
+
+- 基準は Phase 0・1 を取り込んだ `826d2e95`。格子ビューの型制約と所有権、面 halo、互換入口と演算の責務を記録した。[Grid / Storage Policy](../Architecture/GridStoragePolicy.md#phase-2-の契約)
+- Windows の Visual Studio 18 Community で Debug x64 と Release x64 をビルドし、両方とも終了コード 0。警告はスクリプトの報告値で Debug 40件、Release 20件。
+- Debug の `--test-numerical-grid`、`--test-adaptive-grid`、`--test-grid-differential`、`--test-linear-solver`、`--test-mac-fluid` がすべて合格。Dense の面配置・stride・const 性・参照先、Sparse の全3軸の面 halo・inactive 領域・入力順・異方セル幅・不正入力時の出力保持を確認した。
+- `structure.txt` は Raven のソースツリー1,173ファイル・122ディレクトリと一致した。新規8ファイルを Visual Studio に登録し、数値層の31ファイルから辿った37ファイルで循環 include と Scene・個別 Domain への逆依存は0件だった。
+
+Release の `--benchmark-sparse-tiles` は 96³ 格子、1回のウォームアップ後の5回の中央値。Dense と Sparse の出力は全3ケースで一致した。
+
+| Active / 全タイル | Dense Apply (ms) | Sparse Apply (ms) |
+| ---: | ---: | ---: |
+| 27 / 1,728 | 1.2804 | 0.0661 |
+| 216 / 1,728 | 1.2597 | 0.6108 |
+| 1,728 / 1,728 | 1.1778 | 7.4765 |
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

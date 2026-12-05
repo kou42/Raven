@@ -26,11 +26,13 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
 [Phase 1 の責務表・依存図・静的確認](../Architecture/PhysicsNumericalArchitecturePhase1Boundaries.md) と [ビルド・回帰結果](ImplementationProgress.md#phase-1-の検証記録) を記録した。
 
 ## 5. Phase 2: Grid / Storage Policy
-- [ ] NumericalConcepts.h、GridConcepts.hの最小契約。
-- [ ] FieldViewとDenseGridViewの非所有アクセス、配置、stride、寿命を整理。
-- [ ] SparseTileGridのTileView、halo、inactive policyを分離。
-- [ ] ApplyLaplacianを互換入口として演算責務を外へ移す。
+- [x] NumericalConcepts.h、GridConcepts.hの最小契約。
+- [x] FieldViewとDenseGridViewの非所有アクセス、配置、stride、寿命を整理。
+- [x] SparseTileGridのTileView、halo、inactive policyを分離。
+- [x] ApplyLaplacianを互換入口として演算責務を外へ移す。
 完了条件: 同一境界条件のDense/Sparse比較、halo・不正入力・寿命の検証。動的AMRは非目標。
+
+[Grid / Storage の契約](../Architecture/GridStoragePolicy.md#phase-2-の契約) と [Phase 2 の検証記録](ImplementationProgress.md#phase-2-の検証記録) を参照。
 
 ## 6. Phase 3: Differential Operators
 - [ ] Checked APIと内部Stencilを分離。

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Raven/Physics/Numerical/Grid/GridGeometry.h"
+#include "Raven/Physics/Numerical/Grid/TileView.h"
 
 #include <cstddef>
 #include <span>
@@ -13,8 +14,8 @@ namespace Raven::ph::numerical
 class SparseTileGrid
 {
 public:
-    static constexpr std::uint32_t TileWidth = 8;
-    static constexpr std::size_t SamplesPerTile = TileWidth * TileWidth * TileWidth;
+    static constexpr std::uint32_t TileWidth = TileView::TileWidth;
+    static constexpr std::size_t SamplesPerTile = TileView::SampleCount;
     using TileValues = std::array<double, SamplesPerTile>;
 
     // extent はタイル幅の倍数。activeTiles はタイル座標で、出力順も同じ。
@@ -26,12 +27,13 @@ public:
     std::size_t GetStorageBytes() const;
 
 private:
-    static constexpr std::uint32_t HaloWidth = TileWidth + 2;
-    using Tile = std::array<double, HaloWidth * HaloWidth * HaloWidth>;
+    static constexpr std::uint32_t HaloWidth = TileView::StorageWidth;
+    using Tile = std::array<double, TileView::StorageCount>;
 
     SparseTileGrid() = default;
     std::optional<std::size_t> FindTile(GridIndex tile) const;
-    void ExchangeHalo();
+    // 面の隣接セルをコピーし、空の面を呼び出し側の背景値で埋める。
+    void ExchangeHalo(double background);
 
     GridIndex m_TileExtent{};
     std::vector<GridIndex> m_ActiveTiles;
