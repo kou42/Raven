@@ -1,5 +1,8 @@
 #pragma once
 
+#include "Raven/Physics/Numerical/Linear/LinearOperatorConcept.h"
+#include "Raven/Physics/Numerical/Linear/LinearSolveTypes.h"
+
 #include <array>
 #include <cstddef>
 #include <span>
@@ -20,27 +23,13 @@ public:
     virtual bool IsSymmetricPositiveDefinite() const = 0;
 };
 
-enum class LinearMethod { Jacobi, ConjugateGradient, JacobiPreconditionedCG };
-enum class LinearStatus { Converged, IterationLimit, InvalidInput, RequiresPositiveDefinite, Breakdown };
-
-struct LinearSolveOptions
-{
-    std::size_t m_MaxIterations = 1000;
-    double m_RelativeTolerance = 1e-8;
-    double m_AbsoluteTolerance = 0.0;
-};
-
-struct LinearSolveResult
-{
-    LinearStatus m_Status = LinearStatus::InvalidInput;
-    std::size_t m_Iterations = 0;
-    double m_ResidualNorm = 0.0;
-};
-
 class LinearWorkspace
 {
-    friend LinearSolveResult Solve(const LinearOperator&, LinearMethod, std::span<const double>,
-        std::span<double>, const LinearSolveOptions&, LinearWorkspace&);
+    // 求解ごとに借用し、呼び出しをまたいで容量を再利用する。同時共有は不可。
+    template <LinearMethod Method, LinearOperatorLike TOperator>
+    friend LinearSolveResult SolveStatic(const TOperator&, std::span<const double>, std::span<double>,
+        const LinearSolveOptions&, LinearWorkspace&);
+
     std::array<std::vector<double>, 5> m_Buffers;
 };
 
@@ -52,4 +41,11 @@ double LinearNorm(std::span<const double> values);
 LinearSolveResult Solve(const LinearOperator& op, LinearMethod method, std::span<const double> rhs,
     std::span<double> solution, const LinearSolveOptions& options, LinearWorkspace& workspace);
 
+// 具体型から解法をコンパイル時に選ぶ。同じ停止判定と Workspace を使う。
+template <LinearMethod Method, LinearOperatorLike TOperator>
+LinearSolveResult SolveStatic(const TOperator& op, std::span<const double> rhs, std::span<double> solution,
+    const LinearSolveOptions& options, LinearWorkspace& workspace);
+
 } // namespace Raven::ph::numerical
+
+#include "Raven/Physics/Numerical/Linear/LinearSolver.inl"

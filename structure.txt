@@ -904,6 +904,12 @@ D:.
     |   |   |   |   |       GeometricMultigrid.h
     |   |   |   |   |       LinearSolver.cpp
     |   |   |   |   |       LinearSolver.h
+    |   |   |   |   |       LinearOperatorConcept.h
+    |   |   |   |   |       LinearPreconditioner.h
+    |   |   |   |   |       LinearSolveTypes.h
+    |   |   |   |   |       LinearSolver.inl
+    |   |   |   |   |       MultigridKernels.cpp
+    |   |   |   |   |       MultigridKernels.h
     |   |   |   |   |       PoissonOperator.cpp
     |   |   |   |   |       PoissonOperator.h
     |   |   |   |   |

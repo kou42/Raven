@@ -52,11 +52,13 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
 [補間・輸送の契約](../Architecture/NumericalArchitecture.md#phase-4-の補間と輸送) と [Phase 4 の検証記録](ImplementationProgress.md#phase-4-の検証記録) を参照。
 
 ## 8. Phase 5: LinearSolver
-- [ ] LinearOperator Concept、Workspace、Options、Resultの責務分離。
-- [ ] 静的Jacobi/CG/PCGとPreconditioner契約。
-- [ ] 既存virtual Solve/Applyを互換経路として維持し、必要な場合のみ静的経路へ。
-- [ ] Multigridのsmoother/transferを独立評価。
+- [x] LinearOperator Concept、Workspace、Options、Resultの責務分離。
+- [x] 静的Jacobi/CG/PCGとPreconditioner契約。
+- [x] 既存virtual Solve/Applyを互換経路として維持し、必要な場合のみ静的経路へ。
+- [x] Multigridのsmoother/transferを独立評価。
 完了条件: SPD、零空間、残差、失敗状態、同等誤差で性能比較。
+
+[線形ソルバーの契約](../Architecture/NumericalArchitecture.md#phase-5-の線形ソルバー) と [Phase 5 の検証記録](ImplementationProgress.md#phase-5-の検証記録) を参照。
 
 ## 9. Phase 6: CPU Execution
 - [ ] Serial参照、SIMD、Jobsの順で導入。

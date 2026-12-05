@@ -314,6 +314,10 @@ int main(int argc, char* argv[])
             std::cout << (passed ? "Multigrid self-tests passed.\n" : "Multigrid self-tests failed.\n");
             return passed ? 0 : 1;
         }
+        if (backendArgument == "--benchmark-linear-dispatch")
+        {
+            return Raven::ph::tests::RunLinearDispatchBenchmark();
+        }
         if (backendArgument == "--benchmark-multigrid")
         {
             return Raven::ph::tests::RunMultigridBenchmark();

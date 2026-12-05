@@ -4,6 +4,7 @@
 #include "Raven/Physics/Fluid/MacFluidReference.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
 #include "Raven/Physics/Numerical/Linear/GeometricMultigrid.h"
+#include "Raven/Physics/Numerical/Linear/MultigridKernels.h"
 #include "Raven/Physics/Numerical/Grid/DenseGridView.h"
 #include "Raven/Physics/Numerical/Grid/GridConcepts.h"
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
@@ -431,6 +432,60 @@ private:
     double m_FirstDiagonal;
     bool m_IsSPD;
 };
+
+// 仮想基底を持たない演算子でも同じ求解契約を利用できる。
+struct StaticTwoCellOperator
+{
+    TwoCellOperator m_Operator{ 4.0, true };
+    std::size_t m_FailOnApply = 0;
+    mutable std::size_t m_ApplyCount = 0;
+
+    std::size_t GetSize() const { return m_Operator.GetSize(); }
+    bool IsSymmetricPositiveDefinite() const { return m_Operator.IsSymmetricPositiveDefinite(); }
+    bool GetDiagonal(std::span<double> output) const { return m_Operator.GetDiagonal(output); }
+    bool Apply(std::span<const double> input, std::span<double> output) const
+    {
+        ++m_ApplyCount;
+        return m_ApplyCount != m_FailOnApply && m_Operator.Apply(input, output);
+    }
+};
+
+template <LinearMethod Method>
+bool VerifyStaticLinearMethod()
+{
+    const StaticTwoCellOperator op;
+    constexpr std::array rhs{ 2.0, 5.0 };
+    constexpr LinearSolveOptions options{ 100, 1e-12 };
+    LinearWorkspace workspace;
+    std::array<double, 2> dynamicSolution{};
+    std::array<double, 2> staticSolution{};
+    const auto reference = Solve(op.m_Operator, Method, rhs, dynamicSolution, options, workspace);
+    const auto result = SolveStatic<Method>(op, rhs, staticSolution, options, workspace);
+    return result.m_Status == LinearStatus::Converged && result.m_Status == reference.m_Status &&
+        result.m_Iterations == reference.m_Iterations && result.m_ResidualNorm == reference.m_ResidualNorm &&
+        staticSolution == dynamicSolution;
+}
+
+bool VerifyStaticLinearFailure()
+{
+    constexpr std::array rhs{ 2.0, 5.0 };
+    StaticTwoCellOperator op;
+    LinearWorkspace workspace;
+    std::array<double, 2> first{};
+    const auto limited = SolveStatic<LinearMethod::Jacobi>(op, rhs, first, { 1, 1e-12 }, workspace);
+    op.m_ApplyCount = 0;
+    op.m_FailOnApply = 3;
+    std::array<double, 2> solution{};
+    const auto failed = SolveStatic<LinearMethod::Jacobi>(op, rhs, solution, { 10, 1e-12 }, workspace);
+    const StaticTwoCellOperator indefinite{ TwoCellOperator(-4.0, false) };
+    const StaticTwoCellOperator invalidDiagonal{ TwoCellOperator(-4.0, true) };
+    return limited.m_Status == LinearStatus::IterationLimit && failed.m_Status == LinearStatus::Breakdown &&
+        failed.m_Iterations == 1 && failed.m_ResidualNorm == limited.m_ResidualNorm && solution == first &&
+        SolveStatic<LinearMethod::ConjugateGradient>(indefinite, rhs, solution, {}, workspace).m_Status ==
+            LinearStatus::RequiresPositiveDefinite &&
+        SolveStatic<LinearMethod::JacobiPreconditionedCG>(invalidDiagonal, rhs, solution, {}, workspace).m_Status ==
+            LinearStatus::Breakdown && solution == first;
+}
 
 bool VerifyLinearIterations()
 {
@@ -1120,7 +1175,9 @@ bool RunMacFluidSelfTests()
 
 bool RunLinearSolverSelfTests()
 {
-    return VerifyLinearIterations() && VerifyPoisson();
+    return VerifyLinearIterations() && VerifyPoisson() &&
+        VerifyStaticLinearMethod<LinearMethod::Jacobi>() && VerifyStaticLinearMethod<LinearMethod::ConjugateGradient>() &&
+        VerifyStaticLinearMethod<LinearMethod::JacobiPreconditionedCG>() && VerifyStaticLinearFailure();
 }
 
 namespace
@@ -1194,8 +1251,33 @@ bool VerifyMultigridResult(const MultigridFixture& fixture, const std::vector<do
 }
 } // namespace
 
+bool VerifyMultigridKernels()
+{
+    // 2/-1 の行列で交互符号の誤差は固有値 3。重み付き Jacobi の1掃引で除去される。
+    const double high = multigrid::SmoothJacobiValue(1.0, -3.0, 1.0 / 3.0);
+    const double low = multigrid::SmoothJacobiValue(-1.0, 3.0, 1.0 / 3.0);
+    constexpr std::array<std::uint32_t, 5> parent{ 0, 0, 1, 1, 2 };
+    constexpr std::array fine{ 1.0, -3.0, 4.0, 1.0, 2.0 };
+    constexpr std::array coarseCorrection{ 2.0, -1.0, 3.0 };
+    std::array coarse{ 100.0, 100.0, 100.0 };
+    std::array<double, 5> prolongated{};
+    multigrid::RestrictResidual(parent, fine, coarse);
+    multigrid::ProlongateCorrection(parent, coarseCorrection, prolongated);
+    const double restrictedProduct = std::inner_product(coarse.begin(), coarse.end(), coarseCorrection.begin(), 0.0);
+    const double prolongedProduct = std::inner_product(fine.begin(), fine.end(), prolongated.begin(), 0.0);
+    auto corrected = fine;
+    multigrid::ProlongateCorrection(parent, coarseCorrection, corrected);
+    return std::abs(high) < 1e-15 && std::abs(low) < 1e-15 &&
+        coarse == std::array{ -2.0, 5.0, 2.0 } && restrictedProduct == prolongedProduct &&
+        corrected == std::array{ 3.0, -1.0, 3.0, 0.0, 5.0 };
+}
+
 bool RunMultigridSelfTests()
 {
+    if (VerifyMultigridKernels() == false)
+    {
+        return false;
+    }
     const std::array large{ 1e300, 1e300 };
     const std::array tiny{ 1e-310, 1e-310 };
     if (std::abs(LinearNorm(large) / large[0] - std::numbers::sqrt2) > 1e-14 ||
@@ -1221,6 +1303,61 @@ bool RunMultigridSelfTests()
         }
     }
     return true;
+}
+
+int RunLinearDispatchBenchmark()
+{
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+    constexpr LinearSolveOptions options{ 2000, 1e-9 };
+    constexpr std::size_t repetitions = 3;
+    for (const std::uint32_t size : { 8, 32 })
+    {
+        const auto fixture = MakeMultigridFixture({ size, size, size }, false);
+        if (fixture.has_value() == false)
+        {
+            return 1;
+        }
+        std::array<LinearWorkspace, 2> workspaces;
+        std::array<std::array<double, repetitions>, 2> samples{};
+        std::array<LinearSolveResult, 2> results{};
+        std::array<double, 2> errors{};
+        std::vector<double> values(fixture->m_Rhs.size());
+        for (std::size_t run = 0; run <= repetitions; ++run)
+        {
+            // 実行順を交互にし、初回は Workspace の確保を含むウォームアップとする。
+            for (std::size_t pass = 0; pass < results.size(); ++pass)
+            {
+                const auto path = (run + pass) % results.size();
+                std::fill(values.begin(), values.end(), 0.0);
+                const auto start = Clock::now();
+                results[path] = path == 0 ?
+                    Solve(fixture->m_Operator, LinearMethod::JacobiPreconditionedCG, fixture->m_Rhs, values, options, workspaces[path]) :
+                    SolveStatic<LinearMethod::JacobiPreconditionedCG>(fixture->m_Operator, fixture->m_Rhs, values, options, workspaces[path]);
+                const auto elapsed = Clock::now() - start;
+                if (results[path].m_Status != LinearStatus::Converged || VerifyMultigridResult(*fixture, values) == false)
+                {
+                    return 1;
+                }
+                for (std::size_t i = 0; i < values.size(); ++i)
+                {
+                    errors[path] = std::max(errors[path], std::abs(values[i] - fixture->m_Expected[i]));
+                }
+                if (run > 0)
+                {
+                    samples[path][run - 1] = Milliseconds(elapsed).count();
+                }
+            }
+        }
+        for (std::size_t path = 0; path < results.size(); ++path)
+        {
+            std::ranges::sort(samples[path]);
+            std::printf("linear_grid=%u path=%s median_ms=%.6f iterations=%zu residual_l2=%.9g max_error=%.9g\n",
+                size, path == 0 ? "compatible" : "static", samples[path][repetitions / 2],
+                results[path].m_Iterations, results[path].m_ResidualNorm, errors[path]);
+        }
+    }
+    return 0;
 }
 
 int RunMultigridBenchmark()
