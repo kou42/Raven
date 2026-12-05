@@ -9,6 +9,7 @@ namespace Raven::ph::numerical
 using ScalarGridView = FieldView<const double>;
 using VectorGridView = std::array<ScalarGridView, 3>;
 
+// 配置と添字を検証してから、内部セル・境界の各ステンシルへ委譲する。
 // MAC のセル値から面の正軸微分（下端では外向きと逆符号）を求める。
 // 係数は利用側が面ごとに与える。Flux は係数を掛けず指定値をそのまま使用する。
 std::optional<double> Gradient(const GridGeometry& geometry, const ScalarGridView& cells,

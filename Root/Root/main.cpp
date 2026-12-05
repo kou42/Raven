@@ -330,6 +330,10 @@ int main(int argc, char* argv[])
             std::cout << (passed ? "Linear solver self-tests passed.\n" : "Linear solver self-tests failed.\n");
             return passed ? 0 : 1;
         }
+        if (backendArgument == "--benchmark-grid-differential")
+        {
+            return Raven::ph::tests::RunGridDifferentialBenchmark();
+        }
         if (backendArgument == "--test-grid-differential")
         {
             const bool passed = Raven::ph::tests::RunGridDifferentialSelfTests();

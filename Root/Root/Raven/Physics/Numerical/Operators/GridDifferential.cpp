@@ -1,4 +1,5 @@
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
+#include "Raven/Physics/Numerical/Operators/Stencil/GridDifferentialStencil.h"
 
 #include <cmath>
 #include <limits>
@@ -23,44 +24,33 @@ bool Matches(const GridGeometry& geometry, const ScalarGridView& view, GridPlace
         expected->GetSampleOffset() == actual.GetSampleOffset();
 }
 
-std::optional<double> Difference(const ScalarGridView& view, GridIndex lower, GridIndex upper, double spacing)
+stencil::GridSamples Samples(const ScalarGridView& view)
 {
-    const auto* pLower = view.TryGet(lower);
-    const auto* pUpper = view.TryGet(upper);
-    if (pLower == nullptr || pUpper == nullptr)
-    {
-        return std::nullopt;
-    }
-    return (*pUpper - *pLower) / spacing;
+    // FieldView の生成時に必要なストライド範囲を検証済み。配置と添字を検証した呼び出しだけが参照する。
+    return { view.TryGet({}), view.GetStrides() };
 }
 
-std::optional<double> GradientAtFace(const GridGeometry& geometry, const ScalarGridView& cells,
+bool HasConsistentPeriodicity(const GridAxisBoundary& boundary)
+{
+    return (boundary.m_Lower.m_Type == GridBoundaryType::Periodic) ==
+        (boundary.m_Upper.m_Type == GridBoundaryType::Periodic);
+}
+
+std::optional<double> GradientAtBoundary(const GridGeometry& geometry, const stencil::GridSamples& cells,
     const GridAxisBoundary& boundary, std::size_t axis, GridIndex face, double coefficient)
 {
-    const bool isPeriodic = boundary.m_Lower.m_Type == GridBoundaryType::Periodic;
-    if (isPeriodic != (boundary.m_Upper.m_Type == GridBoundaryType::Periodic))
-    {
-        return std::nullopt;
-    }
     const auto count = geometry.GetExtent()[axis];
-    const auto coordinate = face[axis];
     const auto spacing = geometry.GetSpacing()[axis];
     auto lower = face;
-    auto upper = face;
-    if (coordinate > 0 && coordinate < count)
-    {
-        --lower[axis];
-        return (*cells.TryGet(upper) - *cells.TryGet(lower)) / spacing * coefficient;
-    }
-    if (isPeriodic)
+    if (boundary.m_Lower.m_Type == GridBoundaryType::Periodic)
     {
         // 両端の面は同じ向きで同じセル対を参照し、隣接セル間で流束が相殺される。
         lower[axis] = count - 1;
-        upper[axis] = 0;
-        return (*cells.TryGet(upper) - *cells.TryGet(lower)) / spacing * coefficient;
+        face[axis] = 0;
+        return stencil::Difference(cells, lower, face, spacing) * coefficient;
     }
 
-    const bool isUpper = coordinate == count;
+    const bool isUpper = face[axis] == count;
     const auto& condition = isUpper ? boundary.m_Upper : boundary.m_Lower;
     const double sign = isUpper ? 1.0 : -1.0;
     if (std::isfinite(condition.m_Value) == false)
@@ -71,7 +61,7 @@ std::optional<double> GradientAtFace(const GridGeometry& geometry, const ScalarG
     {
     case GridBoundaryType::Dirichlet:
         lower[axis] = isUpper ? count - 1 : 0;
-        return sign * ((condition.m_Value - *cells.TryGet(lower)) / (0.5 * spacing)) * coefficient;
+        return sign * ((condition.m_Value - cells.Read(lower)) / (0.5 * spacing)) * coefficient;
     case GridBoundaryType::Neumann:
         return sign * condition.m_Value * coefficient;
     case GridBoundaryType::Flux:
@@ -81,10 +71,21 @@ std::optional<double> GradientAtFace(const GridGeometry& geometry, const ScalarG
     }
 }
 
-std::optional<double> Curl(const GridGeometry& geometry, const VectorGridView& components,
-    GridAxis axis, GridIndex index, GridPlacement input, GridPlacement output)
+std::optional<double> GradientAtFace(const GridGeometry& geometry, const stencil::GridSamples& cells,
+    const GridAxisBoundary& boundary, std::size_t axis, GridIndex face, double coefficient)
 {
-    const auto outputLayout = GridLayout::Create(geometry, output, axis);
+    if (face[axis] > 0 && face[axis] < geometry.GetExtent()[axis])
+    {
+        return stencil::GradientInterior(cells, axis, face, geometry.GetSpacing()[axis]) * coefficient;
+    }
+    return GradientAtBoundary(geometry, cells, boundary, axis, face, coefficient);
+}
+
+template <GridPlacement Input, GridPlacement Output>
+std::optional<double> CheckedCurl(const GridGeometry& geometry, const VectorGridView& components,
+    GridAxis axis, GridIndex index)
+{
+    const auto outputLayout = GridLayout::Create(geometry, Output, axis);
     if (outputLayout.has_value() == false || IsInside(index, outputLayout->GetExtent()) == false)
     {
         return std::nullopt;
@@ -92,37 +93,23 @@ std::optional<double> Curl(const GridGeometry& geometry, const VectorGridView& c
     const auto component = static_cast<std::size_t>(axis);
     const auto first = (component + 1) % Dimensions;
     const auto second = (component + 2) % Dimensions;
-    if (Matches(geometry, components[first], input, static_cast<GridAxis>(first)) == false ||
-        Matches(geometry, components[second], input, static_cast<GridAxis>(second)) == false)
+    if (Matches(geometry, components[first], Input, static_cast<GridAxis>(first)) == false ||
+        Matches(geometry, components[second], Input, static_cast<GridAxis>(second)) == false)
     {
         return std::nullopt;
     }
-    auto firstLower = index;
-    auto firstUpper = index;
-    auto secondLower = index;
-    auto secondUpper = index;
-    if (input == GridPlacement::EdgeCentered)
-    {
-        ++firstUpper[first];
-        ++secondUpper[second];
-    }
-    else
+    if constexpr (Input == GridPlacement::FaceCentered)
     {
         // 双対の差分で外側サンプルが必要になる境界辺では、外挿を行わない。
-        if (index[first] == 0 || index[second] == 0)
+        const auto& extent = geometry.GetExtent();
+        if (index[first] == 0 || index[first] >= extent[first] ||
+            index[second] == 0 || index[second] >= extent[second])
         {
             return std::nullopt;
         }
-        --firstLower[first];
-        --secondLower[second];
     }
-    const auto firstDerivative = Difference(components[second], firstLower, firstUpper, geometry.GetSpacing()[first]);
-    const auto secondDerivative = Difference(components[first], secondLower, secondUpper, geometry.GetSpacing()[second]);
-    if (firstDerivative.has_value() == false || secondDerivative.has_value() == false)
-    {
-        return std::nullopt;
-    }
-    return *firstDerivative - *secondDerivative;
+    return stencil::Curl<Input>(Samples(components[second]), Samples(components[first]), index,
+        first, second, geometry.GetSpacing());
 }
 } // namespace
 
@@ -136,7 +123,11 @@ std::optional<double> Gradient(const GridGeometry& geometry, const ScalarGridVie
         return std::nullopt;
     }
     const auto component = static_cast<std::size_t>(axis);
-    return GradientAtFace(geometry, cells, boundary[component], component, face, faceCoefficient);
+    if (HasConsistentPeriodicity(boundary[component]) == false)
+    {
+        return std::nullopt;
+    }
+    return GradientAtFace(geometry, Samples(cells), boundary[component], component, face, faceCoefficient);
 }
 
 std::optional<double> Divergence(const GridGeometry& geometry, const VectorGridView& faces, GridIndex cell)
@@ -145,54 +136,69 @@ std::optional<double> Divergence(const GridGeometry& geometry, const VectorGridV
     {
         return std::nullopt;
     }
-    double divergence = 0.0;
+    std::array<stencil::GridSamples, Dimensions> samples{};
     for (std::size_t axis = 0; axis < Dimensions; ++axis)
     {
         if (Matches(geometry, faces[axis], GridPlacement::FaceCentered, static_cast<GridAxis>(axis)) == false)
         {
             return std::nullopt;
         }
-        auto upper = cell;
-        ++upper[axis];
-        divergence += (*faces[axis].TryGet(upper) - *faces[axis].TryGet(cell)) / geometry.GetSpacing()[axis];
+        samples[axis] = Samples(faces[axis]);
     }
-    return divergence;
+    return stencil::Divergence(samples, cell, geometry.GetSpacing());
 }
 
 std::optional<double> CurlEdgesToFace(const GridGeometry& geometry, const VectorGridView& edges, GridAxis axis, GridIndex face)
 {
-    return Curl(geometry, edges, axis, face, GridPlacement::EdgeCentered, GridPlacement::FaceCentered);
+    return CheckedCurl<GridPlacement::EdgeCentered, GridPlacement::FaceCentered>(geometry, edges, axis, face);
 }
 
 std::optional<double> CurlFacesToEdge(const GridGeometry& geometry, const VectorGridView& faces, GridAxis axis, GridIndex edge)
 {
-    return Curl(geometry, faces, axis, edge, GridPlacement::FaceCentered, GridPlacement::EdgeCentered);
+    return CheckedCurl<GridPlacement::FaceCentered, GridPlacement::EdgeCentered>(geometry, faces, axis, edge);
 }
 
 std::optional<double> Laplacian(const GridGeometry& geometry, const ScalarGridView& cells,
     const GridBoundary& boundary, GridIndex cell)
 {
-    if (IsInside(cell, geometry.GetExtent()) == false || Matches(geometry, cells, GridPlacement::CellCentered) == false)
+    const auto& extent = geometry.GetExtent();
+    if (IsInside(cell, extent) == false || Matches(geometry, cells, GridPlacement::CellCentered) == false)
     {
         return std::nullopt;
     }
     const auto maxExtent = (std::numeric_limits<std::uint32_t>::max)();
-    double laplacian = 0.0;
+    bool isInterior = true;
     for (std::size_t axis = 0; axis < Dimensions; ++axis)
     {
-        if (geometry.GetExtent()[axis] == maxExtent)
+        if (extent[axis] == maxExtent || HasConsistentPeriodicity(boundary[axis]) == false)
         {
             return std::nullopt;
         }
+        isInterior = isInterior && cell[axis] > 0 && cell[axis] + 1 < extent[axis];
+    }
+    const auto samples = Samples(cells);
+    const auto& spacing = geometry.GetSpacing();
+    if (isInterior)
+    {
+        if (cells.GetStrides() == cells.GetLayout().GetContiguousStrides())
+        {
+            return stencil::LaplacianInterior<true>(samples, cell, spacing);
+        }
+        return stencil::LaplacianInterior<false>(samples, cell, spacing);
+    }
+
+    double laplacian = 0.0;
+    for (std::size_t axis = 0; axis < Dimensions; ++axis)
+    {
         auto upper = cell;
         ++upper[axis];
-        const auto low = GradientAtFace(geometry, cells, boundary[axis], axis, cell, 1.0);
-        const auto high = GradientAtFace(geometry, cells, boundary[axis], axis, upper, 1.0);
+        const auto low = GradientAtFace(geometry, samples, boundary[axis], axis, cell, 1.0);
+        const auto high = GradientAtFace(geometry, samples, boundary[axis], axis, upper, 1.0);
         if (low.has_value() == false || high.has_value() == false)
         {
             return std::nullopt;
         }
-        laplacian += (*high - *low) / geometry.GetSpacing()[axis];
+        laplacian += (*high - *low) / spacing[axis];
     }
     return laplacian;
 }

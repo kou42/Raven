@@ -35,11 +35,13 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
 [Grid / Storage の契約](../Architecture/GridStoragePolicy.md#phase-2-の契約) と [Phase 2 の検証記録](ImplementationProgress.md#phase-2-の検証記録) を参照。
 
 ## 6. Phase 3: Differential Operators
-- [ ] Checked APIと内部Stencilを分離。
-- [ ] Gradient/Divergence/Curl/Laplacianを配置別関数テンプレートへ段階移行。
-- [ ] CentralDifference、Laplacian7Point等を必要に応じPolicy化。
-- [ ] 内部セルと境界セルの経路を分け、Dense/Sparse固有高速経路を計測。
+- [x] Checked APIと内部Stencilを分離。
+- [x] Gradient/Divergence/Curl/Laplacianを配置別関数テンプレートへ段階移行。
+- [x] CentralDifference、Laplacian7Point等を必要に応じPolicy化。
+- [x] 内部セルと境界セルの経路を分け、Dense/Sparse固有高速経路を計測。
 完了条件: 解析解収束、適用可能な離散恒等式、既存境界符号と結果を維持。
+
+[微分演算の契約](../Architecture/NumericalArchitecture.md#phase-3-の微分演算) と [Phase 3 の検証記録](ImplementationProgress.md#phase-3-の検証記録) を参照。
 
 ## 7. Phase 4: Interpolation / Transport
 - [ ] Linear/Bilinear/Trilinear補間とGridSamplingを整理。
