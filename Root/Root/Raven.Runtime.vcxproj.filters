@@ -319,6 +319,12 @@
     <ClCompile Include="Raven\Physics\Numerical\Linear\GeometricMultigrid.cpp"><Filter>Raven\Physics\Numerical\Linear</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Linear\GeometricMultigrid.h"><Filter>Raven\Physics\Numerical\Linear</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Linear\LinearSolver.h"><Filter>Raven\Physics\Numerical\Linear</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Linear\LinearOperatorConcept.h"><Filter>Raven\Physics\Numerical\Linear</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Linear\LinearPreconditioner.h"><Filter>Raven\Physics\Numerical\Linear</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Linear\LinearSolveTypes.h"><Filter>Raven\Physics\Numerical\Linear</Filter></ClInclude>
+    <None Include="Raven\Physics\Numerical\Linear\LinearSolver.inl"><Filter>Raven\Physics\Numerical\Linear</Filter></None>
+    <ClCompile Include="Raven\Physics\Numerical\Linear\MultigridKernels.cpp"><Filter>Raven\Physics\Numerical\Linear</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Numerical\Linear\MultigridKernels.h"><Filter>Raven\Physics\Numerical\Linear</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Linear\PoissonOperator.cpp"><Filter>Raven\Physics\Numerical\Linear</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Linear\PoissonOperator.h"><Filter>Raven\Physics\Numerical\Linear</Filter></ClInclude>
     <None Include="Raven\Physics\Numerical\Grid\FieldView.inl"><Filter>Raven\Physics\Numerical\Grid</Filter></None>

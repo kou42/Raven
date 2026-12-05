@@ -1,4 +1,5 @@
 #include "Raven/Physics/Numerical/Linear/GeometricMultigrid.h"
+#include "Raven/Physics/Numerical/Linear/MultigridKernels.h"
 
 #include <algorithm>
 #include <cmath>
@@ -216,7 +217,7 @@ void GeometricMultigrid::Smooth(Level& level)
         {
             const auto& row = level.m_Rows[i];
             const double residual = level.m_Rhs[i] - ApplyRow(row, level.m_Value, i);
-            level.m_Residual[i] = level.m_Value[i] + row.m_SmootherWeight * residual;
+            level.m_Residual[i] = multigrid::SmoothJacobiValue(level.m_Value[i], residual, row.m_SmootherWeight);
         }
         level.m_Residual.swap(level.m_Value);
     }
@@ -233,18 +234,11 @@ void GeometricMultigrid::Cycle(std::size_t depth)
     auto& coarse = m_Levels[depth + 1];
     Smooth(level);
     ComputeResidual(level);
-    std::fill(coarse.m_Rhs.begin(), coarse.m_Rhs.end(), 0.0);
     std::fill(coarse.m_Value.begin(), coarse.m_Value.end(), 0.0);
     // 区分一定の補間とその転置を用い、粗格子補正に別の境界近似を持ち込まない。
-    for (std::size_t i = 0; i < level.m_Parent.size(); ++i)
-    {
-        coarse.m_Rhs[level.m_Parent[i]] += level.m_Residual[i];
-    }
+    multigrid::RestrictResidual(level.m_Parent, level.m_Residual, coarse.m_Rhs);
     Cycle(depth + 1);
-    for (std::size_t i = 0; i < level.m_Parent.size(); ++i)
-    {
-        level.m_Value[i] += coarse.m_Value[level.m_Parent[i]];
-    }
+    multigrid::ProlongateCorrection(level.m_Parent, coarse.m_Value, level.m_Value);
     Smooth(level);
 }
 

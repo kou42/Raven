@@ -14,7 +14,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 | 2 | VERIFIED |
 | 3 | VERIFIED |
 | 4 | VERIFIED |
-| 5 | NOT_STARTED |
+| 5 | VERIFIED |
 | 6 | NOT_STARTED |
 | 7 | NOT_STARTED |
 | 8 | NOT_STARTED |
@@ -97,6 +97,23 @@ Release の `--benchmark-sparse-tiles` は 96³ 格子、1回のウォームア�
 - 補間は線形・双線形・三線形の期待値と一致した。面配置かつ stride 付きのサンプルで周期端と重複面、端点クランプ、単一セル軸、不正座標を確認。周期 MAC の半セル・1セル移流は期待値と完全一致し、非有限の出発点は拒否した。
 - 熱収支誤差は 0 J、移流熱量は 25 J。断熱拡散の収束比は 3.94104。流出係数が1ちょうどの正逆両方向で収支が保存され、直上または非有限入力では増減量を返さなかった。熱連成の状態保持も回帰で確認した。
 - `structure.txt` は Raven の1,181ファイル・123ディレクトリに一致。新規6ファイルを Visual Studio に登録。数値層から到達する45ファイルで循環 include と Scene・個別 Domain への逆依存は0件。
+
+## Phase 5 の検証記録
+
+- 基準は Phase 4 を取り込んだ `db15510d`。互換 `Solve` と `SolveStatic` は同じ反復処理を使う。[線形ソルバーの契約](../Architecture/NumericalArchitecture.md#phase-5-の線形ソルバー)
+- Visual Studio 18 Community の Debug x64、Release x64 はともに終了コード 0。ビルドスクリプト報告の警告は Debug 40件、Release 20件。
+- Debug の `--test-linear-solver`、`--test-multigrid`、`--test-electromagnetism`、`--test-mac-fluid` はすべて合格。Jacobi・CG・PCG の両経路の結果、非 SPD の拒否、対角の検証、純 Neumann の適合条件と基準値、反復上限、2反復目失敗時の最後の解の保持を確認した。
+- Multigrid は重み付き Jacobi の交互符号誤差の減衰、奇数個の細セルを含む `Pᵀ` と `P` の内積一致、粗格子補正の加算を個別に確認した。
+- `structure.txt` は Raven の1,187ファイル・123ディレクトリと一致。新規6ファイルを Visual Studio に登録。数値層から到達する51ファイルに循環 include と Scene・個別 Domain への逆依存は0件。
+
+`Root/Root` から `../x64/Release/Root.exe --benchmark-linear-dispatch` を実行する。可変係数の Poisson 問題に対し、初期値ゼロ、PCG、相対 L2 許容値 1e-9、上限2,000反復を共通にする。Workspace は経路ごとに再利用し、両経路の順序を交互にして1回のウォームアップ後の3回の中央値を取る。最大誤差の許容値は 1e-6。
+
+| 格子 | 互換 (ms) | 静的 (ms) | 反復数 | L2 残差 | 製造解との最大絶対誤差 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8³ | 1.4710 | 1.4761 | 44 | 3.27381416e-07 | 4.57338056e-10 |
+| 32³ | 443.1004 | 443.1357 | 189 | 4.63884612e-06 | 2.32145303e-10 |
+
+反復数、残差、最大誤差は両経路の報告値が一致。時間は求解全体を計測した値で、両サイズとも差は1%未満だった。既存の MAC と静電の呼び出しは互換入口を使用する。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

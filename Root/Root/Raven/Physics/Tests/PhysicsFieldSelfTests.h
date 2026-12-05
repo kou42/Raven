@@ -11,6 +11,7 @@ int RunGridDifferentialBenchmark();
 bool RunLinearSolverSelfTests();
 bool RunMultigridSelfTests();
 int RunMultigridBenchmark();
+int RunLinearDispatchBenchmark();
 bool RunAdaptiveGridSelfTests();
 int RunSparseTileBenchmark();
 bool RunMacFluidSelfTests();

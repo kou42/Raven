@@ -115,6 +115,12 @@
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\MacFluidReference.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\LinearSolver.cpp" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearOperatorConcept.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearPreconditioner.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearSolveTypes.h" />
+    <RavenRuntimeInline Include="Raven\Physics\Numerical\Linear\LinearSolver.inl" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\MultigridKernels.cpp" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\MultigridKernels.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Execution\GPUGridPoisson.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\GeometricMultigrid.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\PoissonOperator.cpp" />
