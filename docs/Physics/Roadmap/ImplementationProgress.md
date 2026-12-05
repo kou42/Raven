@@ -16,7 +16,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 | 4 | VERIFIED |
 | 5 | VERIFIED |
 | 6 | VERIFIED |
-| 7 | NOT_STARTED |
+| 7 | VERIFIED |
 | 8 | NOT_STARTED |
 | 9 | NOT_STARTED |
 | 10 | NOT_STARTED |
@@ -132,6 +132,28 @@ Release の `--benchmark-sparse-tiles` は 96³ 格子、1回のウォームア�
 | 1,048,576 | 945.1 | 594.4 | 305.6 |
 
 4要素の Jobs は1要素ずつ4件に分けるため、投入・待機・縮約を含む固定費の目安になる。計測にはワーカープールの生成と入力バッファの確保を含まない。値は内積単体の実測で、ソルバー全体への効果は未計測。
+
+## Phase 7 の検証記録
+
+- 基準は Phase 6 を取り込んだ `28c79f06`。GPU Poisson の準備済みリソースと記録状態を整理し、準備失敗時の再試行、部分記録失敗時の結果非公開を検証した。[GPU Poisson 実行契約](../Architecture/ExecutionBackend.md#phase-7-の-gpu-poisson-実行契約)
+- Visual Studio 18 Community の Debug x64 アプリと Release x64 GPU 統合テスト用ターゲットはともに終了コード0。警告はビルドスクリプトの報告値で40件・20件。Debug の線形ソルバー／Poisson と Multigrid が合格した。
+- OpenGL、Vulkan、DirectX 12 で各2ケース合格。失敗注入で一時バッファの解放、別 Encoder の拒否、部分記録後の再試行拒否を確認。実 GPU で二重記録を拒否し、各ケース259 dispatch・259 Storage barrier、記録中の readback は0回だった。
+- `structure.txt` は Raven の1,189ファイル・124ディレクトリと一致。include の循環と Scene・個別 Domain への逆依存は0件。
+
+Release の `RavenUIGPUTests.exe --poisson=<opengl|vulkan|dx12>` を `Root/Root` から実行した。Vulkan と DirectX 12 用バイナリは Phase 0 と同じ `glslc` と `dxc -T cs_6_0 -E CSMain` で生成した。[Phase 0 の検証手順](PhysicsNumericalArchitecturePhase0Baseline.md)
+
+同じ Poisson 系で解の最大絶対差 < 2e-4、最大絶対残差 < 5e-4 を共通の合格条件とした。参照は解析解に1e-9以内の FP64 解。CPU PCG は絶対 L2 停止閾値 4.95e-4 を使い、105セル・4セルでそれぞれ14・3反復、最終 L2 残差は 4.98394e-13・2.08119e-14。CPU 解は参照解と一致した。GPU の残差を CPU で再計算し、GPU 上の縮約結果と照合した。
+
+| RHI | セル数 | GPU 反復 | GPU 最大解差 | GPU 最大残差 | CPU で再計算した GPU 最大残差 | GPU (ms) | CPU (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| opengl | 105 | 256 | 5.24521e-06 | 9.34601e-05 | 9.32217e-05 | 2.48832 | 0.0966 |
+| opengl | 4 | 257 | 7.15256e-07 | 2.86102e-06 | 2.86102e-06 | 1.62714 | 0.0008 |
+| vulkan | 105 | 256 | 5.00679e-06 | 8.96454e-05 | 8.96454e-05 | 0.430176 | 0.0967 |
+| vulkan | 4 | 257 | 7.15256e-07 | 2.86102e-06 | 2.86102e-06 | 0.381984 | 0.0007 |
+| dx12 | 105 | 256 | 5.00679e-06 | 8.96454e-05 | 8.96454e-05 | 0.98816 | 0.0972 |
+| dx12 | 4 | 257 | 7.15256e-07 | 2.86102e-06 | 2.86102e-06 | 0.941056 | 0.0011 |
+
+CPU は Workspace を再利用し、1回のウォームアップ後の5回の求解時間の中央値。GPU は記録したステンシルと縮約のタイムスタンプ1回分で、準備や readback は区間外。105セルは Upload 6,736 B、Readback 424 B、論理バッファ 7,620 B。4セルはそれぞれ272 B、20 B、324 B。転送量と容量は全 RHI で一致し、readback は各ケース2回。実 VRAM とエンドツーエンド時間は未計測。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

@@ -68,10 +68,12 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
 [CPU 内積の契約](../Architecture/ExecutionBackend.md#phase-6-の-cpu-内積) と [Phase 6 の検証記録](ImplementationProgress.md#phase-6-の検証記録) を参照。
 
 ## 10. Phase 7: GPU Execution
-- [ ] GPUGridPoissonの既存契約を保ち、計画とリソース管理を整理。
-- [ ] stencil/reduction、GPU PCG、Multigridを必要順に検討。
-- [ ] CPU/GPU精度、barrier、寿命、転送、readbackを検証。
+- [x] GPUGridPoissonの既存契約を保ち、計画とリソース管理を整理。
+- [x] stencil/reduction、GPU PCG、Multigridを必要順に検討。
+- [x] CPU/GPU精度、barrier、寿命、転送、readbackを検証。
 完了条件: 対応RHIで回帰、同等誤差の性能記録。全CPUテンプレートのShader化は非目標。
+
+[GPU Poisson 実行契約](../Architecture/ExecutionBackend.md#phase-7-の-gpu-poisson-実行契約) と [Phase 7 の検証記録](ImplementationProgress.md#phase-7-の検証記録) を参照。
 
 ## 11. Phase 8: Domain統合
 - [ ] Thermal、Fluid、Electromagnetismを適合する数値経路へ段階移行。
