@@ -13,6 +13,13 @@ template <LinearMethod Method, LinearOperatorLike TOperator>
 LinearSolveResult SolveStatic(const TOperator& op, std::span<const double> rhs, std::span<double> solution,
     const LinearSolveOptions& options, LinearWorkspace& workspace)
 {
+    return SolveStatic<Method>(op, rhs, solution, options, workspace, {});
+}
+
+template <LinearMethod Method, LinearOperatorLike TOperator>
+LinearSolveResult SolveStatic(const TOperator& op, std::span<const double> rhs, std::span<double> solution,
+    const LinearSolveOptions& options, LinearWorkspace& workspace, const CpuExecution& execution)
+{
     const auto count = op.GetSize();
     const std::less<const double*> before;
     if (count == 0 || rhs.size() != count || solution.size() != count ||
@@ -112,7 +119,9 @@ LinearSolveResult SolveStatic(const TOperator& op, std::span<const double> rhs, 
             {
                 return { LinearStatus::Breakdown, iterations, residualNorm };
             }
-            const double curvature = std::inner_product(direction.begin(), direction.end(), applied.begin(), 0.0);
+            const double curvature = execution.m_Mode == CpuExecutionMode::Serial ?
+                std::inner_product(direction.begin(), direction.end(), applied.begin(), 0.0) :
+                DotProduct(direction, applied, execution, workspace.m_Dot);
             if (curvature <= 0.0 || std::isfinite(curvature) == false)
             {
                 return { LinearStatus::Breakdown, iterations, residualNorm };

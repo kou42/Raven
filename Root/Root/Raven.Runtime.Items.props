@@ -122,6 +122,8 @@
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\MultigridKernels.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\MultigridKernels.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Execution\GPUGridPoisson.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\Execution\CPU\CpuDotProduct.cpp" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Execution\CPU\CpuDotProduct.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\GeometricMultigrid.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\PoissonOperator.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Field\SparseSDF.cpp" />

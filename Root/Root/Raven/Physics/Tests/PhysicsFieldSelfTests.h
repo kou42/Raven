@@ -12,6 +12,8 @@ bool RunLinearSolverSelfTests();
 bool RunMultigridSelfTests();
 int RunMultigridBenchmark();
 int RunLinearDispatchBenchmark();
+bool RunCpuExecutionSelfTests();
+int RunCpuExecutionBenchmark();
 bool RunAdaptiveGridSelfTests();
 int RunSparseTileBenchmark();
 bool RunMacFluidSelfTests();

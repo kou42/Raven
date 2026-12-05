@@ -878,6 +878,10 @@ D:.
     |   |   |   |   |       GPUGridPoisson.cpp
     |   |   |   |   |       GPUGridPoisson.h
     |   |   |   |   |
+    |   |   |   |   |   \---CPU
+    |   |   |   |   |           CpuDotProduct.cpp
+    |   |   |   |   |           CpuDotProduct.h
+    |   |   |   |   |
     |   |   |   |   +---Grid
     |   |   |   |   |       DenseGridView.h
     |   |   |   |   |       DenseGridView.inl
