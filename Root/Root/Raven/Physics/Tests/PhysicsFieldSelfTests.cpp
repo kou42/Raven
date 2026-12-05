@@ -4,6 +4,8 @@
 #include "Raven/Physics/Fluid/MacFluidReference.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
 #include "Raven/Physics/Numerical/Linear/GeometricMultigrid.h"
+#include "Raven/Physics/Numerical/Grid/DenseGridView.h"
+#include "Raven/Physics/Numerical/Grid/GridConcepts.h"
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion1D.h"
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
@@ -96,6 +98,38 @@ bool VerifyLayouts(const GridGeometry& geometry)
     const auto huge = GridGeometry::Create({}, { 1.0, 1.0, 1.0 }, { maxExtent, maxExtent, maxExtent });
     return huge.has_value() && GridLayout::Create(*huge, GridPlacement::FaceCentered, GridAxis::X).has_value() == false &&
         GridLayout::Create(*huge, GridPlacement::CellCentered).has_value() == false;
+}
+
+static_assert(ReadableGrid<FieldView<const float>>);
+static_assert(WritableGrid<FieldView<float>>);
+static_assert(ReadableGrid<DenseGridView<const double>>);
+static_assert(WritableGrid<DenseGridView<double>>);
+static_assert(WritableGrid<DenseGridView<const double>> == false);
+
+bool VerifyDenseView(const GridGeometry& geometry)
+{
+    const auto layout = GridLayout::Create(geometry, GridPlacement::FaceCentered, GridAxis::X);
+    if (layout.has_value() == false)
+    {
+        return false;
+    }
+
+    std::array<double, 36> values{};
+    const auto view = DenseGridView<double>::Create(values, *layout);
+    const auto readOnly = DenseGridView<const double>::Create(values, *layout);
+    const GridIndex last{ 2, 2, 3 };
+    if (view.has_value() == false || readOnly.has_value() == false ||
+        view->GetLayout().GetSampleOffset() != layout->GetSampleOffset() ||
+        view->GetStrides() != GridStrides{ 1, 3, 9 } ||
+        view->TryGet(last) != &values.back() || view->TryGet({ 3, 2, 3 }) != nullptr ||
+        DenseGridView<double>::Create(std::span<double>(values).first(35), *layout).has_value())
+    {
+        return false;
+    }
+
+    // 両方のビューは同じ所有バッファを参照し、その寿命内で書き込みを観測できる。
+    *view->TryGet(last) = 7.0;
+    return readOnly->TryGet(last) == &values.back() && *readOnly->TryGet(last) == 7.0;
 }
 
 bool VerifyViews(const GridGeometry& geometry)
@@ -628,6 +662,111 @@ bool VerifySparseHalo()
     return laplacian[0][lastX] == 0.0;
 }
 
+bool VerifySparseDenseAgreement()
+{
+    constexpr std::uint32_t width = SparseTileGrid::TileWidth;
+    constexpr GridIndex extent{ 3 * width, 2 * width, 2 * width };
+    constexpr GridPosition spacing{ 0.5, 1.0, 2.0 };
+    // 座標順と異なる並びで、出力が activeTiles の入力順になることも確認する。
+    constexpr std::array tiles{ GridIndex{ 0, 0, 1 }, GridIndex{ 1, 0, 0 },
+        GridIndex{ 0, 1, 0 }, GridIndex{ 0, 0, 0 } };
+    auto sparse = SparseTileGrid::Create(extent, tiles);
+    const auto geometry = GridGeometry::Create({}, spacing, extent);
+    if (sparse.has_value() == false || geometry.has_value() == false)
+    {
+        return false;
+    }
+    const auto layout = GridLayout::Create(*geometry, GridPlacement::CellCentered);
+    if (layout.has_value() == false)
+    {
+        return false;
+    }
+    std::vector<double> values(layout->GetSampleCount(), 0.0);
+    const auto dense = DenseGridView<double>::Create(values, *layout);
+    if (dense.has_value() == false)
+    {
+        return false;
+    }
+
+    const auto visitTile = [&](const GridIndex& tile, const auto& visit)
+    {
+        std::size_t sample = 0;
+        for (std::uint32_t z = 0; z < width; ++z)
+        {
+            for (std::uint32_t y = 0; y < width; ++y)
+            {
+                for (std::uint32_t x = 0; x < width; ++x)
+                {
+                    const GridIndex cell{ tile[0] * width + x, tile[1] * width + y, tile[2] * width + z };
+                    if (visit(cell, sample) == false)
+                    {
+                        return false;
+                    }
+                    ++sample;
+                }
+            }
+        }
+        return true;
+    };
+
+    for (const auto& tile : tiles)
+    {
+        if (visitTile(tile, [&](const GridIndex& cell, std::size_t)
+        {
+            const double value = 1.0 + cell[0] + 2.0 * cell[1] + 3.0 * cell[2];
+            *dense->TryGet(cell) = value;
+            return sparse->Set(cell, value);
+        }) == false)
+        {
+            return false;
+        }
+    }
+
+    std::array<SparseTileGrid::TileValues, tiles.size()> output{};
+    if (sparse->ApplyLaplacian(spacing, output) == false)
+    {
+        return false;
+    }
+
+    // Dense の inactive セルと領域外は、Sparse と同じゼロ背景を使う。
+    const auto sample = [&](const GridIndex& cell)
+    {
+        const auto* pValue = dense->TryGet(cell);
+        return pValue != nullptr ? *pValue : 0.0;
+    };
+    for (std::size_t tile = 0; tile < tiles.size(); ++tile)
+    {
+        if (visitTile(tiles[tile], [&](const GridIndex& cell, std::size_t index)
+        {
+            double expected = 0.0;
+            for (std::size_t axis = 0; axis < spacing.size(); ++axis)
+            {
+                auto upper = cell;
+                ++upper[axis];
+                auto lower = cell;
+                double lowerValue = 0.0;
+                if (lower[axis] > 0)
+                {
+                    --lower[axis];
+                    lowerValue = sample(lower);
+                }
+                expected += (lowerValue + sample(upper) - 2.0 * sample(cell)) / (spacing[axis] * spacing[axis]);
+            }
+            return output[tile][index] == expected;
+        }) == false)
+        {
+            return false;
+        }
+    }
+
+    const auto before = output;
+    const double nonfinite = std::numeric_limits<double>::infinity();
+    return sparse->ApplyLaplacian({ 0.0, 1.0, 2.0 }, output) == false &&
+        sparse->ApplyLaplacian({ 0.5, nonfinite, 2.0 }, output) == false &&
+        sparse->ApplyLaplacian(spacing, std::span(output).first(output.size() - 1)) == false &&
+        output == before;
+}
+
 double AdaptiveMass(std::span<const double> coarse, std::span<const double> fine, std::size_t first, double width)
 {
     const double before = std::accumulate(coarse.begin(), coarse.begin() + first, 0.0);
@@ -738,7 +877,7 @@ bool RunAdaptiveGridSelfTests()
     const auto fine = MeasureAMR(32);
     std::printf("AMR diffusion: error=%.9g -> %.9g, uniform-fine=%.9g, mass_drift=%.9g\n",
         coarse.m_AMR, fine.m_AMR, fine.m_Fine, fine.m_MassDrift);
-    return VerifySparseHalo() && VerifyAMRFlux() && coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
+    return VerifySparseHalo() && VerifySparseDenseAgreement() && VerifyAMRFlux() && coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }
 
@@ -1053,7 +1192,8 @@ bool RunGridDifferentialSelfTests()
 bool RunNumericalGridSelfTests()
 {
     const auto geometry = GridGeometry::Create({ -2.0, 1.0, 4.0 }, { 0.1, 0.5, 2.0 }, { 2, 3, 4 });
-    return geometry.has_value() && VerifyGeometry(*geometry) && VerifyLayouts(*geometry) && VerifyViews(*geometry);
+    return geometry.has_value() && VerifyGeometry(*geometry) && VerifyLayouts(*geometry) && VerifyViews(*geometry) &&
+        VerifyDenseView(*geometry);
 }
 
 void RunPhysicsFieldSelfTests()

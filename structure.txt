@@ -868,8 +868,10 @@ D:.
     |   |   |   +---Numerical
     |   |   |   |   +---Boundary
     |   |   |   |   |       GridBoundary.h
+    |   |   |   |   |       InactiveTilePolicy.h
     |   |   |   |   |
     |   |   |   |   +---Core
+    |   |   |   |   |       NumericalConcepts.h
     |   |   |   |   |       README.md
     |   |   |   |   |
     |   |   |   |   +---Execution
@@ -877,14 +879,18 @@ D:.
     |   |   |   |   |       GPUGridPoisson.h
     |   |   |   |   |
     |   |   |   |   +---Grid
+    |   |   |   |   |       DenseGridView.h
+    |   |   |   |   |       DenseGridView.inl
     |   |   |   |   |       FieldView.h
     |   |   |   |   |       FieldView.inl
+    |   |   |   |   |       GridConcepts.h
     |   |   |   |   |       GridGeometry.cpp
     |   |   |   |   |       GridGeometry.h
     |   |   |   |   |       GridLayout.cpp
     |   |   |   |   |       GridLayout.h
     |   |   |   |   |       SparseTileGrid.cpp
     |   |   |   |   |       SparseTileGrid.h
+    |   |   |   |   |       TileView.h
     |   |   |   |   |
     |   |   |   |   +---Interpolation
     |   |   |   |   |       README.md
@@ -900,6 +906,10 @@ D:.
     |   |   |   |   +---Operators
     |   |   |   |   |       GridDifferential.cpp
     |   |   |   |   |       GridDifferential.h
+    |   |   |   |   |
+    |   |   |   |   |   \---Stencil
+    |   |   |   |   |           Laplacian7Point.cpp
+    |   |   |   |   |           Laplacian7Point.h
     |   |   |   |   |
     |   |   |   |   \---Transport
     |   |   |   |           AMRDiffusion1D.cpp

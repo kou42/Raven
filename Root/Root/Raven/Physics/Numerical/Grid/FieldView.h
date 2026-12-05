@@ -1,22 +1,22 @@
 #pragma once
 
+#include "Raven/Physics/Numerical/Core/NumericalConcepts.h"
 #include "Raven/Physics/Numerical/Grid/GridLayout.h"
 
-#include <concepts>
 #include <span>
 
 namespace Raven::ph::numerical
 {
 
-template <typename TValue>
-concept GridFieldValue = std::same_as<TValue, float> || std::same_as<TValue, const float> ||
-    std::same_as<TValue, double> || std::same_as<TValue, const double>;
-
-// SoA は成分ごとに配置と span を渡す。参照先の破棄・再配置でビューは無効になる。
+// SoA は成分ごとに配置と span を渡す。配置と stride は値として保持する。
+// 呼び出し側が参照元の寿命を保証する。破棄や再確保でビューと取得済みポインタは無効になる。
+// 読み取り専用のバッファには FieldView<const T> を使う。
 template <GridFieldValue TValue>
 class FieldView
 {
 public:
+    using ValueType = TValue;
+
     // stride の単位は要素。X 最速の順序を保ち、行・面や要素の間に余白を許容する。
     static std::optional<FieldView> Create(std::span<TValue> storage, const GridLayout& layout);
     static std::optional<FieldView> Create(std::span<TValue> storage, const GridLayout& layout, GridStrides strides);
