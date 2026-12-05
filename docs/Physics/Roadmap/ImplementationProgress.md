@@ -18,7 +18,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 | 6 | VERIFIED |
 | 7 | VERIFIED |
 | 8 | VERIFIED |
-| 9 | NOT_STARTED |
+| 9 | IN_PROGRESS |
 | 10 | NOT_STARTED |
 
 ## 基準時点の既存資産
@@ -164,6 +164,25 @@ CPU は Workspace を再利用し、1回のウォームアップ後の5回の求
 - CPU の熱連成ケースで熱収支誤差0 J、移流熱量25 J。GPU 格子流体の熱連成では第2ステップで完了済みの速度第1世代を使い、熱収支誤差0 J、下流温度20 K。完了世代が未公開の間は温度を保持した。
 - 静電の電荷収支誤差は 5.32907052e-15 C、定常電流の収支誤差は 6.21724894e-15 A。Yee の 8×6×4 周期ケースの相対エネルギー誤差は 3.44169138e-15。MAC 圧力射影、World の連成と Scene Fluid の回帰も合格した。
 - `structure.txt` は1,189ファイル・124ディレクトリに一致。Numerical の include に循環と Scene・個別 Domain への逆依存は0件。
+
+## Phase 9 の検証記録
+
+### 動的 Sparse タイルの追加・削除
+
+- 基準は Phase 8 を取り込んだ `8190b006`。追加は末尾へゼロ初期化し、削除は既存タイルの相対順を維持する。範囲外と重複操作を拒否し、追加・削除後は active の参照と出力件数を取り直す。[動的タイルの契約](../Architecture/GridStoragePolicy.md#phase-9-の動的タイル)
+- Debug x64 と Release x64 のビルドに成功した。初回は1要素のテスト用配列の型推論を修正する必要があり、差分ビルドの最終結果は終了コード0、警告は Debug 2件、Release 0件。
+- Debug の `--test-adaptive-grid` と `--test-grid-differential` が合格した。無効操作時の保持、先頭削除後の索引、空集合、再追加時のゼロ初期化、削除後の halo、同一ゼロ背景での Dense／Sparse 一致を確認。固定 1D AMR は粗・細の最大誤差 0.00103309526 → 0.000264828071、質量ドリフト0。
+- `structure.txt` の1,189ファイル・124ディレクトリとソース構成が一致し、数値層の循環 include と Scene・個別 Domain への逆依存は0件。
+
+Release の `--benchmark-sparse-tiles` は固定集合の96³格子で、全3ケースの Dense／Sparse 出力が一致した。計測はタイル集合確定後の Apply 区間の中央値（1回ウォームアップ、5回測定）。
+
+| Active / 全タイル | Dense Apply (ms) | Sparse Apply (ms) |
+| ---: | ---: | ---: |
+| 27 / 1,728 | 1.1898 | 0.0635 |
+| 216 / 1,728 | 1.1892 | 0.5307 |
+| 1,728 / 1,728 | 1.2053 | 7.9032 |
+
+集合の追加・削除に掛かる時間は未計測。Phase 9 の残りの作業はロードマップを参照。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

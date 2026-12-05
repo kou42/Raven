@@ -37,11 +37,12 @@ std::optional<SparseTileGrid> SparseTileGrid::Create(GridIndex extent, std::span
     for (std::size_t i = 0; i < activeTiles.size(); ++i)
     {
         const auto& tile = activeTiles[i];
-        if (tile[0] >= grid.m_TileExtent[0] || tile[1] >= grid.m_TileExtent[1] || tile[2] >= grid.m_TileExtent[2])
+        const auto slot = grid.FindTileSlot(tile);
+        if (slot.has_value() == false)
         {
             return std::nullopt;
         }
-        auto& entry = grid.m_Indices[Flatten(tile, grid.m_TileExtent)];
+        auto& entry = grid.m_Indices[*slot];
         if (entry != Inactive)
         {
             return std::nullopt;
@@ -53,14 +54,71 @@ std::optional<SparseTileGrid> SparseTileGrid::Create(GridIndex extent, std::span
     return grid;
 }
 
-std::optional<std::size_t> SparseTileGrid::FindTile(GridIndex tile) const
+std::optional<std::size_t> SparseTileGrid::FindTileSlot(GridIndex tile) const
 {
     if (tile[0] >= m_TileExtent[0] || tile[1] >= m_TileExtent[1] || tile[2] >= m_TileExtent[2] || m_Indices.empty())
     {
         return std::nullopt;
     }
-    const auto entry = m_Indices[Flatten(tile, m_TileExtent)];
-    return entry == Inactive ? std::nullopt : std::optional(entry);
+    return Flatten(tile, m_TileExtent);
+}
+
+std::optional<std::size_t> SparseTileGrid::FindTile(GridIndex tile) const
+{
+    const auto slot = FindTileSlot(tile);
+    if (slot.has_value() == false || m_Indices[*slot] == Inactive)
+    {
+        return std::nullopt;
+    }
+    return m_Indices[*slot];
+}
+
+bool SparseTileGrid::AddTile(GridIndex tile)
+{
+    const auto slot = FindTileSlot(tile);
+    if (slot.has_value() == false || m_Indices[*slot] != Inactive)
+    {
+        return false;
+    }
+    const auto index = m_Tiles.size();
+    m_ActiveTiles.push_back(tile);
+    try
+    {
+        m_Tiles.emplace_back();
+    }
+    catch (...)
+    {
+        // 2つの配列が揃うまでは索引を公開しない。確保失敗時も既存のセル値と順序を維持する。
+        m_ActiveTiles.pop_back();
+        throw;
+    }
+    m_Indices[*slot] = index;
+    return true;
+}
+
+bool SparseTileGrid::RemoveTile(GridIndex tile)
+{
+    const auto slot = FindTileSlot(tile);
+    if (slot.has_value() == false || m_Indices[*slot] == Inactive)
+    {
+        return false;
+    }
+    const auto index = m_Indices[*slot];
+    const auto offset = static_cast<std::ptrdiff_t>(index);
+    m_ActiveTiles.erase(m_ActiveTiles.begin() + offset);
+    m_Tiles.erase(m_Tiles.begin() + offset);
+    m_Indices[*slot] = Inactive;
+    // 交換削除は出力順を変える。後続タイルを詰め、その範囲だけ索引を更新する。
+    for (std::size_t i = index; i < m_ActiveTiles.size(); ++i)
+    {
+        m_Indices[Flatten(m_ActiveTiles[i], m_TileExtent)] = i;
+    }
+    return true;
+}
+
+std::span<const GridIndex> SparseTileGrid::GetActiveTiles() const
+{
+    return m_ActiveTiles;
 }
 
 bool SparseTileGrid::Set(GridIndex cell, double value)
