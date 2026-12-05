@@ -39,6 +39,11 @@ std::optional<GridTemperatureField> GridTemperatureField::Create(const DenseSDFG
 
     GridTemperatureField field;
     field.m_Grid = grid;
+    field.m_Geometry = grid.TryGetNumericalGeometry();
+    if (field.m_Geometry.has_value())
+    {
+        field.m_CellLayout = numerical::GridLayout::Create(*field.m_Geometry, numerical::GridPlacement::CellCentered);
+    }
     field.m_CellVolume = volume;
     field.m_CellHeatCapacity = capacity;
     field.m_Conductivity = conductivity;
@@ -52,6 +57,24 @@ std::optional<std::size_t> GridTemperatureField::FindCell(const math::Vec3& posi
     {
         return std::nullopt;
     }
+    if (m_CellLayout.has_value())
+    {
+        const auto gridPosition = m_Geometry->WorldToGrid({ position.x, position.y, position.z });
+        const auto& extent = m_CellLayout->GetExtent();
+        numerical::GridIndex cell{};
+        for (std::size_t axis = 0; axis < cell.size(); ++axis)
+        {
+            // 既存の熱場と同じ逆変換・切り捨てを使い、境界上の粒子熱源の所属を維持する。
+            if (Nonnegative(gridPosition[axis]) == false || gridPosition[axis] >= extent[axis])
+            {
+                return std::nullopt;
+            }
+            cell[axis] = static_cast<std::uint32_t>(gridPosition[axis]);
+        }
+        return m_CellLayout->FindIndex(cell);
+    }
+
+    // 端のセル中心を数値格子で区別できない既存格子でも、従来の熱場の参照を維持する。
     std::size_t index = 0;
     std::size_t stride = 1;
     for (int axis = 0; axis < 3; ++axis)

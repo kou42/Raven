@@ -17,7 +17,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 | 5 | VERIFIED |
 | 6 | VERIFIED |
 | 7 | VERIFIED |
-| 8 | NOT_STARTED |
+| 8 | VERIFIED |
 | 9 | NOT_STARTED |
 | 10 | NOT_STARTED |
 
@@ -154,6 +154,16 @@ Release の `RavenUIGPUTests.exe --poisson=<opengl|vulkan|dx12>` を `Root/Root`
 | dx12 | 4 | 257 | 7.15256e-07 | 2.86102e-06 | 2.86102e-06 | 0.941056 | 0.0011 |
 
 CPU は Workspace を再利用し、1回のウォームアップ後の5回の求解時間の中央値。GPU は記録したステンシルと縮約のタイムスタンプ1回分で、準備や readback は区間外。105セルは Upload 6,736 B、Readback 424 B、論理バッファ 7,620 B。4セルはそれぞれ272 B、20 B、324 B。転送量と容量は全 RHI で一致し、readback は各ケース2回。実 VRAM とエンドツーエンド時間は未計測。
+
+## Phase 8 の検証記録
+
+- 基準は Phase 7 を取り込んだ `9423d886`。熱場のセル参照を数値格子の座標変換と配置に接続した。MAC の圧力射影と、静電・定常電流の自由セルを静的 PCG に移行した。[Domain 統合の契約](../Architecture/PhysicsArchitecture.md#phase-8-の-domain-統合)
+- Visual Studio 18 Community の Debug x64・Release x64 は終了コード0。ビルドスクリプトの警告報告値は40件・20件。
+- Debug の `--test-thermal-grid`、`--test-mac-fluid`、`--test-electromagnetism`、`--test-yee-fdtd`、`--test-scene-simulation PhysicsSimulationWorld`、`--test-scene-fluid`、`--test-gpu-sdf-fluid` は7件すべて合格。
+- 熱場は内部境界と上端、直前のサンプル、非有限座標、旧来の格子へのフォールバックを確認した。境界上の粒子熱源は温度評価と同じセルに入り、入力2 Jに対して格子全体の内部エネルギーが2 J増加した。
+- CPU の熱連成ケースで熱収支誤差0 J、移流熱量25 J。GPU 格子流体の熱連成では第2ステップで完了済みの速度第1世代を使い、熱収支誤差0 J、下流温度20 K。完了世代が未公開の間は温度を保持した。
+- 静電の電荷収支誤差は 5.32907052e-15 C、定常電流の収支誤差は 6.21724894e-15 A。Yee の 8×6×4 周期ケースの相対エネルギー誤差は 3.44169138e-15。MAC 圧力射影、World の連成と Scene Fluid の回帰も合格した。
+- `structure.txt` は1,189ファイル・124ディレクトリに一致。Numerical の include に循環と Scene・個別 Domain への逆依存は0件。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

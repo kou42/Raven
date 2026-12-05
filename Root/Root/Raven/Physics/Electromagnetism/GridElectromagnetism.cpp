@@ -350,7 +350,7 @@ ElectromagneticSolveStatus SolveElectromagneticPotential(const ElectromagneticMa
         numerical::LinearWorkspace workspace;
         // L2 を従来のセル残差上限以下にすることで、全セルの電荷・電流収支を保証する。
         const numerical::LinearSolveOptions options{ maxIterations, 0.0, relativeTolerance * (scale / diagonalScale) };
-        const auto solved = numerical::Solve(op, numerical::LinearMethod::JacobiPreconditionedCG,
+        const auto solved = numerical::SolveStatic<numerical::LinearMethod::JacobiPreconditionedCG>(op,
             rhs, values, options, workspace);
         status = solved.m_Status;
         iterations = static_cast<std::uint32_t>(solved.m_Iterations);

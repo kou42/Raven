@@ -396,6 +396,38 @@ void RunPhysicsSimulationThermalContactTest()
 
 namespace
 {
+bool VerifyTemperatureCellPlacement()
+{
+    const DenseSDFGrid grid{ { 2.0f, -1.0f, 5.0f }, { 1.0f, 2.0f, 0.5f }, { 2, 2, 1 } };
+    const std::array initial{ 10.0, 20.0, 30.0, 40.0 };
+    auto field = GridTemperatureField::Create(grid, 1.0, 0.0, initial);
+    const math::Vec3 boundary{ 3.0f, -1.0f, 5.0f };
+    if (field.has_value() == false ||
+        field->FindCell({ 2.0f, -1.0f, 5.0f }) != 0 ||
+        field->FindCell({ std::nextafter(3.0f, 2.0f), -1.0f, 5.0f }) != 0 ||
+        field->FindCell(boundary) != 1 ||
+        field->FindCell({ 3.0f, 1.0f, 5.0f }) != 3 ||
+        field->FindCell({ 4.0f, 1.0f, 5.0f }).has_value() ||
+        field->FindCell({ 3.0f, 1.0f, 5.5f }).has_value() ||
+        field->FindCell({ std::numeric_limits<float>::quiet_NaN(), 1.0f, 5.0f }).has_value() ||
+        field->Evaluate(boundary) != 20.0f || field->EvaluateInfluence(boundary) != 1.0f)
+    {
+        return false;
+    }
+    const std::array particles{ GridHeatParticle{ boundary, 2.0 } };
+    if (field->Step(1.0, {}, {}, particles) != GridHeatStatus::Advanced ||
+        field->Evaluate(boundary) != 22.0f || field->GetTotalEnergy() != 102.0)
+    {
+        return false;
+    }
+
+    const DenseSDFGrid legacyGrid{ { 1.0e20f, 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, { 1, 1, 1 } };
+    const std::array legacyTemperature{ 100.0 };
+    const auto legacy = GridTemperatureField::Create(legacyGrid, 1.0, 0.0, legacyTemperature);
+    return legacyGrid.TryGetNumericalGeometry().has_value() == false && legacy.has_value() &&
+        legacy->FindCell(legacyGrid.Origin) == 0 && legacy->Evaluate(legacyGrid.Origin) == 100.0f;
+}
+
 bool VerifyTransportAndSources()
 {
     const DenseSDFGrid grid{ {}, { 2.0f, 1.0f, 0.5f }, { 2, 1, 1 } };
@@ -652,7 +684,8 @@ bool RunGridThermalSelfTests()
     const double diffusionRatio = coarseDiffusionError / fineDiffusionError;
     std::printf("Insulated diffusion: coarse error=%.9g K, fine error=%.9g K, ratio=%.5f\n",
         coarseDiffusionError, fineDiffusionError, diffusionRatio);
-    if (VerifyTransportAndSources() == false || VerifyTransportStabilityLimit() == false || fineDiffusionError > 0.01 ||
+    if (VerifyTemperatureCellPlacement() == false || VerifyTransportAndSources() == false ||
+        VerifyTransportStabilityLimit() == false || fineDiffusionError > 0.01 ||
         diffusionRatio < 3.8 || diffusionRatio > 4.2 || std::isfinite(diffusionRatio) == false)
     {
         return false;

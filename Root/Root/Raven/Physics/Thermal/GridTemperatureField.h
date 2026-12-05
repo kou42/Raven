@@ -36,6 +36,8 @@ public:
 
 private:
     DenseSDFGrid m_Grid{};
+    std::optional<numerical::GridGeometry> m_Geometry;
+    std::optional<numerical::GridLayout> m_CellLayout;
     double m_CellVolume = 0.0;
     double m_CellHeatCapacity = 0.0;
     double m_Conductivity = 0.0;
