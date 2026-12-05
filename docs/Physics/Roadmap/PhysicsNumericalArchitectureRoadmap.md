@@ -76,9 +76,11 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
 [GPU Poisson 実行契約](../Architecture/ExecutionBackend.md#phase-7-の-gpu-poisson-実行契約) と [Phase 7 の検証記録](ImplementationProgress.md#phase-7-の検証記録) を参照。
 
 ## 11. Phase 8: Domain統合
-- [ ] Thermal、Fluid、Electromagnetismを適合する数値経路へ段階移行。
-- [ ] MAC/Yee配置、材料、単位、連成時刻・世代を維持。
+- [x] Thermal、Fluid、Electromagnetismを適合する数値経路へ段階移行。
+- [x] MAC/Yee配置、材料、単位、連成時刻・世代を維持。
 完了条件: 熱・電磁気・流体・World回帰、保存則と既存公開API維持。
+
+[Domain 統合の契約](../Architecture/PhysicsArchitecture.md#phase-8-の-domain-統合) と [Phase 8 の検証記録](ImplementationProgress.md#phase-8-の検証記録) を参照。
 
 ## 12. Phase 9: Sparse / AMR
 [Grid Storage Policy](../Architecture/GridStoragePolicy.md) の順序に従う。

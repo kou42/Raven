@@ -154,7 +154,7 @@ std::optional<MacProjection> ProjectMacVelocity(const GridGeometry& geometry, co
     }
     const auto rhs = op->PrepareRhs(source);
     result.m_PressureImpulse.resize(source.size());
-    if (rhs.has_value() == false || Solve(*op, LinearMethod::JacobiPreconditionedCG, *rhs,
+    if (rhs.has_value() == false || SolveStatic<LinearMethod::JacobiPreconditionedCG>(*op, *rhs,
         result.m_PressureImpulse, options, workspace).m_Status != LinearStatus::Converged)
     {
         return std::nullopt;
