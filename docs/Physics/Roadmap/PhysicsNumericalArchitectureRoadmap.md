@@ -10,10 +10,12 @@
 Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済みマイルストーンに分ける。既存経路→新規参照経路→比較→切替→旧経路整理。
 
 ## 3. Phase 0: 現行実装の保護
-- [ ] 既存ロードマップと基準コミット、ビルド設定、テスト入口を記録。
-- [ ] 格子、微分、線形、熱、電磁気、MAC、AMR、GPU、World回帰を再確認。
-- [ ] Releaseで時間、残差、誤差、反復数、メモリ、転送量を取得。
+- [x] 既存ロードマップと基準コミット、ビルド設定、テスト入口を記録。
+- [x] 格子、微分、線形、熱、電磁気、MAC、AMR、GPU、World回帰を再確認。
+- [x] Releaseで時間、残差、誤差、反復数、メモリ、転送量を取得。
 完了条件: 再現可能な基準と許容誤差。非目標: API変更。
+
+[Phase 0 ベースライン](PhysicsNumericalArchitecturePhase0Baseline.md) に実測コミット、回帰の合格条件、Release の計測値を記録した。
 
 ## 4. Phase 1: 階層追加・責務境界
 - [ ] Core/Grid/Boundary/Operators/Interpolation/Transport/Linear/Executionの依存を棚卸し。
