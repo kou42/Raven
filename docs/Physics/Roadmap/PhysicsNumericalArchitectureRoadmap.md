@@ -16,10 +16,12 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
 完了条件: 再現可能な基準と許容誤差。非目標: API変更。
 
 ## 4. Phase 1: 階層追加・責務境界
-- [ ] Core/Grid/Boundary/Operators/Interpolation/Transport/Linear/Executionの依存を棚卸し。
-- [ ] Domain→Numericalの一方向依存、World/Domain/Solver境界を明文化。
-- [ ] 新規ファイルだけ段階的に配置し、循環includeを確認。
+- [x] Core/Grid/Boundary/Operators/Interpolation/Transport/Linear/Executionの依存を棚卸し。
+- [x] Domain→Numericalの一方向依存、World/Domain/Solver境界を明文化。
+- [x] 新規ファイルだけ段階的に配置し、循環includeを確認。
 完了条件: 責務表、依存図、既存ビルド維持。World/RHIの全面変更はしない。
+
+[Phase 1 の責務表・依存図・静的確認](../Architecture/PhysicsNumericalArchitecturePhase1Boundaries.md) と [ビルド・回帰結果](ImplementationProgress.md#phase-1-の検証記録) を記録した。
 
 ## 5. Phase 2: Grid / Storage Policy
 - [ ] NumericalConcepts.h、GridConcepts.hの最小契約。

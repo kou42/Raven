@@ -869,6 +869,9 @@ D:.
     |   |   |   |   +---Boundary
     |   |   |   |   |       GridBoundary.h
     |   |   |   |   |
+    |   |   |   |   +---Core
+    |   |   |   |   |       README.md
+    |   |   |   |   |
     |   |   |   |   +---Execution
     |   |   |   |   |       GPUGridPoisson.cpp
     |   |   |   |   |       GPUGridPoisson.h
@@ -882,6 +885,9 @@ D:.
     |   |   |   |   |       GridLayout.h
     |   |   |   |   |       SparseTileGrid.cpp
     |   |   |   |   |       SparseTileGrid.h
+    |   |   |   |   |
+    |   |   |   |   +---Interpolation
+    |   |   |   |   |       README.md
     |   |   |   |   |
     |   |   |   |   +---Linear
     |   |   |   |   |       GeometricMultigrid.cpp
