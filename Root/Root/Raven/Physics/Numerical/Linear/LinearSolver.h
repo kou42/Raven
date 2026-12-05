@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Raven/Physics/Numerical/Execution/CPU/CpuDotProduct.h"
 #include "Raven/Physics/Numerical/Linear/LinearOperatorConcept.h"
 #include "Raven/Physics/Numerical/Linear/LinearSolveTypes.h"
 
@@ -28,9 +29,10 @@ class LinearWorkspace
     // 求解ごとに借用し、呼び出しをまたいで容量を再利用する。同時共有は不可。
     template <LinearMethod Method, LinearOperatorLike TOperator>
     friend LinearSolveResult SolveStatic(const TOperator&, std::span<const double>, std::span<double>,
-        const LinearSolveOptions&, LinearWorkspace&);
+        const LinearSolveOptions&, LinearWorkspace&, const CpuExecution&);
 
     std::array<std::vector<double>, 5> m_Buffers;
+    DotWorkspace m_Dot;
 };
 
 // スケーリングした L2 ノルム。巨大値の二乗で中間結果をあふれさせない。
@@ -45,6 +47,11 @@ LinearSolveResult Solve(const LinearOperator& op, LinearMethod method, std::span
 template <LinearMethod Method, LinearOperatorLike TOperator>
 LinearSolveResult SolveStatic(const TOperator& op, std::span<const double> rhs, std::span<double> solution,
     const LinearSolveOptions& options, LinearWorkspace& workspace);
+
+// 実行方式は CG / PCG の曲率の内積に適用する。停止条件と実残差の計算は共通。
+template <LinearMethod Method, LinearOperatorLike TOperator>
+LinearSolveResult SolveStatic(const TOperator& op, std::span<const double> rhs, std::span<double> solution,
+    const LinearSolveOptions& options, LinearWorkspace& workspace, const CpuExecution& execution);
 
 } // namespace Raven::ph::numerical
 

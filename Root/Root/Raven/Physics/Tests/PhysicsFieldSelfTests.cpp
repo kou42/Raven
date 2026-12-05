@@ -1,5 +1,7 @@
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
 
+#include "Raven/Core/Jobs/JobSystem.h"
+
 #include "Raven/Physics/Field/DenseSDF.h"
 #include "Raven/Physics/Fluid/MacFluidReference.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
@@ -1303,6 +1305,110 @@ bool RunMultigridSelfTests()
         }
     }
     return true;
+}
+
+bool RunCpuExecutionSelfTests()
+{
+    JobSystem jobs(4);
+    DotWorkspace dot;
+    const CpuExecution simd{ CpuExecutionMode::Simd };
+    const CpuExecution parallel{ CpuExecutionMode::Jobs, &jobs };
+    alignas(16) const std::array left{ 0.0, 1.0, -2.0, 3.0, 4.0, -5.0, 6.0, -7.0 };
+    alignas(16) const std::array right{ 0.0, -4.0, 1.0, 2.0, -3.0, 4.0, 5.0, 6.0 };
+    // 先頭を1要素ずらし、非整列ポインタで空・1要素・SIMD 端数・不均等分割を通す。
+    for (std::size_t size = 0; size < left.size(); ++size)
+    {
+        const auto a = std::span(left).subspan(1, size);
+        const auto b = std::span(right).subspan(1, size);
+        const auto expected = DotProduct(a, b, {}, dot);
+        if (DotProduct(a, b, simd, dot) != expected || DotProduct(a, b, parallel, dot) != expected ||
+            DotProduct(a, b, parallel, dot) != expected ||
+            DotProduct(a, b, { CpuExecutionMode::Jobs }, dot) != expected)
+        {
+            return false;
+        }
+    }
+    if (std::isnan(DotProduct(left, std::span(right).first(1), parallel, dot)) == false)
+    {
+        return false;
+    }
+
+    const auto fixture = MakeMultigridFixture({ 9, 5, 3 }, false);
+    if (fixture.has_value() == false)
+    {
+        return false;
+    }
+    LinearWorkspace workspace;
+    constexpr LinearSolveOptions options{ 1000, 1e-9 };
+    std::vector<double> expected(fixture->m_Rhs.size());
+    const auto reference = SolveStatic<LinearMethod::JacobiPreconditionedCG>(
+        fixture->m_Operator, fixture->m_Rhs, expected, options, workspace);
+    if (reference.m_Status != LinearStatus::Converged || VerifyMultigridResult(*fixture, expected) == false)
+    {
+        return false;
+    }
+    for (const auto& execution : { simd, parallel, parallel })
+    {
+        std::vector<double> actual(expected.size());
+        const auto result = SolveStatic<LinearMethod::JacobiPreconditionedCG>(
+            fixture->m_Operator, fixture->m_Rhs, actual, options, workspace, execution);
+        if (result.m_Status != LinearStatus::Converged || VerifyMultigridResult(*fixture, actual) == false)
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < actual.size(); ++i)
+        {
+            if (std::abs(actual[i] - expected[i]) > 1e-8)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+int RunCpuExecutionBenchmark()
+{
+    using Clock = std::chrono::steady_clock;
+    using Microseconds = std::chrono::duration<double, std::micro>;
+    JobSystem jobs(4);
+    DotWorkspace workspace;
+    constexpr std::array labels{ "serial", "simd", "jobs" };
+    const std::array paths{ CpuExecution{}, CpuExecution{ CpuExecutionMode::Simd },
+        CpuExecution{ CpuExecutionMode::Jobs, &jobs } };
+    for (const std::size_t count : { 4, 1024, 65536, 1048576 })
+    {
+        std::vector<double> left(count);
+        std::vector<double> right(count);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            left[i] = static_cast<double>(i % 13) * 0.25;
+            right[i] = 2.0 - static_cast<double>(i % 7) * 0.5;
+        }
+        const double reference = DotProduct(left, right, {}, workspace);
+        for (std::size_t path = 0; path < paths.size(); ++path)
+        {
+            std::array<double, 9> samples{};
+            for (std::size_t run = 0; run <= samples.size(); ++run)
+            {
+                const auto start = Clock::now();
+                const double actual = DotProduct(left, right, paths[path], workspace);
+                const auto duration = Clock::now() - start;
+                if (actual != reference)
+                {
+                    return 1;
+                }
+                if (run > 0)
+                {
+                    samples[run - 1] = Microseconds(duration).count();
+                }
+            }
+            std::ranges::sort(samples);
+            std::printf("cpu_dot_count=%zu path=%s median_us=%.6f dot=%.9g\n",
+                count, labels[path], samples[samples.size() / 2], reference);
+        }
+    }
+    return 0;
 }
 
 int RunLinearDispatchBenchmark()

@@ -15,7 +15,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 | 3 | VERIFIED |
 | 4 | VERIFIED |
 | 5 | VERIFIED |
-| 6 | NOT_STARTED |
+| 6 | VERIFIED |
 | 7 | NOT_STARTED |
 | 8 | NOT_STARTED |
 | 9 | NOT_STARTED |
@@ -114,6 +114,24 @@ Release の `--benchmark-sparse-tiles` は 96³ 格子、1回のウォームア�
 | 32³ | 443.1004 | 443.1357 | 189 | 4.63884612e-06 | 2.32145303e-10 |
 
 反復数、残差、最大誤差は両経路の報告値が一致。時間は求解全体を計測した値で、両サイズとも差は1%未満だった。既存の MAC と静電の呼び出しは互換入口を使用する。
+
+## Phase 6 の検証記録
+
+- 基準は Phase 5 を取り込んだ `726b2692`。Serial、SSE2、Jobs の内積と CG / PCG の曲率への適用方法を記録した。[CPU 内積の契約](../Architecture/ExecutionBackend.md#phase-6-の-cpu-内積)
+- Visual Studio 18 Community の Debug x64 と Release x64 は終了コード0。ビルドスクリプトの警告報告値は40件・20件。Debug の `--test-cpu-execution`、`--test-linear-solver`、`--test-multigrid`、`--test-electromagnetism`、`--test-mac-fluid` は全件合格。
+- 非整列バッファ、空入力、長さ不一致、SIMD 端数、不均等な Jobs 分割、Workspace 再利用、プール未指定時の逐次実行を確認した。可変係数 Poisson の PCG では全経路が同じ残差・解誤差の許容条件を満たし、Serial 解との最大差は 1e-8 以下だった。
+- 新規2ファイルを Visual Studio に登録。`structure.txt` は1,189ファイル・124ディレクトリと一致。Numerical から到達する54ファイルに include の循環と Scene・個別 Domain への逆依存は0件。
+
+`Root/Root` から `../x64/Release/Root.exe --benchmark-cpu-execution` を実行。4ワーカーのプールを再利用し、1回のウォームアップ後の9回の中央値を取った。すべてのサイズで内積は一致した。
+
+| 要素数 | Serial (µs) | SIMD (µs) | Jobs (µs) |
+| ---: | ---: | ---: | ---: |
+| 4 | 計時分解能未満 | 計時分解能未満 | 7.1 |
+| 1,024 | 0.8 | 0.4 | 3.2 |
+| 65,536 | 53.6 | 27.0 | 25.3 |
+| 1,048,576 | 945.1 | 594.4 | 305.6 |
+
+4要素の Jobs は1要素ずつ4件に分けるため、投入・待機・縮約を含む固定費の目安になる。計測にはワーカープールの生成と入力バッファの確保を含まない。値は内積単体の実測で、ソルバー全体への効果は未計測。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

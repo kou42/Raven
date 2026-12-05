@@ -31,6 +31,9 @@
     <Filter Include="Raven\Physics\Numerical\Transport\Scheme" />
     <Filter Include="Raven\Physics\Numerical\Linear" />
     <Filter Include="Raven\Physics\Numerical\Execution" />
+    <Filter Include="Raven\Physics\Numerical\Execution\CPU" />
+    <ClCompile Include="Raven\Physics\Numerical\Execution\CPU\CpuDotProduct.cpp"><Filter>Raven\Physics\Numerical\Execution\CPU</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Numerical\Execution\CPU\CpuDotProduct.h"><Filter>Raven\Physics\Numerical\Execution\CPU</Filter></ClInclude>
     <Filter Include="Raven\Physics\Fluid" />
     <Filter Include="Raven\Physics\Fluid\Debug" />
     <Filter Include="Raven\Physics\Particle" />

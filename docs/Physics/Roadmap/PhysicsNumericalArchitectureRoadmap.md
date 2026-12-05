@@ -61,9 +61,11 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
 [線形ソルバーの契約](../Architecture/NumericalArchitecture.md#phase-5-の線形ソルバー) と [Phase 5 の検証記録](ImplementationProgress.md#phase-5-の検証記録) を参照。
 
 ## 9. Phase 6: CPU Execution
-- [ ] Serial参照、SIMD、Jobsの順で導入。
-- [ ] 連続stride、tail、alignment、競合、縮約、作業領域再利用を検証。
+- [x] Serial参照、SIMD、Jobsの順で導入。
+- [x] 連続stride、tail、alignment、競合、縮約、作業領域再利用を検証。
 完了条件: 数値一致、サイズ別性能と並列固定費の記録。
+
+[CPU 内積の契約](../Architecture/ExecutionBackend.md#phase-6-の-cpu-内積) と [Phase 6 の検証記録](ImplementationProgress.md#phase-6-の検証記録) を参照。
 
 ## 10. Phase 7: GPU Execution
 - [ ] GPUGridPoissonの既存契約を保ち、計画とリソース管理を整理。
