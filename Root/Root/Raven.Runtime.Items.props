@@ -104,6 +104,12 @@
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\GridLayout.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Operators\GridDifferential.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\GridTransport.cpp" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Interpolation\Interpolation.h" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\Interpolation\Interpolation.cpp" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Interpolation\GridSampling.h" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\Interpolation\GridSampling.cpp" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.h" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\AMRDiffusion1D.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\SparseTileGrid.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.cpp" />

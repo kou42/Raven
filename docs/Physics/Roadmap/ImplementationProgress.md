@@ -13,7 +13,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 | 1 | VERIFIED |
 | 2 | VERIFIED |
 | 3 | VERIFIED |
-| 4 | NOT_STARTED |
+| 4 | VERIFIED |
 | 5 | NOT_STARTED |
 | 6 | NOT_STARTED |
 | 7 | NOT_STARTED |
@@ -88,6 +88,15 @@ Release の `--benchmark-sparse-tiles` は 96³ 格子、1回のウォームア�
 | Sparse 全タイル（面 halo の準備込み） | 110,592 | 6.783 |
 
 入力・出力の確保は計測区間外。Dense はセル単位、Sparse はタイル群への一括適用のため、数値は各公開入口の実行コストを表す。
+
+## Phase 4 の検証記録
+
+- 基準は Phase 3 を取り込んだ `0a6365f4`。補間、格子サンプリング、Semi-Lagrangian、Upwind と保存型面流束の契約を記録した。[数値層の補間と輸送](../Architecture/NumericalArchitecture.md#phase-4-の補間と輸送)
+- Visual Studio 18 Community で Debug x64 と Release x64 はともに終了コード 0。ビルドスクリプトの警告報告値は Debug 40件、Release 20件。
+- Debug の `--test-numerical-grid`、`--test-grid-differential`、`--test-mac-fluid`、`--test-thermal-grid`、`--test-adaptive-grid` はすべて終了コード 0。
+- 補間は線形・双線形・三線形の期待値と一致した。面配置かつ stride 付きのサンプルで周期端と重複面、端点クランプ、単一セル軸、不正座標を確認。周期 MAC の半セル・1セル移流は期待値と完全一致し、非有限の出発点は拒否した。
+- 熱収支誤差は 0 J、移流熱量は 25 J。断熱拡散の収束比は 3.94104。流出係数が1ちょうどの正逆両方向で収支が保存され、直上または非有限入力では増減量を返さなかった。熱連成の状態保持も回帰で確認した。
+- `structure.txt` は Raven の1,181ファイル・123ディレクトリに一致。新規6ファイルを Visual Studio に登録。数値層から到達する45ファイルで循環 include と Scene・個別 Domain への逆依存は0件。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

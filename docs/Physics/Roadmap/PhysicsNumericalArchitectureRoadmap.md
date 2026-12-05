@@ -44,10 +44,12 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
 [微分演算の契約](../Architecture/NumericalArchitecture.md#phase-3-の微分演算) と [Phase 3 の検証記録](ImplementationProgress.md#phase-3-の検証記録) を参照。
 
 ## 7. Phase 4: Interpolation / Transport
-- [ ] Linear/Bilinear/Trilinear補間とGridSamplingを整理。
-- [ ] Upwind/SemiLagrangian/ConservativeFluxのScheme契約。
-- [ ] 移流・拡散の安定条件、面流束の逆符号更新、失敗時保持を維持。
+- [x] Linear/Bilinear/Trilinear補間とGridSamplingを整理。
+- [x] Upwind/SemiLagrangian/ConservativeFluxのScheme契約。
+- [x] 移流・拡散の安定条件、面流束の逆符号更新、失敗時保持を維持。
 完了条件: 補間再現性、熱収支、移流誤差、安定限界の回帰。
+
+[補間・輸送の契約](../Architecture/NumericalArchitecture.md#phase-4-の補間と輸送) と [Phase 4 の検証記録](ImplementationProgress.md#phase-4-の検証記録) を参照。
 
 ## 8. Phase 5: LinearSolver
 - [ ] LinearOperator Concept、Workspace、Options、Resultの責務分離。

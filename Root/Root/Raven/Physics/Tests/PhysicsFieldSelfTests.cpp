@@ -7,6 +7,8 @@
 #include "Raven/Physics/Numerical/Grid/DenseGridView.h"
 #include "Raven/Physics/Numerical/Grid/GridConcepts.h"
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
+#include "Raven/Physics/Numerical/Interpolation/GridSampling.h"
+#include "Raven/Physics/Numerical/Interpolation/Interpolation.h"
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion1D.h"
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
 #include "Raven/Physics/Tests/ElectricPotentialFieldSelfTests.h"
@@ -105,6 +107,28 @@ static_assert(WritableGrid<FieldView<float>>);
 static_assert(ReadableGrid<DenseGridView<const double>>);
 static_assert(WritableGrid<DenseGridView<double>>);
 static_assert(WritableGrid<DenseGridView<const double>> == false);
+
+bool VerifyGridInterpolation()
+{
+    if (InterpolateLinear(2.0, 6.0, 0.25) != 3.0 ||
+        InterpolateBilinear({ 0.0, 2.0, 4.0, 6.0 }, 0.25, 0.5) != 2.5 ||
+        InterpolateTrilinear({ 0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0 }, 0.25, 0.5, 0.75) != 8.5)
+    {
+        return false;
+    }
+    const auto geometry = *GridGeometry::Create({}, { 0.5, 1.0, 2.0 }, { 2, 2, 1 });
+    const auto layout = *GridLayout::Create(geometry, GridPlacement::FaceCentered, GridAxis::X);
+    // X は周期端に重複面を持つ。余白と重複面には異なる値を置いて誤参照を検出する。
+    const std::array values{ 2.0, -100.0, 6.0, -100.0, 50.0, -100.0,
+        10.0, -100.0, 14.0, -100.0, 60.0 };
+    const auto view = *ScalarGridView::Create(values, layout, { 2, 6, 12 });
+    const double nonfinite = std::numeric_limits<double>::infinity();
+    return SampleGridTrilinear(view, { -0.5, 1.0, 9.0 }, { 2, 0, 1 }) == 8.0 &&
+        SampleGridTrilinear(view, { 2.0, 0.5, -9.0 }, { 2, 0, 0 }) == 2.0 &&
+        SampleGridTrilinear(view, { 99.0, 1.5, 0.5 }, {}) == 60.0 &&
+        SampleGridTrilinear(view, { nonfinite, 0.5, 0.5 }, {}).has_value() == false &&
+        SampleGridTrilinear(view, {}, { 4, 0, 0 }).has_value() == false;
+}
 
 bool VerifyDenseView(const GridGeometry& geometry)
 {
@@ -657,7 +681,22 @@ bool VerifyMacAdvection()
         }
         return axis == 1 ? static_cast<double>((index[0] + 3) % 4) : 0.0;
     });
-    return moved.has_value() && *moved == expected;
+    const auto halfStep = AdvectMacVelocity(geometry, PeriodicMacBoundary(), initial, 0.125);
+    if (moved.has_value() == false || *moved != expected || halfStep.has_value() == false)
+    {
+        return false;
+    }
+    for (std::size_t axis = 0; axis < initial.size(); ++axis)
+    {
+        for (std::size_t i = 0; i < initial[axis].size(); ++i)
+        {
+            if ((*halfStep)[axis][i] != 0.5 * (initial[axis][i] + expected[axis][i]))
+            {
+                return false;
+            }
+        }
+    }
+    return AdvectMacVelocity(geometry, PeriodicMacBoundary(), initial, std::numeric_limits<double>::max()).has_value() == false;
 }
 
 double TaylorGreenError(std::uint32_t count)
@@ -1382,7 +1421,7 @@ bool RunNumericalGridSelfTests()
 {
     const auto geometry = GridGeometry::Create({ -2.0, 1.0, 4.0 }, { 0.1, 0.5, 2.0 }, { 2, 3, 4 });
     return geometry.has_value() && VerifyGeometry(*geometry) && VerifyLayouts(*geometry) && VerifyViews(*geometry) &&
-        VerifyDenseView(*geometry);
+        VerifyDenseView(*geometry) && VerifyGridInterpolation();
 }
 
 void RunPhysicsFieldSelfTests()
