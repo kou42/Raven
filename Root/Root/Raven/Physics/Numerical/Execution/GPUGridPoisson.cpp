@@ -30,8 +30,14 @@ bool TryPackFloat(double value, float& output)
 }
 }
 
+GPUGridPoisson::PreparedResources::PreparedResources(const Ref<GPUComputeResources>& resources,
+    const RHIComputeCapabilities& capabilities)
+    : m_Reduction(resources, capabilities)
+{
+}
+
 GPUGridPoisson::GPUGridPoisson(Ref<GPUComputeResources> resources, const RHIComputeCapabilities& capabilities)
-    : m_Resources(std::move(resources)), m_Capabilities(capabilities), m_Reduction(m_Resources, capabilities)
+    : m_Resources(std::move(resources)), m_Capabilities(capabilities)
 {
 }
 
@@ -39,7 +45,7 @@ bool GPUGridPoisson::Prepare(const PoissonOperator& op, std::span<const double> 
     RHIComputePipelineSpecification stencilShader, RHIComputePipelineSpecification reductionShader)
 {
     const auto count = op.GetSize();
-    if (m_Resources == nullptr || m_IsPrepared || m_HasRecorded || count == 0 || rhs.size() != count ||
+    if (m_Resources == nullptr || m_State != State::Empty || count == 0 || rhs.size() != count ||
         count > (std::numeric_limits<std::uint32_t>::max)() / sizeof(PackedRow) ||
         m_Capabilities.Supported == false || m_Capabilities.MaxStorageBufferSlots < 4 ||
         count > m_Capabilities.MaxStorageBufferBytes / sizeof(PackedRow) ||
@@ -108,62 +114,78 @@ bool GPUGridPoisson::Prepare(const PoissonOperator& op, std::span<const double> 
     stencilShader.LocalSize = { LocalSize, 1, 1 };
     stencilShader.Layout = { { 0, Type::StorageBuffer, Access::Read }, { 1, Type::StorageBuffer, Access::Read },
         { 2, Type::StorageBuffer, Access::Write }, { 3, Type::StorageBuffer, Access::Read } };
-    m_Pipeline = m_Resources->AcquirePipeline(stencilShader);
+    // 一時所有にして、確保または縮約準備に失敗したときは未準備のまま再試行できるようにする。
+    auto prepared = std::make_unique<PreparedResources>(m_Resources, m_Capabilities);
+    prepared->m_Pipeline = m_Resources->AcquirePipeline(stencilShader);
+    if (prepared->m_Pipeline == nullptr)
+    {
+        return false;
+    }
     const std::vector<float> initial(count);
     const auto valueBytes = count * sizeof(float);
     const auto rowBytes = count * sizeof(PackedRow);
-    m_Rows = encoder->CreateStorageBuffer(rowBytes, rows.data());
-    m_Values[0] = encoder->CreateStorageBuffer(valueBytes, initial.data());
-    m_Values[1] = encoder->CreateStorageBuffer(valueBytes, nullptr);
-    m_Residual = encoder->CreateStorageBuffer(valueBytes, nullptr);
-    for (std::uint32_t mode = 0; mode < m_Parameters.size(); ++mode)
+    prepared->m_Rows = encoder->CreateStorageBuffer(rowBytes, rows.data());
+    prepared->m_Values[0] = encoder->CreateStorageBuffer(valueBytes, initial.data());
+    prepared->m_Values[1] = encoder->CreateStorageBuffer(valueBytes, nullptr);
+    prepared->m_Residual = encoder->CreateStorageBuffer(valueBytes, nullptr);
+    for (std::uint32_t mode = 0; mode < prepared->m_Parameters.size(); ++mode)
     {
         const std::array parameters{ static_cast<std::uint32_t>(count), mode };
-        m_Parameters[mode] = encoder->CreateStorageBuffer(sizeof(parameters), parameters.data());
+        prepared->m_Parameters[mode] = encoder->CreateStorageBuffer(sizeof(parameters), parameters.data());
     }
-    m_IsPrepared = m_Pipeline != nullptr && m_Rows != nullptr && m_Values[0] != nullptr && m_Values[1] != nullptr &&
-        m_Residual != nullptr && m_Parameters[0] != nullptr && m_Parameters[1] != nullptr &&
-        m_Reduction.Prepare(std::move(reductionShader), static_cast<std::uint32_t>(count),
-            GPUReductionType::Float32, GPUReductionOperation::Max) && m_Reduction.PrepareScratch();
-    m_Groups = groups;
-    m_UploadBytes = m_IsPrepared ? rowBytes + valueBytes + 4 * sizeof(std::uint32_t) : 0;
-    return m_IsPrepared;
+    if (prepared->m_Rows == nullptr || prepared->m_Values[0] == nullptr || prepared->m_Values[1] == nullptr ||
+        prepared->m_Residual == nullptr || prepared->m_Parameters[0] == nullptr || prepared->m_Parameters[1] == nullptr ||
+        prepared->m_Reduction.Prepare(std::move(reductionShader), static_cast<std::uint32_t>(count),
+            GPUReductionType::Float32, GPUReductionOperation::Max) == false ||
+        prepared->m_Reduction.PrepareScratch() == false)
+    {
+        return false;
+    }
+
+    prepared->m_Groups = groups;
+    prepared->m_UploadBytes = rowBytes + valueBytes + 4 * sizeof(std::uint32_t);
+    m_Prepared = std::move(prepared);
+    m_State = State::Prepared;
+    return true;
 }
 
 bool GPUGridPoisson::Record(RHIComputeCommandEncoder& encoder, std::uint32_t iterations)
 {
-    if (m_IsPrepared == false || m_HasRecorded || m_Resources->GetEncoder().get() != &encoder)
+    if (m_State != State::Prepared || m_Resources->GetEncoder().get() != &encoder)
     {
         return false;
     }
-    m_HasRecorded = true;
+    // Dispatch や Barrier の失敗時も記録済みコマンドが残り得る。リソースを保持し、再記録を防ぐ。
+    m_State = State::RecordFailed;
+    auto& prepared = *m_Prepared;
     std::uint32_t current = 0;
     const auto dispatch = [&](const Ref<RHIComputeResource>& output, std::uint32_t mode)
     {
-        const std::array bindings{ RHIComputeBinding{ 0, m_Rows }, RHIComputeBinding{ 1, m_Values[current] },
-            RHIComputeBinding{ 2, output }, RHIComputeBinding{ 3, m_Parameters[mode] } };
-        return encoder.Dispatch(m_Pipeline, bindings, { m_Groups, 1, 1 }) && encoder.Barrier(RHIComputeConsumer::Storage);
+        const std::array bindings{ RHIComputeBinding{ 0, prepared.m_Rows }, RHIComputeBinding{ 1, prepared.m_Values[current] },
+            RHIComputeBinding{ 2, output }, RHIComputeBinding{ 3, prepared.m_Parameters[mode] } };
+        return encoder.Dispatch(prepared.m_Pipeline, bindings, { prepared.m_Groups, 1, 1 }) && encoder.Barrier(RHIComputeConsumer::Storage);
     };
     for (std::uint32_t step = 0; step < iterations; ++step)
     {
         const auto next = 1u - current;
-        if (dispatch(m_Values[next], 0) == false)
+        if (dispatch(prepared.m_Values[next], 0) == false)
         {
             return false;
         }
         current = next;
     }
-    if (dispatch(m_Residual, 1) == false || m_Reduction.Record(encoder, m_Residual) == false)
+    if (dispatch(prepared.m_Residual, 1) == false || prepared.m_Reduction.Record(encoder, prepared.m_Residual) == false)
     {
         return false;
     }
-    m_Solution = m_Values[current];
-    m_MaximumResidual = m_Reduction.GetResult();
+    m_Solution = prepared.m_Values[current];
+    m_MaximumResidual = prepared.m_Reduction.GetResult();
+    m_State = State::Recorded;
     return true;
 }
 
 const Ref<RHIComputeResource>& GPUGridPoisson::GetSolution() const { return m_Solution; }
 const Ref<RHIComputeResource>& GPUGridPoisson::GetMaximumResidual() const { return m_MaximumResidual; }
-std::size_t GPUGridPoisson::GetUploadBytes() const { return m_UploadBytes; }
+std::size_t GPUGridPoisson::GetUploadBytes() const { return m_Prepared != nullptr ? m_Prepared->m_UploadBytes : 0; }
 
 } // namespace Raven::ph::numerical

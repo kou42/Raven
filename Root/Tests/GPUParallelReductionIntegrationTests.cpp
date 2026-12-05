@@ -289,6 +289,71 @@ bool RunReductionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RH
 
 namespace
 {
+class PoissonFailureEncoder final : public RHIComputeCommandEncoder
+{
+public:
+    Ref<RHIComputePipeline> CreatePipeline(const RHIComputePipelineSpecification&) override
+    {
+        return CreateRef<RHIComputePipeline>();
+    }
+    Ref<RHIComputeResource> CreateStorageBuffer(std::size_t, const void*) override
+    {
+        ++m_StorageAttempts;
+        if (m_StorageAttempts == m_FailAllocation)
+        {
+            return nullptr;
+        }
+        auto buffer = CreateRef<RHIComputeResource>();
+        if (m_StorageAttempts == 1)
+        {
+            m_FirstBuffer = buffer;
+        }
+        return buffer;
+    }
+    Ref<RHIComputeResource> CreateStorageImage3D(const RHIComputeExtent&) override { return nullptr; }
+    bool Dispatch(const Ref<RHIComputePipeline>&, std::span<const RHIComputeBinding>, const RHIComputeExtent&) override
+    {
+        ++m_Statistics.Dispatches;
+        return true;
+    }
+    bool Barrier(RHIComputeConsumer) override { return false; }
+    Ref<RHIComputeReadback> RequestBufferReadback(const Ref<RHIComputeResource>&, std::size_t, std::size_t) override
+    {
+        return nullptr;
+    }
+    bool CanPrepareResources() const override { return true; }
+
+    std::size_t m_StorageAttempts = 0;
+    std::size_t m_FailAllocation = 3;
+    std::weak_ptr<RHIComputeResource> m_FirstBuffer;
+};
+
+bool CheckPoissonFailureLifecycle(const Raven::ph::numerical::PoissonOperator& op, std::span<const double> rhs,
+    const RHIComputeCapabilities& caps)
+{
+    auto encoder = CreateRef<PoissonFailureEncoder>();
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    Raven::ph::numerical::GPUGridPoisson plan(resources, caps);
+    if (plan.Record(*encoder, 1) || plan.Prepare(op, rhs, {}, {}) || encoder->m_StorageAttempts < 3 ||
+        encoder->m_FirstBuffer.expired() == false || plan.GetUploadBytes() != 0 ||
+        plan.GetSolution() != nullptr || plan.GetMaximumResidual() != nullptr)
+    {
+        return false;
+    }
+    encoder->m_FailAllocation = 0;
+    PoissonFailureEncoder wrongEncoder;
+    if (plan.Prepare(op, rhs, {}, {}) == false || plan.GetUploadBytes() == 0 ||
+        plan.Record(wrongEncoder, 1) || encoder->GetStatistics().Dispatches != 0 ||
+        plan.Record(*encoder, 1) || encoder->GetStatistics().Dispatches != 1)
+    {
+        return false;
+    }
+    // 最初の Dispatch 後に Barrier が失敗した計画は、結果を公開せず再記録も拒否する。
+    return plan.GetSolution() == nullptr && plan.GetMaximumResidual() == nullptr &&
+        plan.Record(*encoder, 1) == false && plan.Prepare(op, rhs, {}, {}) == false &&
+        encoder->GetStatistics().Dispatches == 1;
+}
+
 bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame,
     bool useReference)
 {
@@ -343,7 +408,46 @@ bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::R
         }
     }
 
+    constexpr double acceptedError = 2e-4;
+    constexpr double acceptedResidual = 5e-4;
+    using Clock = std::chrono::steady_clock;
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+    std::array<double, 5> cpuSamples{};
+    std::vector<double> matchedCpu(count);
+    LinearSolveResult cpuResult;
+    double matchedCpuError = 0.0;
+    for (std::size_t sample = 0; sample <= cpuSamples.size(); ++sample)
+    {
+        std::fill(matchedCpu.begin(), matchedCpu.end(), 0.0);
+        const auto start = Clock::now();
+        // L2 残差を抑えることで、共通の最大絶対残差の上限も保証する。
+        cpuResult = Solve(*op, LinearMethod::JacobiPreconditionedCG, *rhs, matchedCpu,
+            { 500, 0.0, acceptedResidual * 0.99 }, cpuWorkspace);
+        const auto duration = Clock::now() - start;
+        if (cpuResult.m_Status != LinearStatus::Converged)
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            matchedCpuError = std::max(matchedCpuError, std::abs(matchedCpu[i] - cpu[i]));
+        }
+        if (sample > 0)
+        {
+            cpuSamples[sample - 1] = Milliseconds(duration).count();
+        }
+    }
+    if (matchedCpuError >= acceptedError)
+    {
+        return false;
+    }
+    std::ranges::sort(cpuSamples);
+
     const auto caps = device.QueryComputeCapabilities();
+    if (Check(CheckPoissonFailureLifecycle(*op, *rhs, caps), "Poisson failure lifecycle") == false)
+    {
+        return false;
+    }
     const auto encoder = device.CreateComputeCommandEncoder();
     RHIComputePipelineSpecification stencil;
     RHIComputePipelineSpecification reduction;
@@ -370,6 +474,8 @@ bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::R
         Ref<RHIComputeReadback> m_Residual;
         Ref<RHIComputeTimestamp> m_Time;
         std::uint64_t m_ReadbacksDuringSolve = 0;
+        std::uint64_t m_Dispatches = 0;
+        std::uint64_t m_StorageBarriers = 0;
     };
     auto output = CreateRef<Output>();
     {
@@ -380,8 +486,13 @@ bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::R
             {
                 return plan->Record(measured, iterations);
             }, output->m_Time);
-            output->m_ReadbacksDuringSolve = commands.GetStatistics().Readbacks - before.Readbacks;
+            const auto after = commands.GetStatistics();
+            output->m_ReadbacksDuringSolve = after.Readbacks - before.Readbacks;
+            output->m_Dispatches = after.Dispatches - before.Dispatches;
+            output->m_StorageBarriers = after.BarrierCalls - before.BarrierCalls;
             if (recorded == false || output->m_ReadbacksDuringSolve != 0 ||
+                output->m_Dispatches < iterations + 2 || output->m_StorageBarriers != output->m_Dispatches ||
+                plan->Record(commands, iterations) || commands.GetStatistics().Dispatches != after.Dispatches ||
                 commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
             {
                 return false;
@@ -465,8 +576,12 @@ bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::R
         std::cout << "unavailable";
     }
     std::cout << " upload_bytes=" << uploadBytes << " readback_bytes=" << stats.ReadbackBytes - initial.ReadbackBytes
-        << " pending_readbacks=" << output->m_ReadbacksDuringSolve << " logical_buffer_bytes=" << residentBytes << '\n';
-    return maximumError < 2e-4 && std::isfinite(gpuResidual) && gpuResidual < 5e-4 && cpuResidual < 5e-4 &&
+        << " pending_readbacks=" << output->m_ReadbacksDuringSolve << " logical_buffer_bytes=" << residentBytes
+        << " dispatches=" << output->m_Dispatches << " storage_barriers=" << output->m_StorageBarriers
+        << " cpu_ms=" << cpuSamples[cpuSamples.size() / 2] << " cpu_iterations=" << cpuResult.m_Iterations
+        << " cpu_l2=" << cpuResult.m_ResidualNorm << " cpu_error=" << matchedCpuError << '\n';
+    return maximumError < acceptedError && std::isfinite(gpuResidual) && gpuResidual < acceptedResidual &&
+        cpuResidual < acceptedResidual &&
         std::abs(gpuResidual - cpuResidual) < 2e-4 && stats.Readbacks - initial.Readbacks == 2 &&
         stats.ReadbackBytes - initial.ReadbackBytes == valueBytes + sizeof(float);
 }
