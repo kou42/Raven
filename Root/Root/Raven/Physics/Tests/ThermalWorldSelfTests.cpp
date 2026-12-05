@@ -2,6 +2,7 @@
 #include "Raven/Physics/Coupling/ConservativeGridTransfer.h"
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
 #include "Raven/Physics/Electromagnetism/GridElectromagnetism.h"
+#include "Raven/Physics/Numerical/Transport/GridTransport.h"
 #include "Raven/Physics/Thermal/ThermalComponents.h"
 #include "Raven/Physics/Thermal/ThermalSystem.h"
 #include "Raven/Physics/Thermal/ThermalWorld.h"
@@ -610,6 +611,28 @@ double GridCouplingTimeError(std::uint32_t substeps)
     // 左セルに 4 W を加えると、平均は 311 K、温度差の半分は 1 + 9 exp(-1) K。
     return std::abs(coupling.GetField().GetTemperatures().front() - (312.0 + 9.0 * std::exp(-1.0)));
 }
+bool VerifyTransportStabilityLimit()
+{
+    using namespace numerical;
+    constexpr GridIndex extent{ 2, 1, 1 };
+    constexpr GridPosition spacing{ 1.0, 1.0, 1.0 };
+    constexpr GridPosition diffusion{ 0.25, 0.0, 0.0 };
+    const std::array values{ 8.0, 4.0 };
+    std::array<math::Vec3, 2> speeds{};
+    speeds[0] = { 0.75f, 0.0f, 0.0f };
+    const auto forward = ComputeClosedGridTransport(extent, spacing, 1.0, diffusion, values, speeds);
+    speeds[0] = { -0.75f, 0.0f, 0.0f };
+    const auto reverse = ComputeClosedGridTransport(extent, spacing, 1.0, diffusion, values, speeds);
+    speeds[0] = { std::nextafter(0.75f, 1.0f), 0.0f, 0.0f };
+    const auto unstable = ComputeClosedGridTransport(extent, spacing, 1.0, diffusion, values, speeds);
+    speeds[0] = { std::numeric_limits<float>::infinity(), 0.0f, 0.0f };
+    const auto invalid = ComputeClosedGridTransport(extent, spacing, 1.0, diffusion, values, speeds);
+    return forward.m_Status == GridTransportStatus::Advanced && forward.m_Change == std::vector{ -7.0, 7.0 } &&
+        reverse.m_Status == GridTransportStatus::Advanced && reverse.m_Change == std::vector{ 2.0, -2.0 } &&
+        unstable.m_Status == GridTransportStatus::UnstableStep && unstable.m_Change.empty() &&
+        invalid.m_Status == GridTransportStatus::InvalidInput && invalid.m_Change.empty();
+}
+
 } // namespace
 
 bool RunGridThermalSelfTests()
@@ -629,7 +652,7 @@ bool RunGridThermalSelfTests()
     const double diffusionRatio = coarseDiffusionError / fineDiffusionError;
     std::printf("Insulated diffusion: coarse error=%.9g K, fine error=%.9g K, ratio=%.5f\n",
         coarseDiffusionError, fineDiffusionError, diffusionRatio);
-    if (VerifyTransportAndSources() == false || fineDiffusionError > 0.01 ||
+    if (VerifyTransportAndSources() == false || VerifyTransportStabilityLimit() == false || fineDiffusionError > 0.01 ||
         diffusionRatio < 3.8 || diffusionRatio > 4.2 || std::isfinite(diffusionRatio) == false)
     {
         return false;

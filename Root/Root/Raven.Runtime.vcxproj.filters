@@ -27,6 +27,8 @@
     <Filter Include="Raven\Physics\Numerical\Core" />
     <Filter Include="Raven\Physics\Numerical\Operators\Stencil" />
     <Filter Include="Raven\Physics\Numerical\Transport" />
+    <Filter Include="Raven\Physics\Numerical\Interpolation" />
+    <Filter Include="Raven\Physics\Numerical\Transport\Scheme" />
     <Filter Include="Raven\Physics\Numerical\Linear" />
     <Filter Include="Raven\Physics\Numerical\Execution" />
     <Filter Include="Raven\Physics\Fluid" />
@@ -302,6 +304,12 @@
     <ClInclude Include="Raven\Physics\Numerical\Operators\Stencil\GridDifferentialStencil.h"><Filter>Raven\Physics\Numerical\Operators\Stencil</Filter></ClInclude>
     <None Include="Raven\Physics\Numerical\Operators\Stencil\GridDifferentialStencil.inl"><Filter>Raven\Physics\Numerical\Operators\Stencil</Filter></None>
     <ClInclude Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.h"><Filter>Raven\Physics\Numerical\Operators\Stencil</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Interpolation\Interpolation.h"><Filter>Raven\Physics\Numerical\Interpolation</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Numerical\Interpolation\Interpolation.cpp"><Filter>Raven\Physics\Numerical\Interpolation</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Numerical\Interpolation\GridSampling.h"><Filter>Raven\Physics\Numerical\Interpolation</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Numerical\Interpolation\GridSampling.cpp"><Filter>Raven\Physics\Numerical\Interpolation</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.h"><Filter>Raven\Physics\Numerical\Transport\Scheme</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.cpp"><Filter>Raven\Physics\Numerical\Transport\Scheme</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.cpp"><Filter>Raven\Physics\Numerical\Operators\Stencil</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Fluid\MacFluidReference.cpp"><Filter>Raven\Physics\Fluid</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Fluid\MacFluidReference.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>

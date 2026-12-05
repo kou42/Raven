@@ -1,6 +1,7 @@
 #include "Raven/Physics/Numerical/Transport/GridTransport.h"
 
-#include <algorithm>
+#include "Raven/Physics/Numerical/Transport/Scheme/TransportSchemes.h"
+
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -55,14 +56,11 @@ GridTransportResult ComputeClosedGridTransport(GridIndex extent, GridPosition sp
             {
                 return { GridTransportStatus::UnstableStep, {} };
             }
-            const double fromCell = diffusion[axis] + std::max(0.0, flow);
-            const double fromNeighbor = diffusion[axis] + std::max(0.0, -flow);
-            outgoing[cell] += fromCell;
-            outgoing[neighbor] += fromNeighbor;
+            const auto weights = ComputeUpwindWeights(flow, diffusion[axis]);
+            outgoing[cell] += weights.m_FromCell;
+            outgoing[neighbor] += weights.m_FromNeighbor;
             // 一つの面で計算した移動量を両セルへ逆符号で適用し、閉領域の総量を保存する。
-            const double transfer = fromCell * values[cell] - fromNeighbor * values[neighbor];
-            change[cell] -= transfer;
-            change[neighbor] += transfer;
+            AccumulateConservativeFlux(weights, values[cell], values[neighbor], change[cell], change[neighbor]);
         }
     }
 

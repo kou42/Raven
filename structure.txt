@@ -893,6 +893,10 @@ D:.
     |   |   |   |   |       TileView.h
     |   |   |   |   |
     |   |   |   |   +---Interpolation
+    |   |   |   |   |       Interpolation.h
+    |   |   |   |   |       Interpolation.cpp
+    |   |   |   |   |       GridSampling.h
+    |   |   |   |   |       GridSampling.cpp
     |   |   |   |   |       README.md
     |   |   |   |   |
     |   |   |   |   +---Linear
@@ -918,6 +922,10 @@ D:.
     |   |   |   |           AMRDiffusion1D.h
     |   |   |   |           GridTransport.cpp
     |   |   |   |           GridTransport.h
+    |   |   |   |
+    |   |   |   |       \---Scheme
+    |   |   |   |               TransportSchemes.cpp
+    |   |   |   |               TransportSchemes.h
     |   |   |   |
     |   |   |   +---Particle
     |   |   |   |       ParticleSpatialHashGrid.cpp

@@ -1,6 +1,8 @@
 #include "Raven/Physics/Fluid/MacFluidReference.h"
 
+#include "Raven/Physics/Numerical/Interpolation/GridSampling.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
+#include "Raven/Physics/Numerical/Transport/Scheme/TransportSchemes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -92,44 +94,17 @@ VectorGridView AsViews(const FaceLayouts& layouts, const MacVelocity& velocity)
         *ScalarGridView::Create(velocity[2], layouts[2]) };
 }
 
-double Sample(const GridGeometry& geometry, const GridLayout& layout, const MacBoundary& boundary,
-    const std::vector<double>& values, GridPosition position)
+GridIndex SamplingPeriods(const GridGeometry& geometry, const MacBoundary& boundary)
 {
-    GridIndex low{};
-    GridIndex high{};
-    GridPosition fraction{};
-    for (std::size_t axis = 0; axis < low.size(); ++axis)
+    GridIndex periods{};
+    for (std::size_t axis = 0; axis < periods.size(); ++axis)
     {
-        double coordinate = position[axis] - layout.GetSampleOffset()[axis];
-        const auto count = geometry.GetExtent()[axis];
-        const bool periodic = IsPeriodic(boundary, axis);
-        if (periodic)
+        if (IsPeriodic(boundary, axis))
         {
-            coordinate = std::fmod(coordinate, static_cast<double>(count));
-            if (coordinate < 0.0)
-            {
-                coordinate += count;
-            }
-            if (coordinate >= count)
-            {
-                coordinate = 0.0;
-            }
+            periods[axis] = geometry.GetExtent()[axis];
         }
-        else
-        {
-            coordinate = std::clamp(coordinate, 0.0, static_cast<double>(layout.GetExtent()[axis] - 1));
-        }
-        low[axis] = static_cast<std::uint32_t>(coordinate);
-        high[axis] = periodic ? (low[axis] + 1) % count : std::min(low[axis] + 1, layout.GetExtent()[axis] - 1);
-        fraction[axis] = coordinate - low[axis];
     }
-    const auto at = [&](std::uint32_t y, std::uint32_t z)
-    {
-        return std::lerp(values[*layout.FindIndex({ low[0], y, z })],
-            values[*layout.FindIndex({ high[0], y, z })], fraction[0]);
-    };
-    return std::lerp(std::lerp(at(low[1], low[2]), at(high[1], low[2]), fraction[1]),
-        std::lerp(at(low[1], high[2]), at(high[1], high[2]), fraction[1]), fraction[2]);
+    return periods;
 }
 } // namespace
 
@@ -215,6 +190,8 @@ std::optional<MacVelocity> AdvectMacVelocity(const GridGeometry& geometry, const
     }
     auto old = velocity;
     EnforceFaces(geometry, *layouts, boundary, old);
+    const auto views = AsViews(*layouts, old);
+    const auto periods = SamplingPeriods(geometry, boundary);
     auto result = old;
     for (std::size_t axis = 0; axis < result.size(); ++axis)
     {
@@ -227,17 +204,27 @@ std::optional<MacVelocity> AdvectMacVelocity(const GridGeometry& geometry, const
             {
                 position[component] += index[component];
             }
-            auto departure = position;
-            for (std::size_t component = 0; component < departure.size(); ++component)
+            GridPosition velocityAtFace{};
+            for (std::size_t component = 0; component < velocityAtFace.size(); ++component)
             {
-                departure[component] -= dt * Sample(geometry, (*layouts)[component], boundary, old[component], position) /
-                    geometry.GetSpacing()[component];
-                if (std::isfinite(departure[component]) == false)
+                const auto sample = SampleGridTrilinear(views[component], position, periods);
+                if (sample.has_value() == false)
                 {
                     return std::nullopt;
                 }
+                velocityAtFace[component] = *sample;
             }
-            result[axis][i] = Sample(geometry, layout, boundary, old[axis], departure);
+            const auto departure = TraceSemiLagrangianDeparture(position, velocityAtFace, geometry.GetSpacing(), dt);
+            if (departure.has_value() == false)
+            {
+                return std::nullopt;
+            }
+            const auto sample = SampleGridTrilinear(views[axis], *departure, periods);
+            if (sample.has_value() == false)
+            {
+                return std::nullopt;
+            }
+            result[axis][i] = *sample;
         }
     }
     EnforceFaces(geometry, *layouts, boundary, result);
@@ -266,6 +253,8 @@ std::optional<MacVelocity> DiffuseMacVelocity(const GridGeometry& geometry, cons
     }
     auto old = velocity;
     EnforceFaces(geometry, *layouts, boundary, old);
+    const auto views = AsViews(*layouts, old);
+    const auto periods = SamplingPeriods(geometry, boundary);
     auto result = old;
     for (std::size_t axis = 0; axis < result.size(); ++axis)
     {
@@ -286,8 +275,14 @@ std::optional<MacVelocity> DiffuseMacVelocity(const GridGeometry& geometry, cons
                 auto high = center;
                 --low[d];
                 ++high[d];
-                value += weights[d] * Sample(geometry, layout, boundary, old[axis], low);
-                value += weights[d] * Sample(geometry, layout, boundary, old[axis], high);
+                const auto lower = SampleGridTrilinear(views[axis], low, periods);
+                const auto upper = SampleGridTrilinear(views[axis], high, periods);
+                if (lower.has_value() == false || upper.has_value() == false)
+                {
+                    return std::nullopt;
+                }
+                value += weights[d] * *lower;
+                value += weights[d] * *upper;
             }
             if (std::isfinite(value) == false)
             {
