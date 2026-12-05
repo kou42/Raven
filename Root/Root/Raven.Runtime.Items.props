@@ -353,6 +353,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\DenseGridView.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\TileView.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Boundary\InactiveTilePolicy.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Operators\Stencil\GridDifferentialStencil.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\GridGeometry.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\GridLayout.h" />
@@ -531,6 +532,7 @@
     <RavenRuntimeInline Include="Raven\Physics\Collision\BroadPhase.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Grid\FieldView.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Grid\DenseGridView.inl" />
+    <RavenRuntimeInline Include="Raven\Physics\Numerical\Operators\Stencil\GridDifferentialStencil.inl" />
     <RavenRuntimeInline Include="Raven\Scene\ComponentStorage.inl" />
     <RavenRuntimeInline Include="Raven\Scene\Scene.inl" />
     <RavenRuntimeInline Include="Raven\UI\Core\UIFocusNavigation.inl" />

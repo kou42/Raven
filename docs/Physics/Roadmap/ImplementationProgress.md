@@ -12,7 +12,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 | 0 | NOT_STARTED |
 | 1 | VERIFIED |
 | 2 | VERIFIED |
-| 3 | NOT_STARTED |
+| 3 | VERIFIED |
 | 4 | NOT_STARTED |
 | 5 | NOT_STARTED |
 | 6 | NOT_STARTED |
@@ -71,6 +71,23 @@ Release の `--benchmark-sparse-tiles` は 96³ 格子、1回のウォームア�
 | 27 / 1,728 | 1.2804 | 0.0661 |
 | 216 / 1,728 | 1.2597 | 0.6108 |
 | 1,728 / 1,728 | 1.1778 | 7.4765 |
+
+## Phase 3 の検証記録
+
+- 基準は Phase 2 を取り込んだ `93108694`。配置別の内部ステンシル、境界検証、Dense と Sparse の比較条件を記録した。[数値層の微分演算](../Architecture/NumericalArchitecture.md#phase-3-の微分演算)
+- Visual Studio 18 Community で Debug x64 と Release x64 はともに終了コード 0。ビルドスクリプトの警告報告値は Debug 40件、Release 20件。
+- Debug の格子、Sparse/AMR、微分、線形、マルチグリッド、MAC、Yee FDTD の7件が合格。微分の周期 Laplacian 誤差比は 3.92696、Dirichlet 面勾配の誤差比は 1.99518。離散恒等式、連続・stride 付きビューの整合、周期ペア不整合、非有限境界値、単一セル軸、MAC 外周辺も確認した。
+- `structure.txt` は追跡対象の Raven ファイル1,175件・122ディレクトリに一致。2ファイルを Visual Studio に登録し、数値層から到達する39ファイルで循環 include と Scene・個別 Domain への逆依存は0件。
+
+`Root/Root` から `../x64/Release/Root.exe --benchmark-grid-differential` を実行。格子は 48³、セル幅は (0.5, 1.0, 2.0)、active タイル216個。外周セルの中心値をゼロにし、Dense のゼロ Dirichlet と Sparse のゼロ背景で同じ外側サンプルを使う。全110,592セルの最大絶対差は0（許容値 1e-12）。以下は1回のウォームアップ後、5回の中央値。
+
+| 経路 | セル数 | ns/セル |
+| --- | ---: | ---: |
+| Dense 内部（公開 API の検証込み） | 97,336 | 49.901 |
+| Dense 境界（公開 API の検証込み） | 13,256 | 74.796 |
+| Sparse 全タイル（面 halo の準備込み） | 110,592 | 6.783 |
+
+入力・出力の確保は計測区間外。Dense はセル単位、Sparse はタイル群への一括適用のため、数値は各公開入口の実行コストを表す。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

@@ -299,6 +299,8 @@
     <None Include="Raven\Physics\Numerical\Grid\DenseGridView.inl"><Filter>Raven\Physics\Numerical\Grid</Filter></None>
     <ClInclude Include="Raven\Physics\Numerical\Grid\TileView.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Boundary\InactiveTilePolicy.h"><Filter>Raven\Physics\Numerical\Boundary</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Operators\Stencil\GridDifferentialStencil.h"><Filter>Raven\Physics\Numerical\Operators\Stencil</Filter></ClInclude>
+    <None Include="Raven\Physics\Numerical\Operators\Stencil\GridDifferentialStencil.inl"><Filter>Raven\Physics\Numerical\Operators\Stencil</Filter></None>
     <ClInclude Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.h"><Filter>Raven\Physics\Numerical\Operators\Stencil</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.cpp"><Filter>Raven\Physics\Numerical\Operators\Stencil</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Fluid\MacFluidReference.cpp"><Filter>Raven\Physics\Fluid</Filter></ClCompile>

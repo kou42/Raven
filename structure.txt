@@ -908,6 +908,8 @@ D:.
     |   |   |   |   |       GridDifferential.h
     |   |   |   |   |
     |   |   |   |   |   \---Stencil
+    |   |   |   |   |           GridDifferentialStencil.h
+    |   |   |   |   |           GridDifferentialStencil.inl
     |   |   |   |   |           Laplacian7Point.cpp
     |   |   |   |   |           Laplacian7Point.h
     |   |   |   |   |

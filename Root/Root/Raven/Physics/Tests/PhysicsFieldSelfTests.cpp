@@ -237,6 +237,67 @@ bool VerifyBoundaryStencils()
         Gradient(geometry, cells.View(), boundary, GridAxis::X, { 5, 0, 0 }).has_value() == false;
 }
 
+bool VerifyCheckedDifferential()
+{
+    const auto geometry = *GridGeometry::Create({}, { 0.5, 1.0, 2.0 }, { 4, 3, 3 });
+    const auto cells = SampleField(geometry, GridPlacement::CellCentered, std::nullopt,
+        [](GridIndex cell, GridPosition) { return static_cast<double>(cell[0] * cell[0] + cell[1] + cell[2]); });
+    constexpr GridStrides strides{ 2, 12, 40 };
+    std::array<double, 112> padded{};
+    auto writeView = *FieldView<double>::Create(padded, cells.m_Layout, strides);
+    const auto dense = cells.View();
+    for (std::uint32_t z = 0; z < 3; ++z)
+    {
+        for (std::uint32_t y = 0; y < 3; ++y)
+        {
+            for (std::uint32_t x = 0; x < 4; ++x)
+            {
+                const GridIndex index{ x, y, z };
+                *writeView.TryGet(index) = *dense.TryGet(index);
+            }
+        }
+    }
+
+    const auto strided = *ScalarGridView::Create(padded, cells.m_Layout, strides);
+    GridBoundary conditions{};
+    conditions[0] = { { GridBoundaryType::Periodic }, { GridBoundaryType::Periodic } };
+    const GridIndex interior{ 1, 1, 1 };
+    const GridIndex boundary{ 3, 1, 1 };
+    if (Close(Laplacian(geometry, strided, conditions, interior), 8.0) == false ||
+        Laplacian(geometry, strided, conditions, interior) != Laplacian(geometry, dense, conditions, interior) ||
+        Laplacian(geometry, strided, conditions, boundary) != Laplacian(geometry, dense, conditions, boundary) ||
+        Gradient(geometry, strided, conditions, GridAxis::X, boundary) !=
+            Gradient(geometry, dense, conditions, GridAxis::X, boundary))
+    {
+        return false;
+    }
+
+    conditions[0].m_Upper.m_Type = GridBoundaryType::Dirichlet;
+    if (Gradient(geometry, strided, conditions, GridAxis::X, interior).has_value() ||
+        Laplacian(geometry, strided, conditions, interior).has_value())
+    {
+        return false;
+    }
+    conditions[0].m_Lower = { GridBoundaryType::Dirichlet, std::numeric_limits<double>::infinity() };
+    if (Gradient(geometry, strided, conditions, GridAxis::X, {}).has_value() ||
+        Laplacian(geometry, strided, conditions, {}).has_value() ||
+        Close(Laplacian(geometry, strided, conditions, interior), 8.0) == false)
+    {
+        return false;
+    }
+
+    const auto plane = *GridGeometry::Create({}, { 1.0, 1.0, 2.0 }, { 2, 2, 1 });
+    const auto planeCells = SampleField(plane, GridPlacement::CellCentered, std::nullopt,
+        [](GridIndex, GridPosition) { return 4.0; });
+    GridBoundary planeBoundary{};
+    planeBoundary[2] = { { GridBoundaryType::Periodic }, { GridBoundaryType::Periodic } };
+    return Close(Laplacian(plane, planeCells.View(), planeBoundary, {}), 0.0) &&
+        Close(Gradient(plane, planeCells.View(), planeBoundary, GridAxis::Z, { 0, 0, 1 }), 0.0) &&
+        Gradient(geometry, strided, conditions, static_cast<GridAxis>(3), interior).has_value() == false &&
+        Divergence(geometry, { dense, dense, dense }, interior).has_value() == false &&
+        CurlEdgesToFace(geometry, { dense, dense, dense }, GridAxis::X, interior).has_value() == false;
+}
+
 bool VerifyDifferentialIdentities()
 {
     const auto geometry = *GridGeometry::Create({}, { 0.25, 0.5, 0.75 }, { 4, 3, 2 });
@@ -263,7 +324,8 @@ bool VerifyDifferentialIdentities()
             return false;
         }
     }
-    if (CurlFacesToEdge(geometry, gradients, GridAxis::Z, {}).has_value())
+    if (CurlFacesToEdge(geometry, gradients, GridAxis::Z, {}).has_value() ||
+        CurlFacesToEdge(geometry, gradients, GridAxis::Z, { 4, 1, 1 }).has_value())
     {
         return false;
     }
@@ -1177,6 +1239,133 @@ int RunMultigridBenchmark()
     return 0;
 }
 
+int RunGridDifferentialBenchmark()
+{
+    using Clock = std::chrono::steady_clock;
+    using Nanoseconds = std::chrono::duration<double, std::nano>;
+    constexpr std::uint32_t width = 48;
+    constexpr std::uint32_t tileWidth = SparseTileGrid::TileWidth;
+    constexpr std::uint32_t axisTiles = width / tileWidth;
+    constexpr GridPosition spacing{ 0.5, 1.0, 2.0 };
+    constexpr std::size_t repetitions = 5;
+    const auto geometry = *GridGeometry::Create({}, spacing, { width, width, width });
+    const auto isInterior = [](const GridIndex& cell)
+    {
+        return std::ranges::all_of(cell, [](std::uint32_t i) { return i > 0 && i < width - 1; });
+    };
+    // 外周セルの中心値をゼロにすると、ゼロ Dirichlet の鏡像セルもゼロになる。
+    // この入力では Dense の外周境界と Sparse のゼロ背景を同じ値で比較できる。
+    const auto field = SampleField(geometry, GridPlacement::CellCentered, std::nullopt,
+        [&](GridIndex cell, GridPosition)
+        {
+            return isInterior(cell) ? static_cast<double>(cell[0] * cell[0] + cell[1] + 2 * cell[2]) : 0.0;
+        });
+    const auto view = field.View();
+    GridBoundary boundary{};
+    for (auto& axis : boundary)
+    {
+        axis = { { GridBoundaryType::Dirichlet, 0.0 }, { GridBoundaryType::Dirichlet, 0.0 } };
+    }
+
+    std::vector<GridIndex> interiorCells;
+    std::vector<GridIndex> boundaryCells;
+    std::vector<GridIndex> tiles;
+    for (std::uint32_t z = 0; z < width; ++z)
+    {
+        for (std::uint32_t y = 0; y < width; ++y)
+        {
+            for (std::uint32_t x = 0; x < width; ++x)
+            {
+                const GridIndex cell{ x, y, z };
+                auto& group = isInterior(cell) ? interiorCells : boundaryCells;
+                group.push_back(cell);
+                if (x % tileWidth == 0 && y % tileWidth == 0 && z % tileWidth == 0)
+                {
+                    tiles.push_back({ x / tileWidth, y / tileWidth, z / tileWidth });
+                }
+            }
+        }
+    }
+    auto sparse = SparseTileGrid::Create({ width, width, width }, tiles);
+    if (sparse.has_value() == false)
+    {
+        return 1;
+    }
+    for (const auto& group : { std::span<const GridIndex>(interiorCells), std::span<const GridIndex>(boundaryCells) })
+    {
+        for (const auto& cell : group)
+        {
+            if (sparse->Set(cell, *view.TryGet(cell)) == false)
+            {
+                return 1;
+            }
+        }
+    }
+
+    std::vector<double> interiorOutput(interiorCells.size());
+    std::vector<double> boundaryOutput(boundaryCells.size());
+    std::vector<SparseTileGrid::TileValues> sparseOutput(tiles.size());
+    std::array<double, repetitions> interiorTimes{};
+    std::array<double, repetitions> boundaryTimes{};
+    std::array<double, repetitions> sparseTimes{};
+    const auto runDense = [&](std::span<const GridIndex> group, std::span<double> output)
+    {
+        for (std::size_t i = 0; i < group.size(); ++i)
+        {
+            output[i] = Laplacian(geometry, view, boundary, group[i]).value_or(std::numeric_limits<double>::quiet_NaN());
+        }
+    };
+    for (std::size_t pass = 0; pass <= repetitions; ++pass)
+    {
+        const auto start = Clock::now();
+        runDense(interiorCells, interiorOutput);
+        const auto interiorEnd = Clock::now();
+        runDense(boundaryCells, boundaryOutput);
+        const auto boundaryEnd = Clock::now();
+        if (sparse->ApplyLaplacian(spacing, sparseOutput) == false)
+        {
+            return 1;
+        }
+        const auto sparseEnd = Clock::now();
+        if (pass > 0)
+        {
+            interiorTimes[pass - 1] = Nanoseconds(interiorEnd - start).count() / static_cast<double>(interiorCells.size());
+            boundaryTimes[pass - 1] = Nanoseconds(boundaryEnd - interiorEnd).count() / static_cast<double>(boundaryCells.size());
+            sparseTimes[pass - 1] = Nanoseconds(sparseEnd - boundaryEnd).count() / static_cast<double>(field.m_Values.size());
+        }
+    }
+
+    double maximumError = 0.0;
+    const auto compare = [&](std::span<const GridIndex> group, std::span<const double> output)
+    {
+        for (std::size_t i = 0; i < group.size(); ++i)
+        {
+            const auto& cell = group[i];
+            const auto tile = cell[0] / tileWidth + axisTiles * (cell[1] / tileWidth + axisTiles * (cell[2] / tileWidth));
+            const auto sample = cell[0] % tileWidth + tileWidth * (cell[1] % tileWidth + tileWidth * (cell[2] % tileWidth));
+            const double error = std::abs(output[i] - sparseOutput[tile][sample]);
+            if (std::isfinite(error) == false)
+            {
+                return false;
+            }
+            maximumError = std::max(maximumError, error);
+        }
+        return true;
+    };
+    if (compare(interiorCells, interiorOutput) == false || compare(boundaryCells, boundaryOutput) == false)
+    {
+        return 1;
+    }
+    std::ranges::sort(interiorTimes);
+    std::ranges::sort(boundaryTimes);
+    std::ranges::sort(sparseTimes);
+    std::printf("differential_grid=%u dense_interior_cells=%zu dense_boundary_cells=%zu sparse_tiles=%zu "
+        "dense_interior_ns_per_cell=%.3f dense_boundary_ns_per_cell=%.3f sparse_ns_per_cell=%.3f max_error=%.9g\n",
+        width, interiorCells.size(), boundaryCells.size(), tiles.size(), interiorTimes[repetitions / 2],
+        boundaryTimes[repetitions / 2], sparseTimes[repetitions / 2], maximumError);
+    return maximumError <= 1e-12 ? 0 : 1;
+}
+
 bool RunGridDifferentialSelfTests()
 {
     const auto coarse = MeasureConvergence(16);
@@ -1185,7 +1374,7 @@ bool RunGridDifferentialSelfTests()
     const double dirichletRatio = coarse.m_DirichletBoundaryGradient / fine.m_DirichletBoundaryGradient;
     std::printf("periodic_laplacian_error_ratio=%.5f dirichlet_face_gradient_error_ratio=%.5f\n",
         periodicRatio, dirichletRatio);
-    return VerifyBoundaryStencils() && VerifyDifferentialIdentities() &&
+    return VerifyBoundaryStencils() && VerifyCheckedDifferential() && VerifyDifferentialIdentities() &&
         periodicRatio > 3.8 && periodicRatio < 4.2 && dirichletRatio > 1.9 && dirichletRatio < 2.1;
 }
 
