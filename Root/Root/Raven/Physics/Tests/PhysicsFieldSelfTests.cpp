@@ -1596,6 +1596,72 @@ bool VerifyAMRFlux()
         coarse == oldCoarse && fine == oldFine;
 }
 
+bool VerifyAMRPatchFlux()
+{
+    constexpr double width = 0.5;
+    constexpr double diffusivity = 0.5;
+    constexpr double dt = 0.04;
+    constexpr double tolerance = 1e-12;
+
+    // 左端・内部・右端をそれぞれ検証する。被覆粗セルには古い値を残しておき、
+    // 総量から除外され、更新後に対応する細セル平均で上書きされることを確認する。
+    for (const std::size_t first : { 0, 1, 2 })
+    {
+        std::array coarse{ 0.0, 0.0, 0.0, 0.0 };
+        std::array fine{ 1.0, 2.0, 3.0, 4.0 };
+        const auto past = first + fine.size() / 2;
+        std::fill(coarse.begin() + first, coarse.begin() + past, 100.0);
+        const double initialMass = AdaptiveMass(coarse, fine, first, width);
+        const double initialFineMass = width * 0.5 * std::accumulate(fine.begin(), fine.end(), 0.0);
+
+        const auto flux = AdvanceAMRDiffusion1D(coarse, fine, first, width, diffusivity, dt);
+        if (flux.has_value() == false)
+        {
+            return false;
+        }
+        const bool hasLeft = first > 0;
+        const bool hasRight = past < coarse.size();
+        // 細側から粗側への流れは左で負、右で正。物理端の流束はゼロ。
+        if ((hasLeft ? flux->m_Left >= 0.0 : flux->m_Left != 0.0) ||
+            (hasRight ? flux->m_Right <= 0.0 : flux->m_Right != 0.0))
+        {
+            return false;
+        }
+        if ((hasLeft && std::abs(coarse[first - 1] * width + flux->m_Left) > tolerance) ||
+            (hasRight && std::abs(coarse[past] * width - flux->m_Right) > tolerance))
+        {
+            return false;
+        }
+
+        for (std::size_t cell = first; cell < past; ++cell)
+        {
+            const auto local = 2 * (cell - first);
+            if (std::abs(coarse[cell] - 0.5 * (fine[local] + fine[local + 1])) > tolerance)
+            {
+                return false;
+            }
+        }
+        const double fineMass = width * 0.5 * std::accumulate(fine.begin(), fine.end(), 0.0);
+        if (std::abs(fineMass - initialFineMass - (flux->m_Left - flux->m_Right)) > tolerance ||
+            std::abs(AdaptiveMass(coarse, fine, first, width) - initialMass) > tolerance)
+        {
+            return false;
+        }
+
+        const auto savedCoarse = coarse;
+        const auto savedFine = fine;
+        if (AdvanceAMRDiffusion1D(coarse, fine, first, width, diffusivity, 0.2).has_value() ||
+            AdvanceAMRDiffusion1D(coarse, fine, coarse.size() - 1, width, diffusivity, dt).has_value() ||
+            AdvanceAMRDiffusion1D(coarse, fine, std::numeric_limits<std::size_t>::max(), width, diffusivity, dt).has_value() ||
+            AdvanceAMRDiffusion1D(coarse, std::span(fine).first(3), first, width, diffusivity, dt).has_value() ||
+            coarse != savedCoarse || fine != savedFine)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 struct AdaptiveErrors
 {
     double m_AMR;
@@ -1674,8 +1740,10 @@ bool RunAdaptiveGridSelfTests()
     const auto fine = MeasureAMR(32);
     std::printf("AMR diffusion: error=%.9g -> %.9g, uniform-fine=%.9g, mass_drift=%.9g\n",
         coarse.m_AMR, fine.m_AMR, fine.m_Fine, fine.m_MassDrift);
+    std::printf("AMR 1D mass drift: N=16 %.9g, N=32 %.9g\n", coarse.m_MassDrift, fine.m_MassDrift);
     return VerifySparseHalo() && VerifySparseTileMutation() && VerifySparseTilePool() && VerifySparseDenseAgreement(false) &&
-        VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFlux() && coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
+        VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFlux() && VerifyAMRPatchFlux() &&
+        coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }
 
