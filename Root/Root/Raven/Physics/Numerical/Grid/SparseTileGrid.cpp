@@ -19,6 +19,10 @@ std::size_t Flatten(GridIndex index, GridIndex extent)
     return index[0] + static_cast<std::size_t>(extent[0]) *
         (index[1] + static_cast<std::size_t>(extent[1]) * index[2]);
 }
+std::uint8_t HaloFaceBit(std::size_t axis, bool isUpper)
+{
+    return static_cast<std::uint8_t>(1u << (2 * axis + static_cast<unsigned>(isUpper)));
+}
 }
 
 struct SparseTileGrid::TileIndex
@@ -36,7 +40,8 @@ SparseTileGrid& SparseTileGrid::operator=(SparseTileGrid&& other) noexcept = def
 SparseTileGrid::SparseTileGrid(const SparseTileGrid& other)
     : m_TileExtent(other.m_TileExtent), m_ActiveTiles(other.m_ActiveTiles),
       m_ActiveSlots(other.m_ActiveSlots), m_FreeSlots(other.m_FreeSlots),
-      m_Index(other.m_Index != nullptr ? std::make_unique<TileIndex>() : nullptr), m_Tiles(other.m_Tiles)
+      m_Index(other.m_Index != nullptr ? std::make_unique<TileIndex>() : nullptr), m_Tiles(other.m_Tiles),
+      m_DirtyFaces(other.m_DirtyFaces), m_HaloState(other.m_HaloState)
 {
     if (m_Index != nullptr)
     {
@@ -78,6 +83,7 @@ std::optional<SparseTileGrid> SparseTileGrid::Create(GridIndex extent, std::span
     grid.m_ActiveTiles.reserve(activeTiles.size());
     grid.m_ActiveSlots.reserve(activeTiles.size());
     grid.m_Tiles.reserve(activeTiles.size());
+    grid.m_DirtyFaces.reserve(activeTiles.size());
     for (const auto& tile : activeTiles)
     {
         if (grid.AddTile(tile) == false)
@@ -126,6 +132,7 @@ bool SparseTileGrid::AddTile(GridIndex tile)
         if (hasFreeSlot == false)
         {
             m_Tiles.emplace_back();
+            m_DirtyFaces.push_back(0);
         }
         m_Index->m_Slots.emplace(*key, slot);
     }
@@ -135,14 +142,17 @@ bool SparseTileGrid::AddTile(GridIndex tile)
         m_ActiveTiles.resize(activeCount);
         m_ActiveSlots.resize(activeCount);
         m_Tiles.resize(poolSize);
+        m_DirtyFaces.resize(poolSize);
         throw;
     }
     if (hasFreeSlot)
     {
         // 内部セルと全 halo を初期化し、以前の所有タイルの値を引き継がない。
         m_Tiles[slot].fill(0.0);
+        m_DirtyFaces[slot] = 0;
         m_FreeSlots.pop_back();
     }
+    m_HaloState = HaloState::RefreshAll;
     return true;
 }
 
@@ -164,6 +174,7 @@ bool SparseTileGrid::RemoveTile(GridIndex tile)
     m_ActiveTiles.erase(m_ActiveTiles.begin() + (activeSlot - m_ActiveSlots.begin()));
     m_ActiveSlots.erase(activeSlot);
     m_Index->m_Slots.erase(*key);
+    m_HaloState = HaloState::RefreshAll;
     return true;
 }
 
@@ -172,15 +183,51 @@ std::span<const GridIndex> SparseTileGrid::GetActiveTiles() const
     return m_ActiveTiles;
 }
 
+std::optional<std::size_t> SparseTileGrid::FindAdjacentTile(GridIndex tile, std::size_t axis, bool isUpper) const
+{
+    if (isUpper)
+    {
+        ++tile[axis];
+    }
+    else if (tile[axis] > 0)
+    {
+        --tile[axis];
+    }
+    else
+    {
+        return std::nullopt;
+    }
+    return FindTile(tile);
+}
+
 bool SparseTileGrid::Set(GridIndex cell, double value)
 {
-    const auto tile = FindTile({ cell[0] / TileWidth, cell[1] / TileWidth, cell[2] / TileWidth });
-    if (tile.has_value() == false || std::isfinite(value) == false)
+    const GridIndex tile{ cell[0] / TileWidth, cell[1] / TileWidth, cell[2] / TileWidth };
+    const auto slot = FindTile(tile);
+    if (slot.has_value() == false || std::isfinite(value) == false)
     {
         return false;
     }
     constexpr GridIndex halo{ HaloWidth, HaloWidth, HaloWidth };
-    m_Tiles[*tile][Flatten({ cell[0] % TileWidth + 1, cell[1] % TileWidth + 1, cell[2] % TileWidth + 1 }, halo)] = value;
+    const GridIndex local{ cell[0] % TileWidth + 1, cell[1] % TileWidth + 1, cell[2] % TileWidth + 1 };
+    m_Tiles[*slot][Flatten(local, halo)] = value;
+    if (m_HaloState != HaloState::RefreshAll)
+    {
+        for (std::size_t axis = 0; axis < local.size(); ++axis)
+        {
+            const bool isUpper = local[axis] == TileWidth;
+            if (local[axis] == 1 || isUpper)
+            {
+                const auto adjacent = FindAdjacentTile(tile, axis, isUpper);
+                if (adjacent.has_value())
+                {
+                    // 書き込んだ面の値を読むのは隣接タイルの反対側の halo。
+                    m_DirtyFaces[*adjacent] |= HaloFaceBit(axis, isUpper == false);
+                    m_HaloState = HaloState::DirtyFaces;
+                }
+            }
+        }
+    }
     return true;
 }
 
@@ -194,25 +241,29 @@ double SparseTileGrid::Sample(GridIndex cell) const
 
 void SparseTileGrid::ExchangeHalo(double background)
 {
+    if (m_HaloState == HaloState::Clean)
+    {
+        return;
+    }
+    const bool shouldRefreshAll = m_HaloState == HaloState::RefreshAll;
     constexpr GridIndex halo{ HaloWidth, HaloWidth, HaloWidth };
     for (std::size_t i = 0; i < m_ActiveTiles.size(); ++i)
     {
+        const auto slot = m_ActiveSlots[i];
+        const auto dirty = m_DirtyFaces[slot];
+        if (shouldRefreshAll == false && dirty == 0)
+        {
+            continue;
+        }
         for (std::size_t axis = 0; axis < halo.size(); ++axis)
         {
             for (const bool upper : { false, true })
             {
-                auto neighbor = m_ActiveTiles[i];
-                std::optional<std::size_t> adjacent;
-                if (upper)
+                if (shouldRefreshAll == false && (dirty & HaloFaceBit(axis, upper)) == 0)
                 {
-                    ++neighbor[axis];
-                    adjacent = FindTile(neighbor);
+                    continue;
                 }
-                else if (neighbor[axis] > 0)
-                {
-                    --neighbor[axis];
-                    adjacent = FindTile(neighbor);
-                }
+                const auto adjacent = FindAdjacentTile(m_ActiveTiles[i], axis, upper);
                 GridIndex to{};
                 to[axis] = upper ? HaloWidth - 1 : 0;
                 const auto a = (axis + 1) % 3;
@@ -223,18 +274,21 @@ void SparseTileGrid::ExchangeHalo(double background)
                     {
                         auto from = to;
                         from[axis] = upper ? 1 : TileWidth;
-                        m_Tiles[m_ActiveSlots[i]][Flatten(to, halo)] = adjacent.has_value() ? m_Tiles[*adjacent][Flatten(from, halo)] : background;
+                        m_Tiles[slot][Flatten(to, halo)] = adjacent.has_value() ? m_Tiles[*adjacent][Flatten(from, halo)] : background;
                     }
                 }
             }
         }
+        m_DirtyFaces[slot] = 0;
     }
+    m_HaloState = HaloState::Clean;
 }
 
 std::size_t SparseTileGrid::GetStorageBytes() const
 {
     return GetIndexStorageBytes() + GetTileStorageBytes() + m_ActiveTiles.capacity() * sizeof(GridIndex) +
-        (m_ActiveSlots.capacity() + m_FreeSlots.capacity()) * sizeof(std::size_t);
+        (m_ActiveSlots.capacity() + m_FreeSlots.capacity()) * sizeof(std::size_t) +
+        m_DirtyFaces.capacity() * sizeof(std::uint8_t);
 }
 
 std::size_t SparseTileGrid::GetIndexStorageBytes() const

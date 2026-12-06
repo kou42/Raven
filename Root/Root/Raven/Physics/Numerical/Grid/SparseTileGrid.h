@@ -51,6 +51,9 @@ private:
     std::optional<std::size_t> FindTile(GridIndex tile) const;
     // 面の隣接セルをコピーし、空の面を呼び出し側の背景値で埋める。
     void ExchangeHalo(double background);
+    std::optional<std::size_t> FindAdjacentTile(GridIndex tile, std::size_t axis, bool isUpper) const;
+
+    enum class HaloState { RefreshAll, DirtyFaces, Clean };
 
     GridIndex m_TileExtent{};
     std::vector<GridIndex> m_ActiveTiles;
@@ -59,6 +62,9 @@ private:
     std::vector<std::size_t> m_FreeSlots;
     std::unique_ptr<TileIndex> m_Index;
     std::vector<Tile> m_Tiles;
+    // スロットごとに受信面を記録する。アクティブ集合が変わったときは全受信面を取り直す。
+    std::vector<std::uint8_t> m_DirtyFaces;
+    HaloState m_HaloState = HaloState::RefreshAll;
 };
 
 } // namespace Raven::ph::numerical
