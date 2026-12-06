@@ -13,6 +13,7 @@
 #include "Raven/Physics/Numerical/Interpolation/GridSampling.h"
 #include "Raven/Physics/Numerical/Interpolation/Interpolation.h"
 #include "Raven/Physics/Numerical/AMR/AMRFluxRegister.h"
+#include "Raven/Physics/Numerical/AMR/AMRHierarchy.h"
 #include "Raven/Physics/Numerical/AMR/AMRPatch.h"
 #include "Raven/Physics/Numerical/AMR/AMRTransfer.h"
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion1D.h"
@@ -2077,6 +2078,197 @@ double MeasureAMRDiffusion3D(std::size_t count)
     return error;
 }
 
+bool VerifyAMRHierarchy()
+{
+    constexpr double width = 0.5;
+    constexpr double dt = 0.01;
+    constexpr double diffusivity = 0.75;
+    const std::array<AMRLevel1D, 3> input{{
+        { 0, { 2.0, 0.0, 0.0, 0.0, 0.0, 3.0 } },
+        { 1, { 1.0, 2.0, 0.0, 0.0, 0.0, 0.0, 3.0, 4.0 } },
+        { 2, { 2.0, 3.0, 4.0, 5.0, 4.0, 3.0, 2.0, 1.0 } }
+    }};
+    auto hierarchy = AMRHierarchy1D::Create(input, width);
+    if (hierarchy.has_value() == false)
+    {
+        return false;
+    }
+
+    // 2階層の既存ステップと比較し、境界流束と更新値が同じになることを確認する。
+    auto pair = AMRHierarchy1D::Create(std::span(input).first(2), width);
+    if (pair.has_value() == false)
+    {
+        return false;
+    }
+    auto coarse = pair->GetLevels()[0].m_Values;
+    auto fine = pair->GetLevels()[1].m_Values;
+    const auto reference = AdvanceAMRDiffusion1D(coarse, fine, input[1].m_FirstParentCell, width, diffusivity, dt);
+    const auto pairResult = pair->Advance(diffusivity, dt);
+    constexpr double tolerance = 1e-12;
+    const auto near = [](double a, double b) { return std::abs(a - b) < tolerance; };
+    if (reference.has_value() == false || pairResult.has_value() == false ||
+        near(reference->m_Left, (*pairResult)[1].m_LeftFlux) == false ||
+        near(reference->m_Right, (*pairResult)[1].m_RightFlux) == false ||
+        std::ranges::equal(coarse, pair->GetLevels()[0].m_Values, near) == false ||
+        std::ranges::equal(fine, pair->GetLevels()[1].m_Values, near) == false)
+    {
+        return false;
+    }
+
+    const auto subtreeMass = [](std::span<const AMRLevel1D> levels, double cellWidth)
+    {
+        double mass = 0.0;
+        while (levels.size() > 1)
+        {
+            const auto& parent = levels[0].m_Values;
+            const auto& child = levels[1];
+            const auto first = child.m_FirstParentCell;
+            const auto past = first + child.m_Values.size() / 2;
+            mass += cellWidth * (std::accumulate(parent.begin(), parent.begin() + first, 0.0) +
+                std::accumulate(parent.begin() + past, parent.end(), 0.0));
+            levels = levels.subspan(1);
+            cellWidth *= 0.5;
+        }
+        const auto& finest = levels.front().m_Values;
+        return mass + cellWidth * std::accumulate(finest.begin(), finest.end(), 0.0);
+    };
+
+    std::array<double, input.size()> previous{};
+    for (int step = 0; step < 3; ++step)
+    {
+        const auto before = hierarchy->GetLevels();
+        double cellWidth = width;
+        for (std::size_t level = 0; level < before.size(); ++level)
+        {
+            previous[level] = subtreeMass(before.subspan(level), cellWidth);
+            cellWidth *= 0.5;
+        }
+        const auto result = hierarchy->Advance(diffusivity, dt);
+        if (result.has_value() == false || near(hierarchy->GetTime(), (step + 1) * dt) == false)
+        {
+            return false;
+        }
+        const auto after = hierarchy->GetLevels();
+        cellWidth = width;
+        for (std::size_t level = 0; level < after.size(); ++level)
+        {
+            const auto& report = (*result)[level];
+            if (report.m_Substeps != (std::size_t{ 1 } << level) ||
+                near(subtreeMass(after.subspan(level), cellWidth) - previous[level],
+                    report.m_LeftFlux - report.m_RightFlux) == false)
+            {
+                return false;
+            }
+            if (level > 0)
+            {
+                const auto& child = after[level];
+                const auto& parent = after[level - 1].m_Values;
+                for (std::size_t i = 0; i < child.m_Values.size() / 2; ++i)
+                {
+                    if (near(parent[child.m_FirstParentCell + i], std::midpoint(child.m_Values[2 * i],
+                        child.m_Values[2 * i + 1])) == false)
+                    {
+                        return false;
+                    }
+                }
+            }
+            cellWidth *= 0.5;
+        }
+    }
+
+    const auto save = [](const AMRHierarchy1D& grid)
+    {
+        const auto levels = grid.GetLevels();
+        return std::vector<AMRLevel1D>(levels.begin(), levels.end());
+    };
+    const auto isSame = [](const AMRLevel1D& a, const AMRLevel1D& b)
+    {
+        return a.m_FirstParentCell == b.m_FirstParentCell && a.m_Values == b.m_Values;
+    };
+    const auto saved = save(*hierarchy);
+    const double savedTime = hierarchy->GetTime();
+    auto invalid = input;
+    invalid[2].m_FirstParentCell = 0;
+    if (AMRHierarchy1D::Create(invalid, width).has_value() || hierarchy->Advance(diffusivity, 1.0).has_value() ||
+        hierarchy->GetTime() != savedTime || std::ranges::equal(saved, hierarchy->GetLevels(), isSame) == false)
+    {
+        return false;
+    }
+
+    // 最細階層で差分がオーバーフローしても、途中の階層と時刻を公開しない。
+    const double largest = std::numeric_limits<double>::max();
+    auto extreme = input;
+    extreme[2].m_Values[0] = largest;
+    extreme[2].m_Values[1] = -largest;
+    auto rejected = AMRHierarchy1D::Create(extreme, width);
+    if (rejected.has_value() == false)
+    {
+        return false;
+    }
+    const auto beforeFailure = save(*rejected);
+    return rejected->Advance(diffusivity, dt).has_value() == false && rejected->GetTime() == 0.0 &&
+        std::ranges::equal(beforeFailure, rejected->GetLevels(), isSame);
+}
+
+double MeasureAMRHierarchy(std::size_t count)
+{
+    constexpr double duration = 0.012;
+    const double rootWidth = 1.0 / count;
+    const auto steps = count * count / 4;
+    const auto average = [](double center, double width, double time)
+    {
+        const double angle = std::numbers::pi * width * 0.5;
+        return 2.0 + std::cos(std::numbers::pi * center) * std::sin(angle) / angle *
+            std::exp(-std::numbers::pi * std::numbers::pi * time);
+    };
+
+    std::array<AMRLevel1D, 3> levels{};
+    std::array<double, levels.size()> origins{};
+    std::array<double, levels.size()> widths{};
+    double width = rootWidth;
+    for (std::size_t level = 0; level < levels.size(); ++level)
+    {
+        widths[level] = width;
+        if (level > 0)
+        {
+            levels[level].m_FirstParentCell = count / 4;
+            origins[level] = origins[level - 1] + levels[level].m_FirstParentCell * widths[level - 1];
+        }
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            levels[level].m_Values.push_back(average(origins[level] + (i + 0.5) * width, width, 0.0));
+        }
+        width *= 0.5;
+    }
+    auto hierarchy = AMRHierarchy1D::Create(levels, rootWidth);
+    if (hierarchy.has_value() == false)
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    for (std::size_t step = 0; step < steps; ++step)
+    {
+        if (hierarchy->Advance(1.0, duration / steps).has_value() == false)
+        {
+            return std::numeric_limits<double>::infinity();
+        }
+    }
+    const auto result = hierarchy->GetLevels();
+    double error = 0.0;
+    for (std::size_t level = 0; level < result.size(); ++level)
+    {
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (level + 1 < result.size() && i >= count / 4 && i < 3 * count / 4)
+            {
+                continue;
+            }
+            const double expected = average(origins[level] + (i + 0.5) * widths[level], widths[level], duration);
+            error = std::max(error, std::abs(result[level].m_Values[i] - expected));
+        }
+    }
+    return error;
+}
+
 struct AdaptiveErrors
 {
     double m_AMR;
@@ -2157,6 +2349,9 @@ bool RunAdaptiveGridSelfTests()
     const auto fine2D = MeasureAMRDiffusion2D(24);
     const auto coarse3D = MeasureAMRDiffusion3D(8);
     const auto fine3D = MeasureAMRDiffusion3D(16);
+    const double coarseHierarchy = MeasureAMRHierarchy(12);
+    const double fineHierarchy = MeasureAMRHierarchy(24);
+    std::printf("AMR multilevel 1D: max error %.9g -> %.9g\n", coarseHierarchy, fineHierarchy);
     std::printf("AMR 3D diffusion: max error %.9g -> %.9g\n", coarse3D, fine3D);
     std::printf("AMR 2D diffusion: max error %.9g -> %.9g\n", coarse2D, fine2D);
     std::printf("AMR diffusion: error=%.9g -> %.9g, uniform-fine=%.9g, mass_drift=%.9g\n",
@@ -2166,6 +2361,7 @@ bool RunAdaptiveGridSelfTests()
         VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFluxRegister() && VerifyAMRFlux() && VerifyAMRTransfer() && VerifyAMRPatchFlux() &&
         VerifyAMRDiffusion2D() && coarse2D < 0.035 && fine2D < coarse2D &&
         VerifyAMRDiffusion3D() && coarse3D < 0.06 && fine3D < coarse3D &&
+        VerifyAMRHierarchy() && coarseHierarchy < 0.02 && fineHierarchy < coarseHierarchy &&
         coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }
