@@ -889,6 +889,127 @@ bool VerifySparseTilePool()
         output[0].back() == -54.0 && grid->Sample(first) == 3.0 && grid->Sample(last) == 9.0;
 }
 
+bool VerifySparsePoisson()
+{
+    constexpr auto width = SparseTileGrid::TileWidth;
+    constexpr auto size = 3 * width;
+    constexpr GridPosition spacing{ 0.5, 1.0, 2.0 };
+    constexpr GridIndex removed{ 0, 0, 0 };
+    constexpr std::array<GridIndex, 5> tiles{{ { 1, 0, 0 }, removed, { 0, 1, 0 }, { 0, 0, 1 }, { 2, 2, 2 } }};
+    auto grid = SparseTileGrid::Create({ size, size, size }, tiles);
+    const auto geometry = GridGeometry::Create({}, spacing, { size + 2, size + 2, size + 2 });
+    if (grid.has_value() == false || geometry.has_value() == false)
+    {
+        return false;
+    }
+    const auto original = SparsePoissonOperator::Create(*grid, spacing);
+    if (original.has_value() == false || SparsePoissonOperator::Create(*grid, { 0.0, 1.0, 2.0 }).has_value() ||
+        SparsePoissonOperator::Create(*grid, { std::numeric_limits<double>::min(), 1.0, 2.0 }).has_value())
+    {
+        return false;
+    }
+
+    const auto verify = [&](const SparsePoissonOperator& op)
+    {
+        const auto active = op.GetActiveTiles();
+        if (op.IsSymmetricPositiveDefinite() == false || op.GetSize() != active.size() * SparseTileGrid::SamplesPerTile)
+        {
+            return false;
+        }
+
+        // Dense 参照にゼロの1セル層を足し、Sparse の外周面も隣接セルによる内部差分と比較する。
+        const auto field = SampleField(*geometry, GridPlacement::CellCentered, std::nullopt,
+            [&](GridIndex cell, GridPosition)
+            {
+                if (std::ranges::any_of(cell, [](std::uint32_t value) { return value == 0 || value > size; }))
+                {
+                    return 0.0;
+                }
+                const GridIndex tile{ (cell[0] - 1) / width, (cell[1] - 1) / width, (cell[2] - 1) / width };
+                return std::ranges::find(active, tile) != active.end() ? 1.0 + cell[0] - 2.0 * cell[1] + 3.0 * cell[2] : 0.0;
+            });
+        const auto view = field.View();
+        std::vector<double> expected(op.GetSize());
+        std::vector<double> rhs(op.GetSize());
+        std::size_t cell = 0;
+        for (const auto& tile : active)
+        {
+            for (std::uint32_t z = 0; z < width; ++z)
+            {
+                for (std::uint32_t y = 0; y < width; ++y)
+                {
+                    for (std::uint32_t x = 0; x < width; ++x)
+                    {
+                        const GridIndex index{ tile[0] * width + x + 1, tile[1] * width + y + 1, tile[2] * width + z + 1 };
+                        const auto laplacian = Laplacian(*geometry, view, {}, index);
+                        if (laplacian.has_value() == false)
+                        {
+                            return false;
+                        }
+                        expected[cell] = *view.TryGet(index);
+                        rhs[cell++] = -*laplacian;
+                    }
+                }
+            }
+        }
+
+        std::vector<double> product(op.GetSize());
+        if (op.GetDiagonal(product) == false ||
+            std::ranges::any_of(product, [](double value) { return value != 10.5; }) ||
+            op.Apply(expected, product) == false || product != rhs ||
+            op.Apply(product, product) || product != rhs)
+        {
+            return false;
+        }
+
+        std::vector<double> probe(op.GetSize());
+        for (std::size_t i = 0; i < probe.size(); ++i)
+        {
+            probe[i] = static_cast<double>(i % 19) - 9.0;
+        }
+        if (op.Apply(probe, product) == false ||
+            std::inner_product(expected.begin(), expected.end(), product.begin(), 0.0) !=
+            std::inner_product(probe.begin(), probe.end(), rhs.begin(), 0.0) ||
+            std::inner_product(probe.begin(), probe.end(), product.begin(), 0.0) <= 0.0)
+        {
+            return false;
+        }
+
+        std::vector<double> solution(op.GetSize());
+        LinearWorkspace workspace;
+        constexpr LinearSolveOptions options{ 500, 1e-11 };
+        const auto solved = SolveStatic<LinearMethod::JacobiPreconditionedCG>(op, rhs, solution, options, workspace);
+        if (solved.m_Status != LinearStatus::Converged || op.Apply(solution, product) == false)
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < solution.size(); ++i)
+        {
+            if (std::abs(solution[i] - expected[i]) > 1e-7)
+            {
+                return false;
+            }
+            product[i] = rhs[i] - product[i];
+        }
+        return LinearNorm(product) <= options.m_RelativeTolerance * LinearNorm(rhs);
+    };
+
+    if (verify(*original) == false || grid->RemoveTile(removed) == false)
+    {
+        return false;
+    }
+    const auto reduced = SparsePoissonOperator::Create(*grid, spacing);
+    if (reduced.has_value() == false || std::ranges::equal(reduced->GetActiveTiles(), grid->GetActiveTiles()) == false ||
+        verify(*reduced) == false || grid->AddTile(removed) == false)
+    {
+        return false;
+    }
+    const auto reordered = SparsePoissonOperator::Create(*grid, spacing);
+    return reordered.has_value() && std::ranges::equal(reordered->GetActiveTiles(), grid->GetActiveTiles()) &&
+        std::ranges::equal(original->GetActiveTiles(), tiles) && reordered->GetActiveTiles().back() == removed &&
+        verify(*reordered) && verify(*original);
+}
+
 bool VerifySparseAdvection()
 {
     constexpr auto width = SparseTileGrid::TileWidth;
@@ -1581,6 +1702,47 @@ int RunSparseTileBenchmark()
             active.size(), mutableGrid->GetIndexStorageBytes(), mutableGrid->GetTileStorageBytes(),
             removeTimes[removeTimes.size() / 2], addTimes[addTimes.size() / 2]);
 
+        if (interval == 8)
+        {
+            constexpr GridPosition poissonSpacing{ 0.5, 1.0, 2.0 };
+            const auto op = SparsePoissonOperator::Create(*mutableGrid, poissonSpacing);
+            if (op.has_value() == false)
+            {
+                return 1;
+            }
+            std::vector<double> exact(op->GetSize(), 1.0);
+            std::vector<double> rhs(op->GetSize());
+            std::vector<double> solution(op->GetSize());
+            if (op->Apply(exact, rhs) == false)
+            {
+                return 1;
+            }
+
+            LinearWorkspace workspace;
+            constexpr LinearSolveOptions options{ 500, 1e-8 };
+            std::array<double, 5> solveTimes{};
+            LinearSolveResult solved{};
+            for (std::size_t pass = 0; pass <= solveTimes.size(); ++pass)
+            {
+                std::ranges::fill(solution, 0.0);
+                const auto start = Clock::now();
+                solved = SolveStatic<LinearMethod::JacobiPreconditionedCG>(*op, rhs, solution, options, workspace);
+                const auto end = Clock::now();
+                if (solved.m_Status != LinearStatus::Converged ||
+                    std::ranges::any_of(solution, [](double value) { return std::abs(value - 1.0) > 1e-6; }))
+                {
+                    return 1;
+                }
+                if (pass > 0)
+                {
+                    solveTimes[pass - 1] = std::chrono::duration<double, std::milli>(end - start).count();
+                }
+            }
+            std::ranges::sort(solveTimes);
+            std::printf("sparse_poisson active=%zu cells=%zu solve_ms=%.6f iterations=%zu relative_residual=%.9g\n",
+                active.size(), rhs.size(), solveTimes[solveTimes.size() / 2], solved.m_Iterations, solved.m_ResidualNorm / LinearNorm(rhs));
+        }
+
         if (interval == 1)
         {
             std::array<double, 5> firstApply{};
@@ -1666,7 +1828,7 @@ bool RunMacFluidSelfTests()
 
 bool RunLinearSolverSelfTests()
 {
-    return VerifyLinearIterations() && VerifyPoisson() &&
+    return VerifyLinearIterations() && VerifyPoisson() && VerifySparsePoisson() &&
         VerifyStaticLinearMethod<LinearMethod::Jacobi>() && VerifyStaticLinearMethod<LinearMethod::ConjugateGradient>() &&
         VerifyStaticLinearMethod<LinearMethod::JacobiPreconditionedCG>() && VerifyStaticLinearFailure();
 }
