@@ -857,6 +857,38 @@ bool VerifySparseTileMutation()
         sparse->ApplyLaplacian(spacing, {}) && sparse->AddTile(left) && sparse->Sample(lastLeftCell) == 0.0;
 }
 
+bool VerifySparseTilePool()
+{
+    constexpr GridIndex first{};
+    constexpr GridIndex distant{ 124999, 124999, 124999 };
+    constexpr GridIndex last{ 999999, 999999, 999999 };
+    const std::array tiles{ first, distant };
+    auto grid = SparseTileGrid::Create({ 1000000, 1000000, 1000000 }, tiles);
+    if (grid.has_value() == false || grid->Set(last, 9.0) == false ||
+        grid->Set(first, 3.0) == false || grid->GetIndexStorageBytes() > 4096)
+    {
+        return false;
+    }
+    const auto bytes = grid->GetTileStorageBytes();
+    for (std::size_t i = 0; i < 32; ++i)
+    {
+        if (grid->RemoveTile(distant) == false || grid->AddTile(distant) == false ||
+            grid->GetTileStorageBytes() != bytes || grid->Sample(last) != 0.0 ||
+            grid->Sample(first) != 3.0 || grid->Set(last, 9.0) == false)
+        {
+            return false;
+        }
+    }
+
+    // コピーは独立した索引とプールを持ち、移動後も索引が借りる Allocator のアドレスは変わらない。
+    auto copy = *grid;
+    auto moved = std::move(copy);
+    std::array<SparseTileGrid::TileValues, 2> output{};
+    return moved.RemoveTile(first) && moved.Sample(last) == 9.0 &&
+        moved.ApplyLaplacian({ 1.0, 1.0, 1.0 }, std::span(output).first(1)) &&
+        output[0].back() == -54.0 && grid->Sample(first) == 3.0 && grid->Sample(last) == 9.0;
+}
+
 bool VerifySparseDenseAgreement(bool useDynamicTiles)
 {
     constexpr std::uint32_t width = SparseTileGrid::TileWidth;
@@ -1094,7 +1126,7 @@ bool RunAdaptiveGridSelfTests()
     const auto fine = MeasureAMR(32);
     std::printf("AMR diffusion: error=%.9g -> %.9g, uniform-fine=%.9g, mass_drift=%.9g\n",
         coarse.m_AMR, fine.m_AMR, fine.m_Fine, fine.m_MassDrift);
-    return VerifySparseHalo() && VerifySparseTileMutation() && VerifySparseDenseAgreement(false) &&
+    return VerifySparseHalo() && VerifySparseTileMutation() && VerifySparseTilePool() && VerifySparseDenseAgreement(false) &&
         VerifySparseDenseAgreement(true) && VerifyAMRFlux() && coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }
@@ -1222,6 +1254,37 @@ int RunSparseTileBenchmark()
             "sparse_apply_ms=%.6f dense_bytes=%zu sparse_bytes=%zu\n", active.size(),
             tilesPerAxis * tilesPerAxis * tilesPerAxis, denseSetup[2], sparseSetup[2], denseWork[2], sparseWork[2],
             denseBytes, sparseBytes);
+
+        auto mutableGrid = SparseTileGrid::Create({ width, width, width }, active);
+        if (mutableGrid.has_value() == false)
+        {
+            return 1;
+        }
+        std::array<double, 64> addTimes{};
+        std::array<double, 64> removeTimes{};
+        for (std::size_t i = 0; i < addTimes.size(); ++i)
+        {
+            const auto tile = mutableGrid->GetActiveTiles().front();
+            const auto start = Clock::now();
+            if (mutableGrid->RemoveTile(tile) == false)
+            {
+                return 1;
+            }
+            const auto removed = Clock::now();
+            if (mutableGrid->AddTile(tile) == false)
+            {
+                return 1;
+            }
+            const auto added = Clock::now();
+            using Microseconds = std::chrono::duration<double, std::micro>;
+            removeTimes[i] = Microseconds(removed - start).count();
+            addTimes[i] = Microseconds(added - removed).count();
+        }
+        std::sort(addTimes.begin(), addTimes.end());
+        std::sort(removeTimes.begin(), removeTimes.end());
+        std::printf("sparse_pool active=%zu index_bytes=%zu pool_bytes=%zu remove_us=%.3f add_us=%.3f\n",
+            active.size(), mutableGrid->GetIndexStorageBytes(), mutableGrid->GetTileStorageBytes(),
+            removeTimes[removeTimes.size() / 2], addTimes[addTimes.size() / 2]);
     }
     return 0;
 }

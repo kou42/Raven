@@ -4,6 +4,7 @@
 #include "Raven/Physics/Numerical/Grid/TileView.h"
 
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -26,25 +27,37 @@ public:
     bool RemoveTile(GridIndex tile);
     // 非所有参照。active 集合を変更した場合は取り直す。出力もこの順序と件数に合わせる。
     std::span<const GridIndex> GetActiveTiles() const;
+    SparseTileGrid(const SparseTileGrid& other);
+    SparseTileGrid& operator=(const SparseTileGrid& other);
+    SparseTileGrid(SparseTileGrid&& other) noexcept;
+    SparseTileGrid& operator=(SparseTileGrid&& other) noexcept;
+    ~SparseTileGrid();
+
     bool Set(GridIndex cell, double value);
     double Sample(GridIndex cell) const;
     // 7 点ステンシルに必要な面 halo を更新してから、active tile だけに出力する。
     bool ApplyLaplacian(const GridPosition& spacing, std::span<TileValues> output);
     std::size_t GetStorageBytes() const;
+    std::size_t GetIndexStorageBytes() const;
+    std::size_t GetTileStorageBytes() const;
 
 private:
     static constexpr std::uint32_t HaloWidth = TileView::StorageWidth;
     using Tile = std::array<double, TileView::StorageCount>;
 
-    SparseTileGrid() = default;
-    std::optional<std::size_t> FindTileSlot(GridIndex tile) const;
+    struct TileIndex;
+    SparseTileGrid();
+    std::optional<std::size_t> FindTileKey(GridIndex tile) const;
     std::optional<std::size_t> FindTile(GridIndex tile) const;
     // 面の隣接セルをコピーし、空の面を呼び出し側の背景値で埋める。
     void ExchangeHalo(double background);
 
     GridIndex m_TileExtent{};
     std::vector<GridIndex> m_ActiveTiles;
-    std::vector<std::size_t> m_Indices;
+    // 出力順と物理格納先を分離し、削除で大きな Tile を移動させない。
+    std::vector<std::size_t> m_ActiveSlots;
+    std::vector<std::size_t> m_FreeSlots;
+    std::unique_ptr<TileIndex> m_Index;
     std::vector<Tile> m_Tiles;
 };
 

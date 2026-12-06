@@ -1,13 +1,18 @@
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 
+#include "Raven/Core/Containers/FlatHashMap.h"
+#include "Raven/Core/Memory/HeapAllocator.h"
+
+#include <algorithm>
 #include <cmath>
+#include <utility>
 #include <limits>
 
 namespace Raven::ph::numerical
 {
 namespace
 {
-constexpr auto Inactive = (std::numeric_limits<std::size_t>::max)();
+constexpr auto MaxTileCount = (std::numeric_limits<std::size_t>::max)();
 
 std::size_t Flatten(GridIndex index, GridIndex extent)
 {
@@ -16,13 +21,49 @@ std::size_t Flatten(GridIndex index, GridIndex extent)
 }
 }
 
+struct SparseTileGrid::TileIndex
+{
+    // Map は外部所有の Allocator を借用するため、先に Map を破棄する宣言順にする。
+    HeapAllocator m_Allocator;
+    FlatHashMap<std::size_t, std::size_t> m_Slots{ m_Allocator };
+};
+
+SparseTileGrid::SparseTileGrid() : m_Index(std::make_unique<TileIndex>()) {}
+SparseTileGrid::~SparseTileGrid() = default;
+SparseTileGrid::SparseTileGrid(SparseTileGrid&& other) noexcept = default;
+SparseTileGrid& SparseTileGrid::operator=(SparseTileGrid&& other) noexcept = default;
+
+SparseTileGrid::SparseTileGrid(const SparseTileGrid& other)
+    : m_TileExtent(other.m_TileExtent), m_ActiveTiles(other.m_ActiveTiles),
+      m_ActiveSlots(other.m_ActiveSlots), m_FreeSlots(other.m_FreeSlots),
+      m_Index(other.m_Index != nullptr ? std::make_unique<TileIndex>() : nullptr), m_Tiles(other.m_Tiles)
+{
+    if (m_Index != nullptr)
+    {
+        m_Index->m_Slots.reserve(m_ActiveTiles.size());
+        for (std::size_t i = 0; i < m_ActiveTiles.size(); ++i)
+        {
+            m_Index->m_Slots.emplace(Flatten(m_ActiveTiles[i], m_TileExtent), m_ActiveSlots[i]);
+        }
+    }
+}
+
+SparseTileGrid& SparseTileGrid::operator=(const SparseTileGrid& other)
+{
+    if (this != &other)
+    {
+        *this = SparseTileGrid(other);
+    }
+    return *this;
+}
+
 std::optional<SparseTileGrid> SparseTileGrid::Create(GridIndex extent, std::span<const GridIndex> activeTiles)
 {
     SparseTileGrid grid;
     std::size_t count = 1;
     for (std::size_t axis = 0; axis < extent.size(); ++axis)
     {
-        if (extent[axis] == 0 || extent[axis] % TileWidth != 0 || count > Inactive / (extent[axis] / TileWidth))
+        if (extent[axis] == 0 || extent[axis] % TileWidth != 0 || count > MaxTileCount / (extent[axis] / TileWidth))
         {
             return std::nullopt;
         }
@@ -33,30 +74,23 @@ std::optional<SparseTileGrid> SparseTileGrid::Create(GridIndex extent, std::span
     {
         return std::nullopt;
     }
-    grid.m_Indices.assign(count, Inactive);
-    for (std::size_t i = 0; i < activeTiles.size(); ++i)
+    grid.m_Index->m_Slots.reserve(activeTiles.size());
+    grid.m_ActiveTiles.reserve(activeTiles.size());
+    grid.m_ActiveSlots.reserve(activeTiles.size());
+    grid.m_Tiles.reserve(activeTiles.size());
+    for (const auto& tile : activeTiles)
     {
-        const auto& tile = activeTiles[i];
-        const auto slot = grid.FindTileSlot(tile);
-        if (slot.has_value() == false)
+        if (grid.AddTile(tile) == false)
         {
             return std::nullopt;
         }
-        auto& entry = grid.m_Indices[*slot];
-        if (entry != Inactive)
-        {
-            return std::nullopt;
-        }
-        entry = i;
     }
-    grid.m_ActiveTiles.assign(activeTiles.begin(), activeTiles.end());
-    grid.m_Tiles.resize(activeTiles.size());
     return grid;
 }
 
-std::optional<std::size_t> SparseTileGrid::FindTileSlot(GridIndex tile) const
+std::optional<std::size_t> SparseTileGrid::FindTileKey(GridIndex tile) const
 {
-    if (tile[0] >= m_TileExtent[0] || tile[1] >= m_TileExtent[1] || tile[2] >= m_TileExtent[2] || m_Indices.empty())
+    if (m_Index == nullptr || tile[0] >= m_TileExtent[0] || tile[1] >= m_TileExtent[1] || tile[2] >= m_TileExtent[2])
     {
         return std::nullopt;
     }
@@ -65,54 +99,71 @@ std::optional<std::size_t> SparseTileGrid::FindTileSlot(GridIndex tile) const
 
 std::optional<std::size_t> SparseTileGrid::FindTile(GridIndex tile) const
 {
-    const auto slot = FindTileSlot(tile);
-    if (slot.has_value() == false || m_Indices[*slot] == Inactive)
+    const auto key = FindTileKey(tile);
+    if (key.has_value() == false)
     {
         return std::nullopt;
     }
-    return m_Indices[*slot];
+    const auto* pSlot = m_Index->m_Slots.find(*key);
+    return pSlot != nullptr ? std::optional(*pSlot) : std::nullopt;
 }
 
 bool SparseTileGrid::AddTile(GridIndex tile)
 {
-    const auto slot = FindTileSlot(tile);
-    if (slot.has_value() == false || m_Indices[*slot] != Inactive)
+    const auto key = FindTileKey(tile);
+    if (key.has_value() == false || m_Index->m_Slots.contains(*key))
     {
         return false;
     }
-    const auto index = m_Tiles.size();
-    m_ActiveTiles.push_back(tile);
+    const auto activeCount = m_ActiveTiles.size();
+    const auto poolSize = m_Tiles.size();
+    const bool hasFreeSlot = m_FreeSlots.empty() == false;
+    const auto slot = hasFreeSlot ? m_FreeSlots.back() : poolSize;
     try
     {
-        m_Tiles.emplace_back();
+        m_ActiveTiles.push_back(tile);
+        m_ActiveSlots.push_back(slot);
+        if (hasFreeSlot == false)
+        {
+            m_Tiles.emplace_back();
+        }
+        m_Index->m_Slots.emplace(*key, slot);
     }
     catch (...)
     {
-        // 2つの配列が揃うまでは索引を公開しない。確保失敗時も既存のセル値と順序を維持する。
-        m_ActiveTiles.pop_back();
+        // 索引の挿入に失敗した場合も、座標列・出力順・既存データを維持する。
+        m_ActiveTiles.resize(activeCount);
+        m_ActiveSlots.resize(activeCount);
+        m_Tiles.resize(poolSize);
         throw;
     }
-    m_Indices[*slot] = index;
+    if (hasFreeSlot)
+    {
+        // 内部セルと全 halo を初期化し、以前の所有タイルの値を引き継がない。
+        m_Tiles[slot].fill(0.0);
+        m_FreeSlots.pop_back();
+    }
     return true;
 }
 
 bool SparseTileGrid::RemoveTile(GridIndex tile)
 {
-    const auto slot = FindTileSlot(tile);
-    if (slot.has_value() == false || m_Indices[*slot] == Inactive)
+    const auto key = FindTileKey(tile);
+    if (key.has_value() == false)
     {
         return false;
     }
-    const auto index = m_Indices[*slot];
-    const auto offset = static_cast<std::ptrdiff_t>(index);
-    m_ActiveTiles.erase(m_ActiveTiles.begin() + offset);
-    m_Tiles.erase(m_Tiles.begin() + offset);
-    m_Indices[*slot] = Inactive;
-    // 交換削除は出力順を変える。後続タイルを詰め、その範囲だけ索引を更新する。
-    for (std::size_t i = index; i < m_ActiveTiles.size(); ++i)
+    const auto* pSlot = m_Index->m_Slots.find(*key);
+    if (pSlot == nullptr)
     {
-        m_Indices[Flatten(m_ActiveTiles[i], m_TileExtent)] = i;
+        return false;
     }
+    const auto activeSlot = std::find(m_ActiveSlots.begin(), m_ActiveSlots.end(), *pSlot);
+    // 拡張が必要な操作を先に実行し、失敗時には索引と出力順に手を加えない。
+    m_FreeSlots.push_back(*pSlot);
+    m_ActiveTiles.erase(m_ActiveTiles.begin() + (activeSlot - m_ActiveSlots.begin()));
+    m_ActiveSlots.erase(activeSlot);
+    m_Index->m_Slots.erase(*key);
     return true;
 }
 
@@ -172,7 +223,7 @@ void SparseTileGrid::ExchangeHalo(double background)
                     {
                         auto from = to;
                         from[axis] = upper ? 1 : TileWidth;
-                        m_Tiles[i][Flatten(to, halo)] = adjacent.has_value() ? m_Tiles[*adjacent][Flatten(from, halo)] : background;
+                        m_Tiles[m_ActiveSlots[i]][Flatten(to, halo)] = adjacent.has_value() ? m_Tiles[*adjacent][Flatten(from, halo)] : background;
                     }
                 }
             }
@@ -182,8 +233,18 @@ void SparseTileGrid::ExchangeHalo(double background)
 
 std::size_t SparseTileGrid::GetStorageBytes() const
 {
-    return m_ActiveTiles.capacity() * sizeof(GridIndex) + m_Indices.capacity() * sizeof(std::size_t) +
-        m_Tiles.capacity() * sizeof(Tile);
+    return GetIndexStorageBytes() + GetTileStorageBytes() + m_ActiveTiles.capacity() * sizeof(GridIndex) +
+        (m_ActiveSlots.capacity() + m_FreeSlots.capacity()) * sizeof(std::size_t);
+}
+
+std::size_t SparseTileGrid::GetIndexStorageBytes() const
+{
+    return m_Index != nullptr ? m_Index->m_Allocator.GetUsedMemory() : 0;
+}
+
+std::size_t SparseTileGrid::GetTileStorageBytes() const
+{
+    return m_Tiles.capacity() * sizeof(Tile);
 }
 
 } // namespace Raven::ph::numerical
