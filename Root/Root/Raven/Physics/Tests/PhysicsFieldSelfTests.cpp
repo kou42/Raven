@@ -20,6 +20,7 @@
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion2D.h"
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion3D.h"
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
+#include "Raven/Physics/Thermal/GridTemperatureField.h"
 #include "Raven/Physics/Tests/ElectricPotentialFieldSelfTests.h"
 #include "Raven/Physics/Tests/TemperatureFieldSelfTests.h"
 
@@ -2411,6 +2412,101 @@ bool VerifyAMRRegrid()
         before.back().m_Values == extreme.back().m_Values;
 }
 
+bool VerifyAMRDomainDiffusion()
+{
+    constexpr std::size_t count = 16;
+    constexpr double width = 1.0 / count;
+    constexpr double duration = 0.02;
+    constexpr std::size_t steps = 64;
+    constexpr double dt = duration / steps;
+    constexpr double heatCapacity = 4.0;
+    constexpr double conductivity = 2.0;
+    constexpr double density = 1.25;
+    constexpr double viscosity = 0.75;
+
+    const auto run = [&](const char* pDomain, double offset, double amplitude, double diffusivity, double weight,
+        double errorTolerance, const auto& advance, const auto& invalid)
+    {
+        const auto sample = [&](double x, double cellWidth, double time)
+        {
+            const double angle = std::numbers::pi * cellWidth * 0.5;
+            return offset + amplitude * std::cos(std::numbers::pi * x) * (std::sin(angle) / angle) *
+                std::exp(-diffusivity * std::numbers::pi * std::numbers::pi * time);
+        };
+
+        AMRLevel1D initial;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            initial.m_Values.push_back(sample((i + 0.5) * width, width, 0.0));
+        }
+        auto hierarchy = AMRHierarchy1D::Create(std::span(&initial, 1), width);
+        if (hierarchy.has_value() == false || hierarchy->RefineFinest(4, 8) == false)
+        {
+            return false;
+        }
+        const double total = weight * AMRHierarchyMass(hierarchy->GetLevels(), width);
+        double maxDrift = 0.0;
+        for (std::size_t step = 0; step < steps; ++step)
+        {
+            if (step == steps / 2)
+            {
+                const double time = hierarchy->GetTime();
+                if (hierarchy->RegridFinest(7, 7) == false || hierarchy->GetTime() != time)
+                {
+                    return false;
+                }
+                maxDrift = std::max(maxDrift, std::abs(weight * AMRHierarchyMass(hierarchy->GetLevels(), width) - total));
+            }
+            if (advance(*hierarchy, dt) == false)
+            {
+                return false;
+            }
+            maxDrift = std::max(maxDrift, std::abs(weight * AMRHierarchyMass(hierarchy->GetLevels(), width) - total));
+        }
+
+        const auto levels = hierarchy->GetLevels();
+        const auto& fine = levels.back();
+        const auto past = fine.m_FirstParentCell + fine.m_Values.size() / 2;
+        double error = 0.0;
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (i < fine.m_FirstParentCell || i >= past)
+            {
+                error = std::max(error, std::abs(levels.front().m_Values[i] - sample((i + 0.5) * width, width, duration)));
+            }
+        }
+        for (std::size_t i = 0; i < fine.m_Values.size(); ++i)
+        {
+            const double center = (fine.m_FirstParentCell + (i + 0.5) * 0.5) * width;
+            error = std::max(error, std::abs(fine.m_Values[i] - sample(center, 0.5 * width, duration)));
+        }
+
+        const auto saved = std::vector<AMRLevel1D>(levels.begin(), levels.end());
+        const double time = hierarchy->GetTime();
+        std::printf("AMR %s: max error %.9g, max integral drift %.9g\n", pDomain, error, maxDrift);
+        return error < errorTolerance && maxDrift < 2e-12 * std::max(1.0, std::abs(total)) &&
+            std::abs(time - duration) < 1e-12 &&
+            invalid(*hierarchy) == false && advance(*hierarchy, 1.0) == false && hierarchy->GetTime() == time &&
+            std::ranges::equal(saved, hierarchy->GetLevels(), [](const AMRLevel1D& before, const AMRLevel1D& after)
+            {
+                return before.m_FirstParentCell == after.m_FirstParentCell && before.m_Values == after.m_Values;
+            });
+    };
+
+    const std::array<AMRLevel1D, 1> negativeTemperature{{ { 0, { 300.0, -1.0, 290.0 } } }};
+    auto invalidTemperature = AMRHierarchy1D::Create(negativeTemperature, width);
+    return invalidTemperature.has_value() &&
+        AdvanceAMRThermalConduction1D(*invalidTemperature, heatCapacity, conductivity, dt) == false &&
+        invalidTemperature->GetTime() == 0.0 &&
+        invalidTemperature->GetLevels().front().m_Values == negativeTemperature.front().m_Values &&
+        run("thermal", 300.0, 4.0, conductivity / heatCapacity, heatCapacity, 0.04,
+            [=](AMRHierarchy1D& grid, double step) { return AdvanceAMRThermalConduction1D(grid, heatCapacity, conductivity, step); },
+            [=](AMRHierarchy1D& grid) { return AdvanceAMRThermalConduction1D(grid, 0.0, conductivity, dt); }) &&
+        run("fluid shear", -0.4, 1.0, viscosity, density, 0.015,
+            [=](AMRHierarchy1D& grid, double step) { return AdvanceAMRShearDiffusion1D(grid, viscosity, step); },
+            [=](AMRHierarchy1D& grid) { return AdvanceAMRShearDiffusion1D(grid, -viscosity, dt); });
+}
+
 double MeasureAMRHierarchy(std::size_t count)
 {
     constexpr double duration = 0.012;
@@ -2562,7 +2658,7 @@ bool RunAdaptiveGridSelfTests()
         VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFluxRegister() && VerifyAMRFlux() && VerifyAMRTransfer() && VerifyAMRPatchFlux() &&
         VerifyAMRDiffusion2D() && coarse2D < 0.035 && fine2D < coarse2D &&
         VerifyAMRDiffusion3D() && coarse3D < 0.06 && fine3D < coarse3D &&
-        VerifyAMRHierarchy() && VerifyAMRRefinement() && VerifyAMRRegrid() && coarseHierarchy < 0.02 && fineHierarchy < coarseHierarchy &&
+        VerifyAMRHierarchy() && VerifyAMRRefinement() && VerifyAMRRegrid() && VerifyAMRDomainDiffusion() && coarseHierarchy < 0.02 && fineHierarchy < coarseHierarchy &&
         coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }
