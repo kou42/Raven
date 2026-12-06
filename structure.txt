@@ -866,6 +866,12 @@ D:.
     |   |   |   |           RunGPUGridFluidDemo.h
     |   |   |   |
     |   |   |   +---Numerical
+    |   |   |   |   +---AMR
+    |   |   |   |   |       AMRPatch.cpp
+    |   |   |   |   |       AMRPatch.h
+    |   |   |   |   |       AMRTransfer.cpp
+    |   |   |   |   |       AMRTransfer.h
+    |   |   |   |   |
     |   |   |   |   +---Boundary
     |   |   |   |   |       GridBoundary.h
     |   |   |   |   |       InactiveTilePolicy.h

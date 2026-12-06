@@ -1,64 +1,33 @@
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion1D.h"
 
+#include "Raven/Physics/Numerical/AMR/AMRPatch.h"
+
 #include <algorithm>
 #include <cmath>
-#include <functional>
-#include <numeric>
 #include <vector>
 
 namespace Raven::ph::numerical
 {
 namespace
 {
-bool Overlaps(std::span<const double> a, std::span<const double> b)
-{
-    const std::less<const double*> before;
-    return before(a.data(), b.data() + b.size()) && before(b.data(), a.data() + a.size());
-}
-
 bool IsFinite(std::span<const double> values)
 {
     return std::all_of(values.begin(), values.end(), [](double value) { return std::isfinite(value); });
 }
 }
 
-bool ProlongateAMR1D(std::span<const double> coarse, std::span<double> fine)
-{
-    if (coarse.empty() || fine.size() % 2 != 0 || fine.size() / 2 != coarse.size() ||
-        Overlaps(coarse, fine) || IsFinite(coarse) == false)
-    {
-        return false;
-    }
-    std::vector<double> values(fine.size());
-    for (std::size_t i = 0; i < coarse.size(); ++i)
-    {
-        // 片側／中央差分の傾きで線形場を再現し、左右の増減の平均をゼロにする。
-        const auto left = i == 0 ? i : i - 1;
-        const auto right = i + 1 == coarse.size() ? i : i + 1;
-        const double quarterSlope = right == left ? 0.0 :
-            (coarse[right] * 0.25 - coarse[left] * 0.25) / static_cast<double>(right - left);
-        values[2 * i] = coarse[i] - quarterSlope;
-        values[2 * i + 1] = coarse[i] + quarterSlope;
-    }
-    if (IsFinite(values) == false)
-    {
-        return false;
-    }
-    std::copy(values.begin(), values.end(), fine.begin());
-    return true;
-}
-
 std::optional<AMRFluxIntegral1D> AdvanceAMRDiffusion1D(std::span<double> coarse, std::span<double> fine,
-    std::size_t firstCoarseCell, double coarseWidth, double diffusivity, double dt)
+    std::size_t first, double coarseWidth, double diffusivity, double dt)
 {
-    if (coarse.empty() || fine.empty() || fine.size() % 2 != 0 || firstCoarseCell > coarse.size() ||
-        fine.size() / 2 > coarse.size() - firstCoarseCell || Overlaps(coarse, fine) ||
+    const auto patch = AMRPatch::Create(coarse, fine, first);
+    if (patch.has_value() == false ||
         std::isfinite(coarseWidth) == false || coarseWidth <= 0.0 || std::isfinite(diffusivity) == false ||
         diffusivity < 0.0 || std::isfinite(dt) == false || dt <= 0.0 || IsFinite(fine) == false)
     {
         return std::nullopt;
     }
-    const auto past = firstCoarseCell + fine.size() / 2;
+    const auto firstCoarseCell = patch->GetFirstCoarseCell();
+    const auto past = patch->GetPastCoarseCell();
     if (IsFinite(coarse.first(firstCoarseCell)) == false || IsFinite(coarse.subspan(past)) == false)
     {
         return std::nullopt;
@@ -118,12 +87,8 @@ std::optional<AMRFluxIntegral1D> AdvanceAMRDiffusion1D(std::span<double> coarse,
     {
         nextCoarse[past] += integral.m_Right / coarseWidth;
     }
-    for (std::size_t i = firstCoarseCell; i < past; ++i)
-    {
-        const auto j = 2 * (i - firstCoarseCell);
-        nextCoarse[i] = std::midpoint(currentFine[j], currentFine[j + 1]);
-    }
-    if (IsFinite(nextCoarse) == false || IsFinite(currentFine) == false)
+    const auto covered = std::span(nextCoarse).subspan(firstCoarseCell, past - firstCoarseCell);
+    if (RestrictAMR1D(currentFine, covered) == false || IsFinite(nextCoarse) == false)
     {
         return std::nullopt;
     }
