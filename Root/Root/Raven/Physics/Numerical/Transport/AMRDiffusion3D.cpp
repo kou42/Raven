@@ -1,5 +1,6 @@
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion3D.h"
 
+#include "Raven/Physics/Numerical/AMR/AMRFluxRegister.h"
 #include "Raven/Physics/Numerical/AMR/AMRTransfer.h"
 
 #include <algorithm>
@@ -87,6 +88,7 @@ std::optional<AMRFluxIntegral3D> AdvanceAMRDiffusion3D(std::span<double> coarse,
 
     const auto past = patch->GetPastCoarseCell();
     AMRFluxIntegral3D integrated;
+    AMRFluxRegister fluxRegister;
     std::vector<double> nextCoarse(coarse.begin(), coarse.end());
     std::vector<double> currentFine(fine.begin(), fine.end());
     std::vector<double> nextFine(fine.size());
@@ -124,9 +126,14 @@ std::optional<AMRFluxIntegral3D> AdvanceAMRDiffusion3D(std::span<double> coarse,
                         const auto fineOffset = Offset(fineCell, fineExtent);
                         const double fineChange = interfaceWeight * (coarse[coarseOffset] - currentFine[fineOffset]);
                         nextFine[fineOffset] += fineChange;
-                        // 細面4枚を粗面1枚へ集約する。粗セル体積は細セルの8倍。
-                        nextCoarse[coarseOffset] -= fineChange * 0.125;
-                        integral += (isUpper ? -fineChange : fineChange) * fineVolume;
+                        // 細面4枚を粗面1枚へ集約する。体積比で正規化し、実体積との乗除を省く。
+                        const double signedChange = isUpper ? -fineChange : fineChange;
+                        const auto side = isUpper ? AMRInterfaceSide::Upper : AMRInterfaceSide::Lower;
+                        if (fluxRegister.Accumulate(coarseOffset, side, signedChange * 0.125) == false)
+                        {
+                            return std::nullopt;
+                        }
+                        integral += signedChange * fineVolume;
                     }
                 }
             }
@@ -134,7 +141,8 @@ std::optional<AMRFluxIntegral3D> AdvanceAMRDiffusion3D(std::span<double> coarse,
         currentFine.swap(nextFine);
     }
 
-    if (RestrictAMR3D(currentFine, fineExtent, nextCoarse, coarseExtent, firstCoarseCell) == false ||
+    if (fluxRegister.Reflux(nextCoarse, 1.0) == false ||
+        RestrictAMR3D(currentFine, fineExtent, nextCoarse, coarseExtent, firstCoarseCell) == false ||
         IsFinite(nextCoarse) == false ||
         std::ranges::any_of(integrated.m_Axes, [](const AMRAxisFluxIntegral3D& flux)
         {

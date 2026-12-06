@@ -867,7 +867,9 @@ D:.
     |   |   |   |
     |   |   |   +---Numerical
     |   |   |   |   +---AMR
+    |   |   |   |   |       AMRFluxRegister.cpp
     |   |   |   |   |       AMRPatch.cpp
+    |   |   |   |   |       AMRFluxRegister.h
     |   |   |   |   |       AMRPatch.h
     |   |   |   |   |       AMRTransfer.cpp
     |   |   |   |   |       AMRTransfer.h

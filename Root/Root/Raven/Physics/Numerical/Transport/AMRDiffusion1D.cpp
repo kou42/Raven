@@ -1,5 +1,6 @@
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion1D.h"
 
+#include "Raven/Physics/Numerical/AMR/AMRFluxRegister.h"
 #include "Raven/Physics/Numerical/AMR/AMRPatch.h"
 
 #include <algorithm>
@@ -55,6 +56,7 @@ std::optional<AMRFluxIntegral1D> AdvanceAMRDiffusion1D(std::span<double> coarse,
         }
     }
     AMRFluxIntegral1D integral;
+    AMRFluxRegister fluxRegister;
     for (int substep = 0; substep < 2; ++substep)
     {
         nextFine = currentFine;
@@ -68,24 +70,28 @@ std::optional<AMRFluxIntegral1D> AdvanceAMRDiffusion1D(std::span<double> coarse,
         {
             const double flux = interfaceFlow * (coarse[firstCoarseCell - 1] - currentFine.front());
             integral.m_Left += flux;
+            if (fluxRegister.Accumulate(firstCoarseCell - 1, AMRInterfaceSide::Lower, flux) == false)
+            {
+                return std::nullopt;
+            }
             nextFine.front() += flux / fineWidth;
         }
         if (past < coarse.size())
         {
             const double flux = interfaceFlow * (currentFine.back() - coarse[past]);
             integral.m_Right += flux;
+            if (fluxRegister.Accumulate(past, AMRInterfaceSide::Upper, flux) == false)
+            {
+                return std::nullopt;
+            }
             nextFine.back() -= flux / fineWidth;
         }
         currentFine.swap(nextFine);
     }
     // 粗格子側に別の界面近似を足さず、細格子が使った積分流束を逆符号で適用する。
-    if (firstCoarseCell > 0)
+    if (fluxRegister.Reflux(nextCoarse, coarseWidth) == false)
     {
-        nextCoarse[firstCoarseCell - 1] -= integral.m_Left / coarseWidth;
-    }
-    if (past < coarse.size())
-    {
-        nextCoarse[past] += integral.m_Right / coarseWidth;
+        return std::nullopt;
     }
     const auto covered = std::span(nextCoarse).subspan(firstCoarseCell, past - firstCoarseCell);
     if (RestrictAMR1D(currentFine, covered) == false || IsFinite(nextCoarse) == false)

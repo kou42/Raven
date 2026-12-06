@@ -110,6 +110,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Interpolation\GridSampling.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\AMR\AMRFluxRegister.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\AMR\AMRPatch.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\AMR\AMRTransfer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\AMRDiffusion1D.cpp" />
@@ -379,6 +380,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Boundary\GridBoundary.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Operators\GridDifferential.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\GridTransport.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\AMR\AMRFluxRegister.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\AMR\AMRPatch.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\AMR\AMRTransfer.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\AMRDiffusion1D.h" />
