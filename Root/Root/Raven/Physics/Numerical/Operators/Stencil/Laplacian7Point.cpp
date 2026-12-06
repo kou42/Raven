@@ -34,7 +34,7 @@ void ApplyLaplacian7Point(TileView tile, const GridPosition& weight, std::span<d
 // 互換入口は Operators に置き、格子ストレージからステンシルへの依存を作らない。
 bool SparseTileGrid::ApplyLaplacian(const GridPosition& spacing, std::span<TileValues> output)
 {
-    if (output.size() != m_Tiles.size())
+    if (output.size() != m_ActiveSlots.size())
     {
         return false;
     }
@@ -49,9 +49,9 @@ bool SparseTileGrid::ApplyLaplacian(const GridPosition& spacing, std::span<TileV
     }
 
     ExchangeHalo(ZeroSparseTileBackground::s_Value);
-    for (std::size_t i = 0; i < m_Tiles.size(); ++i)
+    for (std::size_t i = 0; i < m_ActiveSlots.size(); ++i)
     {
-        ApplyLaplacian7Point(TileView(m_Tiles[i]), weight, output[i]);
+        ApplyLaplacian7Point(TileView(m_Tiles[m_ActiveSlots[i]]), weight, output[i]);
     }
     return true;
 }
