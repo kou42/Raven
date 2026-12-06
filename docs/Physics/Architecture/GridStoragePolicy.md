@@ -76,6 +76,14 @@ active追加削除 → pool → index → halo → gradient/divergence → advec
 
 右辺・初期値・解は演算子が保持するアクティブ順で、各タイル内は X 最速。右辺には負の Laplacian に対するソースを渡す。既存の Jacobi 前処理付き CG にこの演算子と対角を渡し、実残差で収束を判定する。空の集合や有限な正の重みを作れないセル幅は生成時に拒否する。
 
+### Phase 9 の Sparse Fluid 統合
+
+`ProjectSparseMacVelocity` はアクティブタイル順の MAC 面速度を受け取る。入力は有限で、共有面には両タイルで同じ値を与える。現在のタイル集合で発散を求め、`SparsePoissonOperator` と Jacobi 前処理付き CG で負の発散を右辺とする圧力インパルスを解く。圧力インパルスは Dense MAC と同じ `dt * p / density` の単位で、面速度から勾配を引いて投影する。
+
+この境界モデルでは欠損タイルと領域外のセル中心で圧力インパルスをゼロとし、外周の法線速度も補正する。元の格子と面速度は読み取り専用とし、作業用の格子へ圧力を設定する。求解や補正に失敗した場合は結果を返さない。成功時は投影前後のセル発散の L2 ノルムを返し、補正後の面値を `AdvectScalar` に渡せる。
+
+タイルを追加・削除した場合は入力の面配列を現在のアクティブ順で構築し直す。この CPU 参照経路は呼び出しごとに圧力演算子と作業用格子を準備する。
+
 ## AMR拡張
 AMRHierarchyは実行時のLevel/Patch管理、AMRPatchは局所格子、Refinementは細分化判定、Transferはprolongation/restriction、FluxRegisterは積算界面流束、HaloExchangeは境界交換を担当。粗細格子のセル平均、体積重み、時間同期、覆われた粗セルの二重計上防止を契約化する。
 固定1D回帰 → Patch分離 → Transfer整理 → 固定2D → 固定3D → FluxRegister/Refluxing共通化 → 多階層 → refinement/coarsening → regridding → Thermal/Fluid → GPU。保存則は固定Patch段階から検証する。

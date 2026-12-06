@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <numeric>
 
 namespace Raven::ph
@@ -94,6 +96,55 @@ VectorGridView AsViews(const FaceLayouts& layouts, const MacVelocity& velocity)
         *ScalarGridView::Create(velocity[2], layouts[2]) };
 }
 
+bool HasValidSparseFaces(std::span<const GridIndex> active, std::span<const SparseTileGrid::FaceTileValues> velocity)
+{
+    std::map<GridIndex, std::size_t> indices;
+    for (std::size_t tile = 0; tile < active.size(); ++tile)
+    {
+        indices.emplace(active[tile], tile);
+        for (const auto& values : velocity[tile])
+        {
+            if (std::ranges::all_of(values, [](double value) { return std::isfinite(value); }) == false)
+            {
+                return false;
+            }
+        }
+    }
+    constexpr std::size_t width = SparseTileGrid::TileWidth;
+    constexpr std::size_t faceWidth = width + 1;
+    constexpr std::array<GridStrides, 3> strides{{
+        { 1, faceWidth, faceWidth * width }, { 1, width, width * faceWidth }, { 1, width, width * width }
+    }};
+    for (std::size_t tile = 0; tile < active.size(); ++tile)
+    {
+        for (std::size_t axis = 0; axis < strides.size(); ++axis)
+        {
+            auto upper = active[tile];
+            ++upper[axis];
+            const auto found = indices.find(upper);
+            if (found == indices.end())
+            {
+                continue;
+            }
+            const auto& stride = strides[axis];
+            const auto upperFace = width * stride[axis];
+            // 正側だけを訪れ、共有面の全サンプルを向かい側の負側面と比較する。
+            for (std::size_t second = 0; second < width; ++second)
+            {
+                for (std::size_t first = 0; first < width; ++first)
+                {
+                    const auto offset = first * stride[(axis + 1) % 3] + second * stride[(axis + 2) % 3];
+                    if (velocity[tile][axis][upperFace + offset] != velocity[found->second][axis][offset])
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
 GridIndex SamplingPeriods(const GridGeometry& geometry, const MacBoundary& boundary)
 {
     GridIndex periods{};
@@ -178,6 +229,97 @@ std::optional<MacProjection> ProjectMacVelocity(const GridGeometry& geometry, co
         return std::nullopt;
     }
     return result;
+}
+
+std::optional<SparseMacProjection> ProjectSparseMacVelocity(const SparseTileGrid& grid,
+    const GridPosition& spacing, std::span<const SparseTileGrid::FaceTileValues> velocity,
+    const LinearSolveOptions& options, LinearWorkspace& workspace)
+{
+    const auto active = grid.GetActiveTiles();
+    if (velocity.size() != active.size() || HasValidSparseFaces(active, velocity) == false)
+    {
+        return std::nullopt;
+    }
+    const auto op = SparsePoissonOperator::Create(grid, spacing);
+    if (op.has_value() == false)
+    {
+        return std::nullopt;
+    }
+
+    std::vector<SparseTileGrid::TileValues> divergence(active.size());
+    if (grid.ApplyDivergence(spacing, velocity, divergence) == false)
+    {
+        return std::nullopt;
+    }
+
+    // A = -Laplacian なので右辺は -div(u)。圧力インパルスの勾配を速度から引く。
+    std::vector<double> rhs;
+    rhs.reserve(op->GetSize());
+    for (const auto& tile : divergence)
+    {
+        std::ranges::transform(tile, std::back_inserter(rhs), [](double value) { return -value; });
+    }
+    SparseMacProjection result;
+    result.m_DivergenceBefore = LinearNorm(rhs);
+    result.m_PressureImpulse.resize(rhs.size());
+    if (std::isfinite(result.m_DivergenceBefore) == false ||
+        SolveStatic<LinearMethod::JacobiPreconditionedCG>(*op, rhs, result.m_PressureImpulse,
+            options, workspace).m_Status != LinearStatus::Converged)
+    {
+        return std::nullopt;
+    }
+
+    // 入力のセル値は輸送するスカラーとして残し、圧力専用のコピーへ解を書き込む。
+    auto pressure = grid;
+    constexpr auto width = SparseTileGrid::TileWidth;
+    std::size_t sample = 0;
+    for (const auto& tile : active)
+    {
+        for (std::uint32_t z = 0; z < width; ++z)
+        {
+            for (std::uint32_t y = 0; y < width; ++y)
+            {
+                for (std::uint32_t x = 0; x < width; ++x)
+                {
+                    if (pressure.Set({ tile[0] * width + x, tile[1] * width + y, tile[2] * width + z },
+                        result.m_PressureImpulse[sample++]) == false)
+                    {
+                        return std::nullopt;
+                    }
+                }
+            }
+        }
+    }
+    result.m_Velocity.resize(active.size());
+    if (pressure.ApplyGradient(spacing, result.m_Velocity) == false)
+    {
+        return std::nullopt;
+    }
+    for (std::size_t tile = 0; tile < active.size(); ++tile)
+    {
+        for (std::size_t axis = 0; axis < spacing.size(); ++axis)
+        {
+            auto& corrected = result.m_Velocity[tile][axis];
+            for (std::size_t face = 0; face < corrected.size(); ++face)
+            {
+                corrected[face] = velocity[tile][axis][face] - corrected[face];
+                if (std::isfinite(corrected[face]) == false)
+                {
+                    return std::nullopt;
+                }
+            }
+        }
+    }
+    if (grid.ApplyDivergence(spacing, result.m_Velocity, divergence) == false)
+    {
+        return std::nullopt;
+    }
+    result.m_DivergenceAfter = 0.0;
+    for (const auto& tile : divergence)
+    {
+        result.m_DivergenceAfter = std::hypot(result.m_DivergenceAfter, LinearNorm(tile));
+    }
+    return std::isfinite(result.m_DivergenceAfter) ? std::optional(std::move(result)) : std::nullopt;
 }
 
 std::optional<MacVelocity> AdvectMacVelocity(const GridGeometry& geometry, const MacBoundary& boundary,

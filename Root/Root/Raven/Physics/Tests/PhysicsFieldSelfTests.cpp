@@ -889,6 +889,138 @@ bool VerifySparseTilePool()
         output[0].back() == -54.0 && grid->Sample(first) == 3.0 && grid->Sample(last) == 9.0;
 }
 
+bool VerifySparseMacProjection()
+{
+    constexpr auto width = SparseTileGrid::TileWidth;
+    constexpr GridPosition spacing{ 0.5, 1.0, 2.0 };
+    constexpr GridPosition flow{ 0.5, -0.25, 0.125 };
+    constexpr GridIndex centerTile{};
+    constexpr std::array<GridIndex, 4> tiles{{ { 1, 0, 0 }, centerTile, { 0, 1, 0 }, { 0, 0, 1 } }};
+    auto grid = SparseTileGrid::Create({ 2 * width, 2 * width, 2 * width }, tiles);
+    if (grid.has_value() == false)
+    {
+        return false;
+    }
+    const auto verify = [&](bool hasSharedFaces)
+    {
+        const auto active = grid->GetActiveTiles();
+        auto pressure = *grid;
+        std::vector<double> expectedPressure;
+        for (const auto& tile : active)
+        {
+            for (std::uint32_t z = 0; z < width; ++z)
+            {
+                for (std::uint32_t y = 0; y < width; ++y)
+                {
+                    for (std::uint32_t x = 0; x < width; ++x)
+                    {
+                        const GridIndex cell{ tile[0] * width + x, tile[1] * width + y, tile[2] * width + z };
+                        const double impulse = 0.125 * (1.0 + cell[0] + 2.0 * cell[1] + 3.0 * cell[2]);
+                        expectedPressure.push_back(impulse);
+                        if (pressure.Set(cell, impulse) == false ||
+                            grid->Set(cell, 1.0 + cell[0] + 2.0 * cell[1] + 3.0 * cell[2]) == false)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        std::vector<SparseTileGrid::FaceTileValues> predicted(active.size());
+        std::vector<SparseTileGrid::FaceTileValues> uniform(active.size());
+        if (pressure.ApplyGradient(spacing, predicted) == false)
+        {
+            return false;
+        }
+        for (std::size_t tile = 0; tile < active.size(); ++tile)
+        {
+            for (std::size_t axis = 0; axis < flow.size(); ++axis)
+            {
+                uniform[tile][axis].fill(flow[axis]);
+                for (auto& value : predicted[tile][axis])
+                {
+                    value += flow[axis];
+                }
+            }
+        }
+        const auto original = predicted;
+        LinearWorkspace workspace;
+        constexpr LinearSolveOptions options{ 500, 1e-11 };
+        const auto projected = ProjectSparseMacVelocity(*grid, spacing, predicted, options, workspace);
+        if (projected.has_value() == false || predicted != original ||
+            projected->m_DivergenceBefore <= 1.0 || projected->m_DivergenceAfter > 1e-8 ||
+            projected->m_PressureImpulse.size() != expectedPressure.size())
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < expectedPressure.size(); ++i)
+        {
+            if (std::abs(projected->m_PressureImpulse[i] - expectedPressure[i]) > 1e-8)
+            {
+                return false;
+            }
+        }
+        for (std::size_t tile = 0; tile < active.size(); ++tile)
+        {
+            for (std::size_t axis = 0; axis < flow.size(); ++axis)
+            {
+                if (std::ranges::any_of(projected->m_Velocity[tile][axis],
+                    [target = flow[axis]](double value) { return std::abs(value - target) > 1e-8; }))
+                {
+                    return false;
+                }
+            }
+        }
+        std::printf("Sparse MAC projection: tiles=%zu divergence L2 %.9g -> %.9g\n", active.size(),
+            projected->m_DivergenceBefore, projected->m_DivergenceAfter);
+
+        // 再投影の入力検証が、補正後の共有面が両側で一致することも確認する。
+        if (ProjectSparseMacVelocity(*grid, spacing, projected->m_Velocity, { 500, 1e-8, 1e-8 }, workspace).has_value() == false ||
+            ProjectSparseMacVelocity(*grid, spacing, predicted, { 1, 1e-14 }, workspace).has_value() ||
+            ProjectSparseMacVelocity(*grid, spacing, std::span(predicted).first(active.size() - 1), options, workspace).has_value())
+        {
+            return false;
+        }
+        if (hasSharedFaces)
+        {
+            // 最初のタイルは {1,0,0}。その負側 X 面には原点タイルの正側面が接する。
+            predicted.front()[0][0] += 1.0;
+            if (ProjectSparseMacVelocity(*grid, spacing, predicted, options, workspace).has_value())
+            {
+                return false;
+            }
+            predicted = original;
+        }
+        predicted.back()[2].back() = std::numeric_limits<double>::infinity();
+        if (ProjectSparseMacVelocity(*grid, spacing, predicted, options, workspace).has_value())
+        {
+            return false;
+        }
+
+        std::vector<SparseTileGrid::TileValues> actual(active.size());
+        std::vector<SparseTileGrid::TileValues> expected(active.size());
+        if (grid->AdvectScalar(spacing, 0.5, projected->m_Velocity, actual) == false ||
+            grid->AdvectScalar(spacing, 0.5, uniform, expected) == false)
+        {
+            return false;
+        }
+        for (std::size_t tile = 0; tile < active.size(); ++tile)
+        {
+            for (std::size_t cell = 0; cell < actual[tile].size(); ++cell)
+            {
+                if (std::abs(actual[tile][cell] - expected[tile][cell]) > 1e-7)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    return verify(true) && grid->RemoveTile(centerTile) && verify(false) &&
+        grid->AddTile(centerTile) && verify(true);
+}
+
 bool VerifySparsePoisson()
 {
     constexpr auto width = SparseTileGrid::TileWidth;
@@ -1823,7 +1955,7 @@ bool RunMacFluidSelfTests()
     const auto fine = TaylorGreenError(16);
     const auto ratio = coarse / fine;
     std::printf("Taylor-Green diffusion: coarse %.9g, fine %.9g, ratio %.5f\n", coarse, fine, ratio);
-    return VerifyMacProjection() && VerifyMacAdvection() && fine < 1e-3 && ratio > 3.5 && ratio < 4.3;
+    return VerifyMacProjection() && VerifyMacAdvection() && VerifySparseMacProjection() && fine < 1e-3 && ratio > 3.5 && ratio < 4.3;
 }
 
 bool RunLinearSolverSelfTests()
