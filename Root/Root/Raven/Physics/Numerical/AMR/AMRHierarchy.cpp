@@ -31,6 +31,22 @@ bool IsFinite(std::span<const double> values)
     return std::ranges::all_of(values, [](double value) { return std::isfinite(value); });
 }
 
+bool SynchronizeLevels(std::span<AMRLevel1D> levels)
+{
+    // 深いパッチの平均を先に反映し、最粗階層まで整合した値を伝える。
+    for (std::size_t count = levels.size(); count > 1; --count)
+    {
+        const auto& child = levels[count - 1];
+        auto& parent = levels[count - 2].m_Values;
+        const auto covered = std::span(parent).subspan(child.m_FirstParentCell, child.m_Values.size() / 2);
+        if (RestrictAMR1D(child.m_Values, covered) == false)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 std::optional<IntegratedFlux> AdvanceLevel(std::span<AMRLevel1D> levels,
     std::span<AMRLevelAdvance1D> diagnostics, double width, double diffusivity, double dt,
     std::optional<ParentBoundary> boundary)
@@ -135,17 +151,63 @@ std::optional<AMRHierarchy1D> AMRHierarchy1D::Create(std::span<const AMRLevel1D>
     }
 
     AMRHierarchy1D hierarchy(levels, rootWidth);
-    for (std::size_t level = levels.size() - 1; level > 0; --level)
+    if (SynchronizeLevels(hierarchy.m_Levels) == false)
     {
-        const auto& child = hierarchy.m_Levels[level];
-        auto& parent = hierarchy.m_Levels[level - 1].m_Values;
-        if (RestrictAMR1D(child.m_Values,
-            std::span(parent).subspan(child.m_FirstParentCell, child.m_Values.size() / 2)) == false)
-        {
-            return std::nullopt;
-        }
+        return std::nullopt;
     }
     return hierarchy;
+}
+
+bool AMRHierarchy1D::RefineFinest(std::size_t firstParentCell, std::size_t parentCellCount)
+{
+    if (m_Levels.empty() || m_Levels.size() >= std::numeric_limits<std::size_t>::digits)
+    {
+        return false;
+    }
+    double childWidth = m_RootWidth;
+    for (std::size_t level = 0; level < m_Levels.size(); ++level)
+    {
+        childWidth *= 0.5;
+    }
+    const auto& parent = m_Levels.back().m_Values;
+    // 既存の階層と同様、子パッチの左右に親の境界値を提供するセルを残す。
+    if (childWidth == 0.0 || firstParentCell == 0 || firstParentCell >= parent.size() || parentCellCount == 0 ||
+        parentCellCount >= parent.size() - firstParentCell || parentCellCount > parent.max_size() / 2)
+    {
+        return false;
+    }
+
+    AMRLevel1D child{ firstParentCell, std::vector<double>(2 * parentCellCount) };
+    if (ProlongateAMR1D(std::span(parent).subspan(firstParentCell, parentCellCount), child.m_Values) == false)
+    {
+        return false;
+    }
+    auto next = m_Levels;
+    next.push_back(std::move(child));
+    if (SynchronizeLevels(next) == false)
+    {
+        return false;
+    }
+    m_Levels = std::move(next);
+    return true;
+}
+
+bool AMRHierarchy1D::CoarsenFinest()
+{
+    if (m_Levels.size() <= 1)
+    {
+        return false;
+    }
+
+    auto next = m_Levels;
+    // 細格子の最新値を親に伝えてから削除し、同じ時刻の粗格子として再公開する。
+    if (SynchronizeLevels(next) == false)
+    {
+        return false;
+    }
+    next.pop_back();
+    m_Levels = std::move(next);
+    return true;
 }
 
 std::span<const AMRLevel1D> AMRHierarchy1D::GetLevels() const { return m_Levels; }

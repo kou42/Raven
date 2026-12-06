@@ -28,7 +28,12 @@ public:
     // 最粗階層から順にコピーする。各子パッチの左右には親の未被覆セルが1個以上必要。
     static std::optional<AMRHierarchy1D> Create(std::span<const AMRLevel1D> levels, double rootWidth);
 
-    // 階層参照の寿命は次の成功した Advance または階層オブジェクトの破棄まで。
+    // 共通時刻で最細階層に子を追加する。指定は現在の最細階層内の粗セル範囲。
+    bool RefineFinest(std::size_t firstParentCell, std::size_t parentCellCount);
+    // 最細階層を親セル平均へ戻してから取り除く。
+    bool CoarsenFinest();
+
+    // 非所有参照。時間更新・細分化・粗視化に成功した後は取り直す。
     std::span<const AMRLevel1D> GetLevels() const;
     double GetTime() const;
     // 閉領域の拡散。成功時に全階層を同時に公開する。失敗時は値と時刻を保持する。
