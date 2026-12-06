@@ -91,6 +91,7 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
   - [x] Sparse の勾配・発散。[設計](../Architecture/GridStoragePolicy.md#phase-9-の-sparse-勾配発散)・[検証記録](ImplementationProgress.md#sparse-の勾配発散)
   - [x] Sparse のスカラー移流。[設計](../Architecture/GridStoragePolicy.md#phase-9-の-sparse-スカラー移流)・[検証記録](ImplementationProgress.md#sparse-のスカラー移流)
   - [x] Sparse の Poisson 求解。[設計](../Architecture/GridStoragePolicy.md#phase-9-の-sparse-poisson-求解)・[検証記録](ImplementationProgress.md#sparse-の-poisson-求解)
+  - [x] Sparse の GPU リソース。[設計](../Architecture/ExecutionBackend.md#phase-9-の-sparse-gpu-リソース)・[検証記録](ImplementationProgress.md#sparse-の-gpu-リソース)
 - [ ] AMR 1D回帰、Patch/Transfer、固定2D/3D、FluxRegister、多階層、動的regrid、Domain/GPU。
 完了条件: 同等誤差でメモリ・時間比較、粗細界面の保存、動的領域更新の安全性。
 
