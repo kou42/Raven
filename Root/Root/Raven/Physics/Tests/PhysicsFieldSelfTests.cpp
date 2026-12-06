@@ -12,6 +12,7 @@
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 #include "Raven/Physics/Numerical/Interpolation/GridSampling.h"
 #include "Raven/Physics/Numerical/Interpolation/Interpolation.h"
+#include "Raven/Physics/Numerical/AMR/AMRFluxRegister.h"
 #include "Raven/Physics/Numerical/AMR/AMRPatch.h"
 #include "Raven/Physics/Numerical/AMR/AMRTransfer.h"
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion1D.h"
@@ -1575,6 +1576,48 @@ double AdaptiveMass(std::span<const double> coarse, std::span<const double> fine
     return width * (before + after + 0.5 * std::accumulate(fine.begin(), fine.end(), 0.0));
 }
 
+bool VerifyAMRFluxRegister()
+{
+    AMRFluxRegister fluxRegister;
+    std::array coarse{ 10.0, 30.0, 50.0 };
+    const auto original = coarse;
+    constexpr double volume = 2.0;
+
+    // 各粗面の既適用流束を1回だけ記録し、細面とサブステップの寄与を複数回加える。
+    if (fluxRegister.Accumulate(0, AMRInterfaceSide::Lower, 3.0, 2.0) == false ||
+        fluxRegister.Accumulate(0, AMRInterfaceSide::Lower, 5.0) == false ||
+        fluxRegister.Accumulate(2, AMRInterfaceSide::Upper, 4.0, 3.0) == false ||
+        fluxRegister.Accumulate(2, AMRInterfaceSide::Upper, 6.0) == false ||
+        fluxRegister.Accumulate(2, AMRInterfaceSide::Lower, 1.0) == false)
+    {
+        return false;
+    }
+    if (fluxRegister.Accumulate(0, AMRInterfaceSide::Lower, std::numeric_limits<double>::infinity()) ||
+        fluxRegister.Reflux(coarse, 0.0) ||
+        fluxRegister.Reflux(std::span(coarse).first(2), volume) || coarse != original)
+    {
+        return false;
+    }
+    constexpr std::array corrected{ 7.0, 30.0, 53.0 };
+    if (fluxRegister.Reflux(coarse, volume) == false || coarse != corrected ||
+        fluxRegister.Reflux(coarse, volume) == false || coarse != corrected)
+    {
+        return false;
+    }
+
+    // 後続セルの補正でオーバーフローしたときも、先行セルと蓄積を保持する。
+    const double maxValue = std::numeric_limits<double>::max();
+    if (fluxRegister.Accumulate(0, AMRInterfaceSide::Upper, 2.0) == false ||
+        fluxRegister.Accumulate(2, AMRInterfaceSide::Upper, maxValue) == false ||
+        fluxRegister.Accumulate(2, AMRInterfaceSide::Upper, maxValue))
+    {
+        return false;
+    }
+    return fluxRegister.Reflux(coarse, 0.5) == false && coarse == corrected &&
+        fluxRegister.Reflux(coarse, volume) && coarse[0] == 8.0 && coarse[1] == 30.0 &&
+        coarse[2] == 53.0 + maxValue / volume;
+}
+
 bool VerifyAMRFlux()
 {
     const std::array linear{ 1.0, 2.0, 3.0 };
@@ -2120,7 +2163,7 @@ bool RunAdaptiveGridSelfTests()
         coarse.m_AMR, fine.m_AMR, fine.m_Fine, fine.m_MassDrift);
     std::printf("AMR 1D mass drift: N=16 %.9g, N=32 %.9g\n", coarse.m_MassDrift, fine.m_MassDrift);
     return VerifySparseHalo() && VerifySparseTileMutation() && VerifySparseTilePool() && VerifySparseDenseAgreement(false) &&
-        VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFlux() && VerifyAMRTransfer() && VerifyAMRPatchFlux() &&
+        VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFluxRegister() && VerifyAMRFlux() && VerifyAMRTransfer() && VerifyAMRPatchFlux() &&
         VerifyAMRDiffusion2D() && coarse2D < 0.035 && fine2D < coarse2D &&
         VerifyAMRDiffusion3D() && coarse3D < 0.06 && fine3D < coarse3D &&
         coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
