@@ -85,4 +85,38 @@ bool RestrictAMR2D(std::span<const double> fine, AMRIndex2D fineExtent, std::spa
     return true;
 }
 
+bool RestrictAMR3D(std::span<const double> fine, AMRIndex3D fineExtent, std::span<double> coarse,
+    AMRIndex3D coarseExtent, AMRIndex3D firstCoarseCell)
+{
+    const auto patch = AMRPatch3D::Create(coarse, coarseExtent, fine, fineExtent, firstCoarseCell);
+    if (patch.has_value() == false || IsFinite(fine) == false)
+    {
+        return false;
+    }
+
+    const auto past = patch->GetPastCoarseCell();
+    const auto finePlane = fineExtent[0] * fineExtent[1];
+    const auto planeAverage = [&](std::size_t first)
+    {
+        const auto second = first + fineExtent[0];
+        return std::midpoint(std::midpoint(fine[first], fine[first + 1]),
+            std::midpoint(fine[second], fine[second + 1]));
+    };
+    for (std::size_t z = firstCoarseCell[2]; z < past[2]; ++z)
+    {
+        const auto fineSlice = 2 * (z - firstCoarseCell[2]) * finePlane;
+        for (std::size_t y = firstCoarseCell[1]; y < past[1]; ++y)
+        {
+            const auto fineRow = fineSlice + 2 * (y - firstCoarseCell[1]) * fineExtent[0];
+            for (std::size_t x = firstCoarseCell[0]; x < past[0]; ++x)
+            {
+                const auto low = fineRow + 2 * (x - firstCoarseCell[0]);
+                const auto coarseOffset = x + coarseExtent[0] * (y + coarseExtent[1] * z);
+                coarse[coarseOffset] = std::midpoint(planeAverage(low), planeAverage(low + finePlane));
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace Raven::ph::numerical

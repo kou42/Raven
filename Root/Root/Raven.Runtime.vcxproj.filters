@@ -299,10 +299,12 @@
     <ClCompile Include="Raven\Physics\Numerical\AMR\AMRTransfer.cpp"><Filter>Raven\Physics\Numerical\AMR</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Transport\AMRDiffusion1D.cpp"><Filter>Raven\Physics\Numerical\Transport</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Transport\AMRDiffusion2D.cpp"><Filter>Raven\Physics\Numerical\Transport</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Numerical\Transport\AMRDiffusion3D.cpp"><Filter>Raven\Physics\Numerical\Transport</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\AMR\AMRPatch.h"><Filter>Raven\Physics\Numerical\AMR</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\AMR\AMRTransfer.h"><Filter>Raven\Physics\Numerical\AMR</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Transport\AMRDiffusion1D.h"><Filter>Raven\Physics\Numerical\Transport</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Transport\AMRDiffusion2D.h"><Filter>Raven\Physics\Numerical\Transport</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Transport\AMRDiffusion3D.h"><Filter>Raven\Physics\Numerical\Transport</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Grid\SparseTileGrid.cpp"><Filter>Raven\Physics\Numerical\Grid</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Grid\SparseTileGrid.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Core\NumericalConcepts.h"><Filter>Raven\Physics\Numerical\Core</Filter></ClInclude>

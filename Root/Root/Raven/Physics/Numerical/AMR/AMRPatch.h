@@ -45,4 +45,23 @@ private:
     AMRIndex2D m_Past;
 };
 
+using AMRIndex3D = std::array<std::size_t, 3>;
+
+// 固定 2:1 の三次元パッチの半開直方体。格子への参照は保持しない。
+class AMRPatch3D final
+{
+public:
+    static std::optional<AMRPatch3D> Create(std::span<const double> coarse, AMRIndex3D coarseExtent,
+        std::span<const double> fine, AMRIndex3D fineExtent, AMRIndex3D firstCoarseCell);
+
+    AMRIndex3D GetPastCoarseCell() const;
+    bool Contains(AMRIndex3D coarseCell) const;
+
+private:
+    AMRPatch3D(AMRIndex3D first, AMRIndex3D past);
+
+    AMRIndex3D m_First;
+    AMRIndex3D m_Past;
+};
+
 } // namespace Raven::ph::numerical

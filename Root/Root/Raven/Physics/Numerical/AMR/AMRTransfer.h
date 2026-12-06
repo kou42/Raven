@@ -15,4 +15,8 @@ bool RestrictAMR1D(std::span<const double> fine, std::span<double> coarse);
 bool RestrictAMR2D(std::span<const double> fine, AMRIndex2D fineExtent, std::span<double> coarse,
     AMRIndex2D coarseExtent, AMRIndex2D firstCoarseCell);
 
+// 被覆粗セルに対応する8細セルの体積平均を設定する。失敗時は出力を保持する。
+bool RestrictAMR3D(std::span<const double> fine, AMRIndex3D fineExtent, std::span<double> coarse,
+    AMRIndex3D coarseExtent, AMRIndex3D firstCoarseCell);
+
 } // namespace Raven::ph::numerical
