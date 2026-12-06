@@ -877,6 +877,8 @@ D:.
     |   |   |   |   +---Execution
     |   |   |   |   |       GPUGridPoisson.cpp
     |   |   |   |   |       GPUGridPoisson.h
+    |   |   |   |   |       GPUSparseGridResources.cpp
+    |   |   |   |   |       GPUSparseGridResources.h
     |   |   |   |   |
     |   |   |   |   |   \---CPU
     |   |   |   |   |           CpuDotProduct.cpp

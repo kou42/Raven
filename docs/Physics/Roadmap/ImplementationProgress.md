@@ -237,5 +237,12 @@ Release の `--benchmark-sparse-tiles` は、既存の3占有率ケースすべ�
 - `--test-linear-solver`、`--test-adaptive-grid`、`--test-multigrid` は合格。異なるセル幅での Dense 参照比較、正の対角成分と対称性、既知解と実残差、作成後のタイル削除・再追加を確認した。
 - Release の `--benchmark-sparse-tiles` は既存の3占有率で Laplacian の Dense と Sparse が一致した。Poisson は 96³ セル中 216 アクティブタイル（110,592 未知数）で、ゼロ初期値から 47 反復、相対実残差 7.68478602e-9。ウォームアップ1回の後に5回測定した求解時間の中央値は 96.4783 ms。演算子生成・右辺準備・初期化は計測区間の外。Dense の求解時間は未計測。
 
+### Sparse の GPU リソース
+
+- 基準は PR #459 を取り込んだ `98e29cf0`。アクティブ順の XYZ タイル座標と FP32 内部セル値を別バッファに転送する。論理転送量は1タイル当たり 2,060 B。
+- Debug・Release x64 ビルド成功。ビルドスクリプト報告の警告は Debug 40件、Release 20件。Release の GPU 統合テストもビルド成功（警告0件）。`--test-adaptive-grid` は合格。
+- `RavenUIGPUTests.exe --sparse-grid-resources=<opengl|vulkan|dx12>` で、2タイルから1タイルへ削除し、再追加して順序が変わった結果を読み戻した。座標・FP32 値が全バイト一致し、GPU リソースの呼び出し元の参照を解放した後もチケットから読み戻せた。
+- 容量超過と FP32 範囲外は転送前に拒否し、2本目の確保に失敗した場合は1本目を解放して再試行できることを失敗注入で確認した。各バックエンドで upload・readback はそれぞれ1タイルで 2,060 B、2タイルで 4,120 B。DX12 のテストは既存の Reduction シェーダー（DXIL）を入力の初回使用に利用した。実 VRAM 使用量は未計測。
+
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

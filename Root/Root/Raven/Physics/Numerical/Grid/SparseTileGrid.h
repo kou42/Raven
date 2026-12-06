@@ -39,6 +39,8 @@ public:
 
     bool Set(GridIndex cell, double value);
     double Sample(GridIndex cell) const;
+    // アクティブ順の番号で内部セルを X 最速にコピーする。範囲外は出力を保持する。
+    bool CopyActiveTileValues(std::size_t activeIndex, TileValues& output) const;
     // 7 点ステンシルに必要な面 halo を更新してから、active tile だけに出力する。
     bool ApplyLaplacian(const GridPosition& spacing, std::span<TileValues> output);
     // 各面の正軸方向の勾配。領域外と inactive のセルはゼロ背景を使う。

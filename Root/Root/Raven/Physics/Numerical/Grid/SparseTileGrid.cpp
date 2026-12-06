@@ -239,6 +239,27 @@ double SparseTileGrid::Sample(GridIndex cell) const
         m_Tiles[*tile][Flatten({ cell[0] % TileWidth + 1, cell[1] % TileWidth + 1, cell[2] % TileWidth + 1 }, halo)] : 0.0;
 }
 
+bool SparseTileGrid::CopyActiveTileValues(std::size_t activeIndex, TileValues& output) const
+{
+    if (activeIndex >= m_ActiveSlots.size())
+    {
+        return false;
+    }
+    const auto& tile = m_Tiles[m_ActiveSlots[activeIndex]];
+    std::size_t sample = 0;
+    // halo を除いた連続行をコピーする。空きスロットと古い面値は公開しない。
+    for (std::size_t z = 1; z <= TileWidth; ++z)
+    {
+        for (std::size_t y = 1; y <= TileWidth; ++y)
+        {
+            const auto start = 1 + HaloWidth * (y + HaloWidth * z);
+            std::copy_n(tile.data() + start, TileWidth, output.data() + sample);
+            sample += TileWidth;
+        }
+    }
+    return true;
+}
+
 void SparseTileGrid::ExchangeHalo(double background)
 {
     if (m_HaloState == HaloState::Clean)

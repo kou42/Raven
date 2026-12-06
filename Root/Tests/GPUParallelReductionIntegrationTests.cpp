@@ -1,5 +1,7 @@
 #include "Raven/Renderer/Compute/GPUParallelReduction.h"
 #include "Raven/Physics/Numerical/Execution/GPUGridPoisson.h"
+#include "Raven/Physics/Numerical/Execution/GPUSparseGridResources.h"
+#include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 #include "Raven/Renderer/RHI/RHIShaderBinaryLoader.h"
@@ -289,7 +291,7 @@ bool RunReductionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RH
 
 namespace
 {
-class PoissonFailureEncoder final : public RHIComputeCommandEncoder
+class ComputeFailureEncoder final : public RHIComputeCommandEncoder
 {
 public:
     Ref<RHIComputePipeline> CreatePipeline(const RHIComputePipelineSpecification&) override
@@ -331,7 +333,7 @@ public:
 bool CheckPoissonFailureLifecycle(const Raven::ph::numerical::PoissonOperator& op, std::span<const double> rhs,
     const RHIComputeCapabilities& caps)
 {
-    auto encoder = CreateRef<PoissonFailureEncoder>();
+    auto encoder = CreateRef<ComputeFailureEncoder>();
     auto resources = CreateRef<GPUComputeResources>(encoder, caps);
     Raven::ph::numerical::GPUGridPoisson plan(resources, caps);
     if (plan.Record(*encoder, 1) || plan.Prepare(op, rhs, {}, {}) || encoder->m_StorageAttempts < 3 ||
@@ -341,7 +343,7 @@ bool CheckPoissonFailureLifecycle(const Raven::ph::numerical::PoissonOperator& o
         return false;
     }
     encoder->m_FailAllocation = 0;
-    PoissonFailureEncoder wrongEncoder;
+    ComputeFailureEncoder wrongEncoder;
     if (plan.Prepare(op, rhs, {}, {}) == false || plan.GetUploadBytes() == 0 ||
         plan.Record(wrongEncoder, 1) || encoder->GetStatistics().Dispatches != 0 ||
         plan.Record(*encoder, 1) || encoder->GetStatistics().Dispatches != 1)
@@ -586,6 +588,162 @@ bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::R
         stats.ReadbackBytes - initial.ReadbackBytes == valueBytes + sizeof(float);
 }
 } // namespace
+
+bool RunSparseGridResourceCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    using namespace Raven;
+    using namespace Raven::ph::numerical;
+    constexpr auto width = SparseTileGrid::TileWidth;
+    constexpr std::array<GridIndex, 2> tiles{{ { 2, 1, 0 }, { 0, 0, 0 } }};
+    auto grid = SparseTileGrid::Create({ 3 * width, 2 * width, width }, tiles);
+    const auto encoder = device.CreateComputeCommandEncoder();
+    const auto caps = device.QueryComputeCapabilities();
+    if (grid.has_value() == false || encoder == nullptr)
+    {
+        return false;
+    }
+
+    constexpr GridIndex removedCell{ 2 * width + 1, width + 2, 3 };
+    constexpr GridIndex retainedCell{ 0, 0, 0 };
+    constexpr std::size_t removedSample = 1 + width * (2 + 3 * width);
+    constexpr std::size_t bytesPerTile = 3 * sizeof(std::uint32_t) + SparseTileGrid::SamplesPerTile * sizeof(float);
+    if (grid->Set(removedCell, std::numeric_limits<double>::max()) == false ||
+        grid->Set(retainedCell, -1.0 / 3.0) == false)
+    {
+        return false;
+    }
+    ComputeFailureEncoder failureEncoder;
+    auto smallCaps = caps;
+    smallCaps.MaxStorageBufferBytes = bytesPerTile;
+    if (GPUSparseGridResources::Prepare(*grid, failureEncoder, caps).has_value() ||
+        grid->Set(removedCell, 1.0 / 7.0) == false ||
+        GPUSparseGridResources::Prepare(*grid, failureEncoder, smallCaps).has_value() ||
+        failureEncoder.m_StorageAttempts != 0)
+    {
+        return Check(false, "reject FP32 overflow and buffer capacity before allocation");
+    }
+    failureEncoder.m_FailAllocation = 2;
+    if (GPUSparseGridResources::Prepare(*grid, failureEncoder, caps).has_value() ||
+        failureEncoder.m_StorageAttempts != 2 || failureEncoder.m_FirstBuffer.expired() == false ||
+        GPUSparseGridResources::Prepare(*grid, failureEncoder, caps).has_value() == false)
+    {
+        return Check(false, "release partial sparse upload and allow retry");
+    }
+
+    std::array<Ref<GPUParallelReduction>, 2> uploadReaders;
+    if (device.GetBackend() == RHIBackend::DirectX12)
+    {
+        RHIComputePipelineSpecification shader;
+        if (LoadComputeTestShader(device.GetBackend(), "Reduction", "Reduction", shader) == false)
+        {
+            return Check(false, "load DX12 initial upload reader");
+        }
+        const auto computeResources = CreateRef<GPUComputeResources>(encoder, caps);
+        for (auto& reader : uploadReaders)
+        {
+            reader = CreateRef<GPUParallelReduction>(computeResources, caps);
+            if (reader->Prepare(shader, 1, GPUReductionType::Uint32, GPUReductionOperation::Max) == false)
+            {
+                return false;
+            }
+        }
+    }
+
+    const auto verify = [&](std::span<const GridIndex> order, std::span<const double> nonzero)
+    {
+        if (uploadReaders[0] != nullptr &&
+            (uploadReaders[0]->PrepareScratch() == false || uploadReaders[1]->PrepareScratch() == false))
+        {
+            return false;
+        }
+        const auto before = encoder->GetStatistics();
+        auto resources = GPUSparseGridResources::Prepare(*grid, *encoder, caps);
+        if (resources.has_value() == false || resources->GetTileCount() != order.size() ||
+            resources->GetCoordinateBytes() != 3 * sizeof(std::uint32_t) * order.size() ||
+            resources->GetValueBytes() != sizeof(float) * SparseTileGrid::SamplesPerTile * order.size())
+        {
+            return false;
+        }
+
+        struct Tickets
+        {
+            Ref<RHIComputeReadback> m_Coordinates;
+            Ref<RHIComputeReadback> m_Values;
+        };
+        const auto tickets = CreateRef<Tickets>();
+        const bool submitted = [&]()
+        {
+            const auto record = [resources, tickets, uploadReaders](RHIComputeCommandEncoder& commands)
+            {
+                // DX12 は初回の Dispatch で初期転送を記録する。入力だけを参照する縮約で両バッファを使用する。
+                if (uploadReaders[0] != nullptr &&
+                    (uploadReaders[0]->Record(commands, resources->GetCoordinates()) == false ||
+                     uploadReaders[1]->Record(commands, resources->GetValues()) == false))
+                {
+                    return false;
+                }
+                if (commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+                {
+                    return false;
+                }
+                tickets->m_Coordinates = commands.RequestBufferReadback(resources->GetCoordinates(), 0, resources->GetCoordinateBytes());
+                tickets->m_Values = commands.RequestBufferReadback(resources->GetValues(), 0, resources->GetValueBytes());
+                return tickets->m_Coordinates != nullptr && tickets->m_Values != nullptr;
+            };
+            return pFrame == nullptr ? record(*encoder) :
+                encoder->QueueFrame(record) && pFrame->BeginFrame() == RHIFrameResult::Success &&
+                pFrame->EndFrame() == RHIFrameResult::Success && pFrame->Present() != RHIFrameResult::FatalError;
+        }();
+        // 呼び出し側の参照を破棄しても、記録とチケットが完了まで必要なデータを保持する。
+        resources.reset();
+        if (submitted == false || (pFrame != nullptr && pFrame->Resize(320, 240) == false))
+        {
+            return false;
+        }
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        const auto matches = [deadline](const Ref<RHIComputeReadback>& ticket, std::span<const std::byte> expected)
+        {
+            if (ticket == nullptr)
+            {
+                return false;
+            }
+            std::vector<std::byte> bytes;
+            auto status = ticket->Poll(bytes);
+            while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                status = ticket->Poll(bytes);
+            }
+            return status == RHIComputeReadbackStatus::Ready && std::ranges::equal(bytes, expected);
+        };
+        std::vector<std::uint32_t> coordinates;
+        std::vector<float> values(order.size() * SparseTileGrid::SamplesPerTile);
+        for (std::size_t i = 0; i < order.size(); ++i)
+        {
+            coordinates.insert(coordinates.end(), order[i].begin(), order[i].end());
+            const auto local = order[i] == tiles[0] ? removedSample : 0;
+            values[i * SparseTileGrid::SamplesPerTile + local] = static_cast<float>(nonzero[i]);
+        }
+        const auto after = encoder->GetStatistics();
+        const auto payloadBytes = order.size() * bytesPerTile;
+        std::cout << pBackend << " sparse_grid_resources active=" << order.size()
+            << " upload_bytes=" << after.BufferBytes - before.BufferBytes
+            << " readback_bytes=" << after.ReadbackBytes - before.ReadbackBytes << '\n';
+        return matches(tickets->m_Coordinates, std::as_bytes(std::span(coordinates))) &&
+            matches(tickets->m_Values, std::as_bytes(std::span(values))) &&
+            after.Buffers - before.Buffers == 2 && after.BufferBytes - before.BufferBytes == payloadBytes &&
+            after.Readbacks - before.Readbacks == 2 && after.ReadbackBytes - before.ReadbackBytes == payloadBytes;
+    };
+
+    constexpr std::array initialValues{ 1.0 / 7.0, -1.0 / 3.0 };
+    constexpr std::array<GridIndex, 1> remainingTiles{ tiles[1] };
+    constexpr std::array remainingValues{ -1.0 / 3.0 };
+    constexpr std::array reorderedTiles{ tiles[1], tiles[0] };
+    constexpr std::array reorderedValues{ -1.0 / 3.0, 0.0 };
+    return Check(verify(tiles, initialValues), "initial sparse upload") &&
+        grid->RemoveTile(tiles[0]) && Check(verify(remainingTiles, remainingValues), "sparse upload after removal") &&
+        grid->AddTile(tiles[0]) && Check(verify(reorderedTiles, reorderedValues), "sparse upload after slot reuse");
+}
 
 bool RunGridPoissonCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
 {

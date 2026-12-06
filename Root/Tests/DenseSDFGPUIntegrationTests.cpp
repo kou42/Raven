@@ -343,6 +343,7 @@ bool LoadSDFTestShader(Raven::RHIBackend backend, bool sparse, Raven::RHICompute
 
 bool RunSparseSDFCases(Raven::RHIDevice& device, const char* backend, Raven::RHISceneFrameLifecycle* frame);
 bool RunReductionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
+bool RunSparseGridResourceCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunGridPoissonCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunScanCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunCompactionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
@@ -406,6 +407,11 @@ bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse)
 bool RunReductionGPUIntegrationTests(Raven::RHIBackend backend)
 {
     return RunComputeTest(backend, "GPU Parallel Reduction", RunReductionCases);
+}
+
+bool RunSparseGridResourceIntegrationTests(Raven::RHIBackend backend)
+{
+    return RunComputeTest(backend, "Sparse Grid Resources", RunSparseGridResourceCases);
 }
 
 bool RunGridPoissonGPUIntegrationTests(Raven::RHIBackend backend)
