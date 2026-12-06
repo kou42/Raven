@@ -889,6 +889,129 @@ bool VerifySparseTilePool()
         output[0].back() == -54.0 && grid->Sample(first) == 3.0 && grid->Sample(last) == 9.0;
 }
 
+bool VerifySparseAdvection()
+{
+    constexpr auto width = SparseTileGrid::TileWidth;
+    constexpr auto extent = 2 * width;
+    constexpr GridPosition spacing{ 0.5, 1.0, 2.0 };
+    // 最初の出力セルを3軸の共有境界に置き、斜め隣接タイルの角を読む。
+    constexpr std::array<GridIndex, 8> tiles{{ { 1, 1, 1 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 },
+        { 1, 1, 0 }, { 0, 1, 1 }, { 1, 0, 1 }, { 0, 0, 0 } }};
+    auto sparse = SparseTileGrid::Create({ extent, extent, extent }, tiles);
+    const auto geometry = GridGeometry::Create({}, spacing, { extent + 2, extent + 2, extent + 2 });
+    if (sparse.has_value() == false || geometry.has_value() == false)
+    {
+        return false;
+    }
+    const auto initial = [](GridIndex cell)
+    {
+        return 1.0 + cell[0] + 2.0 * cell[1] + 3.0 * cell[2];
+    };
+    for (std::uint32_t z = 0; z < extent; ++z)
+    {
+        for (std::uint32_t y = 0; y < extent; ++y)
+        {
+            for (std::uint32_t x = 0; x < extent; ++x)
+            {
+                const GridIndex cell{ x, y, z };
+                if (sparse->Set(cell, initial(cell)) == false)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+
+    const auto verify = [&](bool hasOriginalCorner, double speedScale, double dt)
+    {
+        const auto active = sparse->GetActiveTiles();
+        std::vector<SparseTileGrid::FaceTileValues> velocity(active.size());
+        for (auto& faces : velocity)
+        {
+            for (std::size_t axis = 0; axis < spacing.size(); ++axis)
+            {
+                GridIndex end{ width, width, width };
+                ++end[axis];
+                std::size_t face = 0;
+                // 向かい合う面に逆符号のずれを足し、中心平均が既知の速度に戻ることを確認する。
+                for (std::uint32_t z = 0; z < end[2]; ++z)
+                {
+                    for (std::uint32_t y = 0; y < end[1]; ++y)
+                    {
+                        for (std::uint32_t x = 0; x < end[0]; ++x)
+                        {
+                            const GridIndex local{ x, y, z };
+                            const double offset = local[axis] % 2 == 0 ? 0.25 : -0.25;
+                            faces[axis][face++] = (speedScale + offset) * spacing[axis];
+                        }
+                    }
+                }
+            }
+        }
+        std::vector<SparseTileGrid::TileValues> output(active.size());
+        if (sparse->AdvectScalar(spacing, dt, velocity, output) == false)
+        {
+            return false;
+        }
+
+        // Dense の端クランプをゼロ背景に合わせるため、外周にゼロの1セル層を持つ。
+        const auto dense = SampleField(*geometry, GridPlacement::CellCentered, std::nullopt,
+            [&](GridIndex index, GridPosition)
+            {
+                if (std::ranges::any_of(index, [](std::uint32_t i) { return i == 0 || i > extent; }))
+                {
+                    return 0.0;
+                }
+                const GridIndex cell{ index[0] - 1, index[1] - 1, index[2] - 1 };
+                if (hasOriginalCorner == false && cell[0] < width && cell[1] < width && cell[2] < width)
+                {
+                    return 0.0;
+                }
+                return initial(cell);
+            });
+        const auto view = dense.View();
+        const double shift = speedScale * dt;
+        for (std::size_t tile = 0; tile < active.size(); ++tile)
+        {
+            const auto& position = active[tile];
+            const GridPosition start{ position[0] * width + 1.5 - shift, position[1] * width + 1.5 - shift,
+                position[2] * width + 1.5 - shift };
+            std::size_t cell = 0;
+            for (std::uint32_t z = 0; z < width; ++z)
+            {
+                for (std::uint32_t y = 0; y < width; ++y)
+                {
+                    for (std::uint32_t x = 0; x < width; ++x)
+                    {
+                        const auto expected = SampleGridTrilinear(view, { start[0] + x, start[1] + y, start[2] + z }, {});
+                        if (expected.has_value() == false || output[tile][cell++] != *expected)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+
+        const auto expected = output;
+        const GridPosition invalidSpacing{ 0.5, 0.0, 2.0 };
+        if (sparse->AdvectScalar(invalidSpacing, dt, velocity, output) ||
+            sparse->AdvectScalar(spacing, -1.0, velocity, output) ||
+            sparse->AdvectScalar(spacing, dt, std::span(velocity).first(velocity.size() - 1), output) ||
+            sparse->AdvectScalar(spacing, dt, velocity, std::span(output).first(output.size() - 1)))
+        {
+            return false;
+        }
+        // 最終セルの上側 Z 面で出発点をオーバーフローさせ、途中の結果が公開されないことを確認する。
+        velocity.back()[2].back() = std::numeric_limits<double>::max();
+        return sparse->AdvectScalar(spacing, 8.0, velocity, output) == false && output == expected;
+    };
+
+    return verify(true, 1.0, 0.0) && verify(true, 1.0, 0.5) && verify(true, -1.0, 0.5) &&
+        verify(true, 1.0, 9.5) && sparse->RemoveTile(tiles.back()) && verify(false, 1.0, 0.5) &&
+        sparse->AddTile(tiles.back()) && verify(false, 1.0, 0.5);
+}
+
 bool VerifySparseDifferential()
 {
     constexpr auto width = SparseTileGrid::TileWidth;
@@ -1299,7 +1422,7 @@ bool RunAdaptiveGridSelfTests()
     std::printf("AMR diffusion: error=%.9g -> %.9g, uniform-fine=%.9g, mass_drift=%.9g\n",
         coarse.m_AMR, fine.m_AMR, fine.m_Fine, fine.m_MassDrift);
     return VerifySparseHalo() && VerifySparseTileMutation() && VerifySparseTilePool() && VerifySparseDenseAgreement(false) &&
-        VerifySparseDenseAgreement(true) && VerifyAMRFlux() && coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
+        VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFlux() && coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }
 
@@ -1496,6 +1619,37 @@ int RunSparseTileBenchmark()
             std::sort(changedApply.begin(), changedApply.end());
             std::printf("sparse_halo active=%zu first_apply_ms=%.6f unchanged_apply_ms=%.6f boundary_change_apply_ms=%.6f\n",
                 active.size(), firstApply[2], unchangedApply[2], changedApply[2]);
+            constexpr GridPosition advectionSpacing{ 0.5, 1.0, 2.0 };
+            std::vector<SparseTileGrid::FaceTileValues> velocity(active.size());
+            for (auto& faces : velocity)
+            {
+                for (std::size_t axis = 0; axis < advectionSpacing.size(); ++axis)
+                {
+                    faces[axis].fill(advectionSpacing[axis]);
+                }
+            }
+            std::array<double, 5> advection{};
+            auto advectionGrid = SparseTileGrid::Create({ width, width, width }, active);
+            if (advectionGrid.has_value() == false || advectionGrid->Set({}, 1.0) == false)
+            {
+                return 1;
+            }
+            for (std::size_t i = 0; i <= advection.size(); ++i)
+            {
+                const auto start = Clock::now();
+                const bool succeeded = advectionGrid->AdvectScalar(advectionSpacing, 0.5, velocity, haloOutput);
+                const auto end = Clock::now();
+                if (succeeded == false || haloOutput.front().front() != 0.125)
+                {
+                    return 1;
+                }
+                if (i > 0)
+                {
+                    advection[i - 1] = std::chrono::duration<double, std::milli>(end - start).count();
+                }
+            }
+            std::ranges::sort(advection);
+            std::printf("sparse_advection active=%zu apply_ms=%.6f\n", active.size(), advection[advection.size() / 2]);
         }
     }
     return 0;
