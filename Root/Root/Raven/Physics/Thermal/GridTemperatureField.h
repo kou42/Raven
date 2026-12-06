@@ -3,8 +3,17 @@
 #include "Raven/Physics/Field/DenseSDF.h"
 #include "Raven/Physics/Thermal/TemperatureField.h"
 
+namespace Raven::ph::numerical
+{
+class AMRHierarchy1D;
+}
+
 namespace Raven::ph
 {
+
+// 断熱の一次元参照経路。階層値は Kelvin、材料は一様、時間刻みは秒。
+bool AdvanceAMRThermalConduction1D(numerical::AMRHierarchy1D& temperature, double volumetricHeatCapacity,
+    double conductivity, double dt);
 
 struct GridHeatParticle
 {

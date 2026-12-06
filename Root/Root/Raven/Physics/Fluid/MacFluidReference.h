@@ -4,6 +4,11 @@
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 #include "Raven/Physics/Numerical/Linear/LinearSolver.h"
 
+namespace Raven::ph::numerical
+{
+class AMRHierarchy1D;
+}
+
 namespace Raven::ph
 {
 
@@ -42,6 +47,9 @@ std::optional<MacVelocity> AdvectMacVelocity(const numerical::GridGeometry& geom
     const MacVelocity& velocity, double dt);
 std::optional<MacVelocity> DiffuseMacVelocity(const numerical::GridGeometry& geometry, const MacBoundary& boundary,
     const MacVelocity& velocity, double dt, double kinematicViscosity);
+
+// 一次元方向に変化する接線速度 [m/s] の参照経路。物理端のせん断応力はゼロ。
+bool AdvanceAMRShearDiffusion1D(numerical::AMRHierarchy1D& velocity, double kinematicViscosity, double dt);
 
 struct SparseMacProjection
 {

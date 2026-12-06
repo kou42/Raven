@@ -1,4 +1,5 @@
 #include "Raven/Physics/Thermal/GridTemperatureField.h"
+#include "Raven/Physics/Numerical/AMR/AMRHierarchy.h"
 #include "Raven/Physics/Numerical/Transport/GridTransport.h"
 
 #include <algorithm>
@@ -15,6 +16,26 @@ bool Nonnegative(double value)
 {
     return std::isfinite(value) && value >= 0.0;
 }
+}
+
+bool AdvanceAMRThermalConduction1D(numerical::AMRHierarchy1D& temperature, double volumetricHeatCapacity,
+    double conductivity, double dt)
+{
+    if (Nonnegative(volumetricHeatCapacity) == false || volumetricHeatCapacity == 0.0 ||
+        Nonnegative(conductivity) == false)
+    {
+        return false;
+    }
+    for (const auto& level : temperature.GetLevels())
+    {
+        if (std::ranges::all_of(level.m_Values, Nonnegative) == false)
+        {
+            return false;
+        }
+    }
+
+    // 一様な容積熱容量で熱収支を割ると、温度は熱拡散率 k / C_v で進む。
+    return temperature.Advance(conductivity / volumetricHeatCapacity, dt).has_value();
 }
 
 std::optional<GridTemperatureField> GridTemperatureField::Create(const DenseSDFGrid& grid,

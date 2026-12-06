@@ -1,5 +1,6 @@
 #include "Raven/Physics/Fluid/MacFluidReference.h"
 
+#include "Raven/Physics/Numerical/AMR/AMRHierarchy.h"
 #include "Raven/Physics/Numerical/Interpolation/GridSampling.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
 #include "Raven/Physics/Numerical/Transport/Scheme/TransportSchemes.h"
@@ -371,6 +372,12 @@ std::optional<MacVelocity> AdvectMacVelocity(const GridGeometry& geometry, const
     }
     EnforceFaces(geometry, *layouts, boundary, result);
     return result;
+}
+
+bool AdvanceAMRShearDiffusion1D(numerical::AMRHierarchy1D& velocity, double kinematicViscosity, double dt)
+{
+    // 一様密度の横流れでは法線速度がゼロで、接線成分は動粘性係数による拡散だけで進む。
+    return velocity.Advance(kinematicViscosity, dt).has_value();
 }
 
 std::optional<MacVelocity> DiffuseMacVelocity(const GridGeometry& geometry, const MacBoundary& boundary,
