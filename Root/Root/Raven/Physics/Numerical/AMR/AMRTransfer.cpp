@@ -1,7 +1,5 @@
 #include "Raven/Physics/Numerical/AMR/AMRTransfer.h"
 
-#include "Raven/Physics/Numerical/AMR/AMRPatch.h"
-
 #include <algorithm>
 #include <cmath>
 #include <numeric>
@@ -59,6 +57,30 @@ bool RestrictAMR1D(std::span<const double> fine, std::span<double> coarse)
     for (std::size_t cell = 0; cell < coarse.size(); ++cell)
     {
         coarse[cell] = std::midpoint(fine[2 * cell], fine[2 * cell + 1]);
+    }
+    return true;
+}
+
+bool RestrictAMR2D(std::span<const double> fine, AMRIndex2D fineExtent, std::span<double> coarse,
+    AMRIndex2D coarseExtent, AMRIndex2D firstCoarseCell)
+{
+    const auto patch = AMRPatch2D::Create(coarse, coarseExtent, fine, fineExtent, firstCoarseCell);
+    if (patch.has_value() == false || IsFinite(fine) == false)
+    {
+        return false;
+    }
+    const auto past = patch->GetPastCoarseCell();
+    for (std::size_t y = firstCoarseCell[1]; y < past[1]; ++y)
+    {
+        const auto fineRow = 2 * (y - firstCoarseCell[1]) * fineExtent[0];
+        for (std::size_t x = firstCoarseCell[0]; x < past[0]; ++x)
+        {
+            const auto low = fineRow + 2 * (x - firstCoarseCell[0]);
+            const auto high = low + fineExtent[0];
+            const double lower = std::midpoint(fine[low], fine[low + 1]);
+            const double upper = std::midpoint(fine[high], fine[high + 1]);
+            coarse[x + y * coarseExtent[0]] = std::midpoint(lower, upper);
+        }
     }
     return true;
 }
