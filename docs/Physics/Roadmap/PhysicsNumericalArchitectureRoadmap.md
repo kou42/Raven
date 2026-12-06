@@ -95,6 +95,7 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
   - [x] Sparse の Fluid 統合。[設計](../Architecture/GridStoragePolicy.md#phase-9-の-sparse-fluid-統合)・[検証記録](ImplementationProgress.md#sparse-の-fluid-統合)
 - [ ] AMR 1D回帰、Patch/Transfer、固定2D/3D、FluxRegister、多階層、動的regrid、Domain/GPU。
   - [x] AMR 1D 回帰。[契約](../Architecture/GridStoragePolicy.md#phase-9-の-amr-1d-回帰)・[検証記録](ImplementationProgress.md#amr-1d-回帰)
+  - [x] AMR の Patch・Transfer 分離。[設計](../Architecture/GridStoragePolicy.md#phase-9-の-amr-patchtransfer)・[検証記録](ImplementationProgress.md#amr-の-patchtransfer-分離)
 完了条件: 同等誤差でメモリ・時間比較、粗細界面の保存、動的領域更新の安全性。
 
 ## 13. Phase 10: 最終検証・Legacy整理

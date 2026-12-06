@@ -12,6 +12,8 @@
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 #include "Raven/Physics/Numerical/Interpolation/GridSampling.h"
 #include "Raven/Physics/Numerical/Interpolation/Interpolation.h"
+#include "Raven/Physics/Numerical/AMR/AMRPatch.h"
+#include "Raven/Physics/Numerical/AMR/AMRTransfer.h"
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion1D.h"
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
 #include "Raven/Physics/Tests/ElectricPotentialFieldSelfTests.h"
@@ -1596,6 +1598,45 @@ bool VerifyAMRFlux()
         coarse == oldCoarse && fine == oldFine;
 }
 
+bool VerifyAMRTransfer()
+{
+    constexpr std::array original{ 4.0, 1.0, 3.0 };
+    std::array<double, 6> fine{};
+    std::array<double, 3> coarse{};
+    if (ProlongateAMR1D(original, fine) == false || RestrictAMR1D(fine, coarse) == false || coarse != original)
+    {
+        return false;
+    }
+
+    const auto initialFine = fine;
+    const auto initialCoarse = coarse;
+    auto nonfinite = fine;
+    nonfinite.back() = std::numeric_limits<double>::infinity();
+    const double maxValue = std::numeric_limits<double>::max();
+    const std::array overflowing{ maxValue, -maxValue };
+    if (ProlongateAMR1D(original, std::span(fine).first(5)) ||
+        ProlongateAMR1D(overflowing, std::span(fine).first(4)) ||
+        RestrictAMR1D(std::span(fine).first(4), coarse) ||
+        RestrictAMR1D(nonfinite, coarse) || fine != initialFine || coarse != initialCoarse)
+    {
+        return false;
+    }
+
+    const auto patch = AMRPatch::Create(coarse, std::span(fine).first(4), 1);
+    if (patch.has_value() == false || patch->GetFirstCoarseCell() != 1 || patch->GetPastCoarseCell() != coarse.size() ||
+        AMRPatch::Create(coarse, std::span(fine).first(4), 2).has_value())
+    {
+        return false;
+    }
+
+    std::array shared{ 1.0, 2.0, 3.0, 4.0, 5.0 };
+    const auto initialShared = shared;
+    const auto sharedCoarse = std::span(shared).first(2);
+    const auto sharedFine = std::span(shared).subspan(1, 4);
+    return ProlongateAMR1D(sharedCoarse, sharedFine) == false &&
+        RestrictAMR1D(sharedFine, sharedCoarse) == false && shared == initialShared;
+}
+
 bool VerifyAMRPatchFlux()
 {
     constexpr double width = 0.5;
@@ -1742,7 +1783,7 @@ bool RunAdaptiveGridSelfTests()
         coarse.m_AMR, fine.m_AMR, fine.m_Fine, fine.m_MassDrift);
     std::printf("AMR 1D mass drift: N=16 %.9g, N=32 %.9g\n", coarse.m_MassDrift, fine.m_MassDrift);
     return VerifySparseHalo() && VerifySparseTileMutation() && VerifySparseTilePool() && VerifySparseDenseAgreement(false) &&
-        VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFlux() && VerifyAMRPatchFlux() &&
+        VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFlux() && VerifyAMRTransfer() && VerifyAMRPatchFlux() &&
         coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }

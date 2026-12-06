@@ -26,6 +26,7 @@
     <Filter Include="Raven\Physics\Numerical\Operators" />
     <Filter Include="Raven\Physics\Numerical\Core" />
     <Filter Include="Raven\Physics\Numerical\Operators\Stencil" />
+    <Filter Include="Raven\Physics\Numerical\AMR" />
     <Filter Include="Raven\Physics\Numerical\Transport" />
     <Filter Include="Raven\Physics\Numerical\Interpolation" />
     <Filter Include="Raven\Physics\Numerical\Transport\Scheme" />
@@ -294,7 +295,11 @@
     <ClInclude Include="Raven\Physics\Numerical\Operators\GridDifferential.h"><Filter>Raven\Physics\Numerical\Operators</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Transport\GridTransport.cpp"><Filter>Raven\Physics\Numerical\Transport</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Transport\GridTransport.h"><Filter>Raven\Physics\Numerical\Transport</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Numerical\AMR\AMRPatch.cpp"><Filter>Raven\Physics\Numerical\AMR</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Numerical\AMR\AMRTransfer.cpp"><Filter>Raven\Physics\Numerical\AMR</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Transport\AMRDiffusion1D.cpp"><Filter>Raven\Physics\Numerical\Transport</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Numerical\AMR\AMRPatch.h"><Filter>Raven\Physics\Numerical\AMR</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\AMR\AMRTransfer.h"><Filter>Raven\Physics\Numerical\AMR</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Transport\AMRDiffusion1D.h"><Filter>Raven\Physics\Numerical\Transport</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Grid\SparseTileGrid.cpp"><Filter>Raven\Physics\Numerical\Grid</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Grid\SparseTileGrid.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
