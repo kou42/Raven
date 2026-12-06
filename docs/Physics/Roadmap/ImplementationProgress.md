@@ -230,5 +230,12 @@ Release の `--benchmark-sparse-tiles` は、既存の3占有率ケースすべ�
 - `--test-adaptive-grid`、`--test-numerical-grid`、`--test-mac-fluid` は合格。ゼロ時間刻み、3軸の異なるセル幅、正負の斜め移流、離れたタイル、領域外、タイル削除・再追加を Dense と比較した。不正な入力件数・セル幅・時間刻みや、最後のセルで出発点の計算が失敗する場合の出力保持も確認した。
 - Release の `--benchmark-sparse-tiles` は既存の3占有率で Laplacian の Dense と Sparse が一致。96³セル・全1,728タイルの移流は、1回のウォームアップ後に5回測定した中央値が 203.9412 ms。一時バッファの確保と出力へのコピーを含む。Dense の移流時間は未計測。
 
+### Sparse の Poisson 求解
+
+- 基準は PR #458 を取り込んだ `2c29619e`。ゼロ背景を固定した定係数の負の Laplacian を、既存の Jacobi 前処理付き CG で解く。アクティブ順と隣接オフセットを生成時に確定する。
+- Debug・Release x64 ビルド成功。ビルドスクリプト報告の警告は Debug 40件、Release 20件。
+- `--test-linear-solver`、`--test-adaptive-grid`、`--test-multigrid` は合格。異なるセル幅での Dense 参照比較、正の対角成分と対称性、既知解と実残差、作成後のタイル削除・再追加を確認した。
+- Release の `--benchmark-sparse-tiles` は既存の3占有率で Laplacian の Dense と Sparse が一致した。Poisson は 96³ セル中 216 アクティブタイル（110,592 未知数）で、ゼロ初期値から 47 反復、相対実残差 7.68478602e-9。ウォームアップ1回の後に5回測定した求解時間の中央値は 96.4783 ms。演算子生成・右辺準備・初期化は計測区間の外。Dense の求解時間は未計測。
+
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

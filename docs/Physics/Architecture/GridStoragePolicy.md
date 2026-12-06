@@ -68,6 +68,14 @@ active追加削除 → pool → index → halo → gradient/divergence → advec
 
 速度とセル出力は現在のアクティブタイル順に揃える。セル値は元の格子から読み、すべての出発点を評価できてから一時バッファを出力へ反映する。入力格子とタイル集合は呼び出し中に固定する。半ラグランジュ補間では数値拡散や総量の変化が生じる。
 
+### Phase 9 の Sparse Poisson 求解
+
+`SparsePoissonOperator` はアクティブセルを未知数とする定係数 Poisson 演算子（負の Laplacian）。各軸の重みはセル幅の逆二乗で、inactive セルと領域外のセルの値はゼロに固定する。このゼロ背景に各連結成分が接し、共有面は両側で同じ正の重みを持つため、対称正定値となる。
+
+生成時にアクティブタイルの入力順と隣接タイルの先頭オフセットを保存する。演算中はその接続表を参照し、格子のセル値や面 halo には依存しない。タイル集合を追加・削除した後に新しい集合で解く場合は演算子を再生成し、右辺と初期値を並べ直す。
+
+右辺・初期値・解は演算子が保持するアクティブ順で、各タイル内は X 最速。右辺には負の Laplacian に対するソースを渡す。既存の Jacobi 前処理付き CG にこの演算子と対角を渡し、実残差で収束を判定する。空の集合や有限な正の重みを作れないセル幅は生成時に拒否する。
+
 ## AMR拡張
 AMRHierarchyは実行時のLevel/Patch管理、AMRPatchは局所格子、Refinementは細分化判定、Transferはprolongation/restriction、FluxRegisterは積算界面流束、HaloExchangeは境界交換を担当。粗細格子のセル平均、体積重み、時間同期、覆われた粗セルの二重計上防止を契約化する。
 固定1D回帰 → Patch分離 → Transfer整理 → 固定2D → 固定3D → FluxRegister/Refluxing共通化 → 多階層 → refinement/coarsening → regridding → Thermal/Fluid → GPU。保存則は固定Patch段階から検証する。

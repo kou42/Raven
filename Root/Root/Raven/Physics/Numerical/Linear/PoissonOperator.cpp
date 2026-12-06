@@ -1,8 +1,12 @@
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
 
+#include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
+#include <numeric>
 
 namespace Raven::ph::numerical
 {
@@ -283,6 +287,142 @@ std::optional<std::vector<double>> PoissonOperator::PrepareRhs(std::span<const d
     rhs[0] = *m_ReferenceValue;
     return std::all_of(rhs.begin(), rhs.end(), [](double value) { return std::isfinite(value); })
         ? std::optional(std::move(rhs)) : std::nullopt;
+}
+
+std::optional<SparsePoissonOperator> SparsePoissonOperator::Create(const SparseTileGrid& grid, const GridPosition& spacing)
+{
+    const auto active = grid.GetActiveTiles();
+    constexpr auto cellsPerTile = SparseTileGrid::SamplesPerTile;
+    if (active.empty() || active.size() > std::numeric_limits<std::size_t>::max() / cellsPerTile)
+    {
+        return std::nullopt;
+    }
+
+    SparsePoissonOperator result;
+    for (std::size_t axis = 0; axis < spacing.size(); ++axis)
+    {
+        if (spacing[axis] <= 0.0 || std::isfinite(spacing[axis]) == false)
+        {
+            return std::nullopt;
+        }
+        const double weight = (1.0 / spacing[axis]) / spacing[axis];
+        if (weight <= 0.0 || std::isfinite(weight) == false)
+        {
+            return std::nullopt;
+        }
+        result.m_Weights[axis] = weight;
+        result.m_Diagonal += 2.0 * weight;
+    }
+    if (std::isfinite(result.m_Diagonal) == false)
+    {
+        return std::nullopt;
+    }
+
+    result.m_ActiveTiles.assign(active.begin(), active.end());
+    result.m_NeighborOffsets.resize(active.size());
+
+    // 探索だけを座標順にし、ベクトルの並びは元のアクティブ順を保つ。
+    std::vector<std::size_t> sorted(active.size());
+    std::iota(sorted.begin(), sorted.end(), std::size_t{ 0 });
+    const auto coordinate = [active](std::size_t index) -> const GridIndex& { return active[index]; };
+    std::ranges::sort(sorted, std::ranges::less{}, coordinate);
+    const auto findOffset = [&](const GridIndex& tile)
+    {
+        const auto found = std::ranges::lower_bound(sorted, tile, std::ranges::less{}, coordinate);
+        return found != sorted.end() && active[*found] == tile ? *found * cellsPerTile : result.GetSize();
+    };
+
+    for (std::size_t tile = 0; tile < active.size(); ++tile)
+    {
+        for (std::size_t axis = 0; axis < spacing.size(); ++axis)
+        {
+            auto lower = active[tile];
+            auto upper = active[tile];
+            ++upper[axis];
+            auto& neighbors = result.m_NeighborOffsets[tile][axis];
+            neighbors[0] = result.GetSize();
+            if (lower[axis] > 0)
+            {
+                --lower[axis];
+                neighbors[0] = findOffset(lower);
+            }
+            neighbors[1] = findOffset(upper);
+        }
+    }
+    return result;
+}
+
+std::span<const GridIndex> SparsePoissonOperator::GetActiveTiles() const { return m_ActiveTiles; }
+std::size_t SparsePoissonOperator::GetSize() const { return m_ActiveTiles.size() * SparseTileGrid::SamplesPerTile; }
+
+bool SparsePoissonOperator::IsSymmetricPositiveDefinite() const
+{
+    // 共有面は対称な正の重みを持ち、有限な各連結成分はゼロ背景に接する。
+    return m_ActiveTiles.empty() == false;
+}
+
+bool SparsePoissonOperator::GetDiagonal(std::span<double> output) const
+{
+    if (output.size() != GetSize())
+    {
+        return false;
+    }
+    std::ranges::fill(output, m_Diagonal);
+    return true;
+}
+
+bool SparsePoissonOperator::Apply(std::span<const double> input, std::span<double> output) const
+{
+    const auto size = GetSize();
+    const std::less<const double*> before;
+    if (size == 0 || input.size() != size || output.size() != size ||
+        (before(input.data(), output.data() + output.size()) && before(output.data(), input.data() + input.size())))
+    {
+        return false;
+    }
+
+    constexpr std::size_t width = SparseTileGrid::TileWidth;
+    constexpr std::array<std::size_t, 3> strides{ 1, width, width * width };
+    constexpr auto cellsPerTile = SparseTileGrid::SamplesPerTile;
+    for (std::size_t tile = 0; tile < m_ActiveTiles.size(); ++tile)
+    {
+        const auto offset = tile * cellsPerTile;
+        const auto& neighbors = m_NeighborOffsets[tile];
+        for (std::size_t local = 0; local < cellsPerTile; ++local)
+        {
+            const auto cell = offset + local;
+            const double center = input[cell];
+            double result = 0.0;
+            for (std::size_t axis = 0; axis < strides.size(); ++axis)
+            {
+                const auto stride = strides[axis];
+                const auto coordinate = (local / stride) % width;
+                const auto wrap = (width - 1) * stride;
+                double lower = 0.0;
+                double upper = 0.0;
+                if (coordinate > 0)
+                {
+                    lower = input[cell - stride];
+                }
+                else if (neighbors[axis][0] != size)
+                {
+                    lower = input[neighbors[axis][0] + local + wrap];
+                }
+                if (coordinate + 1 < width)
+                {
+                    upper = input[cell + stride];
+                }
+                else if (neighbors[axis][1] != size)
+                {
+                    upper = input[neighbors[axis][1] + local - wrap];
+                }
+                // halo と同じゼロ背景を使い、反復中のタイル検索とバッファ更新を省く。
+                result += m_Weights[axis] * ((center - lower) + (center - upper));
+            }
+            output[cell] = result;
+        }
+    }
+    return true;
 }
 
 } // namespace Raven::ph::numerical

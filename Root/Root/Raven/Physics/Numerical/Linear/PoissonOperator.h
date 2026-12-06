@@ -6,6 +6,8 @@
 namespace Raven::ph::numerical
 {
 
+class SparseTileGrid;
+
 class PoissonOperator final : public LinearOperator
 {
 public:
@@ -37,6 +39,30 @@ private:
     std::vector<double> m_DirichletDiagonal;
     std::vector<double> m_Diagonal;
     std::vector<double> m_BoundaryRhs;
+};
+
+// ゼロ背景を固定した -Laplacian。生成時のアクティブタイルと接続を所有する。
+class SparsePoissonOperator final
+{
+public:
+    static std::optional<SparsePoissonOperator> Create(const SparseTileGrid& grid, const GridPosition& spacing);
+
+    // ベクトルはこのタイル順で、各タイルの内部セルは X 最速。
+    std::span<const GridIndex> GetActiveTiles() const;
+    std::size_t GetSize() const;
+    bool Apply(std::span<const double> input, std::span<double> output) const;
+    bool GetDiagonal(std::span<double> output) const;
+    bool IsSymmetricPositiveDefinite() const;
+
+private:
+    using NeighborOffsets = std::array<std::array<std::size_t, 2>, 3>;
+    SparsePoissonOperator() = default;
+
+    std::vector<GridIndex> m_ActiveTiles;
+    // 各軸の下側・上側タイルの先頭セル。接続がなければ GetSize()。
+    std::vector<NeighborOffsets> m_NeighborOffsets;
+    GridPosition m_Weights{};
+    double m_Diagonal = 0.0;
 };
 
 } // namespace Raven::ph::numerical
