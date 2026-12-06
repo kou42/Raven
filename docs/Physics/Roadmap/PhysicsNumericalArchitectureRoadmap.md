@@ -101,6 +101,7 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
   - [x] FluxRegister と Refluxing の共通化。[設計](../Architecture/GridStoragePolicy.md#phase-9-の-fluxregister-と-refluxing)・[検証記録](ImplementationProgress.md#fluxregister-と-refluxing-の共通化)
   - [x] 一次元の固定 AMR 多階層化。[設計](../Architecture/GridStoragePolicy.md#phase-9-の固定-amr-多階層化)・[検証記録](ImplementationProgress.md#固定-amr-多階層化)
   - [x] 一次元 AMR の細分化・粗視化。[設計](../Architecture/GridStoragePolicy.md#phase-9-の-amr-細分化粗視化)・[検証記録](ImplementationProgress.md#amr-の細分化粗視化)
+  - [x] 一次元 AMR の動的 regrid。[設計](../Architecture/GridStoragePolicy.md#phase-9-の一次元-amr-動的-regrid)・[検証記録](ImplementationProgress.md#amr-の動的-regrid)
 完了条件: 同等誤差でメモリ・時間比較、粗細界面の保存、動的領域更新の安全性。
 
 ## 13. Phase 10: 最終検証・Legacy整理
