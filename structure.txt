@@ -868,8 +868,10 @@ D:.
     |   |   |   +---Numerical
     |   |   |   |   +---AMR
     |   |   |   |   |       AMRFluxRegister.cpp
+    |   |   |   |   |       AMRHierarchy.cpp
     |   |   |   |   |       AMRPatch.cpp
     |   |   |   |   |       AMRFluxRegister.h
+    |   |   |   |   |       AMRHierarchy.h
     |   |   |   |   |       AMRPatch.h
     |   |   |   |   |       AMRTransfer.cpp
     |   |   |   |   |       AMRTransfer.h
