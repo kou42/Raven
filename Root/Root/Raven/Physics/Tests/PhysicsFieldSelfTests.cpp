@@ -2078,6 +2078,24 @@ double MeasureAMRDiffusion3D(std::size_t count)
     return error;
 }
 
+double AMRHierarchyMass(std::span<const AMRLevel1D> levels, double cellWidth)
+{
+    double mass = 0.0;
+    while (levels.size() > 1)
+    {
+        const auto& parent = levels[0].m_Values;
+        const auto& child = levels[1];
+        const auto first = child.m_FirstParentCell;
+        const auto past = first + child.m_Values.size() / 2;
+        mass += cellWidth * (std::accumulate(parent.begin(), parent.begin() + first, 0.0) +
+            std::accumulate(parent.begin() + past, parent.end(), 0.0));
+        levels = levels.subspan(1);
+        cellWidth *= 0.5;
+    }
+    const auto& finest = levels.front().m_Values;
+    return mass + cellWidth * std::accumulate(finest.begin(), finest.end(), 0.0);
+}
+
 bool VerifyAMRHierarchy()
 {
     constexpr double width = 0.5;
@@ -2115,24 +2133,6 @@ bool VerifyAMRHierarchy()
         return false;
     }
 
-    const auto subtreeMass = [](std::span<const AMRLevel1D> levels, double cellWidth)
-    {
-        double mass = 0.0;
-        while (levels.size() > 1)
-        {
-            const auto& parent = levels[0].m_Values;
-            const auto& child = levels[1];
-            const auto first = child.m_FirstParentCell;
-            const auto past = first + child.m_Values.size() / 2;
-            mass += cellWidth * (std::accumulate(parent.begin(), parent.begin() + first, 0.0) +
-                std::accumulate(parent.begin() + past, parent.end(), 0.0));
-            levels = levels.subspan(1);
-            cellWidth *= 0.5;
-        }
-        const auto& finest = levels.front().m_Values;
-        return mass + cellWidth * std::accumulate(finest.begin(), finest.end(), 0.0);
-    };
-
     std::array<double, input.size()> previous{};
     for (int step = 0; step < 3; ++step)
     {
@@ -2140,7 +2140,7 @@ bool VerifyAMRHierarchy()
         double cellWidth = width;
         for (std::size_t level = 0; level < before.size(); ++level)
         {
-            previous[level] = subtreeMass(before.subspan(level), cellWidth);
+            previous[level] = AMRHierarchyMass(before.subspan(level), cellWidth);
             cellWidth *= 0.5;
         }
         const auto result = hierarchy->Advance(diffusivity, dt);
@@ -2154,7 +2154,7 @@ bool VerifyAMRHierarchy()
         {
             const auto& report = (*result)[level];
             if (report.m_Substeps != (std::size_t{ 1 } << level) ||
-                near(subtreeMass(after.subspan(level), cellWidth) - previous[level],
+                near(AMRHierarchyMass(after.subspan(level), cellWidth) - previous[level],
                     report.m_LeftFlux - report.m_RightFlux) == false)
             {
                 return false;
@@ -2208,6 +2208,104 @@ bool VerifyAMRHierarchy()
     const auto beforeFailure = save(*rejected);
     return rejected->Advance(diffusivity, dt).has_value() == false && rejected->GetTime() == 0.0 &&
         std::ranges::equal(beforeFailure, rejected->GetLevels(), isSame);
+}
+
+bool VerifyAMRRefinement()
+{
+    constexpr double width = 0.5;
+    constexpr double dt = 0.01;
+    constexpr double tolerance = 1e-12;
+    const std::array<AMRLevel1D, 1> input{{ { 0, { 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0 } } }};
+    auto hierarchy = AMRHierarchy1D::Create(input, width);
+    if (hierarchy.has_value() == false || hierarchy->Advance(0.0, dt).has_value() == false)
+    {
+        return false;
+    }
+
+    const auto currentMass = [&]() { return AMRHierarchyMass(hierarchy->GetLevels(), width); };
+    const double mass = currentMass();
+    const double time = hierarchy->GetTime();
+    const auto preserved = [&](double expectedTime)
+    {
+        return hierarchy->GetTime() == expectedTime && std::abs(currentMass() - mass) < tolerance;
+    };
+    const auto rootBefore = hierarchy->GetLevels().front().m_Values;
+    const auto* pOriginal = hierarchy->GetLevels().data();
+    if (hierarchy->CoarsenFinest() ||
+        hierarchy->RefineFinest(0, 2) ||
+        hierarchy->RefineFinest(1, 0) ||
+        hierarchy->RefineFinest(1, rootBefore.size() - 1) ||
+        hierarchy->RefineFinest(1, std::numeric_limits<std::size_t>::max()) ||
+        hierarchy->GetLevels().data() != pOriginal || hierarchy->GetLevels().front().m_Values != rootBefore ||
+        preserved(time) == false)
+    {
+        return false;
+    }
+    if (hierarchy->RefineFinest(1, 6) == false || hierarchy->GetLevels().size() != 2 || preserved(time) == false)
+    {
+        return false;
+    }
+    for (std::size_t j = 0; j < 6; ++j)
+    {
+        // 線形場の子セル中心は親セル中心から粗幅の1/4だけ離れる。
+        const auto& initialized = hierarchy->GetLevels().back().m_Values;
+        if (initialized[2 * j] != rootBefore[j + 1] - 0.25 || initialized[2 * j + 1] != rootBefore[j + 1] + 0.25)
+        {
+            return false;
+        }
+    }
+
+    if (hierarchy->RefineFinest(1, 4) == false || hierarchy->GetLevels().size() != 3 || preserved(time) == false)
+    {
+        return false;
+    }
+    const auto initialized = hierarchy->GetLevels().back().m_Values;
+    double evolvedTime = time;
+    // 閉境界で生じた変化が最細パッチに届くまで、数ステップ進める。
+    for (int step = 0; step < 3; ++step)
+    {
+        const auto advanced = hierarchy->Advance(0.5, dt);
+        evolvedTime += dt;
+        if (advanced.has_value() == false || (*advanced)[2].m_Substeps != 4 || preserved(evolvedTime) == false)
+        {
+            return false;
+        }
+    }
+    if (hierarchy->GetLevels().back().m_Values == initialized)
+    {
+        return false;
+    }
+
+    for (std::size_t count = 3; count > 1; --count)
+    {
+        const auto before = hierarchy->GetLevels();
+        const auto removed = before.back();
+        auto expected = before[count - 2].m_Values;
+        for (std::size_t i = 0; i < removed.m_Values.size() / 2; ++i)
+        {
+            expected[removed.m_FirstParentCell + i] = std::midpoint(removed.m_Values[2 * i], removed.m_Values[2 * i + 1]);
+        }
+        if (hierarchy->CoarsenFinest() == false || hierarchy->GetLevels().size() != count - 1 ||
+            hierarchy->GetLevels().back().m_Values != expected || preserved(evolvedTime) == false)
+        {
+            return false;
+        }
+    }
+
+    const auto resumed = hierarchy->Advance(0.5, dt);
+    if (resumed.has_value() == false || resumed->size() != 1 || resumed->front().m_Substeps != 1 ||
+        preserved(evolvedTime + dt) == false)
+    {
+        return false;
+    }
+
+    // 有限な親セルから補間候補があふれても、階層を追加せず元の値を保持する。
+    const double largest = std::numeric_limits<double>::max();
+    const std::array<AMRLevel1D, 1> extreme{{ { 0, { 0.0, largest, -largest, 0.0 } } }};
+    auto rejected = AMRHierarchy1D::Create(extreme, width);
+    return rejected.has_value() && rejected->RefineFinest(1, 2) == false &&
+        rejected->GetLevels().size() == 1 && rejected->GetTime() == 0.0 &&
+        rejected->GetLevels().front().m_Values == extreme.front().m_Values;
 }
 
 double MeasureAMRHierarchy(std::size_t count)
@@ -2361,7 +2459,7 @@ bool RunAdaptiveGridSelfTests()
         VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFluxRegister() && VerifyAMRFlux() && VerifyAMRTransfer() && VerifyAMRPatchFlux() &&
         VerifyAMRDiffusion2D() && coarse2D < 0.035 && fine2D < coarse2D &&
         VerifyAMRDiffusion3D() && coarse3D < 0.06 && fine3D < coarse3D &&
-        VerifyAMRHierarchy() && coarseHierarchy < 0.02 && fineHierarchy < coarseHierarchy &&
+        VerifyAMRHierarchy() && VerifyAMRRefinement() && coarseHierarchy < 0.02 && fineHierarchy < coarseHierarchy &&
         coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }
