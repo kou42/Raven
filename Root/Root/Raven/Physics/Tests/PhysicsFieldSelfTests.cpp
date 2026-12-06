@@ -820,7 +820,44 @@ bool VerifySparseHalo()
     return laplacian[0][lastX] == 0.0;
 }
 
-bool VerifySparseDenseAgreement()
+bool VerifySparseTileMutation()
+{
+    constexpr auto width = SparseTileGrid::TileWidth;
+    constexpr GridIndex left{};
+    constexpr GridIndex right{ 1, 0, 0 };
+    constexpr GridIndex outside{ 2, 0, 0 };
+    constexpr GridIndex firstRightCell{ width, 0, 0 };
+    constexpr GridIndex lastLeftCell{ width - 1, 0, 0 };
+    constexpr std::array initial{ right, left };
+    auto sparse = SparseTileGrid::Create({ 2 * width, width, width }, initial);
+    if (sparse.has_value() == false || sparse->Set(firstRightCell, 3.0) == false ||
+        sparse->Set(lastLeftCell, 2.0) == false || sparse->AddTile(right) || sparse->AddTile(outside) ||
+        sparse->RemoveTile(outside) || std::ranges::equal(sparse->GetActiveTiles(), initial) == false ||
+        sparse->Sample(firstRightCell) != 3.0 || sparse->Sample(lastLeftCell) != 2.0)
+    {
+        return false;
+    }
+
+    constexpr GridPosition spacing{ 1.0, 1.0, 1.0 };
+    std::array<SparseTileGrid::TileValues, 2> output{};
+    // 右タイルを削除する前に halo を埋め、次の演算で古い右隣の値が消えることを確認する。
+    if (sparse->ApplyLaplacian(spacing, output) == false || output[1][width - 1] != -9.0 ||
+        sparse->RemoveTile(right) == false || sparse->RemoveTile(right) ||
+        std::ranges::equal(sparse->GetActiveTiles(), std::array<GridIndex, 1>{ left }) == false ||
+        sparse->Sample(firstRightCell) != 0.0 || sparse->Sample(lastLeftCell) != 2.0 ||
+        sparse->ApplyLaplacian(spacing, std::span(output).first(1)) == false || output[0][width - 1] != -12.0 ||
+        sparse->AddTile(right) == false ||
+        std::ranges::equal(sparse->GetActiveTiles(), std::array{ left, right }) == false ||
+        sparse->Sample(firstRightCell) != 0.0 || sparse->ApplyLaplacian(spacing, output) == false ||
+        output[0][width - 1] != -12.0 || output[1][0] != 2.0)
+    {
+        return false;
+    }
+    return sparse->RemoveTile(left) && sparse->RemoveTile(right) && sparse->GetActiveTiles().empty() &&
+        sparse->ApplyLaplacian(spacing, {}) && sparse->AddTile(left) && sparse->Sample(lastLeftCell) == 0.0;
+}
+
+bool VerifySparseDenseAgreement(bool useDynamicTiles)
 {
     constexpr std::uint32_t width = SparseTileGrid::TileWidth;
     constexpr GridIndex extent{ 3 * width, 2 * width, 2 * width };
@@ -828,7 +865,8 @@ bool VerifySparseDenseAgreement()
     // 座標順と異なる並びで、出力が activeTiles の入力順になることも確認する。
     constexpr std::array tiles{ GridIndex{ 0, 0, 1 }, GridIndex{ 1, 0, 0 },
         GridIndex{ 0, 1, 0 }, GridIndex{ 0, 0, 0 } };
-    auto sparse = SparseTileGrid::Create(extent, tiles);
+    auto sparse = SparseTileGrid::Create(extent, useDynamicTiles ? std::span<const GridIndex>{} :
+        std::span<const GridIndex>(tiles));
     const auto geometry = GridGeometry::Create({}, spacing, extent);
     if (sparse.has_value() == false || geometry.has_value() == false)
     {
@@ -866,6 +904,27 @@ bool VerifySparseDenseAgreement()
         }
         return true;
     };
+
+    if (useDynamicTiles)
+    {
+        constexpr GridIndex removed{ 2, 0, 0 };
+        if (sparse->AddTile(removed) == false)
+        {
+            return false;
+        }
+        for (const auto& tile : tiles)
+        {
+            if (sparse->AddTile(tile) == false)
+            {
+                return false;
+            }
+        }
+        if (sparse->Set({ 2 * width, 0, 0 }, 9.0) == false || sparse->RemoveTile(removed) == false ||
+            std::ranges::equal(sparse->GetActiveTiles(), tiles) == false)
+        {
+            return false;
+        }
+    }
 
     for (const auto& tile : tiles)
     {
@@ -1035,7 +1094,8 @@ bool RunAdaptiveGridSelfTests()
     const auto fine = MeasureAMR(32);
     std::printf("AMR diffusion: error=%.9g -> %.9g, uniform-fine=%.9g, mass_drift=%.9g\n",
         coarse.m_AMR, fine.m_AMR, fine.m_Fine, fine.m_MassDrift);
-    return VerifySparseHalo() && VerifySparseDenseAgreement() && VerifyAMRFlux() && coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
+    return VerifySparseHalo() && VerifySparseTileMutation() && VerifySparseDenseAgreement(false) &&
+        VerifySparseDenseAgreement(true) && VerifyAMRFlux() && coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }
 

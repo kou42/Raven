@@ -26,6 +26,14 @@ Denseは連続アクセスを優先し、Sparseはタイル内の連続ループ
 ## Sparse拡張
 active追加削除 → pool → index → halo → gradient/divergence → advection → Poisson → GPU resource → Fluid統合。更新前に必要な隣接領域を確保し、並列実行中はactive集合を固定する。占有率、halo費用、再配置費用を測定しDense切替を判断する。
 
+### Phase 9 の動的タイル
+
+`AddTile` と `RemoveTile` はセル座標と区別してタイル座標を受け取る。追加は末尾にゼロ初期化し、削除は残るタイルを同じ相対順で詰める。範囲外、重複追加、inactive タイルの削除は失敗を返す。追加時は座標列とデータ列が揃った後に索引を確定する。
+
+`GetActiveTiles` は非所有の参照。追加・削除の後は取得し直し、その順序と件数で `ApplyLaplacian` の出力を用意する。利用中にアクティブ集合を変更しない。演算開始時の面 halo 更新は現在の集合から取り直す。削除された隣接タイルの面にはゼロ背景を使い、再追加したタイルの内部セルもゼロから始まる。
+
+ストレージは既存の連続配列と密なタイル索引を使う。削除コストは詰めるタイル数に依存する。タイルのプール化、索引方式の変更、動的 AMR は後続のマイルストーンで扱う。
+
 ## AMR拡張
 AMRHierarchyは実行時のLevel/Patch管理、AMRPatchは局所格子、Refinementは細分化判定、Transferはprolongation/restriction、FluxRegisterは積算界面流束、HaloExchangeは境界交換を担当。粗細格子のセル平均、体積重み、時間同期、覆われた粗セルの二重計上防止を契約化する。
 固定1D回帰 → Patch分離 → Transfer整理 → 固定2D → 固定3D → FluxRegister/Refluxing共通化 → 多階層 → refinement/coarsening → regridding → Thermal/Fluid → GPU。保存則は固定Patch段階から検証する。
