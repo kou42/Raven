@@ -50,6 +50,16 @@ active追加削除 → pool → index → halo → gradient/divergence → advec
 
 タイル集合を編集した後は全アクティブ面を更新するため、削除・再追加でスロット番号が再利用されても、前の内容を読まない。
 
+### Phase 9 の Sparse 勾配・発散
+
+`ApplyGradient` はセル中心の値から、各面で正軸方向の差分を求める。面 halo を `ApplyLaplacian` と共有し、inactive と領域外のセルには既存のゼロ背景を使う。
+
+`FaceTileValues` は X・Y・Z の成分順で、各成分は X 最速。その成分の軸に9面、残る2軸に8サンプルずつを持つ。共有面は両タイルに同じ向きで格納する。勾配は共有面の両コピーに同じ値を出力する。
+
+`ApplyDivergence` は呼び出し側が用意した面から、各セルの正側と負側の差をセル幅で割り、3軸分を加える。共有面の両コピーには同じ値を渡すと、隣接セルで寄与が相殺される。inactive や領域外に接する面の値は呼び出し側が用意する。
+
+入出力のタイル数と順序は現在の `GetActiveTiles` に合わせ、集合変更後は面入力も詰め直す。セル幅が正の有限値で逆数も有限であることと、入出力の件数を出力前に検証する。発散のセル出力は X 最速。
+
 ## AMR拡張
 AMRHierarchyは実行時のLevel/Patch管理、AMRPatchは局所格子、Refinementは細分化判定、Transferはprolongation/restriction、FluxRegisterは積算界面流束、HaloExchangeは境界交換を担当。粗細格子のセル平均、体積重み、時間同期、覆われた粗セルの二重計上防止を契約化する。
 固定1D回帰 → Patch分離 → Transfer整理 → 固定2D → 固定3D → FluxRegister/Refluxing共通化 → 多階層 → refinement/coarsening → regridding → Thermal/Fluid → GPU。保存則は固定Patch段階から検証する。

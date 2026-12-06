@@ -1,6 +1,10 @@
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
 #include "Raven/Physics/Numerical/Operators/Stencil/GridDifferentialStencil.h"
 
+#include "Raven/Physics/Numerical/Boundary/InactiveTilePolicy.h"
+#include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
+
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -9,6 +13,14 @@ namespace Raven::ph::numerical
 namespace
 {
 constexpr std::size_t Dimensions = 3;
+
+bool HasValidSparseSpacing(const GridPosition& spacing)
+{
+    return std::ranges::all_of(spacing, [](double width)
+    {
+        return width > 0.0 && std::isfinite(width) && std::isfinite(1.0 / width);
+    });
+}
 
 bool IsInside(GridIndex index, const GridIndex& extent)
 {
@@ -201,6 +213,71 @@ std::optional<double> Laplacian(const GridGeometry& geometry, const ScalarGridVi
         laplacian += (*high - *low) / spacing[axis];
     }
     return laplacian;
+}
+
+bool SparseTileGrid::ApplyGradient(const GridPosition& spacing, std::span<FaceTileValues> output)
+{
+    if (output.size() != m_ActiveSlots.size() || HasValidSparseSpacing(spacing) == false)
+    {
+        return false;
+    }
+
+    ExchangeHalo(ZeroSparseTileBackground::s_Value);
+    constexpr std::size_t row = TileView::StorageWidth;
+    for (std::size_t tile = 0; tile < output.size(); ++tile)
+    {
+        const stencil::GridSamples cells{ m_Tiles[m_ActiveSlots[tile]].data(), { 1, row, row * row } };
+        for (std::size_t axis = 0; axis < Dimensions; ++axis)
+        {
+            GridIndex end{ TileWidth + 1, TileWidth + 1, TileWidth + 1 };
+            ++end[axis];
+            std::size_t face = 0;
+            // タイル内部を 1 から数えると、両端の面も同じ差分で内側セルと面 halo を参照できる。
+            for (std::uint32_t z = 1; z < end[2]; ++z)
+            {
+                for (std::uint32_t y = 1; y < end[1]; ++y)
+                {
+                    for (std::uint32_t x = 1; x < end[0]; ++x)
+                    {
+                        output[tile][axis][face++] = stencil::GradientInterior(cells, axis, { x, y, z }, spacing[axis]);
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
+bool SparseTileGrid::ApplyDivergence(const GridPosition& spacing, std::span<const FaceTileValues> faces,
+    std::span<TileValues> output) const
+{
+    if (faces.size() != m_ActiveSlots.size() || output.size() != faces.size() || HasValidSparseSpacing(spacing) == false)
+    {
+        return false;
+    }
+
+    constexpr std::size_t width = TileWidth;
+    constexpr std::size_t faceWidth = width + 1;
+    for (std::size_t tile = 0; tile < faces.size(); ++tile)
+    {
+        const std::array<stencil::GridSamples, Dimensions> samples{{
+            { faces[tile][0].data(), { 1, faceWidth, faceWidth * width } },
+            { faces[tile][1].data(), { 1, width, width * faceWidth } },
+            { faces[tile][2].data(), { 1, width, width * width } }
+        }};
+        std::size_t cell = 0;
+        for (std::uint32_t z = 0; z < TileWidth; ++z)
+        {
+            for (std::uint32_t y = 0; y < TileWidth; ++y)
+            {
+                for (std::uint32_t x = 0; x < TileWidth; ++x)
+                {
+                    output[tile][cell++] = stencil::Divergence(samples, { x, y, z }, spacing);
+                }
+            }
+        }
+    }
+    return true;
 }
 
 } // namespace Raven::ph::numerical

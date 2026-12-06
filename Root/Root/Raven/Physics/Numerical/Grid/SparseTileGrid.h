@@ -19,6 +19,10 @@ public:
     static constexpr std::size_t SamplesPerTile = TileView::SampleCount;
     using TileValues = std::array<double, SamplesPerTile>;
 
+    static constexpr std::size_t FacesPerTileAxis = (TileWidth + 1) * TileWidth * TileWidth;
+    // 成分順は X/Y/Z。各成分は X 最速で、その成分の軸だけ TileWidth + 1 面を持つ。
+    using FaceTileValues = std::array<std::array<double, FacesPerTileAxis>, 3>;
+
     // extent はタイル幅の倍数。activeTiles はタイル座標で、出力順も同じ。
     static std::optional<SparseTileGrid> Create(GridIndex extent, std::span<const GridIndex> activeTiles);
     // タイル座標で変更する。演算中は変更せず、演算前に必要なタイルを揃える。
@@ -37,6 +41,12 @@ public:
     double Sample(GridIndex cell) const;
     // 7 点ステンシルに必要な面 halo を更新してから、active tile だけに出力する。
     bool ApplyLaplacian(const GridPosition& spacing, std::span<TileValues> output);
+    // 各面の正軸方向の勾配。領域外と inactive のセルはゼロ背景を使う。
+    bool ApplyGradient(const GridPosition& spacing, std::span<FaceTileValues> output);
+    // 面入力は active 順。隣接タイルの共有面には両方に同じ正軸方向の値を渡す。
+    // inactive や領域外との境界面の値は呼び出し側が設定する。
+    bool ApplyDivergence(const GridPosition& spacing, std::span<const FaceTileValues> faces,
+        std::span<TileValues> output) const;
     std::size_t GetStorageBytes() const;
     std::size_t GetIndexStorageBytes() const;
     std::size_t GetTileStorageBytes() const;

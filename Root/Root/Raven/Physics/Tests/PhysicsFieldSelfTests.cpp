@@ -889,6 +889,153 @@ bool VerifySparseTilePool()
         output[0].back() == -54.0 && grid->Sample(first) == 3.0 && grid->Sample(last) == 9.0;
 }
 
+bool VerifySparseDifferential()
+{
+    constexpr auto width = SparseTileGrid::TileWidth;
+    constexpr GridPosition spacing{ 0.5, 1.0, 2.0 };
+    constexpr GridIndex extent{ 2 * width, 2 * width, 2 * width };
+    constexpr std::array<GridIndex, 4> tiles{{ { 1, 0, 0 }, { 0, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } }};
+    auto sparse = SparseTileGrid::Create(extent, tiles);
+    // Dense の比較格子にゼロのセルを1層足し、外周面も内部差分で比較する。
+    const auto geometry = GridGeometry::Create({}, spacing, { 2 * width + 2, 2 * width + 2, 2 * width + 2 });
+    if (sparse.has_value() == false || geometry.has_value() == false)
+    {
+        return false;
+    }
+
+    for (const auto& tile : tiles)
+    {
+        for (std::uint32_t z = 0; z < width; ++z)
+        {
+            for (std::uint32_t y = 0; y < width; ++y)
+            {
+                for (std::uint32_t x = 0; x < width; ++x)
+                {
+                    const GridIndex cell{ tile[0] * width + x, tile[1] * width + y, tile[2] * width + z };
+                    if (sparse->Set(cell, 1.0 + cell[0] * cell[0] + 2.0 * cell[1] + 3.0 * cell[2]) == false)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+
+    const auto verify = [&]()
+    {
+        const auto active = sparse->GetActiveTiles();
+        const auto scalar = SampleField(*geometry, GridPlacement::CellCentered, std::nullopt,
+            [&](GridIndex cell, GridPosition)
+            {
+                if (std::ranges::any_of(cell, [](std::uint32_t value) { return value == 0; }))
+                {
+                    return 0.0;
+                }
+                return sparse->Sample({ cell[0] - 1, cell[1] - 1, cell[2] - 1 });
+            });
+        const auto scalarView = scalar.View();
+        const GridBoundary boundary{};
+        const auto makeFaces = [&](GridAxis axis)
+        {
+            return SampleField(*geometry, GridPlacement::FaceCentered, axis,
+                [&](GridIndex face, GridPosition)
+                {
+                    return Gradient(*geometry, scalarView, boundary, axis, face)
+                        .value_or(std::numeric_limits<double>::quiet_NaN());
+                });
+        };
+        const auto xFaces = makeFaces(GridAxis::X);
+        const auto yFaces = makeFaces(GridAxis::Y);
+        const auto zFaces = makeFaces(GridAxis::Z);
+        const VectorGridView denseFaces{ xFaces.View(), yFaces.View(), zFaces.View() };
+
+        std::vector<SparseTileGrid::FaceTileValues> faces(active.size());
+        std::vector<SparseTileGrid::TileValues> divergence(active.size());
+        if (sparse->ApplyGradient(spacing, faces) == false || sparse->ApplyDivergence(spacing, faces, divergence) == false)
+        {
+            return false;
+        }
+
+        double volumeIntegral = 0.0;
+        double boundaryFlux = 0.0;
+        const double volume = spacing[0] * spacing[1] * spacing[2];
+        for (std::size_t tile = 0; tile < active.size(); ++tile)
+        {
+            const auto& position = active[tile];
+            const GridIndex start{ position[0] * width + 1, position[1] * width + 1, position[2] * width + 1 };
+            for (std::size_t axis = 0; axis < spacing.size(); ++axis)
+            {
+                GridIndex end{ width, width, width };
+                ++end[axis];
+                auto lower = position;
+                auto upper = position;
+                --lower[axis]; // unsigned の領域外座標は active に存在しない。
+                ++upper[axis];
+                const bool hasLower = std::ranges::find(active, lower) != active.end();
+                const bool hasUpper = std::ranges::find(active, upper) != active.end();
+                const double area = volume / spacing[axis];
+                std::size_t sample = 0;
+                for (std::uint32_t z = 0; z < end[2]; ++z)
+                {
+                    for (std::uint32_t y = 0; y < end[1]; ++y)
+                    {
+                        for (std::uint32_t x = 0; x < end[0]; ++x)
+                        {
+                            const GridIndex local{ x, y, z };
+                            const GridIndex face{ start[0] + x, start[1] + y, start[2] + z };
+                            const double actual = faces[tile][axis][sample++];
+                            // 共有面の両方のコピーを同じ Dense 面と比較する。
+                            if (actual != *denseFaces[axis].TryGet(face))
+                            {
+                                return false;
+                            }
+                            if (local[axis] == 0 && hasLower == false)
+                            {
+                                boundaryFlux -= actual * area;
+                            }
+                            if (local[axis] == width && hasUpper == false)
+                            {
+                                boundaryFlux += actual * area;
+                            }
+                        }
+                    }
+                }
+            }
+            std::size_t sample = 0;
+            for (std::uint32_t z = 0; z < width; ++z)
+            {
+                for (std::uint32_t y = 0; y < width; ++y)
+                {
+                    for (std::uint32_t x = 0; x < width; ++x)
+                    {
+                        const auto expected = Divergence(*geometry, denseFaces, { start[0] + x, start[1] + y, start[2] + z });
+                        const double actual = divergence[tile][sample++];
+                        if (expected.has_value() == false || actual != *expected)
+                        {
+                            return false;
+                        }
+                        volumeIntegral += actual * volume;
+                    }
+                }
+            }
+        }
+
+        const auto originalFaces = faces;
+        const auto originalDivergence = divergence;
+        const GridPosition invalidSpacing{ 0.5, std::numeric_limits<double>::infinity(), 2.0 };
+        return volumeIntegral == boundaryFlux &&
+            sparse->ApplyGradient(invalidSpacing, faces) == false &&
+            sparse->ApplyGradient(spacing, std::span(faces).first(faces.size() - 1)) == false &&
+            sparse->ApplyDivergence(invalidSpacing, faces, divergence) == false &&
+            sparse->ApplyDivergence(spacing, std::span(faces).first(faces.size() - 1), divergence) == false &&
+            sparse->ApplyDivergence(spacing, faces, std::span(divergence).first(divergence.size() - 1)) == false &&
+            faces == originalFaces && divergence == originalDivergence;
+    };
+
+    return verify() && sparse->Set({ width, 1, 1 }, 7.0) && verify() &&
+        sparse->RemoveTile(tiles[0]) && verify() && sparse->AddTile(tiles[0]) && verify();
+}
+
 bool VerifySparseDenseAgreement(bool useDynamicTiles)
 {
     constexpr std::uint32_t width = SparseTileGrid::TileWidth;
@@ -1845,7 +1992,7 @@ bool RunGridDifferentialSelfTests()
     std::printf("periodic_laplacian_error_ratio=%.5f dirichlet_face_gradient_error_ratio=%.5f\n",
         periodicRatio, dirichletRatio);
     return VerifyBoundaryStencils() && VerifyCheckedDifferential() && VerifyDifferentialIdentities() &&
-        periodicRatio > 3.8 && periodicRatio < 4.2 && dirichletRatio > 1.9 && dirichletRatio < 2.1;
+        VerifySparseDifferential() && periodicRatio > 3.8 && periodicRatio < 4.2 && dirichletRatio > 1.9 && dirichletRatio < 2.1;
 }
 
 bool RunNumericalGridSelfTests()
