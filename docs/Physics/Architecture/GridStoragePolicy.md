@@ -60,6 +60,14 @@ active追加削除 → pool → index → halo → gradient/divergence → advec
 
 入出力のタイル数と順序は現在の `GetActiveTiles` に合わせ、集合変更後は面入力も詰め直す。セル幅が正の有限値で逆数も有限であることと、入出力の件数を出力前に検証する。発散のセル出力は X 最速。
 
+### Phase 9 の Sparse スカラー移流
+
+`AdvectScalar` は `FaceTileValues` の各軸の両側の面速度を平均してセル中心速度を作る。速度は正軸方向の距離毎秒、セル幅は同じ距離単位、時間刻みは秒で渡す。隣接タイルの共有面には同じ速度を与える。出発点はセル中心から速度と時間刻みに従って逆追跡する。
+
+出発点を囲む8セルの値を座標で取得し、既存の三線形補間で出力を求める。辺・角をまたぐ場合や離れたタイルを読む場合にも同じ規則を使う。inactive セルと領域外のセルはゼロで、領域外の出発点でも補間範囲が領域内に重なれば内側の値が寄与する。
+
+速度とセル出力は現在のアクティブタイル順に揃える。セル値は元の格子から読み、すべての出発点を評価できてから一時バッファを出力へ反映する。入力格子とタイル集合は呼び出し中に固定する。半ラグランジュ補間では数値拡散や総量の変化が生じる。
+
 ## AMR拡張
 AMRHierarchyは実行時のLevel/Patch管理、AMRPatchは局所格子、Refinementは細分化判定、Transferはprolongation/restriction、FluxRegisterは積算界面流束、HaloExchangeは境界交換を担当。粗細格子のセル平均、体積重み、時間同期、覆われた粗セルの二重計上防止を契約化する。
 固定1D回帰 → Patch分離 → Transfer整理 → 固定2D → 固定3D → FluxRegister/Refluxing共通化 → 多階層 → refinement/coarsening → regridding → Thermal/Fluid → GPU。保存則は固定Patch段階から検証する。

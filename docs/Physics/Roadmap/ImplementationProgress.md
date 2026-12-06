@@ -223,5 +223,12 @@ Release の `--benchmark-sparse-tiles` は、既存の3占有率ケースすべ�
 - `--test-grid-differential` と `--test-adaptive-grid` は合格。3軸の異なるセル幅、共有面、inactive と領域外、境界セル変更、タイル追加・削除について Dense と一致した。発散の体積積分と境界の正味流束の一致、および不正な入力で出力が保持されることも確認した。
 - Release の `--benchmark-sparse-tiles` は既存の3占有率ケースで Dense と Sparse の Laplacian 出力が一致した。追加した勾配・発散単体の性能は未計測。
 
+### Sparse のスカラー移流
+
+- 基準は PR #457 を取り込んだ `7f039f42`。MAC 面速度のセル中心平均で出発点を計算し、既存の三線形補間でアクティブセルへ結果を返す。失敗時は出力全体を保持する。
+- Debug・Release x64 のインクリメンタルビルド成功。ビルドスクリプト報告の警告は Debug 2件、Release 0件。
+- `--test-adaptive-grid`、`--test-numerical-grid`、`--test-mac-fluid` は合格。ゼロ時間刻み、3軸の異なるセル幅、正負の斜め移流、離れたタイル、領域外、タイル削除・再追加を Dense と比較した。不正な入力件数・セル幅・時間刻みや、最後のセルで出発点の計算が失敗する場合の出力保持も確認した。
+- Release の `--benchmark-sparse-tiles` は既存の3占有率で Laplacian の Dense と Sparse が一致。96³セル・全1,728タイルの移流は、1回のウォームアップ後に5回測定した中央値が 203.9412 ms。一時バッファの確保と出力へのコピーを含む。Dense の移流時間は未計測。
+
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

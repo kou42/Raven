@@ -47,6 +47,11 @@ public:
     // inactive や領域外との境界面の値は呼び出し側が設定する。
     bool ApplyDivergence(const GridPosition& spacing, std::span<const FaceTileValues> faces,
         std::span<TileValues> output) const;
+    // MAC 面速度をセル中心へ平均し、上流のセル値を三線形補間する。
+    // 面入力とセル出力は active 順。欠損セルと領域外はゼロ背景。
+    // 不正入力や出発点の計算失敗時は出力を保持する。
+    bool AdvectScalar(const GridPosition& spacing, double dt, std::span<const FaceTileValues> velocity,
+        std::span<TileValues> output) const;
     std::size_t GetStorageBytes() const;
     std::size_t GetIndexStorageBytes() const;
     std::size_t GetTileStorageBytes() const;
