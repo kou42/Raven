@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Raven/Physics/Numerical/Grid/GridGeometry.h"
+#include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 #include "Raven/Physics/Numerical/Linear/LinearSolver.h"
 
 namespace Raven::ph
@@ -41,5 +42,19 @@ std::optional<MacVelocity> AdvectMacVelocity(const numerical::GridGeometry& geom
     const MacVelocity& velocity, double dt);
 std::optional<MacVelocity> DiffuseMacVelocity(const numerical::GridGeometry& geometry, const MacBoundary& boundary,
     const MacVelocity& velocity, double dt, double kinematicViscosity);
+
+struct SparseMacProjection
+{
+    // アクティブタイル順。圧力インパルスはタイル内 X 最速の連続配列。
+    std::vector<numerical::SparseTileGrid::FaceTileValues> m_Velocity;
+    std::vector<double> m_PressureImpulse;
+    double m_DivergenceBefore = 0.0;
+    double m_DivergenceAfter = 0.0;
+};
+
+// 欠損タイルと領域外の圧力インパルスはゼロ。共有面には両側で同じ面速度を渡す。
+std::optional<SparseMacProjection> ProjectSparseMacVelocity(const numerical::SparseTileGrid& grid,
+    const numerical::GridPosition& spacing, std::span<const numerical::SparseTileGrid::FaceTileValues> velocity,
+    const numerical::LinearSolveOptions& options, numerical::LinearWorkspace& workspace);
 
 } // namespace Raven::ph
