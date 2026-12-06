@@ -983,26 +983,51 @@ bool VerifySparseDenseAgreement(bool useDynamicTiles)
         const auto* pValue = dense->TryGet(cell);
         return pValue != nullptr ? *pValue : 0.0;
     };
-    for (std::size_t tile = 0; tile < tiles.size(); ++tile)
+    const auto matchesDense = [&]
     {
-        if (visitTile(tiles[tile], [&](const GridIndex& cell, std::size_t index)
+        for (std::size_t tile = 0; tile < tiles.size(); ++tile)
         {
-            double expected = 0.0;
-            for (std::size_t axis = 0; axis < spacing.size(); ++axis)
+            if (visitTile(tiles[tile], [&](const GridIndex& cell, std::size_t index)
             {
-                auto upper = cell;
-                ++upper[axis];
-                auto lower = cell;
-                double lowerValue = 0.0;
-                if (lower[axis] > 0)
+                double expected = 0.0;
+                for (std::size_t axis = 0; axis < spacing.size(); ++axis)
                 {
-                    --lower[axis];
-                    lowerValue = sample(lower);
+                    auto upper = cell;
+                    ++upper[axis];
+                    auto lower = cell;
+                    double lowerValue = 0.0;
+                    if (lower[axis] > 0)
+                    {
+                        --lower[axis];
+                        lowerValue = sample(lower);
+                    }
+                    expected += (lowerValue + sample(upper) - 2.0 * sample(cell)) / (spacing[axis] * spacing[axis]);
                 }
-                expected += (lowerValue + sample(upper) - 2.0 * sample(cell)) / (spacing[axis] * spacing[axis]);
+                return output[tile][index] == expected;
+            }) == false)
+            {
+                return false;
             }
-            return output[tile][index] == expected;
-        }) == false)
+        }
+        return true;
+    };
+    if (matchesDense() == false)
+    {
+        return false;
+    }
+
+    // 3軸の両側から境界値を変え、角の複数面と内部セルだけの更新も比較する。
+    constexpr std::array changes{
+        GridIndex{ width - 1, 1, 1 }, GridIndex{ width, 1, 1 },
+        GridIndex{ 1, width - 1, 1 }, GridIndex{ 1, width, 1 },
+        GridIndex{ 1, 1, width - 1 }, GridIndex{ 1, 1, width },
+        GridIndex{ width - 1, width - 1, width - 1 }, GridIndex{ 2, 2, 2 } };
+    for (const auto& cell : changes)
+    {
+        auto* pValue = dense->TryGet(cell);
+        *pValue += 17.0;
+        if (sparse->Set(cell, *pValue) == false || sparse->ApplyLaplacian(spacing, output) == false ||
+            matchesDense() == false || sparse->ApplyLaplacian(spacing, output) == false || matchesDense() == false)
         {
             return false;
         }
@@ -1285,6 +1310,46 @@ int RunSparseTileBenchmark()
         std::printf("sparse_pool active=%zu index_bytes=%zu pool_bytes=%zu remove_us=%.3f add_us=%.3f\n",
             active.size(), mutableGrid->GetIndexStorageBytes(), mutableGrid->GetTileStorageBytes(),
             removeTimes[removeTimes.size() / 2], addTimes[addTimes.size() / 2]);
+
+        if (interval == 1)
+        {
+            std::array<double, 5> firstApply{};
+            std::array<double, 5> unchangedApply{};
+            std::array<double, 5> changedApply{};
+            std::vector<SparseTileGrid::TileValues> haloOutput(active.size());
+            constexpr GridPosition spacing{ 1.0, 1.0, 1.0 };
+            const auto timedApply = [&](SparseTileGrid& grid, double& elapsed)
+            {
+                const auto start = Clock::now();
+                const bool isValid = grid.ApplyLaplacian(spacing, haloOutput);
+                elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+                return isValid;
+            };
+            for (std::size_t i = 0; i <= firstApply.size(); ++i)
+            {
+                auto grid = SparseTileGrid::Create({ width, width, width }, active);
+                double first = 0.0;
+                double unchanged = 0.0;
+                double changed = 0.0;
+                if (grid.has_value() == false || timedApply(*grid, first) == false ||
+                    timedApply(*grid, unchanged) == false || grid->Set({ tileWidth - 1, 1, 1 }, 1.0) == false ||
+                    timedApply(*grid, changed) == false || haloOutput[1][tileWidth + tileWidth * tileWidth] != 1.0)
+                {
+                    return 1;
+                }
+                if (i > 0)
+                {
+                    firstApply[i - 1] = first;
+                    unchangedApply[i - 1] = unchanged;
+                    changedApply[i - 1] = changed;
+                }
+            }
+            std::sort(firstApply.begin(), firstApply.end());
+            std::sort(unchangedApply.begin(), unchangedApply.end());
+            std::sort(changedApply.begin(), changedApply.end());
+            std::printf("sparse_halo active=%zu first_apply_ms=%.6f unchanged_apply_ms=%.6f boundary_change_apply_ms=%.6f\n",
+                active.size(), firstApply[2], unchangedApply[2], changedApply[2]);
+        }
     }
     return 0;
 }
