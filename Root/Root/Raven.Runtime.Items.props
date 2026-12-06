@@ -114,6 +114,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Numerical\AMR\AMRTransfer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\AMRDiffusion1D.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\AMRDiffusion2D.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\AMRDiffusion3D.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\SparseTileGrid.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\MacFluidReference.cpp" />
@@ -382,6 +383,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\AMR\AMRTransfer.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\AMRDiffusion1D.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\AMRDiffusion2D.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\AMRDiffusion3D.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\SparseTileGrid.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\MacFluidReference.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearSolver.h" />

@@ -16,6 +16,7 @@
 #include "Raven/Physics/Numerical/AMR/AMRTransfer.h"
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion1D.h"
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion2D.h"
+#include "Raven/Physics/Numerical/Transport/AMRDiffusion3D.h"
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
 #include "Raven/Physics/Tests/ElectricPotentialFieldSelfTests.h"
 #include "Raven/Physics/Tests/TemperatureFieldSelfTests.h"
@@ -1862,6 +1863,177 @@ double MeasureAMRDiffusion2D(std::size_t count)
     return error;
 }
 
+bool VerifyAMRDiffusion3D()
+{
+    constexpr AMRIndex3D extent{ 5, 4, 4 };
+    constexpr AMRIndex3D fineExtent{ 4, 4, 4 };
+    constexpr auto coarsePlane = extent[0] * extent[1];
+    constexpr auto finePlane = fineExtent[0] * fineExtent[1];
+    constexpr std::array width{ 0.5, 0.75, 1.0 };
+    constexpr double coarseVolume = width[0] * width[1] * width[2];
+    constexpr double fineVolume = coarseVolume / 8.0;
+    constexpr double tolerance = 1e-12;
+    for (const AMRIndex3D first : { AMRIndex3D{ 1, 1, 1 }, AMRIndex3D{}, AMRIndex3D{ 3, 2, 2 } })
+    {
+        std::array<double, coarsePlane * extent[2]> coarse{};
+        std::array<double, finePlane * fineExtent[2]> fine{};
+        std::iota(fine.begin(), fine.end(), 1.0);
+        const auto patch = AMRPatch3D::Create(coarse, extent, fine, fineExtent, first);
+        if (patch.has_value() == false)
+        {
+            return false;
+        }
+        const auto past = patch->GetPastCoarseCell();
+        for (std::size_t i = 0; i < coarse.size(); ++i)
+        {
+            if (patch->Contains({ i % extent[0], (i / extent[0]) % extent[1], i / coarsePlane }))
+            {
+                coarse[i] = 100.0;
+            }
+        }
+        const double initialMass = fineVolume * std::accumulate(fine.begin(), fine.end(), 0.0);
+        const auto flux = AdvanceAMRDiffusion3D(coarse, extent, fine, fineExtent, first, width, 0.5, 0.035);
+        if (flux.has_value() == false)
+        {
+            return false;
+        }
+        double expectedFineChange = 0.0;
+        for (std::size_t axis = 0; axis < extent.size(); ++axis)
+        {
+            const auto tangent = (axis + 1) % 3;
+            const auto otherTangent = (axis + 2) % 3;
+            const auto& direction = flux->m_Axes[axis];
+            expectedFineChange += direction.m_Lower - direction.m_Upper;
+            for (const bool isUpper : { false, true })
+            {
+                const bool isExterior = isUpper ? past[axis] == extent[axis] : first[axis] == 0;
+                const double transfer = isUpper ? direction.m_Upper : -direction.m_Lower;
+                if (isExterior ? transfer != 0.0 : transfer <= 0.0)
+                {
+                    return false;
+                }
+                if (isExterior)
+                {
+                    continue;
+                }
+                double gain = 0.0;
+                AMRIndex3D neighbor{};
+                neighbor[axis] = isUpper ? past[axis] : first[axis] - 1;
+                for (auto j = first[otherTangent]; j < past[otherTangent]; ++j)
+                {
+                    neighbor[otherTangent] = j;
+                    for (auto i = first[tangent]; i < past[tangent]; ++i)
+                    {
+                        neighbor[tangent] = i;
+                        gain += coarse[neighbor[0] + extent[0] * neighbor[1] + coarsePlane * neighbor[2]] * coarseVolume;
+                    }
+                }
+                if (std::abs(gain - transfer) > tolerance)
+                {
+                    return false;
+                }
+            }
+        }
+
+        const double fineMass = fineVolume * std::accumulate(fine.begin(), fine.end(), 0.0);
+        double totalMass = fineMass;
+        constexpr std::array<std::size_t, 8> childOffsets{
+            0, 1, fineExtent[0], fineExtent[0] + 1,
+            finePlane, finePlane + 1, finePlane + fineExtent[0], finePlane + fineExtent[0] + 1
+        };
+        for (std::size_t i = 0; i < coarse.size(); ++i)
+        {
+            const AMRIndex3D cell{ i % extent[0], (i / extent[0]) % extent[1], i / coarsePlane };
+            if (patch->Contains(cell))
+            {
+                const auto low = 2 * ((cell[0] - first[0]) + fineExtent[0] * (cell[1] - first[1]) + finePlane * (cell[2] - first[2]));
+                double average = 0.0;
+                for (const auto offset : childOffsets)
+                {
+                    average += fine[low + offset] / 8.0;
+                }
+                if (std::abs(coarse[i] - average) > tolerance)
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                totalMass += coarse[i] * coarseVolume;
+            }
+        }
+
+        const auto savedCoarse = coarse;
+        const auto savedFine = fine;
+        if (std::abs(totalMass - initialMass) > tolerance || std::abs(fineMass - initialMass - expectedFineChange) > tolerance ||
+            AdvanceAMRDiffusion3D(coarse, extent, fine, fineExtent, first, width, 0.5, 1.0).has_value() ||
+            AdvanceAMRDiffusion3D(coarse, extent, fine, fineExtent, { 0, 0, extent[2] }, width, 0.5, 0.035).has_value() ||
+            AdvanceAMRDiffusion3D(coarse, extent, fine, { 3, 4, 4 }, first, width, 0.5, 0.035).has_value() ||
+            coarse != savedCoarse || fine != savedFine)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+double MeasureAMRDiffusion3D(std::size_t count)
+{
+    constexpr double duration = 0.015;
+    constexpr std::array length{ 1.0, 1.5, 2.0 };
+    const AMRIndex3D extent{ count, count, count };
+    const AMRIndex3D first{ count / 4, count / 4, count / 4 };
+    const std::array width{ length[0] / count, length[1] / count, length[2] / count };
+    const auto steps = count * count / 4;
+    const auto sample = [&](const AMRIndex3D& cell, double scale, const AMRIndex3D& origin, double time)
+    {
+        double mode = 1.0;
+        double eigenvalue = 0.0;
+        for (std::size_t axis = 0; axis < extent.size(); ++axis)
+        {
+            const double wave = std::numbers::pi / length[axis];
+            const double center = (origin[axis] + (cell[axis] + 0.5) * scale) * width[axis];
+            const double angle = wave * width[axis] * scale * 0.5;
+            mode *= std::cos(wave * center) * (std::sin(angle) / angle);
+            eigenvalue += wave * wave;
+        }
+        return 2.0 + mode * std::exp(-eigenvalue * time);
+    };
+
+    const auto plane = count * count;
+    std::vector<double> coarse(plane * count);
+    std::vector<double> fine(coarse.size());
+    for (std::size_t i = 0; i < coarse.size(); ++i)
+    {
+        const AMRIndex3D cell{ i % count, (i / count) % count, i / plane };
+        coarse[i] = sample(cell, 1.0, {}, 0.0);
+        fine[i] = sample(cell, 0.5, first, 0.0);
+    }
+    const auto patch = AMRPatch3D::Create(coarse, extent, fine, extent, first);
+    if (patch.has_value() == false)
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    for (std::size_t step = 0; step < steps; ++step)
+    {
+        if (AdvanceAMRDiffusion3D(coarse, extent, fine, extent, first, width, 1.0, duration / steps).has_value() == false)
+        {
+            return std::numeric_limits<double>::infinity();
+        }
+    }
+    double error = 0.0;
+    for (std::size_t i = 0; i < coarse.size(); ++i)
+    {
+        const AMRIndex3D cell{ i % count, (i / count) % count, i / plane };
+        if (patch->Contains(cell) == false)
+        {
+            error = std::max(error, std::abs(coarse[i] - sample(cell, 1.0, {}, duration)));
+        }
+        error = std::max(error, std::abs(fine[i] - sample(cell, 0.5, first, duration)));
+    }
+    return error;
+}
+
 struct AdaptiveErrors
 {
     double m_AMR;
@@ -1940,6 +2112,9 @@ bool RunAdaptiveGridSelfTests()
     const auto fine = MeasureAMR(32);
     const auto coarse2D = MeasureAMRDiffusion2D(12);
     const auto fine2D = MeasureAMRDiffusion2D(24);
+    const auto coarse3D = MeasureAMRDiffusion3D(8);
+    const auto fine3D = MeasureAMRDiffusion3D(16);
+    std::printf("AMR 3D diffusion: max error %.9g -> %.9g\n", coarse3D, fine3D);
     std::printf("AMR 2D diffusion: max error %.9g -> %.9g\n", coarse2D, fine2D);
     std::printf("AMR diffusion: error=%.9g -> %.9g, uniform-fine=%.9g, mass_drift=%.9g\n",
         coarse.m_AMR, fine.m_AMR, fine.m_Fine, fine.m_MassDrift);
@@ -1947,6 +2122,7 @@ bool RunAdaptiveGridSelfTests()
     return VerifySparseHalo() && VerifySparseTileMutation() && VerifySparseTilePool() && VerifySparseDenseAgreement(false) &&
         VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFlux() && VerifyAMRTransfer() && VerifyAMRPatchFlux() &&
         VerifyAMRDiffusion2D() && coarse2D < 0.035 && fine2D < coarse2D &&
+        VerifyAMRDiffusion3D() && coarse3D < 0.06 && fine3D < coarse3D &&
         coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }
