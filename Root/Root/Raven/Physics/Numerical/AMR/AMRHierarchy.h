@@ -32,8 +32,12 @@ public:
     bool RefineFinest(std::size_t firstParentCell, std::size_t parentCellCount);
     // 最細階層を親セル平均へ戻してから取り除く。
     bool CoarsenFinest();
+    // 現在の最細パッチを移動・拡縮する。重なった細セルは移行する。
+    bool RegridFinest(std::size_t firstParentCell, std::size_t parentCellCount);
+    // 対象は最細階層、またはその親。しきい値はセル値の差を親セル幅で割った単位。
+    bool RegridByGradient(std::size_t parentLevel, double refineThreshold, double coarsenThreshold);
 
-    // 非所有参照。時間更新・細分化・粗視化に成功した後は取り直す。
+    // 非所有参照。時間更新や階層の変更に成功した後は取り直す。
     std::span<const AMRLevel1D> GetLevels() const;
     double GetTime() const;
     // 閉領域の拡散。成功時に全階層を同時に公開する。失敗時は値と時刻を保持する。

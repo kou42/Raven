@@ -31,6 +31,13 @@ bool IsFinite(std::span<const double> values)
     return std::ranges::all_of(values, [](double value) { return std::isfinite(value); });
 }
 
+bool IsInteriorRange(const std::vector<double>& parent, std::size_t first, std::size_t count)
+{
+    // 左右の親セルを子の境界値として残し、細セル数の計算にも余裕を持たせる。
+    return first > 0 && first < parent.size() && count > 0 &&
+        count < parent.size() - first && count <= parent.max_size() / 2;
+}
+
 bool SynchronizeLevels(std::span<AMRLevel1D> levels)
 {
     // 深いパッチの平均を先に反映し、最粗階層まで整合した値を伝える。
@@ -170,9 +177,7 @@ bool AMRHierarchy1D::RefineFinest(std::size_t firstParentCell, std::size_t paren
         childWidth *= 0.5;
     }
     const auto& parent = m_Levels.back().m_Values;
-    // 既存の階層と同様、子パッチの左右に親の境界値を提供するセルを残す。
-    if (childWidth == 0.0 || firstParentCell == 0 || firstParentCell >= parent.size() || parentCellCount == 0 ||
-        parentCellCount >= parent.size() - firstParentCell || parentCellCount > parent.max_size() / 2)
+    if (childWidth == 0.0 || IsInteriorRange(parent, firstParentCell, parentCellCount) == false)
     {
         return false;
     }
@@ -208,6 +213,107 @@ bool AMRHierarchy1D::CoarsenFinest()
     next.pop_back();
     m_Levels = std::move(next);
     return true;
+}
+
+bool AMRHierarchy1D::RegridFinest(std::size_t firstParentCell, std::size_t parentCellCount)
+{
+    if (m_Levels.size() < 2)
+    {
+        return false;
+    }
+    const auto& parent = m_Levels[m_Levels.size() - 2].m_Values;
+    if (IsInteriorRange(parent, firstParentCell, parentCellCount) == false)
+    {
+        return false;
+    }
+    const auto& current = m_Levels.back();
+    const auto oldFirst = current.m_FirstParentCell;
+    const auto oldCount = current.m_Values.size() / 2;
+    if (firstParentCell == oldFirst && parentCellCount == oldCount)
+    {
+        return true;
+    }
+
+    auto next = m_Levels;
+    auto& nextParent = next[next.size() - 2].m_Values;
+    // 消える範囲を含め、新パッチの初期化には同期済みの親セル値を使う。
+    if (RestrictAMR1D(current.m_Values, std::span(nextParent).subspan(oldFirst, oldCount)) == false)
+    {
+        return false;
+    }
+
+    AMRLevel1D replacement{ firstParentCell, std::vector<double>(2 * parentCellCount) };
+    const auto fillNew = [&](std::size_t begin, std::size_t end)
+    {
+        const auto count = end - begin;
+        return count == 0 || ProlongateAMR1D(std::span(nextParent).subspan(begin, count),
+            std::span(replacement.m_Values).subspan(2 * (begin - firstParentCell), 2 * count));
+    };
+
+    const auto newPast = firstParentCell + parentCellCount;
+    const auto overlapFirst = std::max(oldFirst, firstParentCell);
+    const auto overlapPast = std::min(oldFirst + oldCount, newPast);
+    if (overlapFirst < overlapPast)
+    {
+        if (fillNew(firstParentCell, overlapFirst) == false || fillNew(overlapPast, newPast) == false)
+        {
+            return false;
+        }
+        // 位置が同じ細セルには平均化や補間を掛けず、進化済みの細部を保持する。
+        std::copy_n(current.m_Values.begin() + 2 * (overlapFirst - oldFirst), 2 * (overlapPast - overlapFirst),
+            replacement.m_Values.begin() + 2 * (overlapFirst - firstParentCell));
+    }
+    else if (fillNew(firstParentCell, newPast) == false)
+    {
+        return false;
+    }
+
+    next.back() = std::move(replacement);
+    if (SynchronizeLevels(next) == false)
+    {
+        return false;
+    }
+    m_Levels = std::move(next);
+    return true;
+}
+
+bool AMRHierarchy1D::RegridByGradient(std::size_t parentLevel, double refineThreshold, double coarsenThreshold)
+{
+    if (parentLevel >= m_Levels.size() || m_Levels.size() - parentLevel > 2 ||
+        std::isfinite(refineThreshold) == false || std::isfinite(coarsenThreshold) == false ||
+        coarsenThreshold < 0.0 || refineThreshold <= coarsenThreshold)
+    {
+        return false;
+    }
+
+    const bool hasChild = parentLevel + 1 < m_Levels.size();
+    const auto& parent = m_Levels[parentLevel].m_Values;
+    const double width = std::ldexp(m_RootWidth, -static_cast<int>(parentLevel));
+    const auto firstCovered = hasChild ? m_Levels.back().m_FirstParentCell : 0;
+    const auto pastCovered = hasChild ? firstCovered + m_Levels.back().m_Values.size() / 2 : 0;
+    auto first = parent.size();
+    std::size_t past = 0;
+    // 親の外側1セルは細分化できない。印を付けた全セルを1枚の連続パッチで覆う。
+    for (std::size_t cell = 1; cell + 1 < parent.size(); ++cell)
+    {
+        const double slope = std::max(std::abs(parent[cell] - parent[cell - 1]),
+            std::abs(parent[cell + 1] - parent[cell])) / width;
+        if (std::isfinite(slope) == false)
+        {
+            return false;
+        }
+        const double threshold = cell >= firstCovered && cell < pastCovered ? coarsenThreshold : refineThreshold;
+        if (slope > threshold)
+        {
+            first = std::min(first, cell);
+            past = cell + 1;
+        }
+    }
+    if (first >= past)
+    {
+        return hasChild == false || CoarsenFinest();
+    }
+    return hasChild ? RegridFinest(first, past - first) : RefineFinest(first, past - first);
 }
 
 std::span<const AMRLevel1D> AMRHierarchy1D::GetLevels() const { return m_Levels; }
