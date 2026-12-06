@@ -937,7 +937,9 @@ D:.
     |   |   |   |   |
     |   |   |   |   \---Transport
     |   |   |   |           AMRDiffusion1D.cpp
+    |   |   |   |           AMRDiffusion2D.cpp
     |   |   |   |           AMRDiffusion1D.h
+    |   |   |   |           AMRDiffusion2D.h
     |   |   |   |           GridTransport.cpp
     |   |   |   |           GridTransport.h
     |   |   |   |

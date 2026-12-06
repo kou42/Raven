@@ -15,6 +15,7 @@
 #include "Raven/Physics/Numerical/AMR/AMRPatch.h"
 #include "Raven/Physics/Numerical/AMR/AMRTransfer.h"
 #include "Raven/Physics/Numerical/Transport/AMRDiffusion1D.h"
+#include "Raven/Physics/Numerical/Transport/AMRDiffusion2D.h"
 #include "Raven/Physics/Numerical/Operators/GridDifferential.h"
 #include "Raven/Physics/Tests/ElectricPotentialFieldSelfTests.h"
 #include "Raven/Physics/Tests/TemperatureFieldSelfTests.h"
@@ -1703,6 +1704,164 @@ bool VerifyAMRPatchFlux()
     return true;
 }
 
+bool VerifyAMRDiffusion2D()
+{
+    constexpr AMRIndex2D extent{ 5, 4 };
+    constexpr AMRIndex2D fineExtent{ 4, 4 };
+    constexpr std::array width{ 0.5, 0.75 };
+    constexpr double coarseArea = width[0] * width[1];
+    constexpr double fineArea = coarseArea * 0.25;
+    constexpr double tolerance = 1e-12;
+    for (const AMRIndex2D first : { AMRIndex2D{ 1, 1 }, AMRIndex2D{ 0, 0 }, AMRIndex2D{ 3, 2 } })
+    {
+        std::array<double, 20> coarse{};
+        std::array<double, 16> fine{};
+        std::iota(fine.begin(), fine.end(), 1.0);
+        const auto patch = AMRPatch2D::Create(coarse, extent, fine, fineExtent, first);
+        if (patch.has_value() == false)
+        {
+            return false;
+        }
+        const auto past = patch->GetPastCoarseCell();
+        for (std::size_t y = first[1]; y < past[1]; ++y)
+        {
+            for (std::size_t x = first[0]; x < past[0]; ++x)
+            {
+                coarse[x + extent[0] * y] = 100.0;
+            }
+        }
+        const double initialMass = fineArea * std::accumulate(fine.begin(), fine.end(), 0.0);
+        const auto flux = AdvanceAMRDiffusion2D(coarse, extent, fine, fineExtent, first, width, 0.5, 0.04);
+        if (flux.has_value() == false)
+        {
+            return false;
+        }
+        double expectedFineChange = 0.0;
+        for (std::size_t axis = 0; axis < extent.size(); ++axis)
+        {
+            const auto tangent = 1 - axis;
+            const auto& direction = flux->m_Axes[axis];
+            expectedFineChange += direction.m_Lower - direction.m_Upper;
+            for (const bool isUpper : { false, true })
+            {
+                const bool isExterior = isUpper ? past[axis] == extent[axis] : first[axis] == 0;
+                const double transfer = isUpper ? direction.m_Upper : -direction.m_Lower;
+                if (isExterior ? transfer != 0.0 : transfer <= 0.0)
+                {
+                    return false;
+                }
+                if (isExterior)
+                {
+                    continue;
+                }
+                double gain = 0.0;
+                AMRIndex2D neighbor{};
+                neighbor[axis] = isUpper ? past[axis] : first[axis] - 1;
+                for (std::size_t i = first[tangent]; i < past[tangent]; ++i)
+                {
+                    neighbor[tangent] = i;
+                    gain += coarse[neighbor[0] + extent[0] * neighbor[1]] * coarseArea;
+                }
+                if (std::abs(gain - transfer) > tolerance)
+                {
+                    return false;
+                }
+            }
+        }
+        const double fineMass = fineArea * std::accumulate(fine.begin(), fine.end(), 0.0);
+        double totalMass = fineMass;
+        for (std::size_t y = 0; y < extent[1]; ++y)
+        {
+            for (std::size_t x = 0; x < extent[0]; ++x)
+            {
+                const double value = coarse[x + extent[0] * y];
+                if (patch->Contains({ x, y }))
+                {
+                    const auto low = 2 * (x - first[0]) + 2 * (y - first[1]) * fineExtent[0];
+                    const auto high = low + fineExtent[0];
+                    const double mean = 0.25 * (fine[low] + fine[low + 1] + fine[high] + fine[high + 1]);
+                    if (std::abs(value - mean) > tolerance)
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    totalMass += value * coarseArea;
+                }
+            }
+        }
+        const auto savedCoarse = coarse;
+        const auto savedFine = fine;
+        if (std::abs(totalMass - initialMass) > tolerance || std::abs(fineMass - initialMass - expectedFineChange) > tolerance ||
+            AdvanceAMRDiffusion2D(coarse, extent, fine, fineExtent, first, width, 0.5, 1.0).has_value() ||
+            AdvanceAMRDiffusion2D(coarse, extent, fine, fineExtent, { extent[0], 0 }, width, 0.5, 0.04).has_value() ||
+            AdvanceAMRDiffusion2D(coarse, extent, fine, { 3, 4 }, first, width, 0.5, 0.04).has_value() ||
+            coarse != savedCoarse || fine != savedFine)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+double MeasureAMRDiffusion2D(std::size_t count)
+{
+    constexpr double duration = 0.02;
+    const AMRIndex2D extent{ count, count };
+    const AMRIndex2D first{ count / 4, count / 4 };
+    const std::array width{ 1.0 / count, 2.0 / count };
+    const auto steps = count * count / 4;
+    const auto sample = [](double x, double y, double hx, double hy, double time)
+    {
+        const double thetaX = std::numbers::pi * hx * 0.5;
+        const double thetaY = std::numbers::pi * hy * 0.25;
+        return 2.0 + std::cos(std::numbers::pi * x) * std::cos(std::numbers::pi * y * 0.5) *
+            (std::sin(thetaX) / thetaX) * (std::sin(thetaY) / thetaY) *
+            std::exp(-1.25 * std::numbers::pi * std::numbers::pi * time);
+    };
+    std::vector<double> coarse(count * count);
+    std::vector<double> fine(count * count);
+    for (std::size_t y = 0; y < count; ++y)
+    {
+        for (std::size_t x = 0; x < count; ++x)
+        {
+            coarse[x + y * count] = sample((x + 0.5) * width[0], (y + 0.5) * width[1], width[0], width[1], 0.0);
+            fine[x + y * count] = sample((first[0] + (x + 0.5) * 0.5) * width[0],
+                (first[1] + (y + 0.5) * 0.5) * width[1], width[0] * 0.5, width[1] * 0.5, 0.0);
+        }
+    }
+    const auto patch = AMRPatch2D::Create(coarse, extent, fine, extent, first);
+    if (patch.has_value() == false)
+    {
+        return std::numeric_limits<double>::infinity();
+    }
+    for (std::size_t step = 0; step < steps; ++step)
+    {
+        if (AdvanceAMRDiffusion2D(coarse, extent, fine, extent, first, width, 1.0, duration / steps).has_value() == false)
+        {
+            return std::numeric_limits<double>::infinity();
+        }
+    }
+    double error = 0.0;
+    for (std::size_t y = 0; y < count; ++y)
+    {
+        for (std::size_t x = 0; x < count; ++x)
+        {
+            const auto idx = x + y * count;
+            if (patch->Contains({ x, y }) == false)
+            {
+                error = std::max(error, std::abs(coarse[idx] -
+                    sample((x + 0.5) * width[0], (y + 0.5) * width[1], width[0], width[1], duration)));
+            }
+            error = std::max(error, std::abs(fine[idx] -
+                sample((first[0] + (x + 0.5) * 0.5) * width[0], (first[1] + (y + 0.5) * 0.5) * width[1],
+                    width[0] * 0.5, width[1] * 0.5, duration)));
+        }
+    }
+    return error;
+}
+
 struct AdaptiveErrors
 {
     double m_AMR;
@@ -1779,11 +1938,15 @@ bool RunAdaptiveGridSelfTests()
 {
     const auto coarse = MeasureAMR(16);
     const auto fine = MeasureAMR(32);
+    const auto coarse2D = MeasureAMRDiffusion2D(12);
+    const auto fine2D = MeasureAMRDiffusion2D(24);
+    std::printf("AMR 2D diffusion: max error %.9g -> %.9g\n", coarse2D, fine2D);
     std::printf("AMR diffusion: error=%.9g -> %.9g, uniform-fine=%.9g, mass_drift=%.9g\n",
         coarse.m_AMR, fine.m_AMR, fine.m_Fine, fine.m_MassDrift);
     std::printf("AMR 1D mass drift: N=16 %.9g, N=32 %.9g\n", coarse.m_MassDrift, fine.m_MassDrift);
     return VerifySparseHalo() && VerifySparseTileMutation() && VerifySparseTilePool() && VerifySparseDenseAgreement(false) &&
         VerifySparseDenseAgreement(true) && VerifySparseAdvection() && VerifyAMRFlux() && VerifyAMRTransfer() && VerifyAMRPatchFlux() &&
+        VerifyAMRDiffusion2D() && coarse2D < 0.035 && fine2D < coarse2D &&
         coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
 }

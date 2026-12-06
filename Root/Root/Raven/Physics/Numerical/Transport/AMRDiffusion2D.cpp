@@ -1,0 +1,143 @@
+#include "Raven/Physics/Numerical/Transport/AMRDiffusion2D.h"
+
+#include "Raven/Physics/Numerical/AMR/AMRTransfer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+namespace Raven::ph::numerical
+{
+namespace
+{
+bool IsFinite(std::span<const double> values)
+{
+    return std::ranges::all_of(values, [](double value) { return std::isfinite(value); });
+}
+
+std::size_t Offset(AMRIndex2D cell, AMRIndex2D extent)
+{
+    return cell[0] + cell[1] * extent[0];
+}
+
+void AccumulateInterior(std::span<const double> current, std::span<double> next, AMRIndex2D extent,
+    const std::array<double, 2>& weight, const AMRPatch2D* pPatch)
+{
+    for (std::size_t y = 0; y < extent[1]; ++y)
+    {
+        for (std::size_t x = 0; x < extent[0]; ++x)
+        {
+            const AMRIndex2D cell{ x, y };
+            if (pPatch != nullptr && pPatch->Contains(cell))
+            {
+                continue;
+            }
+            const auto lower = Offset(cell, extent);
+            for (std::size_t axis = 0; axis < extent.size(); ++axis)
+            {
+                auto adjacent = cell;
+                ++adjacent[axis];
+                if (adjacent[axis] >= extent[axis] || (pPatch != nullptr && pPatch->Contains(adjacent)))
+                {
+                    continue;
+                }
+                const auto upper = Offset(adjacent, extent);
+                const double change = weight[axis] * (current[lower] - current[upper]);
+                next[lower] -= change;
+                next[upper] += change;
+            }
+        }
+    }
+}
+} // namespace
+
+std::optional<AMRFluxIntegral2D> AdvanceAMRDiffusion2D(std::span<double> coarse, AMRIndex2D coarseExtent,
+    std::span<double> fine, AMRIndex2D fineExtent, AMRIndex2D firstCoarseCell,
+    std::array<double, 2> coarseWidth, double diffusivity, double dt)
+{
+    const auto patch = AMRPatch2D::Create(coarse, coarseExtent, fine, fineExtent, firstCoarseCell);
+    if (patch.has_value() == false || std::isfinite(dt) == false || dt <= 0.0 ||
+        std::isfinite(diffusivity) == false || diffusivity < 0.0 || IsFinite(fine) == false)
+    {
+        return std::nullopt;
+    }
+
+    std::array<double, 2> coarseWeight{};
+    std::array<double, 2> fineWeight{};
+    for (std::size_t axis = 0; axis < coarseWidth.size(); ++axis)
+    {
+        const double width = coarseWidth[axis];
+        if (std::isfinite(width) == false || width <= 0.0 || width * 0.5 == 0.0)
+        {
+            return std::nullopt;
+        }
+        coarseWeight[axis] = ((dt * diffusivity) / width) / width;
+        fineWeight[axis] = 2.0 * coarseWeight[axis];
+    }
+    const double fineArea = (coarseWidth[0] * 0.5) * (coarseWidth[1] * 0.5);
+    // 細幅と時間刻みがそれぞれ半分なので細格子の差分係数は粗格子の2倍になる。
+    if (std::isfinite(fineArea) == false || fineArea <= 0.0 ||
+        std::isfinite(fineWeight[0]) == false || std::isfinite(fineWeight[1]) == false ||
+        2.0 * (fineWeight[0] + fineWeight[1]) > 1.0)
+    {
+        return std::nullopt;
+    }
+
+    const auto past = patch->GetPastCoarseCell();
+    AMRFluxIntegral2D integrated;
+    std::vector<double> nextCoarse(coarse.begin(), coarse.end());
+    std::vector<double> currentFine(fine.begin(), fine.end());
+    std::vector<double> nextFine(fine.size());
+    AccumulateInterior(coarse, nextCoarse, coarseExtent, coarseWeight, &*patch);
+    for (int substep = 0; substep < 2; ++substep)
+    {
+        nextFine = currentFine;
+        AccumulateInterior(currentFine, nextFine, fineExtent, fineWeight, nullptr);
+        for (std::size_t axis = 0; axis < coarseExtent.size(); ++axis)
+        {
+            const auto tangent = 1 - axis;
+            // セル中心間は粗幅の3/4。界面の差分係数は細格子内部の2/3になる。
+            const double interfaceWeight = fineWeight[axis] * (2.0 / 3.0);
+            for (const bool isUpper : { false, true })
+            {
+                if (isUpper ? past[axis] == coarseExtent[axis] : firstCoarseCell[axis] == 0)
+                {
+                    continue;
+                }
+                auto& integral = isUpper ? integrated.m_Axes[axis].m_Upper : integrated.m_Axes[axis].m_Lower;
+                AMRIndex2D coarseCell{};
+                AMRIndex2D fineCell{};
+                coarseCell[axis] = isUpper ? past[axis] : firstCoarseCell[axis] - 1;
+                fineCell[axis] = isUpper ? fineExtent[axis] - 1 : 0;
+                for (std::size_t i = 0; i < fineExtent[tangent]; ++i)
+                {
+                    coarseCell[tangent] = firstCoarseCell[tangent] + i / 2;
+                    fineCell[tangent] = i;
+                    const auto coarseOffset = Offset(coarseCell, coarseExtent);
+                    const auto fineOffset = Offset(fineCell, fineExtent);
+                    const double fineChange = interfaceWeight * (coarse[coarseOffset] - currentFine[fineOffset]);
+                    nextFine[fineOffset] += fineChange;
+                    // 細面2枚を粗面1枚へ集約する。粗セル面積は細セルの4倍。
+                    nextCoarse[coarseOffset] -= fineChange * 0.25;
+                    integral += (isUpper ? -fineChange : fineChange) * fineArea;
+                }
+            }
+        }
+        currentFine.swap(nextFine);
+    }
+
+    if (RestrictAMR2D(currentFine, fineExtent, nextCoarse, coarseExtent, firstCoarseCell) == false ||
+        IsFinite(nextCoarse) == false ||
+        std::ranges::any_of(integrated.m_Axes, [](const AMRAxisFluxIntegral2D& flux)
+        {
+            return std::isfinite(flux.m_Lower) == false || std::isfinite(flux.m_Upper) == false;
+        }))
+    {
+        return std::nullopt;
+    }
+    std::ranges::copy(nextCoarse, coarse.begin());
+    std::ranges::copy(currentFine, fine.begin());
+    return integrated;
+}
+
+} // namespace Raven::ph::numerical
