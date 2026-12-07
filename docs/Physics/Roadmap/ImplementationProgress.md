@@ -19,7 +19,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 | 7 | VERIFIED |
 | 8 | VERIFIED |
 | 9 | VERIFIED |
-| 10 | IN_PROGRESS |
+| 10 | VERIFIED |
 
 ## 基準時点の既存資産
 | 対象 | 確認事項 |
@@ -398,7 +398,15 @@ Release の `--benchmark-amr-grid` は誤差・総量・論理容量が Phase 9 
 
 旧 `Solve` のリポジトリ内呼び出しは、アプリ側の `PhysicsFieldSelfTests.cpp` の回帰・ベンチマークと、GPU テスト側の `GPUParallelReductionIntegrationTests.cpp` の CPU 比較に確認した。基底型は `PoissonOperator`、電磁気の `FreePotentialOperator`、テストの `TwoCellOperator` で継承される。Thermal の互換座標変換は `GridTemperatureField::Create` から `FindCell` に到達し、`ThermalWorldSelfTests.cpp` で精度制約のある旧格子をカバーする。`DenseSDFGrid::TryGetDistanceView` も同じ Geometry 変換を使い、こちらは変換できない場合に失敗を返す。リポジトリ外の利用は未確認。
 
-対象の回帰と数値許容値を満たし、追加検証を完了した。Phase 10 は旧 API の移行判断と Legacy 整理まで進行中。GPU の多階層・動的再配置後の計算は現行の固定2階層 GPU 経路の対象外。
+対象の回帰と数値許容値を満たし、追加検証を完了した。旧 API の移行判断と Legacy 整理の結果は次節に記録する。GPU の多階層・動的再配置後の計算は現行の固定2階層 GPU 経路の対象外。
+
+### Legacy 整理と Phase 10 の完了判定
+
+- GPU Poisson 統合テストの CPU 比較2箇所を `SolveStatic<JacobiPreconditionedCG>` に移行した。電磁気の内部型 `FreePotentialOperator` は既存の静的求解に使うメソッドと数値処理を維持し、互換基底への依存を外した。
+- 公開 `Solve` と `LinearOperator` はアプリケーションの互換回帰・比較ベンチマークで引き続き使用する。Thermal の座標変換は従来格子の回帰が利用する。Dense の連続／任意 stride と Sparse の面 halo 経路は適用条件と計測に根拠があるため維持する。
+- Debug・Release x64 と Release GPU 統合テストのインクリメンタルビルドが成功し、いずれも警告0件。両構成で線形求解・電磁気・熱格子の回帰が合格した。
+- OpenGL・Vulkan・DirectX 12 の GPU Poisson が全6ケース合格。CPU の反復数は105セルで14、4セルで3。L2 残差は 4.98394e-13、2.08119e-14。全ケースで GPU 解の最大差は 5.24521e-6、GPU 最大絶対残差は 9.34601e-5 以下で、移行前と同じ表示値。
+- Phase 10 の検証と移行判断を完了した。公開 API のリポジトリ外での利用と実 VRAM 使用量は未確認。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

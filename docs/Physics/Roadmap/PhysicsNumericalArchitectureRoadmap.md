@@ -110,7 +110,7 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
 ## 13. Phase 10: 最終検証・Legacy整理
 - [x] 階層・依存、静的Hot Loop、Dense/Sparse/AMR、CPU/GPU契約を確認。[検証記録](ImplementationProgress.md#数値基盤の依存関係と実行契約)
 - [x] 精度、保存則、性能、メモリ、リポジトリ内の利用箇所を検証。[追加検証と未計測項目](ImplementationProgress.md#精度保存則性能利用箇所の追加検証)
-- [ ] 旧APIは移行完了後のみ削除。専用高速経路は根拠を記録して保持。
+- [x] 旧 API の移行判断と専用高速経路の維持。[Legacy 整理と完了判定](ImplementationProgress.md#legacy-整理と-phase-10-の完了判定)
 完了条件: 回帰・性能基準を満たし、不要な二重実装を解消。
 
 ## 14. 最終ディレクトリ

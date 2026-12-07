@@ -399,7 +399,7 @@ bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::R
     const auto rhs = op->PrepareRhs(source);
     LinearWorkspace cpuWorkspace;
     std::vector<double> cpu(count);
-    if (rhs.has_value() == false || Solve(*op, LinearMethod::JacobiPreconditionedCG,
+    if (rhs.has_value() == false || SolveStatic<LinearMethod::JacobiPreconditionedCG>(*op,
         *rhs, cpu, { 500, 1e-12 }, cpuWorkspace).m_Status != LinearStatus::Converged)
     {
         return false;
@@ -426,7 +426,7 @@ bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::R
         std::fill(matchedCpu.begin(), matchedCpu.end(), 0.0);
         const auto start = Clock::now();
         // L2 残差を抑えることで、共通の最大絶対残差の上限も保証する。
-        cpuResult = Solve(*op, LinearMethod::JacobiPreconditionedCG, *rhs, matchedCpu,
+        cpuResult = SolveStatic<LinearMethod::JacobiPreconditionedCG>(*op, *rhs, matchedCpu,
             { 500, 0.0, acceptedResidual * 0.99 }, cpuWorkspace);
         const auto duration = Clock::now() - start;
         if (cpuResult.m_Status != LinearStatus::Converged)
