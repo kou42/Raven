@@ -383,7 +383,22 @@ OpenGL・Vulkan・DirectX 12 で `--poisson` と `--amr-diffusion` が合格。P
 
 Release の `--benchmark-amr-grid` は誤差・総量・論理容量が Phase 9 と一致。中央値は AMR 0.1675 ms、一様格子 0.0014 ms（Phase 9 は 0.1685 ms、0.0014 ms）。`--benchmark-sparse-tiles` は3占有率で Dense と Sparse が一致し、容量は Phase 9 と同じ。Sparse Apply の中央値は27タイルで 0.0619 ms、216タイルで 0.5980 ms、1,728タイルで 8.2679 ms（Phase 9 は 0.0683、0.5939、7.7804 ms）。低占有率での Sparse と全占有での Dense の優位性は共通。単一環境での再計測であり、数％の差の再現性は未評価。
 
-残る検証は、他の既存ベンチマークを含む性能基準の判定、間接 include を含む全利用箇所の確認、実 VRAM・プロセスメモリ、GPU の多階層・動的再配置の計算経路。旧 API の移行可否は後続マイルストーンで判断する。
+### 精度・保存則・性能・利用箇所の追加検証
+
+`f0c6848c` の親 `f5523945` からの変更は検証文書2件のみ。そのアプリケーション成果物を使用し、Debug・Release x64 の `--test-multigrid` と次の Release ベンチマークがすべて成功した。精度・保存則は上記 CPU・GPU 回帰も参照。
+
+| 検証 | 実測と基準との照合 |
+| --- | --- |
+| 微分 | 48³ で Dense と Sparse の最大差 0（許容 1e-12）。Dense 内部 49.767、境界 74.947、Sparse 1.816 ns/セル。Phase 3 は 49.901、74.796、6.783 ns/セル。Sparse の現在の経路は変更のない面 halo を再利用する。 |
+| 線形ディスパッチ | 互換・静的の両経路で、8³／32³ の反復数44／189、L2 残差 3.27381416e-7／4.63884612e-6、最大誤差 4.57338056e-10／2.32145303e-10 が一致。最大誤差は 1e-6 未満。初回の8³は 3.6615／3.6447 ms。単独再測定では8³が 1.4880／1.4882 ms、32³が 439.6913／438.5544 ms。Phase 5 は 1.4710／1.4761 ms と 443.1004／443.1357 ms。 |
+| Multigrid | 8³・32³・64³ の PCG と Multigrid が相対残差 1e-9 以下。準備込み中央値は PCG 1.4911／439.6649／7,348.3623 ms、Multigrid 0.6384／168.5213／4,073.9345 ms。 |
+| AMR／Sparse | AMR と一様格子の分析誤差・総量変化・格子と作業配列の論理容量は Phase 9 の記録と一致。Sparse は全3占有率で Dense と出力が一致し、論理容量も一致した。 |
+
+`GetProcessMemoryInfo` によるピークワーキングセットは、Release の微分・線形ディスパッチ・Multigrid・AMR 比較・Sparse 比較で順に 14,479,360／13,987,840／64,417,792／9,379,840／74,756,096 B。各値は同一プロセス内の全ケースとランタイムを含む。DX12 Poisson は18回成功し、Windows のプロセス別 Dedicated Usage をサンプリングしたが該当 PID に非ゼロ値を採取できなかった。実 VRAM は未計測。Poisson の GPU 論理容量は105／4セルで 7,620／324 B。
+
+旧 `Solve` のリポジトリ内呼び出しは、アプリ側の `PhysicsFieldSelfTests.cpp` の回帰・ベンチマークと、GPU テスト側の `GPUParallelReductionIntegrationTests.cpp` の CPU 比較に確認した。基底型は `PoissonOperator`、電磁気の `FreePotentialOperator`、テストの `TwoCellOperator` で継承される。Thermal の互換座標変換は `GridTemperatureField::Create` から `FindCell` に到達し、`ThermalWorldSelfTests.cpp` で精度制約のある旧格子をカバーする。`DenseSDFGrid::TryGetDistanceView` も同じ Geometry 変換を使い、こちらは変換できない場合に失敗を返す。リポジトリ外の利用は未確認。
+
+対象の回帰と数値許容値を満たし、追加検証を完了した。Phase 10 は旧 API の移行判断と Legacy 整理まで進行中。GPU の多階層・動的再配置後の計算は現行の固定2階層 GPU 経路の対象外。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。
