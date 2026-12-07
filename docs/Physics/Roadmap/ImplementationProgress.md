@@ -19,7 +19,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 | 7 | VERIFIED |
 | 8 | VERIFIED |
 | 9 | VERIFIED |
-| 10 | NOT_STARTED |
+| 10 | IN_PROGRESS |
 
 ## 基準時点の既存資産
 | 対象 | 確認事項 |
@@ -352,6 +352,38 @@ Release x64 の `--benchmark-sparse-tiles` は96³格子の3占有率で Laplaci
 | 1,728／1,728 | 1.1948 | 7.7804 | 14,607,424 | 21,036,480 |
 
 Sparse と AMR の時間・容量比較、粗細界面の保存、動的再配置の安全性を確認し、Phase 9 の完了条件を満たした。
+
+## Phase 10 の検証記録
+
+### 数値基盤の依存関係と実行契約
+
+基準は PR #473 を取り込んだ `f5523945`。対象は `Numerical` 内の C++ ファイル、Domain の接続箇所、既存の CPU・GPU テスト入口。
+
+| 確認項目 | 結果と根拠 |
+| --- | --- |
+| 階層・依存 | 65ファイルのリポジトリ内直接 include を抽出した。Numerical 内部の82件に未解決パスとファイル単位の循環がなく、Domain への直接の逆依存もなかった。Linear は Execution/CPU の内積を参照し、Execution 側の GPU Poisson は Linear を参照する。Execution を一括して扱うと相互依存に見えるため、CPU と GPU を分けて評価した。 |
+| 設計上の配置との差 | 実装の AMR は Grid と同階層。GPU 実行計画は Execution 直下にある。Grid の Sparse 索引は Engine の `FlatHashMap` と `HeapAllocator` を使い、Transport は AMR・Grid・Boundary にも直接依存する。設計図は配置候補として扱い、分離の効果がある場合に限って移動を検討する。 |
+| 静的な内側ループ | Dense の `LaplacianInterior<true/false>` は連続／一般 stride を静的に選ぶ。Sparse の `ApplyLaplacian7Point` と固定 AMR の内側は具体型の配列演算。互換 `Solve` の virtual `Apply` は反復中のベクトル全体に対する呼び出しで、セル単位には入らない。確認はソースの呼び出し経路に基づく。 |
+| Dense／Sparse／AMR | Dense の物理 Dirichlet と Sparse の欠損セルゼロ背景は、それぞれの境界契約。既存の比較では外側サンプル値を揃える。AMR は未被覆粗セルと細セルを体積で重み付けし、粗細補正後に被覆粗セルを同期する。 |
+| CPU／GPU | CPU 求解は L2 実残差で停止し、GPU Poisson は FP32 固定反復で最大絶対残差を記録する。AMR GPU は一次元固定2階層で、3 Dispatch の間と終了後にバリアを置き、最後だけ読み戻す。動的 AMR と Thermal・Fluid の AMR は CPU 参照経路。 |
+
+#### Legacy 整理の候補
+
+| 経路 | 利用箇所と扱い |
+| --- | --- |
+| 動的 `Solve` と `LinearOperator` | MAC 圧力求解と電磁気の Poisson は具体型で `SolveStatic` を使う。動的入口は `PhysicsFieldSelfTests.cpp` の失敗条件・比較・ベンチマークと、`GPUParallelReductionIntegrationTests.cpp` の GPU Poisson 用 CPU 基準に残る。`PoissonOperator` と電磁気の `FreePotentialOperator` にも基底型の依存がある。次の候補は CPU 基準の静的化。互換入口の削除は利用箇所の移行と外部互換性の判断後とする。 |
+| Thermal の座標変換 fallback | `GridTemperatureField::FindCell` の旧座標経路は `TryGetNumericalGeometry` が失敗する格子の参照を維持する。`ThermalWorldSelfTests.cpp` にこの挙動の回帰があるため、互換対象を決めてから扱う。 |
+| 専用 Laplacian | Dense の連続／任意 stride はメモリアクセス条件が異なる。Sparse は面 halo を準備したタイル内を走査し、低占有率で有効。個別経路の根拠は Phase 3 と Phase 9 の比較に記録済み。 |
+
+#### 回帰と再計測
+
+Debug・Release x64 と Release GPU 統合テストのビルドは成功。警告は順に40件、20件、0件。両構成で `--test-numerical-grid`、`--test-grid-differential`、`--test-adaptive-grid`、`--test-linear-solver`、`--test-thermal-grid`、`--test-electromagnetism`、`--test-mac-fluid` が合格。
+
+OpenGL・Vulkan・DirectX 12 で `--poisson` と `--amr-diffusion` が合格。Poisson の全ケースで CPU 解との最大差は 5.24521e-6、GPU 最大絶対残差は 9.34601e-5 以下。各ケース259 Dispatch・259 Storage barrier、反復中の読み戻し0回。AMR の CPU との差の最大値は全バックエンドで 6.33846e-7、総量変化は 2.57608e-7。
+
+Release の `--benchmark-amr-grid` は誤差・総量・論理容量が Phase 9 と一致。中央値は AMR 0.1675 ms、一様格子 0.0014 ms（Phase 9 は 0.1685 ms、0.0014 ms）。`--benchmark-sparse-tiles` は3占有率で Dense と Sparse が一致し、容量は Phase 9 と同じ。Sparse Apply の中央値は27タイルで 0.0619 ms、216タイルで 0.5980 ms、1,728タイルで 8.2679 ms（Phase 9 は 0.0683、0.5939、7.7804 ms）。低占有率での Sparse と全占有での Dense の優位性は共通。単一環境での再計測であり、数％の差の再現性は未評価。
+
+残る検証は、他の既存ベンチマークを含む性能基準の判定、間接 include を含む全利用箇所の確認、実 VRAM・プロセスメモリ、GPU の多階層・動的再配置の計算経路。旧 API の移行可否は後続マイルストーンで判断する。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

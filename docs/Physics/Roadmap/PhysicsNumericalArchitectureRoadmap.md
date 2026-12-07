@@ -108,7 +108,7 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
 完了条件: 同等誤差でメモリ・時間比較、粗細界面の保存、動的領域更新の安全性。[完了検証](ImplementationProgress.md#phase-9-の完了検証)
 
 ## 13. Phase 10: 最終検証・Legacy整理
-- [ ] 階層・依存、静的Hot Loop、Dense/Sparse/AMR、CPU/GPU契約を確認。
+- [x] 階層・依存、静的Hot Loop、Dense/Sparse/AMR、CPU/GPU契約を確認。[検証記録](ImplementationProgress.md#数値基盤の依存関係と実行契約)
 - [ ] 精度、保存則、性能、メモリ、全利用箇所を検証。
 - [ ] 旧APIは移行完了後のみ削除。専用高速経路は根拠を記録して保持。
 完了条件: 回帰・性能基準を満たし、不要な二重実装を解消。
