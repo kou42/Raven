@@ -5,7 +5,7 @@
 共通規約: [Balance Law](../Fundamentals/BalanceLaw.md)、[Integral Conservation](../Continuum/IntegralConservation.md)。
 
 ## 格子間転送
-区分一定密度 u_i と交差体積 V_ij=|S_i∩T_j| に対し u'_j=Σ_i u_i V_ij/|T_j|。Σ_j |T_j|u'_j=Σ_i u_i Σ_j V_ij。転送先が元領域を重複なく覆う場合に総量一致。未被覆分は明示的な範囲外量とし、転送自体を物理的流出と混同しない。温度ではなく熱容量を含むエネルギー密度を転送する。
+区分一定密度 u_i と交差体積 V_ij=|S_i∩T_j| に対し u'_j=Σ_i u_i V_ij/|T_j|。Σ_j |T_j|u'_j=Σ_i u_i Σ_j V_ij。転送先が元領域を重複なく覆う場合に総量一致。未被覆分は明示的な範囲外量とし、転送自体を物理的流出と混同しない。熱エネルギー保存が目的なら温度ではなく基準温度と熱容量を含むエネルギー密度を転送する。
 ## 粒子格子
 m_g=Σ_p w_gp m_p、p_g=Σ_p w_gp m_p v_p。Σ_g w_gp=1 で質量・並進運動量保存。Σ_g w_gp x_g=x_p で単純P2Gの角運動量も整合する。G2P、境界切断、APIC の affine 成分、運動エネルギーは別検証。速度だけの補間では運動量保存を保証しない。
 ## AMR
