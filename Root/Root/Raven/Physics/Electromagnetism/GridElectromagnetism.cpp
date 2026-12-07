@@ -56,7 +56,7 @@ void VisitNeighbors(const CellTopology& topology, std::span<const Stencil> stenc
     }
 }
 
-class FreePotentialOperator final : public numerical::LinearOperator
+class FreePotentialOperator final
 {
 public:
     static constexpr auto FixedIndex = std::numeric_limits<std::uint32_t>::max();
@@ -67,12 +67,12 @@ public:
     {
     }
 
-    std::size_t GetSize() const override { return m_FreeCells.size(); }
+    std::size_t GetSize() const { return m_FreeCells.size(); }
 
     // 呼び出し元で全ての自由セルから正の面係数を介して固定電位に到達できることを確認済み。
-    bool IsSymmetricPositiveDefinite() const override { return true; }
+    bool IsSymmetricPositiveDefinite() const { return true; }
 
-    bool Apply(std::span<const double> input, std::span<double> output) const override
+    bool Apply(std::span<const double> input, std::span<double> output) const
     {
         for (std::size_t row = 0; row < m_FreeCells.size(); ++row)
         {
@@ -90,7 +90,7 @@ public:
         return true;
     }
 
-    bool GetDiagonal(std::span<double> output) const override
+    bool GetDiagonal(std::span<double> output) const
     {
         for (std::size_t row = 0; row < m_FreeCells.size(); ++row)
         {

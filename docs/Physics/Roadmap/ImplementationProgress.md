@@ -19,7 +19,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 | 7 | VERIFIED |
 | 8 | VERIFIED |
 | 9 | VERIFIED |
-| 10 | NOT_STARTED |
+| 10 | VERIFIED |
 
 ## 基準時点の既存資産
 | 対象 | 確認事項 |
@@ -352,6 +352,61 @@ Release x64 の `--benchmark-sparse-tiles` は96³格子の3占有率で Laplaci
 | 1,728／1,728 | 1.1948 | 7.7804 | 14,607,424 | 21,036,480 |
 
 Sparse と AMR の時間・容量比較、粗細界面の保存、動的再配置の安全性を確認し、Phase 9 の完了条件を満たした。
+
+## Phase 10 の検証記録
+
+### 数値基盤の依存関係と実行契約
+
+基準は PR #473 を取り込んだ `f5523945`。対象は `Numerical` 内の C++ ファイル、Domain の接続箇所、既存の CPU・GPU テスト入口。
+
+| 確認項目 | 結果と根拠 |
+| --- | --- |
+| 階層・依存 | 65ファイルのリポジトリ内直接 include を抽出した。Numerical 内部の82件に未解決パスとファイル単位の循環がなく、Domain への直接の逆依存もなかった。Linear は Execution/CPU の内積を参照し、Execution 側の GPU Poisson は Linear を参照する。Execution を一括して扱うと相互依存に見えるため、CPU と GPU を分けて評価した。 |
+| 設計上の配置との差 | 実装の AMR は Grid と同階層。GPU 実行計画は Execution 直下にある。Grid の Sparse 索引は Engine の `FlatHashMap` と `HeapAllocator` を使い、Transport は AMR・Grid・Boundary にも直接依存する。設計図は配置候補として扱い、分離の効果がある場合に限って移動を検討する。 |
+| 静的な内側ループ | Dense の `LaplacianInterior<true/false>` は連続／一般 stride を静的に選ぶ。Sparse の `ApplyLaplacian7Point` と固定 AMR の内側は具体型の配列演算。互換 `Solve` の virtual `Apply` は反復中のベクトル全体に対する呼び出しで、セル単位には入らない。確認はソースの呼び出し経路に基づく。 |
+| Dense／Sparse／AMR | Dense の物理 Dirichlet と Sparse の欠損セルゼロ背景は、それぞれの境界契約。既存の比較では外側サンプル値を揃える。AMR は未被覆粗セルと細セルを体積で重み付けし、粗細補正後に被覆粗セルを同期する。 |
+| CPU／GPU | CPU 求解は L2 実残差で停止し、GPU Poisson は FP32 固定反復で最大絶対残差を記録する。AMR GPU は一次元固定2階層で、3 Dispatch の間と終了後にバリアを置き、最後だけ読み戻す。動的 AMR と Thermal・Fluid の AMR は CPU 参照経路。 |
+
+#### Legacy 整理の候補
+
+| 経路 | 利用箇所と扱い |
+| --- | --- |
+| 動的 `Solve` と `LinearOperator` | MAC 圧力求解と電磁気の Poisson は具体型で `SolveStatic` を使う。動的入口は `PhysicsFieldSelfTests.cpp` の失敗条件・比較・ベンチマークと、`GPUParallelReductionIntegrationTests.cpp` の GPU Poisson 用 CPU 基準に残る。`PoissonOperator` と電磁気の `FreePotentialOperator` にも基底型の依存がある。次の候補は CPU 基準の静的化。互換入口の削除は利用箇所の移行と外部互換性の判断後とする。 |
+| Thermal の座標変換 fallback | `GridTemperatureField::FindCell` の旧座標経路は `TryGetNumericalGeometry` が失敗する格子の参照を維持する。`ThermalWorldSelfTests.cpp` にこの挙動の回帰があるため、互換対象を決めてから扱う。 |
+| 専用 Laplacian | Dense の連続／任意 stride はメモリアクセス条件が異なる。Sparse は面 halo を準備したタイル内を走査し、低占有率で有効。個別経路の根拠は Phase 3 と Phase 9 の比較に記録済み。 |
+
+#### 回帰と再計測
+
+Debug・Release x64 と Release GPU 統合テストのビルドは成功。警告は順に40件、20件、0件。両構成で `--test-numerical-grid`、`--test-grid-differential`、`--test-adaptive-grid`、`--test-linear-solver`、`--test-thermal-grid`、`--test-electromagnetism`、`--test-mac-fluid` が合格。
+
+OpenGL・Vulkan・DirectX 12 で `--poisson` と `--amr-diffusion` が合格。Poisson の全ケースで CPU 解との最大差は 5.24521e-6、GPU 最大絶対残差は 9.34601e-5 以下。各ケース259 Dispatch・259 Storage barrier、反復中の読み戻し0回。AMR の CPU との差の最大値は全バックエンドで 6.33846e-7、総量変化は 2.57608e-7。
+
+Release の `--benchmark-amr-grid` は誤差・総量・論理容量が Phase 9 と一致。中央値は AMR 0.1675 ms、一様格子 0.0014 ms（Phase 9 は 0.1685 ms、0.0014 ms）。`--benchmark-sparse-tiles` は3占有率で Dense と Sparse が一致し、容量は Phase 9 と同じ。Sparse Apply の中央値は27タイルで 0.0619 ms、216タイルで 0.5980 ms、1,728タイルで 8.2679 ms（Phase 9 は 0.0683、0.5939、7.7804 ms）。低占有率での Sparse と全占有での Dense の優位性は共通。単一環境での再計測であり、数％の差の再現性は未評価。
+
+### 精度・保存則・性能・利用箇所の追加検証
+
+`f0c6848c` の親 `f5523945` からの変更は検証文書2件のみ。そのアプリケーション成果物を使用し、Debug・Release x64 の `--test-multigrid` と次の Release ベンチマークがすべて成功した。精度・保存則は上記 CPU・GPU 回帰も参照。
+
+| 検証 | 実測と基準との照合 |
+| --- | --- |
+| 微分 | 48³ で Dense と Sparse の最大差 0（許容 1e-12）。Dense 内部 49.767、境界 74.947、Sparse 1.816 ns/セル。Phase 3 は 49.901、74.796、6.783 ns/セル。Sparse の現在の経路は変更のない面 halo を再利用する。 |
+| 線形ディスパッチ | 互換・静的の両経路で、8³／32³ の反復数44／189、L2 残差 3.27381416e-7／4.63884612e-6、最大誤差 4.57338056e-10／2.32145303e-10 が一致。最大誤差は 1e-6 未満。初回の8³は 3.6615／3.6447 ms。単独再測定では8³が 1.4880／1.4882 ms、32³が 439.6913／438.5544 ms。Phase 5 は 1.4710／1.4761 ms と 443.1004／443.1357 ms。 |
+| Multigrid | 8³・32³・64³ の PCG と Multigrid が相対残差 1e-9 以下。準備込み中央値は PCG 1.4911／439.6649／7,348.3623 ms、Multigrid 0.6384／168.5213／4,073.9345 ms。 |
+| AMR／Sparse | AMR と一様格子の分析誤差・総量変化・格子と作業配列の論理容量は Phase 9 の記録と一致。Sparse は全3占有率で Dense と出力が一致し、論理容量も一致した。 |
+
+`GetProcessMemoryInfo` によるピークワーキングセットは、Release の微分・線形ディスパッチ・Multigrid・AMR 比較・Sparse 比較で順に 14,479,360／13,987,840／64,417,792／9,379,840／74,756,096 B。各値は同一プロセス内の全ケースとランタイムを含む。DX12 Poisson は18回成功し、Windows のプロセス別 Dedicated Usage をサンプリングしたが該当 PID に非ゼロ値を採取できなかった。実 VRAM は未計測。Poisson の GPU 論理容量は105／4セルで 7,620／324 B。
+
+旧 `Solve` のリポジトリ内呼び出しは、アプリ側の `PhysicsFieldSelfTests.cpp` の回帰・ベンチマークと、GPU テスト側の `GPUParallelReductionIntegrationTests.cpp` の CPU 比較に確認した。基底型は `PoissonOperator`、電磁気の `FreePotentialOperator`、テストの `TwoCellOperator` で継承される。Thermal の互換座標変換は `GridTemperatureField::Create` から `FindCell` に到達し、`ThermalWorldSelfTests.cpp` で精度制約のある旧格子をカバーする。`DenseSDFGrid::TryGetDistanceView` も同じ Geometry 変換を使い、こちらは変換できない場合に失敗を返す。リポジトリ外の利用は未確認。
+
+対象の回帰と数値許容値を満たし、追加検証を完了した。旧 API の移行判断と Legacy 整理の結果は次節に記録する。GPU の多階層・動的再配置後の計算は現行の固定2階層 GPU 経路の対象外。
+
+### Legacy 整理と Phase 10 の完了判定
+
+- GPU Poisson 統合テストの CPU 比較2箇所を `SolveStatic<JacobiPreconditionedCG>` に移行した。電磁気の内部型 `FreePotentialOperator` は既存の静的求解に使うメソッドと数値処理を維持し、互換基底への依存を外した。
+- 公開 `Solve` と `LinearOperator` はアプリケーションの互換回帰・比較ベンチマークで引き続き使用する。Thermal の座標変換は従来格子の回帰が利用する。Dense の連続／任意 stride と Sparse の面 halo 経路は適用条件と計測に根拠があるため維持する。
+- Debug・Release x64 と Release GPU 統合テストのインクリメンタルビルドが成功し、いずれも警告0件。両構成で線形求解・電磁気・熱格子の回帰が合格した。
+- OpenGL・Vulkan・DirectX 12 の GPU Poisson が全6ケース合格。CPU の反復数は105セルで14、4セルで3。L2 残差は 4.98394e-13、2.08119e-14。全ケースで GPU 解の最大差は 5.24521e-6、GPU 最大絶対残差は 9.34601e-5 以下で、移行前と同じ表示値。
+- Phase 10 の検証と移行判断を完了した。公開 API のリポジトリ外での利用と実 VRAM 使用量は未確認。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。
