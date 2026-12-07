@@ -103,6 +103,7 @@ Phase 0→1→2→3→4→5→6→7→8→9→10。各Phaseを小さな承認済
   - [x] 一次元 AMR の細分化・粗視化。[設計](../Architecture/GridStoragePolicy.md#phase-9-の-amr-細分化粗視化)・[検証記録](ImplementationProgress.md#amr-の細分化粗視化)
   - [x] 一次元 AMR の動的 regrid。[設計](../Architecture/GridStoragePolicy.md#phase-9-の一次元-amr-動的-regrid)・[検証記録](ImplementationProgress.md#amr-の動的-regrid)
   - [x] 一次元 AMR の Thermal・Fluid 統合。[設計](../Architecture/GridStoragePolicy.md#phase-9-の-amr-thermalfluid-統合)・[検証記録](ImplementationProgress.md#amr-の-thermalfluid-統合)
+  - [x] 一次元 AMR の GPU リソース。[設計](../Architecture/ExecutionBackend.md#phase-9-の一次元-amr-gpu-リソース)・[検証記録](ImplementationProgress.md#amr-の-gpu-リソース)
 完了条件: 同等誤差でメモリ・時間比較、粗細界面の保存、動的領域更新の安全性。
 
 ## 13. Phase 10: 最終検証・Legacy整理
