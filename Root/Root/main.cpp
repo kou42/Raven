@@ -304,6 +304,10 @@ int main(int argc, char* argv[])
             std::cout << (passed ? "Adaptive grid self-tests passed.\n" : "Adaptive grid self-tests failed.\n");
             return passed ? 0 : 1;
         }
+        if (backendArgument == "--benchmark-amr-grid")
+        {
+            return Raven::ph::tests::RunAMRGridBenchmark();
+        }
         if (backendArgument == "--benchmark-sparse-tiles")
         {
             return Raven::ph::tests::RunSparseTileBenchmark();

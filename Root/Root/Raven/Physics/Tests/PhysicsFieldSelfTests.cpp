@@ -2566,6 +2566,24 @@ double MeasureAMRHierarchy(std::size_t count)
     return error;
 }
 
+double AMRReferenceAverage(double x, double h, double time)
+{
+    const double angle = std::numbers::pi * h * 0.5;
+    return 2.0 + std::cos(std::numbers::pi * x) * (std::sin(angle) / angle) *
+        std::exp(-std::numbers::pi * std::numbers::pi * time);
+}
+
+void AdvanceUniformDiffusion1D(std::vector<double>& current, std::vector<double>& next, double weight)
+{
+    for (std::size_t i = 0; i < current.size(); ++i)
+    {
+        const auto left = i == 0 ? i : i - 1;
+        const auto right = i + 1 == current.size() ? i : i + 1;
+        next[i] = current[i] + weight * (current[left] + current[right] - 2.0 * current[i]);
+    }
+    current.swap(next);
+}
+
 struct AdaptiveErrors
 {
     double m_AMR;
@@ -2580,24 +2598,18 @@ AdaptiveErrors MeasureAMR(int count)
     const auto stepCount = count * count / 4;
     const double dt = duration / stepCount;
     const auto first = static_cast<std::size_t>(count / 4);
-    const auto average = [](double x, double h, double time)
-    {
-        const double angle = std::numbers::pi * h * 0.5;
-        return 2.0 + std::cos(std::numbers::pi * x) * (std::sin(angle) / angle) *
-            std::exp(-std::numbers::pi * std::numbers::pi * time);
-    };
     std::vector<double> coarse(count);
     std::vector<double> fine(count);
     std::vector<double> uniformFine(2 * count);
     std::vector<double> nextUniform(uniformFine.size());
     for (std::size_t i = 0; i < coarse.size(); ++i)
     {
-        coarse[i] = average((i + 0.5) * width, width, 0.0);
-        fine[i] = average((first + (i + 0.5) * 0.5) * width, width * 0.5, 0.0);
+        coarse[i] = AMRReferenceAverage((i + 0.5) * width, width, 0.0);
+        fine[i] = AMRReferenceAverage((first + (i + 0.5) * 0.5) * width, width * 0.5, 0.0);
     }
     for (std::size_t i = 0; i < uniformFine.size(); ++i)
     {
-        uniformFine[i] = average((i + 0.5) * width * 0.5, width * 0.5, 0.0);
+        uniformFine[i] = AMRReferenceAverage((i + 0.5) * width * 0.5, width * 0.5, 0.0);
     }
     const double initial = AdaptiveMass(coarse, fine, first, width);
     const double weight = dt * 2.0 / (width * width);
@@ -2610,13 +2622,7 @@ AdaptiveErrors MeasureAMR(int count)
         }
         for (int substep = 0; substep < 2; ++substep)
         {
-            for (std::size_t i = 0; i < uniformFine.size(); ++i)
-            {
-                const auto previous = i == 0 ? i : i - 1;
-                const auto next = i + 1 == uniformFine.size() ? i : i + 1;
-                nextUniform[i] = uniformFine[i] + weight * (uniformFine[previous] + uniformFine[next] - 2.0 * uniformFine[i]);
-            }
-            uniformFine.swap(nextUniform);
+            AdvanceUniformDiffusion1D(uniformFine, nextUniform, weight);
         }
     }
     AdaptiveErrors result{ 0.0, 0.0, std::abs(AdaptiveMass(coarse, fine, first, width) - initial) };
@@ -2624,15 +2630,15 @@ AdaptiveErrors MeasureAMR(int count)
     {
         if (i < first || i >= first + fine.size() / 2)
         {
-            result.m_AMR = std::max(result.m_AMR, std::abs(coarse[i] - average((i + 0.5) * width, width, duration)));
+            result.m_AMR = std::max(result.m_AMR, std::abs(coarse[i] - AMRReferenceAverage((i + 0.5) * width, width, duration)));
         }
         const double fineCenter = (first + (i + 0.5) * 0.5) * width;
-        result.m_AMR = std::max(result.m_AMR, std::abs(fine[i] - average(fineCenter, width * 0.5, duration)));
+        result.m_AMR = std::max(result.m_AMR, std::abs(fine[i] - AMRReferenceAverage(fineCenter, width * 0.5, duration)));
     }
     for (std::size_t i = 0; i < uniformFine.size(); ++i)
     {
         result.m_Fine = std::max(result.m_Fine,
-            std::abs(uniformFine[i] - average((i + 0.5) * width * 0.5, width * 0.5, duration)));
+            std::abs(uniformFine[i] - AMRReferenceAverage((i + 0.5) * width * 0.5, width * 0.5, duration)));
     }
     return result;
 }
@@ -2661,6 +2667,125 @@ bool RunAdaptiveGridSelfTests()
         VerifyAMRHierarchy() && VerifyAMRRefinement() && VerifyAMRRegrid() && VerifyAMRDomainDiffusion() && coarseHierarchy < 0.02 && fineHierarchy < coarseHierarchy &&
         coarse.m_AMR < 0.02 && fine.m_AMR < coarse.m_AMR &&
         fine.m_Fine < 0.001 && coarse.m_MassDrift < 1e-12 && fine.m_MassDrift < 1e-12;
+}
+
+int RunAMRGridBenchmark()
+{
+    using Clock = std::chrono::steady_clock;
+    constexpr double duration = 0.025;
+    constexpr double targetError = 3e-4;
+    constexpr double massTolerance = 1e-12;
+    struct Measurement
+    {
+        double m_Error = 0.0;
+        double m_Drift = 0.0;
+        double m_Milliseconds = 0.0;
+    };
+    const auto measure = [](std::size_t count, bool isAdaptive) -> std::optional<Measurement>
+    {
+        const double width = 1.0 / static_cast<double>(count);
+        const auto steps = count * count / 4;
+        const double dt = duration / static_cast<double>(steps);
+        const auto first = count / 4;
+        std::vector<double> coarse(count);
+        std::vector<double> fine(isAdaptive ? count : 0);
+        std::vector<double> next(isAdaptive ? 0 : count);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            coarse[i] = AMRReferenceAverage((i + 0.5) * width, width, 0.0);
+        }
+        for (std::size_t i = 0; i < fine.size(); ++i)
+        {
+            fine[i] = AMRReferenceAverage((first + (i + 0.5) * 0.5) * width, width * 0.5, 0.0);
+        }
+        const auto mass = [&]()
+        {
+            return isAdaptive ? AdaptiveMass(coarse, fine, first, width) :
+                width * std::accumulate(coarse.begin(), coarse.end(), 0.0);
+        };
+        const auto initialMass = mass();
+        const double weight = dt / (width * width);
+
+        const auto start = Clock::now();
+        for (std::size_t step = 0; step < steps; ++step)
+        {
+            if (isAdaptive)
+            {
+                if (AdvanceAMRDiffusion1D(coarse, fine, first, width, 1.0, dt).has_value() == false)
+                {
+                    return std::nullopt;
+                }
+            }
+            else
+            {
+                AdvanceUniformDiffusion1D(coarse, next, weight);
+            }
+        }
+        const auto end = Clock::now();
+
+        Measurement measured;
+        measured.m_Milliseconds = std::chrono::duration<double, std::milli>(end - start).count();
+        measured.m_Drift = std::abs(mass() - initialMass);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            if (isAdaptive == false || i < first || i >= first + fine.size() / 2)
+            {
+                measured.m_Error = std::max(measured.m_Error,
+                    std::abs(coarse[i] - AMRReferenceAverage((i + 0.5) * width, width, duration)));
+            }
+        }
+        for (std::size_t i = 0; i < fine.size(); ++i)
+        {
+            measured.m_Error = std::max(measured.m_Error, std::abs(fine[i] -
+                AMRReferenceAverage((first + (i + 0.5) * 0.5) * width, width * 0.5, duration)));
+        }
+        return measured;
+    };
+
+    std::printf("amr_grid_reference duration=%.6f target_max_error=%.9g\n", duration, targetError);
+    for (const bool isAdaptive : { true, false })
+    {
+        std::size_t selected = 0;
+        for (std::size_t count = 4; count <= 128; count += 4)
+        {
+            const auto trial = measure(count, isAdaptive);
+            if (trial.has_value() == false)
+            {
+                return 1;
+            }
+            if (trial->m_Error <= targetError && trial->m_Drift <= massTolerance)
+            {
+                selected = count;
+                break;
+            }
+        }
+        if (selected == 0 || measure(selected, isAdaptive).has_value() == false)
+        {
+            return 1;
+        }
+
+        std::array<double, 7> samples{};
+        Measurement result;
+        for (auto& sample : samples)
+        {
+            const auto run = measure(selected, isAdaptive);
+            if (run.has_value() == false || run->m_Error > targetError || run->m_Drift > massTolerance)
+            {
+                return 1;
+            }
+            result = *run;
+            sample = run->m_Milliseconds;
+        }
+        std::ranges::sort(samples);
+        // 格子値の論理容量。AMR は保持する両格子と拡散ステップの3つの作業配列を数える。
+        const auto gridBytes = selected * (isAdaptive ? 2 : 1) * sizeof(double);
+        const auto gridAndScratchBytes = selected * (isAdaptive ? 5 : 2) * sizeof(double);
+        std::printf("amr_grid method=%s coarse_cells=%zu fine_cells=%zu steps=%zu max_error=%.9g "
+            "mass_drift=%.9g median_ms=%.9g grid_bytes=%zu grid_and_scratch_bytes=%zu\n",
+            isAdaptive ? "amr" : "uniform", selected, isAdaptive ? selected : 0, selected * selected / 4,
+            result.m_Error, result.m_Drift, samples[samples.size() / 2], gridBytes, gridAndScratchBytes);
+    }
+    return 0;
 }
 
 int RunSparseTileBenchmark()
