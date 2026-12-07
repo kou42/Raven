@@ -1,6 +1,7 @@
 #include "Raven/Renderer/Compute/GPUParallelReduction.h"
 #include "Raven/Physics/Numerical/Execution/GPUGridPoisson.h"
 #include "Raven/Physics/Numerical/AMR/AMRHierarchy.h"
+#include "Raven/Physics/Numerical/Execution/GPUAMRDiffusion1D.h"
 #include "Raven/Physics/Numerical/Execution/GPUAMRGridResources.h"
 #include "Raven/Physics/Numerical/Execution/GPUSparseGridResources.h"
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
@@ -590,6 +591,151 @@ bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::R
         stats.ReadbackBytes - initial.ReadbackBytes == valueBytes + sizeof(float);
 }
 } // namespace
+
+bool RunAMRDiffusionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    using namespace Raven;
+    using namespace Raven::ph::numerical;
+    constexpr double width = 0.5;
+    constexpr double dt = 0.01;
+    constexpr double diffusivity = 0.75;
+    std::array<AMRLevel1D, 2> levels{};
+    levels[1].m_FirstParentCell = 16;
+    for (std::size_t i = 0; i < 72; ++i)
+    {
+        levels[0].m_Values.push_back(2.0 + std::sin(0.17 * static_cast<double>(i)));
+    }
+    for (std::size_t i = 0; i < 80; ++i)
+    {
+        levels[1].m_Values.push_back(4.0 + std::cos(0.11 * static_cast<double>(i)));
+    }
+    auto cpu = AMRHierarchy1D::Create(levels, width);
+    const auto encoder = device.CreateComputeCommandEncoder();
+    const auto caps = device.QueryComputeCapabilities();
+    RHIComputePipelineSpecification shader;
+    if (cpu.has_value() == false || encoder == nullptr ||
+        LoadComputeTestShader(device.GetBackend(), "AMRDiffusion1D", "AMRDiffusion1D", shader) == false)
+    {
+        return false;
+    }
+    const auto initial = GPUAMRGridResources::Prepare(*cpu, *encoder, caps);
+    const auto mock = CreateRef<ComputeFailureEncoder>();
+    mock->m_FailAllocation = 0;
+    const auto mockInput = GPUAMRGridResources::Prepare(*cpu, *mock, caps);
+    auto failed = GPUAMRDiffusion1D(CreateRef<GPUComputeResources>(mock, caps), caps);
+    if (initial.has_value() == false || mockInput.has_value() == false ||
+        failed.Prepare(*mockInput, width, diffusivity, 1.0, shader) ||
+        failed.Prepare(*mockInput, width, diffusivity, dt, shader) == false ||
+        failed.Record(*encoder) || failed.Record(*mock) || failed.GetResult() != nullptr ||
+        failed.GetResultBytes() != 0 || failed.Record(*mock) || mock->GetStatistics().Dispatches != 1)
+    {
+        return Check(false, "AMR invalid timestep and partial record lifecycle");
+    }
+
+    const auto mass = [&](std::span<const AMRLevel1D> hierarchy)
+    {
+        const auto& parent = hierarchy.front().m_Values;
+        const auto& child = hierarchy.back();
+        const auto first = child.m_FirstParentCell;
+        const auto past = first + child.m_Values.size() / 2;
+        double total = 0.0;
+        for (std::size_t i = 0; i < parent.size(); ++i)
+        {
+            if (i < first || i >= past)
+            {
+                total += width * parent[i];
+            }
+        }
+        for (double value : child.m_Values)
+        {
+            total += (width * 0.5) * value;
+        }
+        return total;
+    };
+    const auto initialMass = mass(cpu->GetLevels());
+    const auto cpuFlux = cpu->Advance(diffusivity, dt);
+    auto plan = CreateRef<GPUAMRDiffusion1D>(CreateRef<GPUComputeResources>(encoder, caps), caps);
+    if (cpuFlux.has_value() == false || plan->Prepare(*initial, width, diffusivity, dt, shader) == false)
+    {
+        return false;
+    }
+
+    const auto output = CreateRef<Ref<RHIComputeReadback>>();
+    const bool submitted = [&]()
+    {
+        const auto record = [plan, output](RHIComputeCommandEncoder& commands)
+        {
+            const auto before = commands.GetStatistics();
+            if (plan->Record(commands) == false)
+            {
+                return false;
+            }
+            const auto after = commands.GetStatistics();
+            if (after.Dispatches - before.Dispatches != 3 || after.BarrierCalls - before.BarrierCalls != 3 ||
+                before.Readbacks != after.Readbacks || plan->Record(commands) ||
+                commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+            {
+                return false;
+            }
+            *output = commands.RequestBufferReadback(plan->GetResult(), 0, plan->GetResultBytes());
+            return *output != nullptr;
+        };
+        return pFrame == nullptr ? record(*encoder) :
+            encoder->QueueFrame(record) && pFrame->BeginFrame() == RHIFrameResult::Success &&
+            pFrame->EndFrame() == RHIFrameResult::Success && pFrame->Present() != RHIFrameResult::FatalError;
+    }();
+    plan.reset();
+    if (submitted == false || (pFrame != nullptr && pFrame->Resize(320, 240) == false))
+    {
+        return false;
+    }
+    std::vector<std::byte> bytes;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    auto status = (*output)->Poll(bytes);
+    while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        status = (*output)->Poll(bytes);
+    }
+    if (status != RHIComputeReadbackStatus::Ready || bytes.size() != initial->GetValueBytes() + 2 * sizeof(float))
+    {
+        return false;
+    }
+
+    std::vector<float> values(bytes.size() / sizeof(float));
+    std::memcpy(values.data(), bytes.data(), bytes.size());
+    auto gpu = levels;
+    std::size_t offset = 0;
+    double maxError = 0.0;
+    for (std::size_t level = 0; level < gpu.size(); ++level)
+    {
+        for (std::size_t i = 0; i < gpu[level].m_Values.size(); ++i)
+        {
+            const double value = values[offset++];
+            if (std::isfinite(value) == false)
+            {
+                return false;
+            }
+            gpu[level].m_Values[i] = value;
+            maxError = std::max(maxError, std::abs(value - cpu->GetLevels()[level].m_Values[i]));
+        }
+    }
+    const double drift = std::abs(mass(gpu) - initialMass);
+    const auto& child = gpu[1];
+    for (std::size_t i = 0; i < child.m_Values.size() / 2; ++i)
+    {
+        if (std::abs(gpu[0].m_Values[child.m_FirstParentCell + i] -
+            0.5 * (child.m_Values[2 * i] + child.m_Values[2 * i + 1])) > 1e-6)
+        {
+            return false;
+        }
+    }
+    std::cout << pBackend << " amr_diffusion max_error=" << maxError << " integral_drift=" << drift
+        << " left_flux=" << values[offset] << " right_flux=" << values[offset + 1] << '\n';
+    return maxError < 2e-6 && drift < 2e-5 && values[offset] < 0.0f && values[offset + 1] > 0.0f &&
+        std::abs(values[offset] - (*cpuFlux)[1].m_LeftFlux) < 1e-7 &&
+        std::abs(values[offset + 1] - (*cpuFlux)[1].m_RightFlux) < 1e-7;
+}
 
 bool RunAMRGridResourceCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
 {

@@ -168,6 +168,7 @@
     <None Include="Raven\Assets\Shaders\GPUGridFluid.comp" />
     <None Include="Raven\Assets\Shaders\GPUSPH.comp" />
     <None Include="Raven\Assets\Shaders\Compute\Reduction.comp;Raven\Assets\Shaders\Compute\Reduction.hlsl" />
+    <None Include="Raven\Assets\Shaders\Compute\AMRDiffusion1D.comp;Raven\Assets\Shaders\Compute\AMRDiffusion1D.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\GridPoisson.comp;Raven\Assets\Shaders\Compute\GridPoisson.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\Scan.comp;Raven\Assets\Shaders\Compute\Scan.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\RadixSort.comp;Raven\Assets\Shaders\Compute\RadixSort.hlsl" />

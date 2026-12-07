@@ -23,7 +23,12 @@ public:
     const Ref<RHIComputeResource>& GetValues() const;
 
 private:
+    friend class GPUAMRDiffusion1D;
     GPUAMRGridResources() = default;
+    std::weak_ptr<const std::byte> m_EncoderIdentity;
+    std::uint32_t m_RootCellCount = 0;
+    std::uint32_t m_FinestCellCount = 0;
+    double m_MaxMagnitude = 0.0;
     std::size_t m_LevelBytes = 0;
     std::size_t m_ValueBytes = 0;
     double m_Time = 0.0;

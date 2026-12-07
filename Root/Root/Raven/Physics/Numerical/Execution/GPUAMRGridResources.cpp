@@ -1,6 +1,7 @@
 #include "Raven/Physics/Numerical/Execution/GPUAMRGridResources.h"
 #include "Raven/Physics/Numerical/AMR/AMRHierarchy.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -43,6 +44,7 @@ std::optional<GPUAMRGridResources> GPUAMRGridResources::Prepare(const AMRHierarc
 
     std::vector<float> values;
     values.reserve(cellCount);
+    double maxMagnitude = 0.0;
     for (const auto& level : levels)
     {
         for (const double value : level.m_Values)
@@ -52,11 +54,16 @@ std::optional<GPUAMRGridResources> GPUAMRGridResources::Prepare(const AMRHierarc
                 return std::nullopt;
             }
             values.push_back(static_cast<float>(value));
+            maxMagnitude = std::max(maxMagnitude, std::abs(value));
         }
     }
 
     GPUAMRGridResources result;
     result.m_Time = hierarchy.GetTime();
+    result.m_EncoderIdentity = encoder.GetIdentity();
+    result.m_RootCellCount = metadata.front()[1];
+    result.m_FinestCellCount = metadata.back()[1];
+    result.m_MaxMagnitude = maxMagnitude;
     result.m_LevelBytes = metadata.size() * sizeof(LevelRecord);
     result.m_ValueBytes = values.size() * sizeof(float);
     result.m_Levels = encoder.CreateStorageBuffer(result.m_LevelBytes, metadata.data());

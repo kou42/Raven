@@ -181,6 +181,8 @@ D:.
     |   |   |   |   |   SparseSDF.inc
     |   |   |   |   |
     |   |   |   |   +---Compute
+    |   |   |   |   |       AMRDiffusion1D.comp
+    |   |   |   |   |       AMRDiffusion1D.hlsl
     |   |   |   |   |       GridPoisson.comp
     |   |   |   |   |       GridPoisson.hlsl
     |   |   |   |   |       Histogram.comp
@@ -887,8 +889,10 @@ D:.
     |   |   |   |   +---Execution
     |   |   |   |   |       GPUGridPoisson.cpp
     |   |   |   |   |       GPUGridPoisson.h
+    |   |   |   |   |       GPUAMRDiffusion1D.cpp
     |   |   |   |   |       GPUAMRGridResources.cpp
     |   |   |   |   |       GPUSparseGridResources.cpp
+    |   |   |   |   |       GPUAMRDiffusion1D.h
     |   |   |   |   |       GPUAMRGridResources.h
     |   |   |   |   |       GPUSparseGridResources.h
     |   |   |   |   |
