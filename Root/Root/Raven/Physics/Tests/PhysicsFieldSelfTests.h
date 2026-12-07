@@ -15,6 +15,7 @@ int RunLinearDispatchBenchmark();
 bool RunCpuExecutionSelfTests();
 int RunCpuExecutionBenchmark();
 bool RunAdaptiveGridSelfTests();
+int RunAMRGridBenchmark();
 int RunSparseTileBenchmark();
 bool RunMacFluidSelfTests();
 
