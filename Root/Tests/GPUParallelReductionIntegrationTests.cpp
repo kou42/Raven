@@ -1,5 +1,7 @@
 #include "Raven/Renderer/Compute/GPUParallelReduction.h"
 #include "Raven/Physics/Numerical/Execution/GPUGridPoisson.h"
+#include "Raven/Physics/Numerical/AMR/AMRHierarchy.h"
+#include "Raven/Physics/Numerical/Execution/GPUAMRGridResources.h"
 #include "Raven/Physics/Numerical/Execution/GPUSparseGridResources.h"
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
@@ -588,6 +590,134 @@ bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::R
         stats.ReadbackBytes - initial.ReadbackBytes == valueBytes + sizeof(float);
 }
 } // namespace
+
+bool RunAMRGridResourceCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
+{
+    using namespace Raven;
+    using namespace Raven::ph::numerical;
+    const std::array<AMRLevel1D, 3> input{{
+        { 0, { 2, 4, 6, 8, 10, 12, 14, 16 } },
+        { 1, { 4, 4, 6, 6, 8, 8, 10, 10 } },
+        { 2, { 5.0 / 3.0, 7, 5, 7 } }
+    }};
+    auto grid = AMRHierarchy1D::Create(input, 1.0);
+    const auto encoder = device.CreateComputeCommandEncoder();
+    const auto caps = device.QueryComputeCapabilities();
+    if (grid.has_value() == false || encoder == nullptr || grid->Advance(0.0, 0.125).has_value() == false)
+    {
+        return false;
+    }
+    const std::array<AMRLevel1D, 1> overflow{{ { 0, { std::numeric_limits<double>::max() } } }};
+    const auto large = AMRHierarchy1D::Create(overflow, 1.0);
+    ComputeFailureEncoder failure;
+    auto small = caps;
+    small.MaxStorageBufferBytes = 48;
+    if (large.has_value() == false || GPUAMRGridResources::Prepare(*large, failure, caps).has_value() ||
+        GPUAMRGridResources::Prepare(*grid, failure, small).has_value() || failure.m_StorageAttempts != 0)
+    {
+        return false;
+    }
+    failure.m_FailAllocation = 2;
+    if (GPUAMRGridResources::Prepare(*grid, failure, caps).has_value() ||
+        failure.m_StorageAttempts != 2 || failure.m_FirstBuffer.expired() == false ||
+        GPUAMRGridResources::Prepare(*grid, failure, caps).has_value() == false)
+    {
+        return false;
+    }
+
+    std::array<Ref<GPUParallelReduction>, 2> readers{};
+    if (device.GetBackend() == RHIBackend::DirectX12)
+    {
+        RHIComputePipelineSpecification shader;
+        if (LoadComputeTestShader(device.GetBackend(), "Reduction", "Reduction", shader) == false)
+        {
+            return false;
+        }
+        const auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+        for (auto& reader : readers)
+        {
+            reader = CreateRef<GPUParallelReduction>(resources, caps);
+            if (reader->Prepare(shader, 1, GPUReductionType::Uint32, GPUReductionOperation::Max) == false)
+            {
+                return false;
+            }
+        }
+    }
+
+    const auto verify = [&](std::span<const std::uint32_t> metadata)
+    {
+        if (readers[0] != nullptr && (readers[0]->PrepareScratch() == false || readers[1]->PrepareScratch() == false))
+        {
+            return false;
+        }
+        std::vector<float> values;
+        for (const auto& level : grid->GetLevels())
+        {
+            for (const double value : level.m_Values)
+            {
+                values.push_back(static_cast<float>(value));
+            }
+        }
+
+        const auto before = encoder->GetStatistics();
+        auto gpu = GPUAMRGridResources::Prepare(*grid, *encoder, caps);
+        if (gpu.has_value() == false || gpu->GetTime() != grid->GetTime() ||
+            gpu->GetLevelBytes() != metadata.size_bytes() || gpu->GetValueBytes() != values.size() * sizeof(float))
+        {
+            return false;
+        }
+
+        const auto tickets = CreateRef<std::array<Ref<RHIComputeReadback>, 2>>();
+        const bool submitted = [&]()
+        {
+            const auto record = [snapshot = *gpu, tickets, readers](RHIComputeCommandEncoder& commands)
+            {
+                // DX12 はバッファを最初に使う Dispatch で初期転送を記録する。
+                if ((readers[0] != nullptr && (readers[0]->Record(commands, snapshot.GetLevels()) == false ||
+                     readers[1]->Record(commands, snapshot.GetValues()) == false)) ||
+                    commands.Barrier(RHIComputeConsumer::BufferReadback) == false)
+                {
+                    return false;
+                }
+                (*tickets)[0] = commands.RequestBufferReadback(snapshot.GetLevels(), 0, snapshot.GetLevelBytes());
+                (*tickets)[1] = commands.RequestBufferReadback(snapshot.GetValues(), 0, snapshot.GetValueBytes());
+                return (*tickets)[0] != nullptr && (*tickets)[1] != nullptr;
+            };
+            return pFrame == nullptr ? record(*encoder) :
+                encoder->QueueFrame(record) && pFrame->BeginFrame() == RHIFrameResult::Success &&
+                pFrame->EndFrame() == RHIFrameResult::Success && pFrame->Present() != RHIFrameResult::FatalError;
+        }();
+        gpu.reset();
+        if (submitted == false || (pFrame != nullptr && pFrame->Resize(320, 240) == false))
+        {
+            return false;
+        }
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        const auto matches = [&](std::size_t index, std::span<const std::byte> expected)
+        {
+            std::vector<std::byte> bytes;
+            auto status = (*tickets)[index]->Poll(bytes);
+            while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+            {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                status = (*tickets)[index]->Poll(bytes);
+            }
+            return status == RHIComputeReadbackStatus::Ready && std::ranges::equal(bytes, expected);
+        };
+        const auto after = encoder->GetStatistics();
+        const auto payload = metadata.size_bytes() + values.size() * sizeof(float);
+        std::cout << pBackend << " amr_grid_resources upload_bytes=" << after.BufferBytes - before.BufferBytes
+            << " readback_bytes=" << after.ReadbackBytes - before.ReadbackBytes << '\n';
+        return matches(0, std::as_bytes(metadata)) && matches(1, std::as_bytes(std::span(values))) &&
+            after.Buffers - before.Buffers == 2 && after.Readbacks - before.Readbacks == 2 &&
+            after.BufferBytes - before.BufferBytes == payload && after.ReadbackBytes - before.ReadbackBytes == payload;
+    };
+
+    constexpr std::array<std::uint32_t, 12> before{ 0, 8, 0, 0, 1, 8, 8, 0, 2, 4, 16, 0 };
+    constexpr std::array<std::uint32_t, 12> after{ 0, 8, 0, 0, 1, 8, 8, 0, 3, 6, 16, 0 };
+    return Check(verify(before), "initial AMR upload") && grid->RegridFinest(3, 3) &&
+        Check(verify(after), "AMR upload after regrid");
+}
 
 bool RunSparseGridResourceCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
 {
