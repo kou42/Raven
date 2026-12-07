@@ -331,9 +331,11 @@
     <ClInclude Include="Raven\Physics\Fluid\MacFluidReference.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Linear\LinearSolver.cpp"><Filter>Raven\Physics\Numerical\Linear</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Execution\GPUGridPoisson.cpp"><Filter>Raven\Physics\Numerical\Execution</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Numerical\Execution\GPUAMRDiffusion1D.cpp"><Filter>Raven\Physics\Numerical\Execution</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Execution\GPUAMRGridResources.cpp"><Filter>Raven\Physics\Numerical\Execution</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Execution\GPUSparseGridResources.cpp"><Filter>Raven\Physics\Numerical\Execution</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Execution\GPUGridPoisson.h"><Filter>Raven\Physics\Numerical\Execution</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Execution\GPUAMRDiffusion1D.h"><Filter>Raven\Physics\Numerical\Execution</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Execution\GPUAMRGridResources.h"><Filter>Raven\Physics\Numerical\Execution</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Execution\GPUSparseGridResources.h"><Filter>Raven\Physics\Numerical\Execution</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Linear\GeometricMultigrid.cpp"><Filter>Raven\Physics\Numerical\Linear</Filter></ClCompile>
