@@ -1,0 +1,14 @@
+# Conservation Core 詳細設計 — CC01
+基準 master f6e4aeca1795aeee290a9c8d6c34d55bd09d05b5。設計仕様案。対象 G01/G02 の最小基盤。既存Solver変更なし。
+## 責務と配置
+Root/Root/Raven/Physics/Conservation/Core に ConservedQuantity.h/.cpp, ConservationScope.h, ConservationContext.h/.cpp, ConservationValidity.h, ConservationVector3.h を配置候補とする。Diagnostics に ConservationResidual.h/.cpp, ConservationTolerance.h/.cpp。テストは既存 Physics/Tests/ConservationCoreSelfTests.h/.cpp。namespace Raven::ph::conservation、テスト Raven::ph::tests。Core は標準ライブラリのみ、Diagnostics→Core、Domain依存なし。Math/MathVector.h の Vec3 はfloat、Astro/AstroVector.h の AstroVector3 はdoubleだがAstro専用。既存汎用double型がないか再検索し、なければ小さなdouble三成分値型をCoreに限定して追加する。既存Math/Astro型の移動・変更なし。将来adapterで変換。所有権なし、値型、動的確保不要。
+## 型契約
+ConservedQuantity enum class: Mass, LinearMomentum, AngularMomentum, Energy, ElectricCharge。単位 kg, kg*m/s, kg*m^2/s, J, C。scalar=double、vector=ConservationVector3（double x,y,z）。量の種別とscalar/vectorの不一致はInvalidInput。SI換算は呼び出し側、非SI入力は未対応。電荷とエネルギーは負値を許容、残差・交換量も符号付き。質量snapshotの非負性は将来Collector責務。
+Scope: 非ゼロのsystem IDとselection ID（uint64、呼び出し側発行、同一IDは同じ物理自由度集合・所有者を表す）、境界分類 Closed/Open/Unknown（Closedは物質交換なしであり外部仕事ゼロとは限らない）。ID再利用や二重計上の検出は後続。Context: Scope、非ゼロframe ID（同一慣性座標系を示す）、角運動量基準点（SI、固定原点）、tick uint64（0有効）、timeSeconds double（有限、非負）。defaultはID無効。比較するbefore/afterはscope/frame/origin一致、tick/time非減少。時刻は同一clockの値、同一tick内のstage比較も許容、異なるtickで同時刻は拒否。座標変換・時刻補間は行わない。角運動量の原点比較は厳密一致、他量では原点無関係。Unknown境界は評価不能。開放系も明示収支が与えられれば評価可能。
+Validity: Valid, Missing, InvalidInput, IncompatibleContext, NonFinite, ArithmeticOverflow。default Missing。判定は Pass/Fail/NotEvaluated を別enum。未計測は0ではない。結果は validity, verdict, residual, norm, threshold（数値未確定ならoptional等）を名前付きstructで返す。無効時Pass禁止。
+## 数学/API契約
+scalar/vector overload EvaluateResidual(quantity, before, after, netExchange, beforeContext, afterContext, tolerance, scale) を候補とする。入力値の有効性は明示引数または値wrapperで伝える。netExchange は区間全体の正味流入+source−流出−sink、既知ゼロは明示的にValid。CC01ではBudget/Ledgerを作らず、交換量の正しさは呼び出し側責務。R=after−before−netExchange。scalar norm=abs、vector norm=std::hypot(x,y,z)。scale は呼び出し側が明示する有限非負の同単位値。absTol 同単位、relTol 無次元、両方有限非負。threshold=absTol+relTol*scale、norm<=threshold でPass、超過Fail。ゼロ許容可。NaN/Inf入力はNonFinite、有限入力から非有限中間値/結果はArithmeticOverflow、負のscale/tolはInvalidInput。演算順序を明記しoverflowを黙殺しない。相殺精度の高度化は後続。デフォルト物理許容値を設定しない。単位/量のメタデータ取得APIは未知enumを拒否。例 before=10, after=12, net=2 → R=0、before=10, after=11, net=0 → R=1。ベクトル(3,4,0)のnorm=5。閉鎖系でも外力・熱があればnetを記録する。
+## 非対象
+MassProperties、Collector、Snapshot、Budget、Ledger、Solver変更、World hook、GPU、Debug UI、Fracture、汎用単位ライブラリ。今回のPassは入力収支の算術判定のみ、物理Solverの保存性証明ではない。
+## 検証
+CC01-01 5量と単位/型、未知enum。02 scalar正負/ゼロ/境界一致。03 vector方向差と3-4-5 norm。04 正味交換の符号。05 abs/rel/混合/ゼロtol、境界と超過。06 missing/invalid、既知ゼロ。07 NaN/Inf各入力。08 overflow（差、norm、threshold）と大きな有限norm。09 scope/frame/origin不一致、角運動量以外の原点差。10 tick/time逆転、同tick stage、tick0。11 Open/Closed/Unknown。12 既存物理回帰。各ケースはbool等で失敗を検出し、assert無効時も新規テストの合否を報告できる入口を優先。許容値はテスト用のみ。
