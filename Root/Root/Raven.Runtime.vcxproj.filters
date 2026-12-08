@@ -15,6 +15,9 @@
     <Filter Include="Raven\Physics\Astro\Gravity" />
     <Filter Include="Raven\Physics\Astro\Spatial" />
     <Filter Include="Raven\Physics\Collision" />
+    <Filter Include="Raven\Physics\Conservation" />
+    <Filter Include="Raven\Physics\Conservation\Core" />
+    <Filter Include="Raven\Physics\Conservation\Diagnostics" />
     <Filter Include="Raven\Physics\Coupling" />
     <Filter Include="Raven\Physics\Debug" />
     <Filter Include="Raven\Physics\Electromagnetism" />
@@ -241,6 +244,17 @@
     <ClCompile Include="Raven\Physics\Collision\StaticSDFCollider.cpp"><Filter>Raven\Physics\Collision</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Collision\StaticSDFCollider.h"><Filter>Raven\Physics\Collision</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Contact.h"><Filter>Raven\Physics</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Conservation\Core\ConservationContext.cpp"><Filter>Raven\Physics\Conservation\Core</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Conservation\Core\ConservationContext.h"><Filter>Raven\Physics\Conservation\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Conservation\Core\ConservationScope.h"><Filter>Raven\Physics\Conservation\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Conservation\Core\ConservationValidity.h"><Filter>Raven\Physics\Conservation\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Conservation\Core\ConservationVector3.h"><Filter>Raven\Physics\Conservation\Core</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Conservation\Core\ConservedQuantity.cpp"><Filter>Raven\Physics\Conservation\Core</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Conservation\Core\ConservedQuantity.h"><Filter>Raven\Physics\Conservation\Core</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Conservation\Diagnostics\ConservationResidual.cpp"><Filter>Raven\Physics\Conservation\Diagnostics</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Conservation\Diagnostics\ConservationResidual.h"><Filter>Raven\Physics\Conservation\Diagnostics</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Conservation\Diagnostics\ConservationTolerance.cpp"><Filter>Raven\Physics\Conservation\Diagnostics</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Conservation\Diagnostics\ConservationTolerance.h"><Filter>Raven\Physics\Conservation\Diagnostics</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Coupling\FluidColliderContact.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Coupling\FluidColliderContact.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>

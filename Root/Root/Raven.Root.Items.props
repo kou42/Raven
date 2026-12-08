@@ -52,6 +52,7 @@
     <RavenRootSource Include="Raven\Physics\Astro\Tests\AstroGravityBenchmark.cpp" />
     <RavenRootSource Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\CapsuleCollisionSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\ConservationCoreSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\CoulombBenchmark.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ElectricPotentialFieldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ElectromagnetismSelfTests.cpp" />
@@ -119,6 +120,7 @@
     <RavenRootHeader Include="Raven\Network\Tests\WindowsTcpTests.h" />
     <RavenRootHeader Include="Raven\Physics\Astro\Tests\AstroGravityBenchmark.h" />
     <RavenRootHeader Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\ConservationCoreSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\CoulombBenchmark.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ElectricPotentialFieldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ElectromagnetismSelfTests.h" />

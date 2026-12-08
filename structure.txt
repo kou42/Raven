@@ -777,6 +777,22 @@ D:.
     |   |   |   |       StaticSDFCollider.cpp
     |   |   |   |       StaticSDFCollider.h
     |   |   |   |
+    |   |   |   +---Conservation
+    |   |   |   |   +---Core
+    |   |   |   |   |       ConservationContext.cpp
+    |   |   |   |   |       ConservationContext.h
+    |   |   |   |   |       ConservationScope.h
+    |   |   |   |   |       ConservationValidity.h
+    |   |   |   |   |       ConservationVector3.h
+    |   |   |   |   |       ConservedQuantity.cpp
+    |   |   |   |   |       ConservedQuantity.h
+    |   |   |   |   |
+    |   |   |   |   \---Diagnostics
+    |   |   |   |           ConservationResidual.cpp
+    |   |   |   |           ConservationResidual.h
+    |   |   |   |           ConservationTolerance.cpp
+    |   |   |   |           ConservationTolerance.h
+    |   |   |   |
     |   |   |   +---Coupling
     |   |   |   |       FluidColliderContact.cpp
     |   |   |   |       FluidColliderContact.h
@@ -1028,6 +1044,8 @@ D:.
     |   |   |   |       CapsuleCollisionSelfTests.cpp
     |   |   |   |       CoulombBenchmark.cpp
     |   |   |   |       CoulombBenchmark.h
+    |   |   |   |       ConservationCoreSelfTests.cpp
+    |   |   |   |       ConservationCoreSelfTests.h
     |   |   |   |       ElectricPotentialFieldSelfTests.cpp
     |   |   |   |       ElectricPotentialFieldSelfTests.h
     |   |   |   |       ElectromagnetismSelfTests.cpp
