@@ -60,6 +60,7 @@
     <RavenRootSource Include="Raven\Physics\Tests\FluidRigidBodyCouplingSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\FluidSPHSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\FluidWorldSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\MassPropertiesSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\PhysicsCollisionSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\PhysicsFieldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\PhysicsFrameAllocatorSelfTests.cpp" />
@@ -126,6 +127,7 @@
     <RavenRootHeader Include="Raven\Physics\Tests\ElectromagnetismSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\FluidCouplingMeasurementSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\FluidWorldSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\MassPropertiesSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\PhysicsFieldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\PhysicsSimulationWorldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\SoftBodyIntegratedStepSelfTests.h" />

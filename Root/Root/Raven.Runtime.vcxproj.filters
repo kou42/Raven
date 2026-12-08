@@ -18,6 +18,7 @@
     <Filter Include="Raven\Physics\Conservation" />
     <Filter Include="Raven\Physics\Conservation\Core" />
     <Filter Include="Raven\Physics\Conservation\Diagnostics" />
+    <Filter Include="Raven\Physics\Conservation\MassProperties" />
     <Filter Include="Raven\Physics\Coupling" />
     <Filter Include="Raven\Physics\Debug" />
     <Filter Include="Raven\Physics\Electromagnetism" />
@@ -255,6 +256,13 @@
     <ClInclude Include="Raven\Physics\Conservation\Diagnostics\ConservationResidual.h"><Filter>Raven\Physics\Conservation\Diagnostics</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Conservation\Diagnostics\ConservationTolerance.cpp"><Filter>Raven\Physics\Conservation\Diagnostics</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Conservation\Diagnostics\ConservationTolerance.h"><Filter>Raven\Physics\Conservation\Diagnostics</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Conservation\MassProperties\CompositeMassProperties.cpp"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Conservation\MassProperties\CompositeMassProperties.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Conservation\MassProperties\InertiaTensor.cpp"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Conservation\MassProperties\InertiaTensor.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Conservation\MassProperties\MassProperties.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.cpp"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Coupling\FluidColliderContact.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Coupling\FluidColliderContact.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>

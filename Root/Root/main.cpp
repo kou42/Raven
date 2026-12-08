@@ -56,6 +56,7 @@
 #include "Raven/Diagnostics/Tests/DiagnosticSelfTests.h"
 #include "Raven/Physics/Tests/ElectromagnetismSelfTests.h"
 #include "Raven/Physics/Tests/ConservationCoreSelfTests.h"
+#include "Raven/Physics/Tests/MassPropertiesSelfTests.h"
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
 #include "Raven/Physics/Tests/ThermalWorldSelfTests.h"
 #ifdef _DEBUG
@@ -260,6 +261,10 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-conservation-core")
         {
             return Raven::ph::tests::RunConservationCoreSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--test-mass-properties")
+        {
+            return Raven::ph::tests::RunMassPropertiesSelfTests() ? 0 : 1;
         }
         if (backendArgument == "--test-scene-runtime" || backendArgument == "--measure-scene-runtime")
         {
@@ -637,6 +642,10 @@ int main(int argc, char* argv[])
     Raven::ph::tests::RunAstroWorldSelfTests();
     Raven::ph::tests::RunElectromagnetismSelfTests();
     if (Raven::ph::tests::RunConservationCoreSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunMassPropertiesSelfTests() == false)
     {
         return 1;
     }

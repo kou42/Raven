@@ -84,6 +84,9 @@
     <RavenRuntimeSource Include="Raven\Physics\Conservation\Core\ConservedQuantity.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Conservation\Diagnostics\ConservationResidual.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Conservation\Diagnostics\ConservationTolerance.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Conservation\MassProperties\CompositeMassProperties.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Conservation\MassProperties\InertiaTensor.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidColliderContact.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.cpp" />
@@ -357,6 +360,10 @@
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\Core\ConservedQuantity.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\Diagnostics\ConservationResidual.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\Diagnostics\ConservationTolerance.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\CompositeMassProperties.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\InertiaTensor.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\MassProperties.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidColliderContact.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.h" />

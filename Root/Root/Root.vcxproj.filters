@@ -437,6 +437,8 @@
     <ClCompile Include="Raven\Physics\Tests\FluidSPHSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\FluidWorldSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Tests\FluidWorldSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Tests\MassPropertiesSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Tests\MassPropertiesSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Tests\PhysicsCollisionSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\PhysicsFieldSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Tests\PhysicsFieldSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
