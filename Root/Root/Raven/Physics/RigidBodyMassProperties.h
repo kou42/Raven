@@ -8,11 +8,6 @@ struct RigidBodyComponent;
 struct ColliderComponent;
 }
 
-namespace Raven::math
-{
-struct Mat3;
-}
-
 namespace Raven::ph
 {
 enum class CapsuleInertiaModel
@@ -26,7 +21,4 @@ conservation::MassPropertiesResult ComputeRigidBodyMassProperties(
     const RigidBodyComponent* pBody, const ColliderComponent* pCollider,
     CapsuleInertiaModel capsuleModel = CapsuleInertiaModel::LegacyCylinder);
 
-// 旧Solverの軸ごとのゼロ判定・丸めを照合し、適合した中心一致Box/Sphereだけを置換する。
-math::Mat3 ResolveCenteredInverseInertia(
-    const RigidBodyComponent& body, const ColliderComponent& collider, const math::Mat3& legacy);
 }

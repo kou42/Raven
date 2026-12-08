@@ -227,6 +227,22 @@ bool RunRigidBodyMassPropertiesSelfTests()
         check(SameMatrix(ComputeLocalInverseInertia(&body, &box), LegacyBox(body, box), RelativeTolerance),
             "MP02-T05 per-axis Box cutoff and float rounding");
     }
+    // 高速経路の適用範囲の内外で、旧float式との誤差上限とゼロ判定を照合する。
+    const std::array fastBoundaries{ std::nextafter(0x1p-12f, 0.0f), 0x1p-12f,
+        1.3f, 0x1p12f, std::nextafter(0x1p12f, infinity) };
+    for (const float mass : fastBoundaries)
+    {
+        body.SetMass(mass);
+        for (const float dimension : fastBoundaries)
+        {
+            box.HalfExtents = { dimension, dimension, 1.3f };
+            sphere.Radius = dimension;
+            const float legacyValue = LegacySphere(body, sphere);
+            check(SameMatrix(ComputeLocalInverseInertia(&body, &box), LegacyBox(body, box), RelativeTolerance)
+                && SameMatrix(ComputeLocalInverseInertia(&body, &sphere), Diagonal(legacyValue, legacyValue, legacyValue),
+                    RelativeTolerance), "MP02-T05 fast path boundaries");
+        }
+    }
     body.InverseMass = nan;
     check(SameMatrix(ComputeLocalInverseInertia(&body, &box), LegacyBox(body, box)),
         "MP02-T05 nonfinite Solver gate follows legacy behavior");
