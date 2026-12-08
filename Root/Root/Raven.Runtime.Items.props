@@ -80,6 +80,10 @@
     <RavenRuntimeSource Include="Raven\Physics\Collision\StaticMeshTriangleBVH.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Collision\StaticMeshTriangleBVHQuery.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Collision\StaticSDFCollider.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Conservation\Core\ConservationContext.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Conservation\Core\ConservedQuantity.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Conservation\Diagnostics\ConservationResidual.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Conservation\Diagnostics\ConservationTolerance.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidColliderContact.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.cpp" />
@@ -346,6 +350,13 @@
     <RavenRuntimeHeader Include="Raven\Physics\Collision\StaticMeshTriangleBVHQuery.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\StaticSDFCollider.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Contact.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\Core\ConservationContext.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\Core\ConservationScope.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\Core\ConservationValidity.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\Core\ConservationVector3.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\Core\ConservedQuantity.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\Diagnostics\ConservationResidual.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\Diagnostics\ConservationTolerance.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidColliderContact.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.h" />
