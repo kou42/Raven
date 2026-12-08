@@ -787,11 +787,20 @@ D:.
     |   |   |   |   |       ConservedQuantity.cpp
     |   |   |   |   |       ConservedQuantity.h
     |   |   |   |   |
-    |   |   |   |   \---Diagnostics
-    |   |   |   |           ConservationResidual.cpp
-    |   |   |   |           ConservationResidual.h
-    |   |   |   |           ConservationTolerance.cpp
-    |   |   |   |           ConservationTolerance.h
+    |   |   |   |   +---Diagnostics
+    |   |   |   |   |       ConservationResidual.cpp
+    |   |   |   |   |       ConservationResidual.h
+    |   |   |   |   |       ConservationTolerance.cpp
+    |   |   |   |   |       ConservationTolerance.h
+    |   |   |   |   |
+    |   |   |   |   \---MassProperties
+    |   |   |   |           CompositeMassProperties.cpp
+    |   |   |   |           CompositeMassProperties.h
+    |   |   |   |           InertiaTensor.cpp
+    |   |   |   |           InertiaTensor.h
+    |   |   |   |           MassProperties.h
+    |   |   |   |           PrimitiveMassProperties.cpp
+    |   |   |   |           PrimitiveMassProperties.h
     |   |   |   |
     |   |   |   +---Coupling
     |   |   |   |       FluidColliderContact.cpp
@@ -1056,6 +1065,8 @@ D:.
     |   |   |   |       FluidSPHSelfTests.cpp
     |   |   |   |       FluidWorldSelfTests.cpp
     |   |   |   |       FluidWorldSelfTests.h
+    |   |   |   |       MassPropertiesSelfTests.cpp
+    |   |   |   |       MassPropertiesSelfTests.h
     |   |   |   |       PhysicsCollisionSelfTests.cpp
     |   |   |   |       PhysicsFieldSelfTests.cpp
     |   |   |   |       PhysicsFieldSelfTests.h
