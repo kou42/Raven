@@ -66,10 +66,7 @@ MassPropertiesResult ComputeBoxMassProperties(ConservationVector3 halfExtents, M
 
     const double volume = 8.0 * a * b * c;
     const double mass = ResolveMass(volume, input);
-    const double x = (mass * a / 3.0) * a;
-    const double y = (mass * b / 3.0) * b;
-    const double z = (mass * c / 3.0) * c;
-    return MakeResult(volume, mass, { y + z, x + z, x + y });
+    return MakeResult(volume, mass, ComputeBoxCenterInertia(halfExtents, mass));
 }
 
 MassPropertiesResult ComputeSphereMassProperties(double radius, MassInput input)
@@ -90,7 +87,7 @@ MassPropertiesResult ComputeSphereMassProperties(double radius, MassInput input)
 
     const double volume = SphereVolume(radius);
     const double mass = ResolveMass(volume, input);
-    const double inertia = (mass * radius) * (0.4 * radius);
+    const double inertia = ComputeSphereCenterInertia(radius, mass);
     return MakeResult(volume, mass, { inertia, inertia, inertia });
 }
 

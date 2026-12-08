@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "Raven/Math/MathMatrix.h"
 #include "Raven/Math/MathQuatanion.h"
 #include "Raven/Physics/Collision/OBB.h"
+#include "Raven/Physics/Conservation/MassProperties/PrimitiveMassProperties.h"
 #include "Raven/Scene/Components.h"
 
 namespace Raven::ph
@@ -88,6 +90,92 @@ inline void IntegratePhysicsOrientation(
     transform.Rotation = PhysicsEulerFromOrientation(body.Orientation);
 }
 
+namespace detail
+{
+// 接触反復で行列を受け渡すコストを避けるため、Solverの変換を呼び出し側でインライン化できるようにする。
+// [2^-12, 2^12] 内では旧式の中間値と逆数が正規floatに収まり、最小慣性も
+// 0.4 * 2^-36 > 1e-12。正値の積・和・逆数なので桁落ちがなく、旧float式の
+// 最大5段の丸めとdouble結果のfloat変換を合わせても8 epsilon以内に収まる。
+inline bool IsWithinInertiaFastRange(float value)
+{
+    return value >= 0x1p-12f && value <= 0x1p12f;
+}
+
+inline math::Mat3 InvertPrincipalInertia(double xx, double yy, double zz)
+{
+    math::Mat3 inverse{};
+    inverse[0][0] = static_cast<float>(1.0 / xx);
+    inverse[1][1] = static_cast<float>(1.0 / yy);
+    inverse[2][2] = static_cast<float>(1.0 / zz);
+    return inverse;
+}
+
+inline bool ConvertCompatibleAxis(double inertia, float legacy, float& candidate)
+{
+    constexpr float LegacyCutoff = 1.0e-12f;
+    constexpr double RelativeTolerance = 8.0 * std::numeric_limits<float>::epsilon();
+    if (std::isfinite(inertia) == false || inertia <= 0.0
+        || inertia > static_cast<double>(std::numeric_limits<float>::max()))
+    {
+        return false;
+    }
+    const bool isActive = static_cast<float>(inertia) > LegacyCutoff;
+    if (isActive != (legacy > 0.0f))
+    {
+        return false;
+    }
+    candidate = isActive ? static_cast<float>(1.0 / inertia) : 0.0f;
+    return std::abs(static_cast<double>(candidate) - legacy) <= RelativeTolerance * std::abs(legacy);
+}
+
+inline math::Mat3 ResolveCenteredInverseInertia(
+    const RigidBodyComponent& body, const ColliderComponent& collider, const math::Mat3& legacy)
+{
+    // 呼び出し元で既存Dynamic gateとOffset判定を通った場合でも、NaN等は旧経路に残す。
+    if (std::isfinite(body.InverseMass) == false)
+    {
+        return legacy;
+    }
+    // 正の有限float寸法と質量なら、体積・密度・中心慣性はdoubleの範囲に収まる。
+    // 対角成分は解析式から物理条件を満たすため、体積や一般テンソル検証を接触ごとに求めない。
+    constexpr float MaxInput = std::numeric_limits<float>::max();
+    const double mass = body.Mass;
+    if ((mass > 0.0 && mass <= MaxInput) == false)
+    {
+        return legacy;
+    }
+    math::Mat3 candidate{};
+    if (collider.Type == ColliderType::Sphere)
+    {
+        const double radius = collider.Radius;
+        if ((radius > 0.0 && radius <= MaxInput) == false
+            || ConvertCompatibleAxis(conservation::ComputeSphereCenterInertia(radius, mass),
+                legacy[0][0], candidate[0][0]) == false)
+        {
+            return legacy;
+        }
+        candidate[1][1] = candidate[0][0];
+        candidate[2][2] = candidate[0][0];
+        return candidate;
+    }
+
+    const auto& extents = collider.HalfExtents;
+    if ((extents.x > 0.0f && extents.x <= MaxInput && extents.y > 0.0f && extents.y <= MaxInput
+        && extents.z > 0.0f && extents.z <= MaxInput) == false)
+    {
+        return legacy;
+    }
+    const auto inertia = conservation::ComputeBoxCenterInertia({ extents.x, extents.y, extents.z }, mass);
+    if (ConvertCompatibleAxis(inertia.m_XX, legacy[0][0], candidate[0][0]) == false
+        || ConvertCompatibleAxis(inertia.m_YY, legacy[1][1], candidate[1][1]) == false
+        || ConvertCompatibleAxis(inertia.m_ZZ, legacy[2][2], candidate[2][2]) == false)
+    {
+        return legacy;
+    }
+    return candidate;
+}
+}
+
 // ============================================================================
 // Rigid body inertia helpers
 // ============================================================================
@@ -104,8 +192,20 @@ inline math::Mat3 ComputeLocalInverseInertia(
         return inverse;
     }
 
+    const bool isCentered = collider->Offset.x == 0.0f && collider->Offset.y == 0.0f
+        && collider->Offset.z == 0.0f;
+    const bool canSkipLegacyComparison = isCentered && detail::IsWithinInertiaFastRange(body->Mass)
+        && body->InverseMass <= std::numeric_limits<float>::max();
     if (collider->Type == ColliderType::Box)
     {
+        const auto& extents = collider->HalfExtents;
+        if (canSkipLegacyComparison && detail::IsWithinInertiaFastRange(extents.x)
+            && detail::IsWithinInertiaFastRange(extents.y) && detail::IsWithinInertiaFastRange(extents.z))
+        {
+            const auto inertia = conservation::ComputeBoxCenterInertia({ extents.x, extents.y, extents.z }, body->Mass);
+            return detail::InvertPrincipalInertia(inertia.m_XX, inertia.m_YY, inertia.m_ZZ);
+        }
+
         // 直方体慣性: Ixx = m/3*(hy^2+hz^2) など（半長hx/hy/hz定義）。
         const float hx = std::abs(collider->HalfExtents.x);
         const float hy = std::abs(collider->HalfExtents.y);
@@ -119,6 +219,11 @@ inline math::Mat3 ComputeLocalInverseInertia(
     }
     else if (collider->Type == ColliderType::Sphere)
     {
+        if (canSkipLegacyComparison && detail::IsWithinInertiaFastRange(collider->Radius))
+        {
+            const double inertia = conservation::ComputeSphereCenterInertia(collider->Radius, body->Mass);
+            return detail::InvertPrincipalInertia(inertia, inertia, inertia);
+        }
         // 球慣性: I = 2/5 * m * r^2
         const float radius = std::max(collider->Radius, 0.0f);
         const float inertia = 0.4f * body->Mass * radius * radius;
@@ -149,6 +254,12 @@ inline math::Mat3 ComputeLocalInverseInertia(
         inverse[0][0] = ixx > 1.0e-12f ? 1.0f / ixx : 0.0f;
         inverse[1][1] = iyy > 1.0e-12f ? 1.0f / iyy : 0.0f;
         inverse[2][2] = izz > 1.0e-12f ? 1.0f / izz : 0.0f;
+    }
+    // Offset付き形状は既存のTransform原点基準を維持する。ここでは平行軸を適用しない。
+    if ((collider->Type == ColliderType::Box || collider->Type == ColliderType::Sphere)
+        && isCentered)
+    {
+        return detail::ResolveCenteredInverseInertia(*body, *collider, inverse);
     }
     return inverse;
 }

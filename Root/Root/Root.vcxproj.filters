@@ -445,8 +445,10 @@
     <ClCompile Include="Raven\Physics\Tests\PhysicsFrameAllocatorSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\PhysicsSimulationWorldSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Tests\PhysicsSimulationWorldSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\RagdollAnimationVelocitySelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\SoftBodyIntegratedStepSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\SoftBodyIntegratedStepSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Tests\SoftBodyJellySelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\SoftBodyJellySurfaceSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
