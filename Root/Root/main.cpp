@@ -636,11 +636,11 @@ int main(int argc, char* argv[])
     Raven::ph::tests::RunPhysicsSimulationWorldSelfTests();
     Raven::ph::tests::RunAstroWorldSelfTests();
     Raven::ph::tests::RunElectromagnetismSelfTests();
-    // ScalarField派生の回帰テストは集約入口から実行し、今後Field型が増えてもmain.cppを肥大化させません。
     if (Raven::ph::tests::RunConservationCoreSelfTests() == false)
     {
         return 1;
     }
+    // ScalarField派生の回帰テストは集約入口から実行し、今後Field型が増えてもmain.cppを肥大化させません。
     Raven::ph::tests::RunPhysicsFieldSelfTests();
     Raven::ph::tests::RunFluidWorldSelfTests();
     Raven::ph::tests::RunFluidCouplingMeasurementSelfTests();
