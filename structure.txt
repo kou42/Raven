@@ -722,6 +722,8 @@ D:.
     |   |   |   |   PhysicsWorldControl.cpp
     |   |   |   |   PhysicsWorldGroundQuery.cpp
     |   |   |   |   RigidBodyDynamics.h
+    |   |   |   |   RigidBodyMassProperties.cpp
+    |   |   |   |   RigidBodyMassProperties.h
     |   |   |   |   RigidSoftCouplingComponent.h
     |   |   |   |
     |   |   |   +---Astro
@@ -1074,6 +1076,8 @@ D:.
     |   |   |   |       PhysicsSimulationWorldSelfTests.cpp
     |   |   |   |       PhysicsSimulationWorldSelfTests.h
     |   |   |   |       RagdollAnimationVelocitySelfTests.cpp
+    |   |   |   |       RigidBodyMassPropertiesSelfTests.cpp
+    |   |   |   |       RigidBodyMassPropertiesSelfTests.h
     |   |   |   |       SoftBodyIntegratedStepSelfTests.cpp
     |   |   |   |       SoftBodyIntegratedStepSelfTests.h
     |   |   |   |       SoftBodyJellySelfTests.cpp

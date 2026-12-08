@@ -6,6 +6,7 @@
 #include "Raven/Math/MathMatrix.h"
 #include "Raven/Math/MathQuatanion.h"
 #include "Raven/Physics/Collision/OBB.h"
+#include "Raven/Physics/RigidBodyMassProperties.h"
 #include "Raven/Scene/Components.h"
 
 namespace Raven::ph
@@ -149,6 +150,12 @@ inline math::Mat3 ComputeLocalInverseInertia(
         inverse[0][0] = ixx > 1.0e-12f ? 1.0f / ixx : 0.0f;
         inverse[1][1] = iyy > 1.0e-12f ? 1.0f / iyy : 0.0f;
         inverse[2][2] = izz > 1.0e-12f ? 1.0f / izz : 0.0f;
+    }
+    // Offset付き形状は既存のTransform原点基準を維持する。ここでは平行軸を適用しない。
+    if ((collider->Type == ColliderType::Box || collider->Type == ColliderType::Sphere)
+        && collider->Offset.x == 0.0f && collider->Offset.y == 0.0f && collider->Offset.z == 0.0f)
+    {
+        return ResolveCenteredInverseInertia(*body, *collider, inverse);
     }
     return inverse;
 }

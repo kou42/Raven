@@ -57,6 +57,7 @@
 #include "Raven/Physics/Tests/ElectromagnetismSelfTests.h"
 #include "Raven/Physics/Tests/ConservationCoreSelfTests.h"
 #include "Raven/Physics/Tests/MassPropertiesSelfTests.h"
+#include "Raven/Physics/Tests/RigidBodyMassPropertiesSelfTests.h"
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
 #include "Raven/Physics/Tests/ThermalWorldSelfTests.h"
 #ifdef _DEBUG
@@ -89,6 +90,10 @@ namespace Raven::ph::tests { void RunFluidSPHSelfTests(); }
 
 namespace Raven::ph::tests
 {
+#ifdef _DEBUG
+void RunRagdollAnimationVelocitySelfTests();
+void RunFluidRigidBodyCouplingSelfTests();
+#endif
 int RunFluidSPHBenchmark(bool compareCache, bool compareDensity, bool compareCellSizes, bool compareVerlet, bool compareForce,
     bool compareSoA);
 }
@@ -249,6 +254,7 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-scene-simulation" || backendArgument == "--test-physics-collision" ||
             backendArgument == "--test-fluid-sph"
             || backendArgument == "--test-thermal-grid" || backendArgument == "--test-electromagnetism" || backendArgument == "--test-explicit-frame" || backendArgument == "--test-softbody-integrated"
+            || backendArgument == "--test-rigid-body-mass-properties-regression"
             || backendArgument == "--test-scene-view" || backendArgument == "--measure-scene-view"
             || backendArgument == "--test-scene-runtime" || backendArgument == "--measure-scene-runtime")
         {
@@ -266,6 +272,23 @@ int main(int argc, char* argv[])
         {
             return Raven::ph::tests::RunMassPropertiesSelfTests() ? 0 : 1;
         }
+        if (backendArgument == "--test-rigid-body-mass-properties")
+        {
+            return Raven::ph::tests::RunRigidBodyMassPropertiesSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--benchmark-rigid-body-mass-properties")
+        {
+            return Raven::ph::tests::RunRigidBodyMassPropertiesBenchmark() ? 0 : 1;
+        }
+#ifdef _DEBUG
+        if (backendArgument == "--test-rigid-body-mass-properties-regression")
+        {
+            Raven::ph::tests::RunRagdollAnimationVelocitySelfTests();
+            Raven::ph::tests::RunFluidRigidBodyCouplingSelfTests();
+            std::cout << "Ragdoll and Fluid rigid-body coupling self-tests passed.\n";
+            return 0;
+        }
+#endif
         if (backendArgument == "--test-scene-runtime" || backendArgument == "--measure-scene-runtime")
         {
             if (backendArgument == "--measure-scene-runtime")
@@ -646,6 +669,10 @@ int main(int argc, char* argv[])
         return 1;
     }
     if (Raven::ph::tests::RunMassPropertiesSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunRigidBodyMassPropertiesSelfTests() == false)
     {
         return 1;
     }
