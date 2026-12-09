@@ -68,6 +68,16 @@
     <RavenFoundationHeader Include="Raven\Math\MathNumeric.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathBit.h" />
     <RavenFoundationHeader Include="Raven\Math\MathBit.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathTrigonometry.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathTrigonometry.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathExponential.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathExponential.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathAngle.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathAngle.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathInterpolation.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathInterpolation.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathEasing.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathEasing.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathMatrix.h" />
     <RavenFoundationHeader Include="Raven\Math\MathQuatanion.h" />
     <RavenFoundationHeader Include="Raven\Math\MathUtility.h" />

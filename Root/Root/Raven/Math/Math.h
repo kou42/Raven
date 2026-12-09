@@ -7,6 +7,11 @@
 #include "Raven/Math/MathRounding.h"
 #include "Raven/Math/MathNumeric.h"
 #include "Raven/Math/MathBit.h"
+#include "Raven/Math/MathTrigonometry.h"
+#include "Raven/Math/MathExponential.h"
+#include "Raven/Math/MathAngle.h"
+#include "Raven/Math/MathInterpolation.h"
+#include "Raven/Math/MathEasing.h"
 
 namespace Raven
 {

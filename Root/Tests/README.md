@@ -342,3 +342,5 @@ MathConstants の型・定数評価・参照値・既存 API 互換性・Infinit
 Phase 02: 同じ数学テストスクリプトで MathScalarTests も実行します。符号付き整数の最小値、NaN、符号付きゼロ、定義域、Hypot の中間 overflow/underflow 回避、Fma を検証します。
 
 Stage 1: MathStage1Tests を追加。周期境界、無効周期、絶対/相対誤差、ULP、補償和、整数除算・overflow、Morton round-trip を検証します。MSVC Debug/Release 実行は未確認です。
+
+Stage 2: MathStage2Tests を追加。三角関数、指数対数、角度境界、補間、時間分割による減衰の整合性、30種類のイージング端点を検証します。MSVC 実行は未確認です。
