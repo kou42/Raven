@@ -74,3 +74,30 @@ namespace Raven::math
 [[nodiscard]] inline std::optional<Vec3> Refract(Vec3 v, Vec3 normal, float eta) noexcept;
 }
 #include "Raven/Math/MathGeometry.inl"
+namespace Raven::math
+{
+// 3次元三角形の面積を double 中間演算で返します。
+inline double TriangleArea(Vec3 a,Vec3 b,Vec3 c) noexcept
+{
+    const double x=double(b.x)-a.x;
+    const double y=double(b.y)-a.y;
+    const double z=double(b.z)-a.z;
+    const double u=double(c.x)-a.x;
+    const double v=double(c.y)-a.y;
+    const double w=double(c.z)-a.z;
+    return std::hypot(y*w-z*v,z*u-x*w,x*v-y*u)/2;
+}
+// 3次元ベクトルのなす角をラジアンで返します。ゼロベクトルは NaN です。
+inline double AngleBetween(Vec3 a,Vec3 b) noexcept
+{
+    if (DistanceSquared(a,{})==0 || DistanceSquared(b,{})==0)
+    {
+        return NaNV<double>;
+    }
+    const double x=double(a.y)*b.z-double(a.z)*b.y;
+    const double y=double(a.z)*b.x-double(a.x)*b.z;
+    const double z=double(a.x)*b.y-double(a.y)*b.x;
+    return std::atan2(std::hypot(x,y,z),double(a.x)*b.x+double(a.y)*b.y+double(a.z)*b.z);
+}
+}
+
