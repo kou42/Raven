@@ -63,9 +63,10 @@ master のディレクトリ構成、Math.h、MathUtility.h、Physics/Numerical/
 
 #### Phase 02 — 基本演算
 
-- [ ] 配置候補: `MathScalar.h`
-- [ ] 実装候補: Abs, Sign, CopySign, Min, Max, MinMax, Clamp, Saturate, Square, Cube, Sqrt, InvSqrt, Cbrt, Pow, Reciprocal, Hypot, Fma。
+- [x] 配置: `MathScalar.h` / `MathScalar.inl`
+- [x] 実装: Abs, Sign, CopySign, Min, Max, MinMax, Clamp, Saturate, Square, Cube, Sqrt, InvSqrt, Cbrt, Pow, Reciprocal, Hypot, Fma。
 - [ ] 完了条件: 整数の最小値、定義域、オーバーフローを検証する。
+- 符号付き整数 Abs は unsigned を返す。Square/Cube は整数 overflow を避けるため浮動小数点限定。Clamp は順序付き境界を前提とする。Min/Max は比較順序に従う（NaN を無視する fmin/fmax とは異なる）。MathScalarTests を追加、MSVC 実行は未確認。
 
 #### Phase 03 — 丸め・剰余
 
