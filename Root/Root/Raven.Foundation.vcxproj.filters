@@ -66,6 +66,7 @@
     <ClInclude Include="Raven\Core\Memory\PoolAllocator.h"><Filter>Raven\Core\Memory</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Memory\STLAllocatorAdapter.h"><Filter>Raven\Core\Memory</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Math.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathConstants.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathMatrix.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathQuatanion.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathUtility.h"><Filter>Raven\Math</Filter></ClInclude>
