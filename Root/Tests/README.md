@@ -344,3 +344,5 @@ Phase 02: 同じ数学テストスクリプトで MathScalarTests も実行し�
 Stage 1: MathStage1Tests を追加。周期境界、無効周期、絶対/相対誤差、ULP、補償和、整数除算・overflow、Morton round-trip を検証します。MSVC Debug/Release 実行は未確認です。
 
 Stage 2: MathStage2Tests を追加。三角関数、指数対数、角度境界、補間、時間分割による減衰の整合性、30種類のイージング端点を検証します。MSVC 実行は未確認です。
+
+Stage 4: MathStage4Tests と MathStage4LinearAlgebraTests を追加。数値微分・複合積分公式の観測収束次数、Gauss-Legendre の多項式厳密性、局所適応 Simpson・大域適応 Gauss-Kronrod・Romberg・広義積分の収束と評価上限、逆向き区間、三次・四次方程式の重根、各求根法の非収束、LU/Cholesky/LDLT/QR/最小二乗/固有値/SVD/擬似逆行列/反復法の残差と失敗条件を検証します。Linux の g++ 13 / clang++ で C++23 ビルド・実行を確認済み、MSVC 実行は未確認です。
