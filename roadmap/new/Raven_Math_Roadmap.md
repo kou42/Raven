@@ -190,32 +190,32 @@ Stage 2: 全公開関数に日本語の説明コメントを追加。既存 floa
 
 #### Phase 21 — 偏微分・勾配
 
-- [ ] 配置候補: `Calculus/Gradient.h`
-- [ ] 実装候補: PartialDerivative, MixedPartialDerivative, Gradient2D/3D/ND, DirectionalDerivative。
+- [x] 配置: `Calculus/Gradient.h` / `Gradient.inl`
+- [x] 実装: PartialDerivative, MixedPartialDerivative, Gradient2D/3D, GradientND, DirectionalDerivative。
 - [ ] 完了条件: 解析勾配との比較、次元と刻み幅を検証する。
 
 #### Phase 22 — Jacobian・Hessian
 
-- [ ] 配置候補: `Calculus/Jacobian.h / Hessian.h`
-- [ ] 実装候補: Jacobian, Hessian, 混合偏微分。
+- [x] 配置: `Calculus/Jacobian.h / Hessian.h`（各 .inl）
+- [x] 実装: Jacobian（M×N、行が出力・列が入力）, Hessian（上三角評価で厳密対称）, 混合偏微分（MixedPartialDerivative）。
 - [ ] 完了条件: 行列の形状・成分順、滑らかな関数の Hessian 対称性を検証する。
 
 #### Phase 23 — ベクトル解析
 
-- [ ] 配置候補: `Calculus/VectorCalculus.h`
-- [ ] 実装候補: Gradient, Divergence, Curl, Laplacian, VectorLaplacian, LineIntegral, SurfaceIntegral, VolumeIntegral。
+- [x] 配置: `Calculus/VectorCalculus.h` / `VectorCalculus.inl`
+- [x] 実装: Gradient（Phase 21 の GradientND 等を利用）, Divergence, Curl, Laplacian, VectorLaplacian, LineIntegral, SurfaceIntegral, VolumeIntegral。
 - [ ] 完了条件: 解析場で符号・向き・積分測度を検証する。格子境界条件は Physics 側に残す。
 
 #### Phase 24 — 前進モード自動微分
 
-- [ ] 配置候補: `AutomaticDifferentiation/`
-- [ ] 実装候補: Dual Number, 四則演算, Sin/Cos/Exp/Log/Pow/Sqrt, AutoDifferentiate, AutoGradient, AutoJacobian, Nested Dual, Hyper-Dual。
+- [x] 配置: `AutomaticDifferentiation/Dual` / `HyperDual` / `AutoDifferentiation`（各 .h / .inl）
+- [x] 実装: Dual Number, 四則演算, Sin/Cos/Tan/Exp/Log/Pow/Sqrt/Abs, AutoDifferentiate, AutoSecondDerivative, AutoGradient, AutoJacobian, Nested Dual, Hyper-Dual（AutoHessian）。
 - [ ] 完了条件: 連鎖律と解析微分を比較し、非微分点の契約を定義する。
 
 #### Phase 25 — 逆伝播モード自動微分
 
-- [ ] 配置候補: `AutomaticDifferentiation/Reverse/`
-- [ ] 実装候補: Variable, Node, Tape, Backward, ReverseGradient, Memory Arena。
+- [x] 配置: `AutomaticDifferentiation/Reverse/Tape` / `ReverseOperators` / `ReverseGradient`（各 .h / .inl）
+- [x] 実装: Variable, Node（ReverseNode）, Tape, Backward（勾配蓄積）, ReverseGradient, Memory Arena（Clear で容量保持、Reserve）。
 - [ ] 完了条件: 計算グラフの寿命、再利用、勾配蓄積、メモリ使用量を検証する。
 
 ### Stage 6 — 微分方程式・数値最適化
@@ -420,3 +420,11 @@ Phase 15–20 の候補 API を実装し、テンプレートは .h + .inl 構�
 - 線形代数は固定サイズ密行列（std::array、動的確保なし）。Math → Physics の逆依存を避けるため、Physics/Numerical/Linear の反復解法は再利用せず、停止条件と結果型（IterativeSolveOptions / IterativeSolveResult）を Math 側で共通化した。大規模・疎行列は引き続き Physics/Numerical/Linear の責務。
 - 二重・三重積分は中点則のテンソル積のみ。IntegrateAdaptiveGaussKronrod の部分区間は最大256。重根は丸め誤差の影響で単根より精度が落ちる（テストでは二重根を 1e-7、三重根を 1e-5 の許容誤差で確認）。
 - Determinant は特異行列で nullopt ではなく 0 を返す契約に変更。
+
+### Stage 5 実装状況
+Phase 21–25 の候補 API を .h + .inl で実装。MathStage5Tests を追加し、Linux の g++ 13 / clang++（C++23、-Wall -Wextra -Wpedantic -Wshadow、g++ は ASan/UBSan 付き）でビルド・実行が成功。MSVC Debug/Release は未実行のため完了条件は未チェック。
+- 多変数の入出力は DenseVector / DenseMatrixRect（std::array）を使う。Vec2/Vec3 は float 専用のため使わない。格子上の微分演算子・境界条件は Physics/Numerical/Operators の責務として Math からは参照しない。
+- 自動微分の callable は汎用ラムダ等で Dual / HyperDual / Variable を受け取り、Raven::math の Sin/Cos/Tan/Exp/Log/Pow/Sqrt/Abs を使う前提。比較は値のみで行い、分岐した側の式の微分になる。
+- 非微分点の契約: Abs(0) の微分は0、Sqrt(0) の微分は +∞、Log は x <= 0 で浮動小数点 Log と同じ NaN / -∞。
+- 逆モードの Variable は Tape への非所有ハンドル。Tape はコピー・ムーブ不可で、Clear() で世代が進み古いハンドルは無効になる（Tape 破棄後のアクセスは検出できない）。Backward は作業領域で伝播してから加算するため、複数回呼ぶと勾配が正しく蓄積される。
+- SurfaceIntegral / VolumeIntegral は入れ子の適応 Gauss-Kronrod。m_Error は外側の推定値のみで、内側は収束フラグに集約する。
