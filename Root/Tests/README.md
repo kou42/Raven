@@ -327,3 +327,14 @@ Undo/Redo、Window移譲、複数選択拒否、Entity破棄、同一Sceneアド
 EditorLayerの既存Scene寿命回帰も実行します。既存InspectorSnapshot自己テストはassert内のAttachを含むためDebugのみ実行し、
 新M3回帰はCheckを使いReleaseでも検証します。
 設計・Lifetime・結果・未検証事項は[M3 Inspector](../../docs/UI_MODERNIZATION_M3_INSPECTOR.md)を参照してください。
+
+## 独立数学CPUテスト
+
+Visual Studio C++ x64 ツールセットを使用します。GPU・Vulkan SDK・Engine のリンクは不要です。
+
+```powershell
+./scripts/test-windows-math.ps1 -Configuration Debug
+./scripts/test-windows-math.ps1 -Configuration Release
+```
+
+MathConstants の型・定数評価・参照値・既存 API 互換性・Infinity/NaN を検証します。Release でも失敗時は非ゼロ終了します。ログは `artifacts/math/<Configuration>/` に出力します。
