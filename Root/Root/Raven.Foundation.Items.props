@@ -78,6 +78,13 @@
     <RavenFoundationHeader Include="Raven\Math\MathInterpolation.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathEasing.h" />
     <RavenFoundationHeader Include="Raven\Math\MathEasing.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathPredicate.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathPredicate.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathGeometry.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathGeometry.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathClosestPoint.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathIntersection.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathCurve.h" />
     <RavenFoundationHeader Include="Raven\Math\MathMatrix.h" />
     <RavenFoundationHeader Include="Raven\Math\MathQuatanion.h" />
     <RavenFoundationHeader Include="Raven\Math\MathUtility.h" />

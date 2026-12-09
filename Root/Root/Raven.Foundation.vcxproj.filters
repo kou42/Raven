@@ -85,6 +85,13 @@
     <ClInclude Include="Raven\Math\MathInterpolation.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathEasing.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathEasing.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathPredicate.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathPredicate.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathGeometry.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathGeometry.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathClosestPoint.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathIntersection.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathCurve.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathMatrix.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathQuatanion.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathUtility.h"><Filter>Raven\Math</Filter></ClInclude>
