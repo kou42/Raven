@@ -242,6 +242,13 @@ bool RunCenterOfMassIntegrationSelfTests()
     check(softRigid.IsCenterOfMassBlocked() && softSolver.GetSphereColliders()[colliderIndex].m_IsEnabled == false
         && softSolver.GetSphereColliders()[colliderIndex].ContactCount == 0u, "MP03-T08 blocked SoftBody collider");
 
+    source.GetComponent<ColliderComponent>().Radius = 1.0f;
+    simulation.StepSimulation(softScene, StepSeconds);
+    check(softSolver.GetSphereColliders()[colliderIndex].m_IsEnabled, "MP03-T08 restored SoftBody collider");
+    softScene.DestroyEntity(source);
+    simulation.StepSimulation(softScene, StepSeconds);
+    check(softSolver.GetSphereColliders()[colliderIndex].m_IsEnabled == false
+        && softSolver.GetSphereColliders()[colliderIndex].ContactCount == 0u, "MP03-T08 expired SoftBody binding");
     simulation.UnregisterRigidSoftSphereColliderBinding(softSolver, colliderIndex);
     simulation.GetSoftBodyWorld().UnregisterSimulationParticipant(participant);
     simulation.GetSoftBodyWorld().UnregisterSolver(softSolver);

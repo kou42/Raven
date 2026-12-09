@@ -667,10 +667,15 @@ void PhysicsSimulationWorld::SynchronizeRigidBodyCollidersToSoftBody(Scene& scen
 {
     for (const RigidSoftSphereColliderBinding& binding : m_RigidSoftSphereColliderBindings)
     {
-        if (binding.TargetSolver == nullptr
-            || scene.IsEntityAlive(binding.SourceRigidEntity) == false
+        if (binding.TargetSolver == nullptr)
+        {
+            continue;
+        }
+        if (scene.IsEntityAlive(binding.SourceRigidEntity) == false
             || scene.IsEntityAlive(binding.TargetSoftBodyEntity) == false)
         {
+            // 破棄済みEntityの最後の位置をSoft側だけで使い続けない。
+            binding.TargetSolver->SetSphereColliderEnabled(binding.TargetColliderIndex, false);
             continue;
         }
 
