@@ -4,6 +4,8 @@
 #include <complex>
 namespace Raven::math
 {
+// 適応数値微分の結果です。
+// m_Error は隣接する外挿値の差による経験的な推定値であり、厳密な誤差上限ではありません。
 template<std::floating_point T> struct DerivativeResult
 {
     T m_Value=std::numeric_limits<T>::quiet_NaN();
@@ -11,52 +13,27 @@ template<std::floating_point T> struct DerivativeResult
     std::size_t m_Iterations=0;
     bool m_Converged=false;
 };
+
 // 中心差分用の初期刻み幅を推定します。
-template<std::floating_point T> T DerivativeStep(T x)
-{
-    return std::cbrt(std::numeric_limits<T>::epsilon())*std::max(T(1),std::abs(x));
-}
+// 打ち切り誤差 O(h²) と丸め誤差 O(ε/h) の釣り合う h ≈ ε^(1/3)·max(1,|x|) を用います。
+template<std::floating_point T>
+[[nodiscard]] T DerivativeStep(T x);
+
 // 刻み幅を半減した2つの近似値から Richardson 外挿を行います。
-template<std::floating_point T> T RichardsonExtrapolation(T coarse,T fine,unsigned order)
-{
-    return fine+(fine-coarse)/(std::exp2(T(order))-1);
-}
+// order は coarse / fine の誤差の主要項の次数です（中心差分なら2）。
+template<std::floating_point T>
+[[nodiscard]] T RichardsonExtrapolation(T coarse,T fine,unsigned order);
+
 // 中心差分を反復し、絶対誤差推定値が許容値以下なら収束とします。
-template<class F,std::floating_point T> DerivativeResult<T> DifferentiateAdaptive(F&& f,T x,T tolerance,std::size_t limit=16)
-{
-    DerivativeResult<T> result;
-    if (tolerance<=0 || std::isfinite(tolerance)==false)
-    {
-        return result;
-    }
-    T h=DerivativeStep(x);
-    T coarse=DifferentiateCentral(f,x,h);
-    for (std::size_t i=0;i<limit;++i)
-    {
-        h/=2;
-        const T fine=DifferentiateCentral(f,x,h);
-        const T value=RichardsonExtrapolation(coarse,fine,2);
-        const T error=std::abs(value-fine);
-        if (std::isfinite(error)==false || error>result.m_Error)
-        {
-            break;
-        }
-        result={value,error,i+1,error<=tolerance};
-        if (result.m_Converged)
-        {
-            break;
-        }
-        coarse=fine;
-    }
-    return result;
-}
+// 誤差推定値が増加に転じた時点で丸め誤差が支配的と判断して打ち切り、それまでの最良値を返します。
+// limit は刻み幅を半減する最大回数です。f の評価回数は 2·(limit+1) 回以下です。
+template<class F,std::floating_point T>
+[[nodiscard]] DerivativeResult<T> DifferentiateAdaptive(F&& f,T x,T tolerance,std::size_t limit=16);
+
 // 実軸上で実数値を取る解析関数の複素ステップ微分です。
-template<class F,std::floating_point T> T DifferentiateComplexStep(F&& f,T x,T h)
-{
-    if (h<=0 || std::isfinite(h)==false)
-    {
-        return std::numeric_limits<T>::quiet_NaN();
-    }
-    return std::imag(f(std::complex<T>(x,h)))/h;
+// 差の打ち消しが起きないため h を極小（例: 1e-20）にできますが、
+// f が std::complex<T> を受け取り、解析的に評価できることが前提です。abs や比較を含む関数には使えません。
+template<class F,std::floating_point T>
+[[nodiscard]] T DifferentiateComplexStep(F&& f,T x,T h);
 }
-}
+#include "Raven/Math/Calculus/DifferentiationAdaptive.inl"
