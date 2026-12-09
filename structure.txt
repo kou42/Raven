@@ -680,6 +680,8 @@ D:.
     |   |   |       MathMatrix.h
     |   |   |       MathQuatanion.cpp
     |   |   |       MathQuatanion.h
+    |   |   |       MathScalar.h
+    |   |   |       MathScalar.inl
     |   |   |       MathUtility.cpp
     |   |   |       MathUtility.h
     |   |   |       MathVector.cpp
