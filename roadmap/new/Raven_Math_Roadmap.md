@@ -70,21 +70,23 @@ master のディレクトリ構成、Math.h、MathUtility.h、Physics/Numerical/
 
 #### Phase 03 — 丸め・剰余
 
-- [ ] 配置候補: `MathRounding.h`
-- [ ] 実装候補: Floor, Ceil, Round, Trunc, Frac, Fmod, PositiveMod, Wrap, Repeat, PingPong, Snap, Quantize。
+- [x] 配置: `MathRounding.h` / `MathRounding.inl`
+- [x] 実装: Floor, Ceil, Round, Trunc, Frac, Fmod, PositiveMod, Wrap, Repeat, PingPong, Snap, Quantize。
 - [ ] 完了条件: 負値、境界、ゼロ周期の契約を検証する。
 
 #### Phase 04 — 浮動小数点・誤差対策
 
-- [ ] 配置候補: `MathNumeric.h`
-- [ ] 実装候補: NearlyEqual, NearlyZero, AbsoluteError, RelativeError, Ulp, UlpDistance, IsFinite, IsNaN, IsInf, IsNormal, SafeDivide, SafeReciprocal, SafeSqrt, NextAfter, KahanSum, NeumaierSum。
+- [x] 配置: `MathNumeric.h` / `MathNumeric.inl`
+- [x] 実装: NearlyEqual, NearlyZero, AbsoluteError, RelativeError, Ulp, UlpDistance, IsFinite, IsNaN, IsInf, IsNormal, SafeDivide, SafeReciprocal, SafeSqrt, NextAfter, KahanSum, NeumaierSum。
 - [ ] 完了条件: 絶対・相対許容誤差、特殊値、補償和を検証する。
 
 #### Phase 05 — 整数・ビット演算
 
-- [ ] 配置候補: `MathBit.h`
-- [ ] 実装候補: IsPowerOfTwo, NextPowerOfTwo, PrevPowerOfTwo, AlignUp, AlignDown, IsAligned, CeilDiv, FloorDiv, GCD, LCM, PopCount, CountLeadingZeros, CountTrailingZeros, ReverseBits, MortonEncode2D/3D, MortonDecode。
+- [x] 配置: `MathBit.h` / `MathBit.inl`
+- [x] 実装: IsPowerOfTwo, NextPowerOfTwo, PrevPowerOfTwo, AlignUp, AlignDown, IsAligned, CeilDiv, FloorDiv, GCD, LCM, PopCount, CountLeadingZeros, CountTrailingZeros, ReverseBits, MortonEncode2D/3D, MortonDecode。
 - [ ] 完了条件: 符号、ゼロ、最大値、シフト幅、アラインメントの前提を検証する。
+
+Stage 1: Phase 01 は master に反映済み、Phase 02–05 は Stage 単位 PR に集約。MathStage1Tests を追加。実行検証は未完。周期・step は正の有限値、無効時 NaN。Safe 系は fallback、ULP 距離は IEEE float/double の有限値のみ optional。整数 overflow・不正 alignment・除算は optional、Morton 3D は各軸21bit。
 
 ### Stage 2 — 初等関数・補間
 
