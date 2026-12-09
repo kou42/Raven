@@ -152,38 +152,38 @@ Stage 2: 全公開関数に日本語の説明コメントを追加。既存 floa
 
 #### Phase 15 — 数値微分
 
-- [ ] 配置候補: `Calculus/Differentiation.h`
-- [ ] 実装候補: DifferentiateForward, DifferentiateBackward, DifferentiateCentral, DifferentiateFivePoint, DifferentiateSecond, DifferentiateSecondFivePoint, DifferentiateNth。
+- [x] 配置: `Calculus/Differentiation.h` / `Differentiation.inl`
+- [x] 実装: DifferentiateForward, DifferentiateBackward, DifferentiateCentral, DifferentiateFivePoint, DifferentiateSecond, DifferentiateSecondFivePoint, DifferentiateNth。
 - [ ] 完了条件: 滑らかな解析関数で前進・後退 O(h)、中心 O(h²)、5点 O(h⁴) を確認する。高階差分は公式ごとに次数を明記する。
 
 #### Phase 16 — 数値微分の高精度化
 
-- [ ] 配置候補: `Calculus/DifferentiationAdaptive.h`
-- [ ] 実装候補: DerivativeStep, RichardsonExtrapolation, DifferentiateAdaptive, DifferentiateComplexStep, DerivativeResult。
+- [x] 配置: `Calculus/DifferentiationAdaptive.h` / `DifferentiationAdaptive.inl`
+- [x] 実装: DerivativeStep, RichardsonExtrapolation, DifferentiateAdaptive, DifferentiateComplexStep, DerivativeResult。
 - [ ] 完了条件: 刻み幅と丸め誤差の釣り合い、評価上限、収束状態を検証する。Complex Step は対応する解析関数に限定する。
 
 #### Phase 17 — 基本数値積分
 
-- [ ] 配置候補: `Calculus/Integration.h`
-- [ ] 実装候補: IntegrateRectangle, IntegrateMidpoint, IntegrateTrapezoidal, IntegrateSimpson, IntegrateSimpson38, IntegrateBoole。
+- [x] 配置: `Calculus/Integration.h` / `Integration.inl`
+- [x] 実装: IntegrateRectangle, IntegrateMidpoint, IntegrateTrapezoidal, IntegrateSimpson, IntegrateSimpson38, IntegrateBoole。
 - [ ] 完了条件: 滑らかな有限区間で複合公式の収束次数 1/2/2/4/4/6 を確認し、分割数制約を明記する。
 
 #### Phase 18 — 高精度・適応数値積分
 
-- [ ] 配置候補: `Calculus/Quadrature.h`
-- [ ] 実装候補: GaussLegendre 2/3/5/8/16, IntegrateRomberg, IntegrateAdaptiveSimpson, IntegrateGaussKronrod, IntegrateImproper, IntegrateDouble, IntegrateTriple。
+- [x] 配置: `Calculus/Quadrature.h` / `Quadrature.inl`
+- [x] 実装: GaussLegendre 2/3/5/8/16, IntegrateRomberg, IntegrateAdaptiveSimpson（局所適応）, IntegrateGaussKronrod（G7K15 単一区間）, IntegrateAdaptiveGaussKronrod（大域適応）, IntegrateImproper, IntegrateImproperInfinite, IntegrateDouble, IntegrateTriple。
 - [ ] 完了条件: 誤差推定、評価上限、特異点、逆向き区間、非収束を検証する。
 
 #### Phase 19 — 方程式・求根
 
-- [ ] 配置候補: `Numerical/RootFinding.h`
-- [ ] 実装候補: SolveLinear, SolveQuadratic, SolveCubic, SolveQuartic, Bisection, RegulaFalsi, NewtonRaphson, SecantMethod, BrentMethod, HalleyMethod, SafeguardedNewton。
+- [x] 配置: `Numerical/RootFinding.h` / `RootFinding.inl`
+- [x] 実装: SolveLinear, SolveQuadratic, SolveCubic, SolveQuartic, Bisection, RegulaFalsi, NewtonRaphson, SecantMethod, BrentMethod, HalleyMethod, SafeguardedNewton。
 - [ ] 完了条件: 残差、重根、区間条件、非収束を検証する。安定な二次方程式解法を優先する。
 
 #### Phase 20 — 線形代数・連立方程式
 
-- [ ] 配置候補: `Numerical/LinearAlgebra/`
-- [ ] 実装候補: Trace, Determinant, Rank, Norm, Gaussian Elimination, LU, QR, Cholesky, LDLT, Power Iteration, Jacobi Eigenvalue, SVD, Least Squares, Pseudo Inverse, Jacobi, Gauss-Seidel, CG, PCG。
+- [x] 配置: `Numerical/LinearAlgebra/DenseMatrix` / `DenseQR` / `DenseEigen` / `DenseSVD` / `DenseIterativeSolver`（各 .h / .inl）
+- [x] 実装: Trace, Determinant, Rank, Norm（Frobenius/1/∞/ベクトル2ノルム）, Gaussian Elimination, LU, Inverse, ConditionNumber1/2, QR（Householder）, Cholesky, LDLT, Power Iteration, Jacobi Eigenvalue, SVD（片側 Jacobi）, Least Squares, Pseudo Inverse, Jacobi, Gauss-Seidel, CG, PCG（Jacobi 前処理）。
 - [ ] 完了条件: 残差、条件数、特異行列、正定値条件を検証する。既存 Physics/Numerical/Linear の再利用を優先する。
 
 ### Stage 5 — 多変数解析・自動微分
@@ -415,5 +415,8 @@ Phase 00 の承認済み静的調査をレビューし、未検証事項を解�
 ### Stage 3 実装状況
 Phase 11–14 の初期 API を追加。厳密述語、極端な座標、3D オーバーロード拡充、適応 flatten、実行検証は残課題。幾何 API は MathVector.h の循環依存を避けるため個別ヘッダーを include する。曲線長は Stage 4 以降。
 
-### Stage 4 初期実装状況
-Phase 15–20 の基礎 API を追加。任意階微分、Romberg、Gauss-Kronrod、広義積分、局所適応積分、三次・四次方程式、追加求根法、QR/LDLT/SVD/固有値/最小二乗/反復法の共通化は未完了。実行検証前のため完了条件は未チェック。
+### Stage 4 実装状況
+Phase 15–20 の候補 API を実装し、テンプレートは .h + .inl 構成に統一。MathStage4Tests（微分・積分・求根）と MathStage4LinearAlgebraTests（線形代数）を追加し、Linux の g++ 13 / clang++（C++23、-Wall -Wextra -Wpedantic、ASan/UBSan）でビルド・実行が成功。MSVC Debug/Release は未実行のため完了条件は未チェック。
+- 線形代数は固定サイズ密行列（std::array、動的確保なし）。Math → Physics の逆依存を避けるため、Physics/Numerical/Linear の反復解法は再利用せず、停止条件と結果型（IterativeSolveOptions / IterativeSolveResult）を Math 側で共通化した。大規模・疎行列は引き続き Physics/Numerical/Linear の責務。
+- 二重・三重積分は中点則のテンソル積のみ。IntegrateAdaptiveGaussKronrod の部分区間は最大256。重根は丸め誤差の影響で単根より精度が落ちる（テストでは二重根を 1e-7、三重根を 1e-5 の許容誤差で確認）。
+- Determinant は特異行列で nullopt ではなく 0 を返す契約に変更。
