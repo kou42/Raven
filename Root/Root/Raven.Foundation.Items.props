@@ -60,6 +60,14 @@
     <RavenFoundationHeader Include="Raven\Core\Memory\STLAllocatorAdapter.h" />
     <RavenFoundationHeader Include="Raven\Math\Math.h" />
     <RavenFoundationHeader Include="Raven\Math\MathConstants.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathScalar.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathScalar.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathRounding.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathRounding.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathNumeric.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathNumeric.inl" />
+    <RavenFoundationHeader Include="Raven\Math\MathBit.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathBit.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathMatrix.h" />
     <RavenFoundationHeader Include="Raven\Math\MathQuatanion.h" />
     <RavenFoundationHeader Include="Raven\Math\MathUtility.h" />

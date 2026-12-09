@@ -680,6 +680,14 @@ D:.
     |   |   |       MathMatrix.h
     |   |   |       MathQuatanion.cpp
     |   |   |       MathQuatanion.h
+    |   |   |       MathScalar.h
+    |   |   |       MathScalar.inl
+    |   |   |       MathRounding.h
+    |   |   |       MathRounding.inl
+    |   |   |       MathNumeric.h
+    |   |   |       MathNumeric.inl
+    |   |   |       MathBit.h
+    |   |   |       MathBit.inl
     |   |   |       MathUtility.cpp
     |   |   |       MathUtility.h
     |   |   |       MathVector.cpp

@@ -338,3 +338,7 @@ Visual Studio C++ x64 ツールセットを使用します。GPU・Vulkan SDK・
 ```
 
 MathConstants の型・定数評価・参照値・既存 API 互換性・Infinity/NaN を検証します。Release でも失敗時は非ゼロ終了します。ログは `artifacts/math/<Configuration>/` に出力します。
+
+Phase 02: 同じ数学テストスクリプトで MathScalarTests も実行します。符号付き整数の最小値、NaN、符号付きゼロ、定義域、Hypot の中間 overflow/underflow 回避、Fma を検証します。
+
+Stage 1: MathStage1Tests を追加。周期境界、無効周期、絶対/相対誤差、ULP、補償和、整数除算・overflow、Morton round-trip を検証します。MSVC Debug/Release 実行は未確認です。
