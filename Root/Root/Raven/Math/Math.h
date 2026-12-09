@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "Raven/Math/MathConstants.h"
+
 namespace Raven
 {
 namespace math
