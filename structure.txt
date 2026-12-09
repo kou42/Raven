@@ -688,6 +688,16 @@ D:.
     |   |   |       MathNumeric.inl
     |   |   |       MathBit.h
     |   |   |       MathBit.inl
+    |   |   |       MathTrigonometry.h
+    |   |   |       MathTrigonometry.inl
+    |   |   |       MathExponential.h
+    |   |   |       MathExponential.inl
+    |   |   |       MathAngle.h
+    |   |   |       MathAngle.inl
+    |   |   |       MathInterpolation.h
+    |   |   |       MathInterpolation.inl
+    |   |   |       MathEasing.h
+    |   |   |       MathEasing.inl
     |   |   |       MathUtility.cpp
     |   |   |       MathUtility.h
     |   |   |       MathVector.cpp
