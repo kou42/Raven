@@ -28,5 +28,8 @@ template<class F, std::floating_point T>
 // 2階5点差分 O(h⁴)。無効な刻み幅・分割数は NaN を返します。
 template<class F, std::floating_point T>
 [[nodiscard]] T DifferentiateSecondFivePoint(F&& f,T x,T h);
+// 任意階の中心差分を再帰的に評価します。評価回数は指数的に増えるため16階までに制限します。
+template<class F,std::floating_point T>
+[[nodiscard]] T DifferentiateNth(F&& f,T x,T h,unsigned order);
 }
 #include "Raven/Math/Calculus/Differentiation.inl"
