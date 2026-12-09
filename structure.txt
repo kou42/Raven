@@ -711,6 +711,31 @@ D:.
     |   |   |       MathVector.h
     |   |   |       TransformMath.cpp
     |   |   |       TransformMath.h
+    |   |   |   |
+    |   |   |   +---Calculus
+    |   |   |   |       Differentiation.h
+    |   |   |   |       Differentiation.inl
+    |   |   |   |       DifferentiationAdaptive.h
+    |   |   |   |       DifferentiationAdaptive.inl
+    |   |   |   |       Integration.h
+    |   |   |   |       Integration.inl
+    |   |   |   |       Quadrature.h
+    |   |   |   |       Quadrature.inl
+    |   |   |   |
+    |   |   |   +---Numerical
+    |   |   |       |   RootFinding.h
+    |   |   |       |   RootFinding.inl
+    |   |   |       +---LinearAlgebra
+    |   |   |               DenseEigen.h
+    |   |   |               DenseEigen.inl
+    |   |   |               DenseIterativeSolver.h
+    |   |   |               DenseIterativeSolver.inl
+    |   |   |               DenseMatrix.h
+    |   |   |               DenseMatrix.inl
+    |   |   |               DenseQR.h
+    |   |   |               DenseQR.inl
+    |   |   |               DenseSVD.h
+    |   |   |               DenseSVD.inl
     |   |   |
     |   |   +---Network
     |   |   |   |   ControlMessageCodec.cpp
