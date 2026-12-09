@@ -698,6 +698,13 @@ D:.
     |   |   |       MathInterpolation.inl
     |   |   |       MathEasing.h
     |   |   |       MathEasing.inl
+    |   |   |       MathPredicate.h
+    |   |   |       MathPredicate.inl
+    |   |   |       MathGeometry.h
+    |   |   |       MathGeometry.inl
+    |   |   |       MathClosestPoint.h
+    |   |   |       MathIntersection.h
+    |   |   |       MathCurve.h
     |   |   |       MathUtility.cpp
     |   |   |       MathUtility.h
     |   |   |       MathVector.cpp
