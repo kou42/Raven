@@ -30,6 +30,10 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage2Tests.cpp`" /Fe:MathStage2Tests.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'MathStage2Tests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage3Tests.cpp`" /Fe:MathStage3Tests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'MathStage3Tests.exe >> tests.log 2>&1'
     'exit /b %errorlevel%'
 )
 $batchPath = Join-Path $output 'math-tests.cmd'
