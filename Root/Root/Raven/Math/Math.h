@@ -4,6 +4,9 @@
 
 #include "Raven/Math/MathConstants.h"
 #include "Raven/Math/MathScalar.h"
+#include "Raven/Math/MathRounding.h"
+#include "Raven/Math/MathNumeric.h"
+#include "Raven/Math/MathBit.h"
 
 namespace Raven
 {
