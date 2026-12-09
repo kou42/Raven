@@ -346,3 +346,5 @@ Stage 1: MathStage1Tests を追加。周期境界、無効周期、絶対/相対
 Stage 2: MathStage2Tests を追加。三角関数、指数対数、角度境界、補間、時間分割による減衰の整合性、30種類のイージング端点を検証します。MSVC 実行は未確認です。
 
 Stage 4: MathStage4Tests と MathStage4LinearAlgebraTests を追加。数値微分・複合積分公式の観測収束次数、Gauss-Legendre の多項式厳密性、局所適応 Simpson・大域適応 Gauss-Kronrod・Romberg・広義積分の収束と評価上限、逆向き区間、三次・四次方程式の重根、各求根法の非収束、LU/Cholesky/LDLT/QR/最小二乗/固有値/SVD/擬似逆行列/反復法の残差と失敗条件を検証します。Linux の g++ 13 / clang++ で C++23 ビルド・実行を確認済み、MSVC 実行は未確認です。
+
+Stage 5: MathStage5Tests を追加。数値勾配・偏微分・方向微分の解析解比較と収束次数、Jacobian の成分順、Hessian の厳密対称性、発散・回転の向き、線積分・面積分（外向き流束）・体積分、前進モード（Dual・Nested Dual・Hyper-Dual）と逆モード（Tape の再利用・勾配蓄積・無効ハンドル）の微分を検証します。Linux の g++ 13 / clang++ で C++23 ビルド・実行を確認済み、MSVC 実行は未確認です。
