@@ -92,33 +92,35 @@ Stage 1: Phase 01 は master に反映済み、Phase 02–05 は Stage 単位 PR
 
 #### Phase 06 — 三角関数
 
-- [ ] 配置候補: `MathTrigonometry.h`
-- [ ] 実装候補: Sin, Cos, Tan, Asin, Acos, Atan, Atan2, SinCos, SafeAsin, SafeAcos, SinPi, CosPi, Sinc。
+- [x] 配置: `MathTrigonometry.h` / `MathTrigonometry.inl`
+- [x] 実装: Sin, Cos, Tan, Asin, Acos, Atan, Atan2, SinCos, SafeAsin, SafeAcos, SinPi, CosPi, Sinc。
 - [ ] 完了条件: ラジアン、象限、特異点、整数・半整数付近、巨大引数を検証する。
 
 #### Phase 07 — 指数・対数・双曲線関数
 
-- [ ] 配置候補: `MathExponential.h`
-- [ ] 実装候補: Exp, Exp2, Expm1, Log, Log2, Log10, Log1p, LogBase, Sinh, Cosh, Tanh, Asinh, Acosh, Atanh。
+- [x] 配置: `MathExponential.h` / `MathExponential.inl`
+- [x] 実装: Exp, Exp2, Expm1, Log, Log2, Log10, Log1p, LogBase, Sinh, Cosh, Tanh, Asinh, Acosh, Atanh。
 - [ ] 完了条件: ゼロ近傍、定義域、オーバーフローを検証する。
 
 #### Phase 08 — 角度操作
 
-- [ ] 配置候補: `MathAngle.h`
-- [ ] 実装候補: ToRadians, ToDegrees, NormalizeAngleSigned, NormalizeAnglePositive, DeltaAngle, LerpAngle, LerpAngleClamped, MoveTowardsAngle, UnwrapAngle。
+- [x] 配置: `MathAngle.h` / `MathAngle.inl`
+- [x] 実装: ToRadians, ToDegrees, NormalizeAngleSigned, NormalizeAnglePositive, DeltaAngle, LerpAngle, LerpAngleClamped, MoveTowardsAngle, UnwrapAngle。
 - [ ] 完了条件: 周期境界、最短回転、同距離時の規約を検証する。
 
 #### Phase 09 — 補間・減衰
 
-- [ ] 配置候補: `MathInterpolation.h`
-- [ ] 実装候補: Lerp, LerpClamped, InverseLerp, Remap, RemapClamped, Bilerp, Trilerp, SmoothStep, SmootherStep, MoveTowards, SmoothDamp, ExpDecay, Damp, HalfLifeDecay。
+- [x] 配置: `MathInterpolation.h` / `MathInterpolation.inl`
+- [x] 実装: Lerp, LerpClamped, InverseLerp, Remap, RemapClamped, Bilerp, Trilerp, SmoothStep, SmootherStep, MoveTowards, SmoothDamp, ExpDecay, Damp, HalfLifeDecay。
 - [ ] 完了条件: 端点、退化区間、時間刻み依存性を検証する。
 
 #### Phase 10 — イージング
 
-- [ ] 配置候補: `MathEasing.h`
-- [ ] 実装候補: Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic, Bounce の In/Out/InOut。
+- [x] 配置: `MathEasing.h` / `MathEasing.inl`
+- [x] 実装: Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic, Bounce の In/Out/InOut。
 - [ ] 完了条件: 30種類の端点、連続性、オーバーシュートの仕様を検証する。
+
+Stage 2: 全公開関数に日本語の説明コメントを追加。既存 float 角度変換を維持。角度はラジアン、半周の同距離は -π。SmoothDamp は一定目標の臨界減衰解析解（速度制限なし）。イージングは入力を [0,1] に制限、Back/Elastic は出力の範囲外を許容。Expo/Elastic は慣用式の端点補正により端点近傍に小さな不連続がある。Physics の既存補間は演算順序を維持して未変更。MathStage2Tests を追加、実行検証未完。
 
 ### Stage 3 — 幾何学・曲線
 
