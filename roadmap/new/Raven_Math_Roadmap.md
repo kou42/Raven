@@ -1,0 +1,405 @@
+# Raven 汎用数学ライブラリ — 実装ロードマップ
+
+作成日: 2026-12-09  
+対象: [kou42/Raven](https://github.com/kou42/Raven)  
+状態: 設計提案（未実装項目を含む）
+
+## 1. 目的
+
+物理演算、レンダリング、幾何学、SVG、アニメーション、信号処理を支える汎用数学基盤を整備する。基本スカラー演算から微分・積分、求根、多変数解析、自動微分、ODE、最適化、高速化へ段階的に進む。全機能を独自実装すること自体を目的としない。
+
+## 2. 現状と責務
+
+master のディレクトリ構成、Math.h、MathUtility.h、Physics/Numerical/Core/README.md を確認した。全関数・ビルド設定・既存 Solver の詳細は未調査。
+
+- Math.h: Pi、Epsilon、ToRadians、ToDegrees、NearlyEqual。
+- MathUtility.h: Translate、Scale、Rotate、QuaternionToMatrix。
+- MathVector、MathMatrix、MathQuatanion、TransformMath は既存 API を尊重する。
+- Physics/Numerical には Grid、Field、Stencil、Interpolation、Linear、AMR、Transport、CPU/GPU Execution が存在する。
+- 既存の [数値物理ロードマップ](Raven_NumericalPhysicsCore_Roadmap.md) と整合させる。
+
+依存方向: Physics / Graphics / Animation / Geometry / SVG / Audio → Raven/Math → 標準ライブラリ・CPU Intrinsics。Math から上位ドメインへの逆依存は禁止する。
+
+| Math | Physics/Numerical |
+|---|---|
+| 任意の callable の微分・積分 | 格子微分、セル積分、保存則 |
+| 汎用 Gradient / Laplacian | 格子配置、Stencil、境界条件 |
+| 汎用線形代数・ODE | Poisson、Multigrid、物理状態更新 |
+| 汎用補間 | Grid Sampling、AMR Transfer |
+
+## 3. 設計原則
+
+- 名前空間は既存の `Raven::math`。既存 API の互換性を維持する。
+- C++20 を候補とするが、採用可否は Phase 00 でビルド設定を確認する。
+- AGENTS.md に従い、通常関数は原則 .h + .cpp、テンプレートは .h + .inl。新規ソース登録時は structure.txt と必要なプロジェクト設定・filters を更新する。
+- float / double を基本とし、整数演算は適切な型制約を設ける。可能な範囲で constexpr、noexcept、[[nodiscard]] を使用する。
+- Epsilon（用途別許容誤差）と MachineEpsilon を区別する。NaN、Infinity、符号付きゼロ、定義域、オーバーフローを API 契約に含める。
+- 三角関数等の通常版はまず 標準数学関数（<cmath> の std::sin 等）を利用する。標準は全実装で正しい丸めを保証しないが、独自近似が常に高精度・高速とは限らない。Fast 系と決定論系は別 API とし、測定で採用を判断する。
+- Callable は原則関数テンプレートで受け取り、Hot Loop の不要な間接呼び出し・動的確保を避ける。
+- 反復アルゴリズムは許容誤差、最大反復数、評価回数、失敗理由を明示する。推定誤差は厳密な保証と区別する。
+- 各 Phase の開始前に目的・対象・テスト・完了条件・リスクを提示して承認を得る。既存実装の移管は必要性と依存関係を確認してから行う。
+
+## 4. Phase 00 — 現状調査・基準確立
+
+- [ ] 00-A: Math 全関数・型・呼び出し元・依存関係を棚卸しする。
+- [ ] 00-B: Physics/Numerical、Geometry 等との重複と責務を調査する。
+- [ ] 00-C: C++ 標準、命名、型制約、単位、エラー処理、ファイル配置を決定する。
+- [ ] 00-D: テスト基盤と精度・性能ベースラインを整備する。
+
+完了条件: 既存 API 一覧、共通化候補、依存図、再現可能なテスト手順が揃い、Phase 01 の範囲を確定できること。
+
+## 5. 実装フェーズ（8 Stage / 38 Phase）
+
+### Stage 1 — 数学基盤
+
+#### Phase 01 — 数学定数
+
+- [ ] 配置候補: `MathConstants.h`
+- [ ] 実装候補: Pi, TwoPi, HalfPi, QuarterPi, InvPi, InvTwoPi, E, Ln2, Ln10, Sqrt2, Sqrt3, InvSqrt2, GoldenRatio, DegToRad, RadToDeg, MachineEpsilon, Infinity, NaN。
+- [ ] 完了条件: 型別定数と既存 Pi/Epsilon の互換性を検証する。
+
+#### Phase 02 — 基本演算
+
+- [ ] 配置候補: `MathScalar.h`
+- [ ] 実装候補: Abs, Sign, CopySign, Min, Max, MinMax, Clamp, Saturate, Square, Cube, Sqrt, InvSqrt, Cbrt, Pow, Reciprocal, Hypot, Fma。
+- [ ] 完了条件: 整数の最小値、定義域、オーバーフローを検証する。
+
+#### Phase 03 — 丸め・剰余
+
+- [ ] 配置候補: `MathRounding.h`
+- [ ] 実装候補: Floor, Ceil, Round, Trunc, Frac, Fmod, PositiveMod, Wrap, Repeat, PingPong, Snap, Quantize。
+- [ ] 完了条件: 負値、境界、ゼロ周期の契約を検証する。
+
+#### Phase 04 — 浮動小数点・誤差対策
+
+- [ ] 配置候補: `MathNumeric.h`
+- [ ] 実装候補: NearlyEqual, NearlyZero, AbsoluteError, RelativeError, Ulp, UlpDistance, IsFinite, IsNaN, IsInf, IsNormal, SafeDivide, SafeReciprocal, SafeSqrt, NextAfter, KahanSum, NeumaierSum。
+- [ ] 完了条件: 絶対・相対許容誤差、特殊値、補償和を検証する。
+
+#### Phase 05 — 整数・ビット演算
+
+- [ ] 配置候補: `MathBit.h`
+- [ ] 実装候補: IsPowerOfTwo, NextPowerOfTwo, PrevPowerOfTwo, AlignUp, AlignDown, IsAligned, CeilDiv, FloorDiv, GCD, LCM, PopCount, CountLeadingZeros, CountTrailingZeros, ReverseBits, MortonEncode2D/3D, MortonDecode。
+- [ ] 完了条件: 符号、ゼロ、最大値、シフト幅、アラインメントの前提を検証する。
+
+### Stage 2 — 初等関数・補間
+
+#### Phase 06 — 三角関数
+
+- [ ] 配置候補: `MathTrigonometry.h`
+- [ ] 実装候補: Sin, Cos, Tan, Asin, Acos, Atan, Atan2, SinCos, SafeAsin, SafeAcos, SinPi, CosPi, Sinc。
+- [ ] 完了条件: ラジアン、象限、特異点、整数・半整数付近、巨大引数を検証する。
+
+#### Phase 07 — 指数・対数・双曲線関数
+
+- [ ] 配置候補: `MathExponential.h`
+- [ ] 実装候補: Exp, Exp2, Expm1, Log, Log2, Log10, Log1p, LogBase, Sinh, Cosh, Tanh, Asinh, Acosh, Atanh。
+- [ ] 完了条件: ゼロ近傍、定義域、オーバーフローを検証する。
+
+#### Phase 08 — 角度操作
+
+- [ ] 配置候補: `MathAngle.h`
+- [ ] 実装候補: ToRadians, ToDegrees, NormalizeAngleSigned, NormalizeAnglePositive, DeltaAngle, LerpAngle, LerpAngleClamped, MoveTowardsAngle, UnwrapAngle。
+- [ ] 完了条件: 周期境界、最短回転、同距離時の規約を検証する。
+
+#### Phase 09 — 補間・減衰
+
+- [ ] 配置候補: `MathInterpolation.h`
+- [ ] 実装候補: Lerp, LerpClamped, InverseLerp, Remap, RemapClamped, Bilerp, Trilerp, SmoothStep, SmootherStep, MoveTowards, SmoothDamp, ExpDecay, Damp, HalfLifeDecay。
+- [ ] 完了条件: 端点、退化区間、時間刻み依存性を検証する。
+
+#### Phase 10 — イージング
+
+- [ ] 配置候補: `MathEasing.h`
+- [ ] 実装候補: Sine, Quad, Cubic, Quart, Quint, Expo, Circ, Back, Elastic, Bounce の In/Out/InOut。
+- [ ] 完了条件: 30種類の端点、連続性、オーバーシュートの仕様を検証する。
+
+### Stage 3 — 幾何学・曲線
+
+#### Phase 11 — 幾何学的述語
+
+- [ ] 配置候補: `MathPredicate.h`
+- [ ] 実装候補: Orient2D, Orient3D, InCircle, InSphere, IsCollinear, IsCoplanar, IsConvex。
+- [ ] 完了条件: 退化・ほぼ退化した入力で符号の整合性を検証する。必要に応じて適応精度を導入する。
+
+#### Phase 12 — 基本幾何学
+
+- [ ] 配置候補: `MathGeometry.h`
+- [ ] 実装候補: Distance, DistanceSquared, AngleBetween, SignedAngleBetween, TriangleArea, PolygonArea, SignedArea, TetrahedronVolume, SignedVolume, Centroid, Circumcenter, Incenter, Orthocenter, Barycentric, CartesianToPolar, PolarToCartesian, Project, Reject, Reflect, Refract。
+- [ ] 完了条件: 向き、単位、ゼロ長、退化形状を検証する。
+
+#### Phase 13 — 最近接点・交差判定
+
+- [ ] 配置候補: `MathClosestPoint.h / MathIntersection.h`
+- [ ] 実装候補: ClosestPointOnLine/Segment/Plane/Triangle, PointInTriangle, PointInPolygon, LineIntersection, SegmentIntersection, RayPlaneIntersection。
+- [ ] 完了条件: 平行、共線、境界、退化形状を検証する。Collider 固有処理は Physics に残す。
+
+#### Phase 14 — 曲線・スプライン
+
+- [ ] 配置候補: `MathCurve.h`
+- [ ] 実装候補: Linear/Quadratic/Cubic Bézier, Hermite, Uniform/Centripetal/Chordal Catmull-Rom, B-Spline, NURBS, Tangent, Normal, Curvature, Split, Subdivide, Flatten。
+- [ ] 完了条件: 端点、接線、連続性を検証する。弧長積分と逆算は Phase 18–19 後に追加する。
+
+### Stage 4 — 数値解析・微分積分
+
+#### Phase 15 — 数値微分
+
+- [ ] 配置候補: `Calculus/Differentiation.h`
+- [ ] 実装候補: DifferentiateForward, DifferentiateBackward, DifferentiateCentral, DifferentiateFivePoint, DifferentiateSecond, DifferentiateSecondFivePoint, DifferentiateNth。
+- [ ] 完了条件: 滑らかな解析関数で前進・後退 O(h)、中心 O(h²)、5点 O(h⁴) を確認する。高階差分は公式ごとに次数を明記する。
+
+#### Phase 16 — 数値微分の高精度化
+
+- [ ] 配置候補: `Calculus/DifferentiationAdaptive.h`
+- [ ] 実装候補: DerivativeStep, RichardsonExtrapolation, DifferentiateAdaptive, DifferentiateComplexStep, DerivativeResult。
+- [ ] 完了条件: 刻み幅と丸め誤差の釣り合い、評価上限、収束状態を検証する。Complex Step は対応する解析関数に限定する。
+
+#### Phase 17 — 基本数値積分
+
+- [ ] 配置候補: `Calculus/Integration.h`
+- [ ] 実装候補: IntegrateRectangle, IntegrateMidpoint, IntegrateTrapezoidal, IntegrateSimpson, IntegrateSimpson38, IntegrateBoole。
+- [ ] 完了条件: 滑らかな有限区間で複合公式の収束次数 1/2/2/4/4/6 を確認し、分割数制約を明記する。
+
+#### Phase 18 — 高精度・適応数値積分
+
+- [ ] 配置候補: `Calculus/Quadrature.h`
+- [ ] 実装候補: GaussLegendre 2/3/5/8/16, IntegrateRomberg, IntegrateAdaptiveSimpson, IntegrateGaussKronrod, IntegrateImproper, IntegrateDouble, IntegrateTriple。
+- [ ] 完了条件: 誤差推定、評価上限、特異点、逆向き区間、非収束を検証する。
+
+#### Phase 19 — 方程式・求根
+
+- [ ] 配置候補: `Numerical/RootFinding.h`
+- [ ] 実装候補: SolveLinear, SolveQuadratic, SolveCubic, SolveQuartic, Bisection, RegulaFalsi, NewtonRaphson, SecantMethod, BrentMethod, HalleyMethod, SafeguardedNewton。
+- [ ] 完了条件: 残差、重根、区間条件、非収束を検証する。安定な二次方程式解法を優先する。
+
+#### Phase 20 — 線形代数・連立方程式
+
+- [ ] 配置候補: `Numerical/LinearAlgebra/`
+- [ ] 実装候補: Trace, Determinant, Rank, Norm, Gaussian Elimination, LU, QR, Cholesky, LDLT, Power Iteration, Jacobi Eigenvalue, SVD, Least Squares, Pseudo Inverse, Jacobi, Gauss-Seidel, CG, PCG。
+- [ ] 完了条件: 残差、条件数、特異行列、正定値条件を検証する。既存 Physics/Numerical/Linear の再利用を優先する。
+
+### Stage 5 — 多変数解析・自動微分
+
+#### Phase 21 — 偏微分・勾配
+
+- [ ] 配置候補: `Calculus/Gradient.h`
+- [ ] 実装候補: PartialDerivative, MixedPartialDerivative, Gradient2D/3D/ND, DirectionalDerivative。
+- [ ] 完了条件: 解析勾配との比較、次元と刻み幅を検証する。
+
+#### Phase 22 — Jacobian・Hessian
+
+- [ ] 配置候補: `Calculus/Jacobian.h / Hessian.h`
+- [ ] 実装候補: Jacobian, Hessian, 混合偏微分。
+- [ ] 完了条件: 行列の形状・成分順、滑らかな関数の Hessian 対称性を検証する。
+
+#### Phase 23 — ベクトル解析
+
+- [ ] 配置候補: `Calculus/VectorCalculus.h`
+- [ ] 実装候補: Gradient, Divergence, Curl, Laplacian, VectorLaplacian, LineIntegral, SurfaceIntegral, VolumeIntegral。
+- [ ] 完了条件: 解析場で符号・向き・積分測度を検証する。格子境界条件は Physics 側に残す。
+
+#### Phase 24 — 前進モード自動微分
+
+- [ ] 配置候補: `AutomaticDifferentiation/`
+- [ ] 実装候補: Dual Number, 四則演算, Sin/Cos/Exp/Log/Pow/Sqrt, AutoDifferentiate, AutoGradient, AutoJacobian, Nested Dual, Hyper-Dual。
+- [ ] 完了条件: 連鎖律と解析微分を比較し、非微分点の契約を定義する。
+
+#### Phase 25 — 逆伝播モード自動微分
+
+- [ ] 配置候補: `AutomaticDifferentiation/Reverse/`
+- [ ] 実装候補: Variable, Node, Tape, Backward, ReverseGradient, Memory Arena。
+- [ ] 完了条件: 計算グラフの寿命、再利用、勾配蓄積、メモリ使用量を検証する。
+
+### Stage 6 — 微分方程式・数値最適化
+
+#### Phase 26 — ODE Solver
+
+- [ ] 配置候補: `Numerical/ODE/`
+- [ ] 実装候補: Explicit Euler, Semi-Implicit Euler, Midpoint, Heun, RK4, Verlet, Velocity Verlet, Leapfrog, RK45, Dormand-Prince, Implicit Euler, Implicit Midpoint。
+- [ ] 完了条件: 解析解、収束次数、安定性、エネルギー挙動、適応刻みを検証する。陰解法は Phase 28 の非線形解法を必要に応じて先行利用する。
+
+#### Phase 27 — 数値最適化
+
+- [ ] 配置候補: `Numerical/Optimization/`
+- [ ] 実装候補: Gradient Descent, Newton, BFGS, L-BFGS, Gauss-Newton, Levenberg-Marquardt, Nelder-Mead, Golden Section, Brent Minimization, Line Search, Armijo, Projected Gradient。
+- [ ] 完了条件: 目的関数、停止条件、勾配、非収束を検証する。
+
+#### Phase 28 — 非線形方程式・拘束条件
+
+- [ ] 配置候補: `Numerical/Nonlinear/`
+- [ ] 実装候補: Newton System Solver, Jacobian-based Solver, Nonlinear Least Squares, Constraint Projection, Lagrange Multiplier, KKT System。
+- [ ] 完了条件: 残差、拘束違反、特異 Jacobian を検証する。PBD/XPBD/Joint 固有処理は Physics に残す。
+
+### Stage 7 — 応用数学
+
+#### Phase 29 — 乱数・確率分布
+
+- [ ] 配置候補: `Random/`
+- [ ] 実装候補: PCG, Xoshiro, Random01, RandomRange, Uniform, Normal, Exponential, Bernoulli, Binomial, Poisson, WeightedRandom, Alias Method, Shuffle。
+- [ ] 完了条件: Seed と状態、分布特性、再現性を検証する。
+
+#### Phase 30 — サンプリング
+
+- [ ] 配置候補: `Sampling/`
+- [ ] 実装候補: SampleDisk/Sphere/Hemisphere/Triangle, Halton, Hammersley, Sobol, Poisson Disk, Stratified, Jittered, Importance Sampling, Cosine Weighted Sampling, Monte Carlo Integration。
+- [ ] 完了条件: 分布、PDF、最小距離、再現性を検証する。
+
+#### Phase 31 — ノイズ
+
+- [ ] 配置候補: `Noise/`
+- [ ] 実装候補: Perlin, Simplex, Worley, ValueNoise, FBM, Turbulence, RidgedNoise, DomainWarp, TileableNoise, NoiseGradient, CurlNoise。
+- [ ] 完了条件: 連続性、周期性、Seed、勾配を検証する。
+
+#### Phase 32 — 統計・信号処理
+
+- [ ] 配置候補: `Statistics/ / Signal/`
+- [ ] 実装候補: Sum, Mean, WeightedMean, Median, Mode, Variance, StandardDeviation, RMS, Covariance, Correlation, Percentile, Quantile, Welford, Moving Average, EMA, Linear/Polynomial Regression, Convolution, CrossCorrelation, DFT, FFT, IFFT, LowPass, HighPass, Gaussian Filter。
+- [ ] 完了条件: 空入力、母集団・標本の区別、数値安定性、FFT 往復を検証する。
+
+#### Phase 33 — グラフィックス向け数学
+
+- [ ] 配置候補: `MathGraphics.h`
+- [ ] 実装候補: LinearToSRGB, SRGBToLinear, Exposure, Tone Mapping, Fresnel, Schlick, GGX, Beckmann, LinearizeDepth, PackUNorm, PackSNorm, FloatToHalf, HalfToFloat, Spherical Coordinates, Spherical Harmonics, Legendre Polynomial。
+- [ ] 完了条件: 色空間、深度規約、丸め、分布の正規化を検証する。GPU リソースや描画 API に依存させない。
+
+### Stage 8 — 高精度化・高速化
+
+#### Phase 34 — 多項式・関数近似
+
+- [ ] 配置候補: `Approximation/`
+- [ ] 実装候補: EvaluatePolynomial, Horner, Estrin, Taylor, Chebyshev, Minimax, Rational Approximation, Remez。
+- [ ] 完了条件: 近似区間と最大誤差を検証する。Horner 等は必要なら先行導入する。
+
+#### Phase 35 — 高速数学関数
+
+- [ ] 配置候補: `Approximation/FastMath.h`
+- [ ] 実装候補: FastSin, FastCos, FastSinCos, FastTan, FastAtan2, FastExp, FastLog, FastInvSqrt, FastReciprocal。
+- [ ] 完了条件: 通常 API と分離し、入力範囲・最大誤差・性能を測定する。
+
+#### Phase 36 — SIMD数学ライブラリ
+
+- [ ] 配置候補: `SIMD/`
+- [ ] 実装候補: SSE2, SSE4.1, AVX2, NEON, Float4/8, Int4, Mask, 四則演算, Sin/Cos/Exp/Log, Dot/Cross/Normalize, Matrix Multiply/Transform, AoS/SoA/AoSoA, Scalar Fallback, CPU Dispatch。
+- [ ] 完了条件: CPU 機能判定、端数処理、参照実装との差、実測性能を検証する。
+
+#### Phase 37 — 高精度・決定論的数学
+
+- [ ] 配置候補: `Precision/ / Deterministic/`
+- [ ] 実装候補: Cody–Waite, Payne–Hanek, Double-Double, Compensated Arithmetic, Robust Predicate, Correctly Rounded Math, Fixed Point, Deterministic Trigonometry。
+- [ ] 完了条件: 精度と決定論を別契約とし、丸めモード、FMA、コンパイラ、CPU 差を検証する。正しい丸めは既存ライブラリも検討する。
+
+#### Phase 38 — 総合精度検証・ベンチマーク
+
+- [ ] 配置候補: `Tests/Math/ / Benchmarks/Math/`
+- [ ] 実装候補: Absolute/Relative/ULP/RMS Error, Convergence Order, Latency, Throughput, Determinism, Memory Usage。
+- [ ] 完了条件: 再現可能な条件で標準実装・高精度参照・高速版を比較する。単体テストは各 Phase から実施する。
+
+## 6. 微分積分 API の設計例
+
+以下は仕様検討用であり、実装済み API ではない。
+
+```cpp
+auto f = [](double x)
+{
+    return x * x * x;
+};
+
+double derivative = math::Differentiate(f, 2.0); // 約 12
+auto integral = math::IntegrateAdaptiveSimpson(f, 0.0, 2.0); // 積分値 4
+```
+
+中心差分: (f(x+h) - f(x-h)) / (2h)。刻み幅を小さくしすぎると丸め誤差が増える。高精度化では Richardson 外挿、適応刻み、適用可能な関数に対する Complex Step を検討する。
+
+適応積分の結果型案:
+
+```cpp
+template<typename T>
+struct IntegrationResult
+{
+    T m_Value;
+    T m_EstimatedError;
+    std::size_t m_Evaluations;
+    std::size_t m_Iterations;
+    bool m_IsConverged;
+};
+```
+
+実際の結果型には必要に応じて失敗理由を追加する。微分・求根・ODE でも共通の終了状態設計を検討する。
+
+曲線評価 → 接線・速度（微分）→ 弧長（積分）→ パラメータ逆算（求根）→ 一定速度移動、という応用を検証する。
+
+自動微分は callable 内の演算が Dual 等に対応することが前提。数値微分はブラックボックス関数にも利用できる。記号微分・記号積分は式木・パーサー・簡約が必要なため別ロードマップとする。
+
+## 7. 配置案
+
+既存ファイルは維持し、Phase 00 で名称・分割を確定する。下記は新規機能の論理配置であり、実ファイルの追加を意味しない。
+
+```text
+Raven/Math/
+  Math.h
+  MathConstants.h
+  MathScalar.h
+  MathRounding.h
+  MathNumeric.h
+  MathBit.h
+  MathTrigonometry.h
+  MathExponential.h
+  MathAngle.h
+  MathInterpolation.h
+  MathEasing.h
+  MathPredicate.h
+  MathGeometry.h
+  MathClosestPoint.h
+  MathIntersection.h
+  MathCurve.h
+  MathGraphics.h
+  Calculus/
+  AutomaticDifferentiation/
+    Reverse/
+  Numerical/
+    LinearAlgebra/
+    ODE/
+    Optimization/
+    Nonlinear/
+  Random/
+  Sampling/
+  Noise/
+  Statistics/
+  Signal/
+  Approximation/
+  SIMD/
+  Precision/
+  Deterministic/
+```
+
+Math.h は既存互換性を優先し、必要に応じて軽量な共通入口とする。全モジュールの無条件 include は避ける。テスト・ベンチマークの実際の配置は既存ビルド構成に合わせる。
+
+## 8. マイルストーン
+
+| 目標 | Phase | 到達点 |
+|---|---|---|
+| v0.1 | 01–05 | 数学基盤 |
+| v0.2 | 06–10 | 初等関数・補間 |
+| v0.3 | 11–14 | 幾何学・曲線 |
+| v0.4 | 15–20 | 微分・積分・求根・線形代数 |
+| v0.5 | 21–25 | 多変数解析・自動微分 |
+| v0.6 | 26–28 | ODE・最適化 |
+| v0.7 | 29–33 | 応用数学 |
+| v1.0 | 34–38 | 高精度化・高速化・総合検証 |
+
+バージョンは数学ライブラリの計画上の目安で、Raven 本体のリリース番号ではない。Phase 00 の結果によって順序や範囲を調整する。Phase 20 の線形代数、逆モード AD、陰解法、SIMD、正しい丸め等の大規模項目は必要に応じて独立した承認単位へ分割する。
+
+## 9. 共通完了条件
+
+- [ ] 既存実装の調査と重複排除。
+- [ ] API、定義域、単位、型制約、特殊値、エラー処理の明文化。
+- [ ] 解析解・高精度参照値・境界値・退化ケースによる単体テスト。
+- [ ] 数値誤差・収束性・必要に応じた性能測定。
+- [ ] 既存機能への影響確認と関連ビルド・テスト。
+- [ ] 未検証事項、残課題、ドキュメント、ロードマップの更新。
+
+精度の参照には必要に応じて MPFR 等をテスト用に検討する。標準関数との一致だけを正しさの根拠にしない。Release ベンチマークではコンパイラ、CPU、入力分布、最適化条件を記録する。
+
+## 10. 次の作業
+
+まず Phase 00 の承認を得て棚卸しを実施する。その後 Stage 1 を進め、Stage 4 の微分積分・数値解析と Stage 5 の自動微分を主要な到達目標とする。本書の追加時点ではコード変更・ビルド・テストは実施していない。
