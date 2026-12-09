@@ -712,15 +712,39 @@ D:.
     |   |   |       TransformMath.cpp
     |   |   |       TransformMath.h
     |   |   |   |
+    |   |   |   +---AutomaticDifferentiation
+    |   |   |   |   |   AutoDifferentiation.h
+    |   |   |   |   |   AutoDifferentiation.inl
+    |   |   |   |   |   Dual.h
+    |   |   |   |   |   Dual.inl
+    |   |   |   |   |   HyperDual.h
+    |   |   |   |   |   HyperDual.inl
+    |   |   |   |   |
+    |   |   |   |   +---Reverse
+    |   |   |   |           ReverseGradient.h
+    |   |   |   |           ReverseGradient.inl
+    |   |   |   |           ReverseOperators.h
+    |   |   |   |           ReverseOperators.inl
+    |   |   |   |           Tape.h
+    |   |   |   |           Tape.inl
+    |   |   |   |
     |   |   |   +---Calculus
     |   |   |   |       Differentiation.h
     |   |   |   |       Differentiation.inl
     |   |   |   |       DifferentiationAdaptive.h
     |   |   |   |       DifferentiationAdaptive.inl
+    |   |   |   |       Gradient.h
+    |   |   |   |       Gradient.inl
+    |   |   |   |       Hessian.h
+    |   |   |   |       Hessian.inl
     |   |   |   |       Integration.h
     |   |   |   |       Integration.inl
+    |   |   |   |       Jacobian.h
+    |   |   |   |       Jacobian.inl
     |   |   |   |       Quadrature.h
     |   |   |   |       Quadrature.inl
+    |   |   |   |       VectorCalculus.h
+    |   |   |   |       VectorCalculus.inl
     |   |   |   |
     |   |   |   +---Numerical
     |   |   |       |   RootFinding.h
