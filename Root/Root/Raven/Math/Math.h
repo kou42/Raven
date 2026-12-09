@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "Raven/Math/MathConstants.h"
+#include "Raven/Math/MathScalar.h"
 
 namespace Raven
 {
