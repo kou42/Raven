@@ -155,6 +155,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Fluid\SceneFluidSimulation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Particle\ParticleSpatialHashGrid.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBodyMassProperties.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\CenterOfMassIntegration.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\PhysicsSimulationWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\PhysicsWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\PhysicsWorldCapsuleCast.cpp" />
@@ -440,6 +441,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Particle\ParticleSpatialHashGrid.h" />
     <RavenRuntimeHeader Include="Raven\Physics\PhysicsSimulationWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\PhysicsType.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\CenterOfMassIntegration.h" />
     <RavenRuntimeHeader Include="Raven\Physics\PhysicsWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Ragdoll\RagdollConstraintSolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Ragdoll\RagdollPhysicsBridge.h" />

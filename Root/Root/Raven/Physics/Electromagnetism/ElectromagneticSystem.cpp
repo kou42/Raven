@@ -24,6 +24,8 @@ struct ChargedRigidBodyReference
 bool CanReceiveForce(const RigidBodyComponent* rigidBody)
 {
     return rigidBody != nullptr
+        && rigidBody->GetCenterOfMassMode() == CenterOfMassMode::LegacyOrigin
+        && rigidBody->IsCenterOfMassBlocked() == false
         && rigidBody->Type == BodyType::Dynamic
         && rigidBody->InverseMass > 0.0f;
 }
@@ -202,7 +204,8 @@ void ElectromagneticSystem::ApplyCoulombForces(Scene& scene)
         static_cast<void>(entity);
         static_cast<void>(collider);
 
-        if (electricCharge.IsEnabled == false || electricCharge.ChargeCoulombs == 0.0)
+        if (rigidBody.GetCenterOfMassMode() != CenterOfMassMode::LegacyOrigin || rigidBody.IsCenterOfMassBlocked()
+            || electricCharge.IsEnabled == false || electricCharge.ChargeCoulombs == 0.0)
         {
             continue;
         }

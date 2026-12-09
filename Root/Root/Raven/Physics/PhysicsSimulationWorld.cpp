@@ -1,4 +1,5 @@
 #include "Raven/Physics/PhysicsSimulationWorld.h"
+#include "Raven/Physics/RigidBodyDynamics.h"
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
 
 #include <algorithm>
@@ -673,6 +674,13 @@ void PhysicsSimulationWorld::SynchronizeRigidBodyCollidersToSoftBody(Scene& scen
             continue;
         }
 
+        const auto* pRigidBody = scene.TryGetComponent<RigidBodyComponent>(binding.SourceRigidEntity.m_Index);
+        const Entity source(binding.SourceRigidEntity, &scene);
+        if (m_RigidBodyWorld.IsCenterOfMassBodyAvailable(scene, source, pRigidBody) == false)
+        {
+            binding.TargetSolver->SetSphereColliderEnabled(binding.TargetColliderIndex, false);
+            continue;
+        }
         const TransformComponent* rigidTransform =
             scene.TryGetComponent<TransformComponent>(binding.SourceRigidEntity.m_Index);
         const ColliderComponent* rigidCollider =
@@ -710,6 +718,8 @@ void PhysicsSimulationWorld::SynchronizeRigidBodyCollidersToSoftBody(Scene& scen
         };
         const float localRadius = rigidCollider->Radius / softBodyUniformScale;
 
+        // Bindingが有効な同期値を供給できた時点で、前stepの無効化を解除する。
+        binding.TargetSolver->SetSphereColliderEnabled(binding.TargetColliderIndex, true);
         binding.TargetSolver->SetSphereCollider(
             binding.TargetColliderIndex,
             localCenter,
@@ -756,7 +766,7 @@ void PhysicsSimulationWorld::ApplySoftBodyReactionsToRigidBodies(Scene& scene)
         }
 
         const SoftBodySphereCollider& softSphere = sphereColliders[binding.TargetColliderIndex];
-        if (softSphere.ContactCount == 0u)
+        if (softSphere.m_IsEnabled == false || softSphere.ContactCount == 0u)
         {
             continue;
         }

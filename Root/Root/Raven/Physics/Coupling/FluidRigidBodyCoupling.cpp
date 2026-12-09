@@ -88,7 +88,8 @@ void FluidRigidBodyCoupling::ResolveScene(
         {
             continue;
         }
-        if (collider.IsTrigger)
+        if (collider.IsTrigger || rigidBody.IsCenterOfMassBlocked()
+            || (UsesShapeCenter(&rigidBody) && physicsWorld.IsCenterOfMassBodyAvailable(scene, entity, &rigidBody) == false))
         {
             continue;
         }
@@ -189,7 +190,7 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
     }
 
     const float particleInverseMass = 1.0f / particleMass;
-    const math::Vec3 leverArm = contact.Point - transform.Position;
+    const math::Vec3 leverArm = contact.Point - GetWorldCenterOfMass(&rigidBody, transform, &collider);
     const math::Mat3 bodyInverseInertia = ComputeWorldInverseInertia(
         &transform,
         &rigidBody,

@@ -322,6 +322,14 @@ void SoftBodySolver::SetSphereCollider(uint32_t colliderIndex, const math::Vec3&
     collider.Radius = std::max(0.0f, radius);
 }
 
+void SoftBodySolver::SetSphereColliderEnabled(uint32_t colliderIndex, bool isEnabled)
+{
+    if (colliderIndex < m_SphereColliders.size())
+    {
+        m_SphereColliders[colliderIndex].m_IsEnabled = isEnabled;
+    }
+}
+
 void SoftBodySolver::ClearSphereColliders()
 {
     m_SphereColliders.clear();
@@ -700,7 +708,7 @@ void SoftBodySolver::SolveSphereCollisions(float deltaTime)
 
         for (SoftBodySphereCollider& collider : m_SphereColliders)
         {
-            if (particleIndex >= collider.ParticleLambdas.size())
+            if (collider.m_IsEnabled == false || particleIndex >= collider.ParticleLambdas.size())
             {
                 // 通常はStep冒頭のResetCollisionConstraintState()で必ず一致します。
                 // 不整合時は範囲外アクセスを避け、このColliderだけスキップします。

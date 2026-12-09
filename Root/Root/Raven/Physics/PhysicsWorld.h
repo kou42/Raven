@@ -9,6 +9,7 @@
 #include "Raven/Physics/Collision/BroadPhase.h"
 #include "Raven/Physics/Field/GravityField.h"
 #include "Raven/Physics/Solver/ContactSolver.h"
+#include "Raven/Scene/Components.h"
 
 namespace Raven
 {
@@ -212,6 +213,11 @@ public:
 
     void SetLinearVelocity(Scene& scene, Entity entity, const math::Vec3& velocity);
     math::Vec3 GetLinearVelocity(const Scene& scene, Entity entity) const;
+    Entity CreateCenterOfMassBody(Scene& scene, const TransformComponent& transform,
+        const RigidBodyComponent& body, const ColliderComponent& collider);
+    CenterOfMassChangeResult SetCenterOfMassMode(Scene& scene, Entity entity, CenterOfMassMode mode);
+    bool IsCenterOfMassBodyAvailable(const Scene& scene, Entity entity, const RigidBodyComponent* pBody) const;
+
     void Teleport(Scene& scene, Entity entity, const math::Vec3& position);
     void MovePosition(Scene& scene, Entity entity, const math::Vec3& position);
     void WakeUp(Scene& scene, Entity entity);
@@ -255,6 +261,19 @@ public:
 
 private:
     // Step内部フェーズ。順序を変えると挙動が変わるため責務を分離しています。
+    struct CenterOfMassEnrollment
+    {
+        EntityHandle m_Entity;
+        bool m_IsActive = false;
+        ColliderComponent m_Collider;
+        float m_Mass = 0.0f;
+        float m_InverseMass = 0.0f;
+    };
+    std::vector<CenterOfMassEnrollment> m_CenterOfMassBodies;
+    bool m_IsStepping = false;
+
+    void InvalidateCenterOfMassContacts(Entity entity);
+    void ValidateCenterOfMassBodies(Scene& scene);
     void ApplyForces(Scene& scene, float dt);
     void IntegrateVelocities(Scene& scene, float dt);
     void IntegratePositions(Scene& scene, float dt);

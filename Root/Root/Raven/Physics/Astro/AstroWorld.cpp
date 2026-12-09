@@ -40,7 +40,9 @@ void AstroWorld::AccumulateGravityForces(Scene& scene, float fixedDeltaTime)
     for (auto [entity, transform, rigidBody, celestialBody]
         : scene.View<TransformComponent, RigidBodyComponent, CelestialBodyComponent>())
     {
-        if (celestialBody.GenerateGravity == false && celestialBody.ReceiveGravity == false)
+        // ShapeCenterは原点位置と重心速度を混ぜる天体状態の収集対象から外す。
+        if (rigidBody.GetCenterOfMassMode() != CenterOfMassMode::LegacyOrigin || rigidBody.IsCenterOfMassBlocked()
+            || (celestialBody.GenerateGravity == false && celestialBody.ReceiveGravity == false))
         {
             continue;
         }

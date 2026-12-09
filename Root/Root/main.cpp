@@ -55,6 +55,7 @@
 
 #include "Raven/Diagnostics/Tests/DiagnosticSelfTests.h"
 #include "Raven/Physics/Tests/ElectromagnetismSelfTests.h"
+#include "Raven/Physics/Tests/CenterOfMassIntegrationSelfTests.h"
 #include "Raven/Physics/Tests/ConservationCoreSelfTests.h"
 #include "Raven/Physics/Tests/MassPropertiesSelfTests.h"
 #include "Raven/Physics/Tests/RigidBodyMassPropertiesSelfTests.h"
@@ -254,7 +255,7 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-scene-simulation" || backendArgument == "--test-physics-collision" ||
             backendArgument == "--test-fluid-sph"
             || backendArgument == "--test-thermal-grid" || backendArgument == "--test-electromagnetism" || backendArgument == "--test-explicit-frame" || backendArgument == "--test-softbody-integrated"
-            || backendArgument == "--test-rigid-body-mass-properties-regression"
+            || backendArgument == "--test-rigid-body-mass-properties-regression" || backendArgument == "--test-center-of-mass-domain-regression"
             || backendArgument == "--test-scene-view" || backendArgument == "--measure-scene-view"
             || backendArgument == "--test-scene-runtime" || backendArgument == "--measure-scene-runtime")
         {
@@ -262,6 +263,25 @@ int main(int argc, char* argv[])
             _set_error_mode(_OUT_TO_STDERR);
             _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
             SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+        }
+#endif
+        if (backendArgument == "--test-center-of-mass-integration")
+        {
+            return Raven::ph::tests::RunCenterOfMassIntegrationSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--benchmark-center-of-mass-integration"
+            || backendArgument == "--benchmark-center-of-mass-offset")
+        {
+            return Raven::ph::tests::RunCenterOfMassIntegrationBenchmark(
+                backendArgument == "--benchmark-center-of-mass-offset") ? 0 : 1;
+        }
+#ifdef _DEBUG
+        if (backendArgument == "--test-center-of-mass-domain-regression")
+        {
+            Raven::ph::tests::RunAstroWorldSelfTests();
+            Raven::ph::tests::RunPhysicsSimulationWorldSelfTests();
+            std::cout << "Astro and PhysicsSimulationWorld self-tests passed.\n";
+            return 0;
         }
 #endif
         if (backendArgument == "--test-conservation-core")
@@ -664,6 +684,10 @@ int main(int argc, char* argv[])
     Raven::ph::tests::RunPhysicsSimulationWorldSelfTests();
     Raven::ph::tests::RunAstroWorldSelfTests();
     Raven::ph::tests::RunElectromagnetismSelfTests();
+    if (Raven::ph::tests::RunCenterOfMassIntegrationSelfTests() == false)
+    {
+        return 1;
+    }
     if (Raven::ph::tests::RunConservationCoreSelfTests() == false)
     {
         return 1;

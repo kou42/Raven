@@ -423,7 +423,9 @@
     <ClCompile Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.cpp"><Filter>Raven\Physics\Astro\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.h"><Filter>Raven\Physics\Astro\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Tests\CapsuleCollisionSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\ConservationCoreSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\ConservationCoreSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Tests\CoulombBenchmark.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Tests\CoulombBenchmark.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
