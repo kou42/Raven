@@ -130,4 +130,186 @@ template<class F,class D,std::floating_point T> RootResult<T> NewtonRaphson(F&& 
     }
     return result;
 }
+
+// 割線法で実根を探索します。初期値2点を指定し、残差で収束判定します。
+template<class F,std::floating_point T> RootResult<T> SecantMethod(F&& f,T a,T b,T tolerance,std::size_t limit=128)
+{
+    RootResult<T> result;
+    if (tolerance<=0 || std::isfinite(tolerance)==false)
+    {
+        return result;
+    }
+    T fa=f(a);
+    for (std::size_t i=0;i<limit;++i)
+    {
+        const T fb=f(b);
+        if (std::isfinite(fa)==false || std::isfinite(fb)==false)
+        {
+            break;
+        }
+        result={b,std::abs(fb),i+1,std::abs(fb)<=tolerance};
+        if (result.m_Converged || fb==fa)
+        {
+            break;
+        }
+        const T next=b-fb/(fb-fa)*(b-a);
+        if (std::isfinite(next)==false || next==b)
+        {
+            break;
+        }
+        a=b;
+        fa=fb;
+        b=next;
+    }
+    return result;
+}
+// 符号変化区間を維持する古典的な Regula Falsi 法です。
+template<class F,std::floating_point T> RootResult<T> RegulaFalsi(F&& f,T a,T b,T tolerance,std::size_t limit=128)
+{
+    RootResult<T> result;
+    if (a>b || tolerance<=0 || std::isfinite(tolerance)==false)
+    {
+        return result;
+    }
+    T fa=f(a);
+    T fb=f(b);
+    if (std::isfinite(fa)==false || std::isfinite(fb)==false)
+    {
+        return result;
+    }
+    if (fa==0 || fb==0)
+    {
+        return {fa==0?a:b,0,0,true};
+    }
+    if (std::signbit(fa)==std::signbit(fb))
+    {
+        return result;
+    }
+    for (std::size_t i=0;i<limit;++i)
+    {
+        const T scale=std::max(std::abs(fa),std::abs(fb));
+        const T u=std::abs(fa)/scale;
+        const T v=std::abs(fb)/scale;
+        const T x=std::lerp(a,b,u/(u+v));
+        const T fx=f(x);
+        if (std::isfinite(fx)==false)
+        {
+            break;
+        }
+        result={x,std::abs(fx),i+1,std::abs(fx)<=tolerance};
+        if (result.m_Converged || x==a || x==b)
+        {
+            break;
+        }
+        if (std::signbit(fx)==std::signbit(fa))
+        {
+            a=x;
+            fa=fx;
+        }
+        else
+        {
+            b=x;
+            fb=fx;
+        }
+    }
+    return result;
+}
+// 一階・二階導関数を用いる Halley 法です。分母が零なら非収束を返します。
+template<class F,class D,class DD,std::floating_point T> RootResult<T> HalleyMethod(F&& f,D&& df,DD&& ddf,T x,T tolerance,std::size_t limit=64)
+{
+    RootResult<T> result;
+    if (tolerance<=0 || std::isfinite(tolerance)==false)
+    {
+        return result;
+    }
+    for (std::size_t i=0;i<limit;++i)
+    {
+        const T y=f(x);
+        if (std::isfinite(y)==false)
+        {
+            break;
+        }
+        result={x,std::abs(y),i+1,std::abs(y)<=tolerance};
+        if (result.m_Converged)
+        {
+            break;
+        }
+        const T d=df(x);
+        const T dd=ddf(x);
+        if (d==0 || std::isfinite(d)==false || std::isfinite(dd)==false)
+        {
+            break;
+        }
+        const T step=y/d;
+        const T denominator=1-step*(dd/d)/2;
+        if (denominator==0 || std::isfinite(denominator)==false)
+        {
+            break;
+        }
+        const T next=x-step/denominator;
+        if (next==x || std::isfinite(next)==false)
+        {
+            break;
+        }
+        x=next;
+    }
+    return result;
+}
+// Newton 法の候補が区間中央部を外れる場合は二分法に切り替えます。
+template<class F,class D,std::floating_point T> RootResult<T> SafeguardedNewton(F&& f,D&& df,T a,T b,T tolerance,std::size_t limit=128)
+{
+    RootResult<T> result;
+    if (a>b || tolerance<=0 || std::isfinite(tolerance)==false)
+    {
+        return result;
+    }
+    T fa=f(a);
+    const T fb=f(b);
+    if (std::isfinite(fa)==false || std::isfinite(fb)==false)
+    {
+        return result;
+    }
+    if (fa==0 || fb==0)
+    {
+        return {fa==0?a:b,0,0,true};
+    }
+    if (std::signbit(fa)==std::signbit(fb))
+    {
+        return result;
+    }
+    T x=std::midpoint(a,b);
+    for (std::size_t i=0;i<limit;++i)
+    {
+        const T y=f(x);
+        if (std::isfinite(y)==false)
+        {
+            break;
+        }
+        result={x,std::abs(y),i+1,std::abs(y)<=tolerance || b-a<=tolerance};
+        if (result.m_Converged)
+        {
+            break;
+        }
+        if (std::signbit(y)==std::signbit(fa))
+        {
+            a=x;
+            fa=y;
+        }
+        else
+        {
+            b=x;
+        }
+        const T d=df(x);
+        const T candidate=d==0 ? std::numeric_limits<T>::quiet_NaN() : x-y/d;
+        const T left=std::lerp(a,b,T(0.1));
+        const T right=std::lerp(a,b,T(0.9));
+        const T next=std::isfinite(candidate) && candidate>left && candidate<right ? candidate : std::midpoint(a,b);
+        if (next==x)
+        {
+            break;
+        }
+        x=next;
+    }
+    return result;
+}
 }
