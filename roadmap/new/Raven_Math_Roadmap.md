@@ -56,9 +56,10 @@ master のディレクトリ構成、Math.h、MathUtility.h、Physics/Numerical/
 
 #### Phase 01 — 数学定数
 
-- [ ] 配置候補: `MathConstants.h`
-- [ ] 実装候補: Pi, TwoPi, HalfPi, QuarterPi, InvPi, InvTwoPi, E, Ln2, Ln10, Sqrt2, Sqrt3, InvSqrt2, GoldenRatio, DegToRad, RadToDeg, MachineEpsilon, Infinity, NaN。
+- [x] 配置: `MathConstants.h`
+- [x] 実装: PiV, TwoPiV, HalfPiV, QuarterPiV, InvPiV, InvTwoPiV, EV, Ln2V, Ln10V, Sqrt2V, Sqrt3V, InvSqrt2V, GoldenRatioV, DegToRadV, RadToDegV, MachineEpsilonV, InfinityV, NaNV。
 - [ ] 完了条件: 型別定数と既存 Pi/Epsilon の互換性を検証する。
+- 独立テスト `Root/Tests/MathConstantsTests.cpp` と `scripts/test-windows-math.ps1` を追加。MSVC Debug/Release の実行結果は未確認。Phase 00 の実測・網羅調査も未完のまま維持する。
 
 #### Phase 02 — 基本演算
 

@@ -59,6 +59,7 @@
     <RavenFoundationHeader Include="Raven\Core\Memory\PoolAllocator.h" />
     <RavenFoundationHeader Include="Raven\Core\Memory\STLAllocatorAdapter.h" />
     <RavenFoundationHeader Include="Raven\Math\Math.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathConstants.h" />
     <RavenFoundationHeader Include="Raven\Math\MathMatrix.h" />
     <RavenFoundationHeader Include="Raven\Math\MathQuatanion.h" />
     <RavenFoundationHeader Include="Raven\Math\MathUtility.h" />
