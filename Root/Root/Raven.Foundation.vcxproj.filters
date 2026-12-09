@@ -69,6 +69,12 @@
     <ClInclude Include="Raven\Math\MathConstants.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathScalar.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathScalar.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathRounding.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathRounding.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathNumeric.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathNumeric.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathBit.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\MathBit.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathMatrix.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathQuatanion.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathUtility.h"><Filter>Raven\Math</Filter></ClInclude>
