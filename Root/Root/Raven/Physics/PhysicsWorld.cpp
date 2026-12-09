@@ -328,7 +328,7 @@ void PhysicsWorld::ApplyForces(Scene& scene, float dt)
         static_cast<void>(entity);
 
         if (rigidBody.Type != BodyType::Dynamic
-            || rigidBody.IsSleeping
+            || rigidBody.IsSleeping || rigidBody.IsCenterOfMassBlocked()
             || rigidBody.InverseMass <= 0.0f)
         {
             continue;
@@ -339,7 +339,7 @@ void PhysicsWorld::ApplyForces(Scene& scene, float dt)
         {
             // GravityFieldはForceではなくworld-space加速度を返します。
             // 位置をField契約へ渡し、将来の非一様重力場でも積分経路を変更せず利用できるようにします。
-            acceleration += m_GravityField.Evaluate(transform.Position);
+            acceleration += m_GravityField.Evaluate(GetWorldCenterOfMass(&rigidBody, transform, &collider));
         }
 
         acceleration += rigidBody.Force * rigidBody.InverseMass;
@@ -362,7 +362,7 @@ void PhysicsWorld::IntegrateVelocities(Scene& scene, float dt)
     {
         static_cast<void>(entity);
 
-        if (rigidBody.Type != BodyType::Dynamic || rigidBody.IsSleeping)
+        if (rigidBody.Type != BodyType::Dynamic || rigidBody.IsSleeping || rigidBody.IsCenterOfMassBlocked())
         {
             continue;
         }
@@ -385,9 +385,22 @@ void PhysicsWorld::IntegratePositions(Scene& scene, float dt)
     {
         static_cast<void>(entity);
 
-        if (rigidBody.Type == BodyType::Static
+        if (rigidBody.Type == BodyType::Static || rigidBody.IsCenterOfMassBlocked()
             || (rigidBody.Type == BodyType::Dynamic && rigidBody.IsSleeping))
         {
+            continue;
+        }
+
+        if (UsesShapeCenter(&rigidBody))
+        {
+            const auto* pCollider = scene.TryGetComponent<ColliderComponent>(entity.GetIndex());
+            if (pCollider != nullptr)
+            {
+                const math::Vec3 center = GetWorldCenterOfMass(&rigidBody, transform, pCollider)
+                    + rigidBody.LinearVelocity * dt;
+                IntegratePhysicsOrientation(transform, rigidBody, dt);
+                SetOriginFromCenter(transform, rigidBody, *pCollider, center);
+            }
             continue;
         }
 
@@ -679,6 +692,23 @@ void PhysicsWorld::DetectCollisions(Scene& scene)
         }
     }
 
+    if (m_CenterOfMassBodies.empty() == false)
+    {
+        const auto isBlocked = [this, &scene](Entity entity)
+        {
+            const auto* pBody = scene.TryGetComponent<RigidBodyComponent>(entity.GetIndex());
+            if (pBody != nullptr)
+            {
+                return pBody->IsCenterOfMassBlocked();
+            }
+            return std::any_of(m_CenterOfMassBodies.begin(), m_CenterOfMassBodies.end(),
+                [entity](const auto& entry) { return entry.m_IsActive && entry.m_Entity == entity.GetHandle(); });
+        };
+        std::erase_if(m_Manifolds, [&isBlocked](const ContactManifold& manifold)
+        {
+            return isBlocked(manifold.A) || isBlocked(manifold.B);
+        });
+    }
     RestorePersistentContacts(scene);
 
     m_SolverDebugStatistics.ManifoldCount = static_cast<uint32_t>(m_Manifolds.size());
@@ -1099,7 +1129,7 @@ void PhysicsWorld::UpdateSleeping(Scene& scene, float dt)
     {
         static_cast<void>(entity);
 
-        if (rigidBody.Type != BodyType::Dynamic)
+        if (rigidBody.Type != BodyType::Dynamic || rigidBody.IsCenterOfMassBlocked())
         {
             continue;
         }
@@ -1174,6 +1204,12 @@ void PhysicsWorld::AddForce(Scene& scene, Entity entity, const math::Vec3& force
         return;
     }
 
+    if ((UsesShapeCenter(rigidBody) || rigidBody->IsCenterOfMassBlocked())
+        && (IsCenterOfMassBodyAvailable(scene, entity, rigidBody) == false
+            || IsFiniteCenterOfMassVector(force) == false))
+    {
+        return;
+    }
     WakeRigidBody(*rigidBody);
     // Forceは1step分を蓄積し、Step末尾のClearForcesで必ずリセットされます。
     rigidBody->Force += force;
@@ -1197,6 +1233,12 @@ void PhysicsWorld::AddImpulse(Scene& scene, Entity entity, const math::Vec3& imp
         return;
     }
 
+    if ((UsesShapeCenter(rigidBody) || rigidBody->IsCenterOfMassBlocked())
+        && (IsCenterOfMassBodyAvailable(scene, entity, rigidBody) == false
+            || IsFiniteCenterOfMassVector(impulse) == false))
+    {
+        return;
+    }
     WakeRigidBody(*rigidBody);
     // Impulseは即時速度へ反映され、次の制約解法に直接影響します。
     rigidBody->LinearVelocity += impulse * rigidBody->InverseMass;
@@ -1227,7 +1269,8 @@ void PhysicsWorld::WakeUp(Scene& scene, Entity entity)
 void PhysicsWorld::Step(Scene& scene, float dt)
 {
     Diagnostics::ProfiledTraceScope trace("PhysicsStep", Diagnostics::DiagnosticCategory::Physics);
-    if (dt <= 0.0f)
+    if (dt <= 0.0f || m_IsStepping
+        || (m_CenterOfMassBodies.empty() == false && &scene.GetPhysicsWorld() != this))
     {
         return;
     }
@@ -1238,9 +1281,17 @@ void PhysicsWorld::Step(Scene& scene, float dt)
         CPUProfiler::Get().AddCounter("Physics.Transform.SynchronizationFailures", 1.0);
         return;
     }
+    ValidateCenterOfMassBodies(scene);
     for (auto [entity, transform, body] : scene.View<TransformComponent, RigidBodyComponent>())
     {
-        if (body.Type == BodyType::Kinematic)
+        if (UsesShapeCenter(&body)
+            && (body.m_CenterOfMass.m_pScene != &scene || body.m_CenterOfMass.m_Entity != entity.GetHandle()))
+        {
+            body.m_CenterOfMass.m_IsBlocked = true;
+            InvalidateCenterOfMassContacts(entity);
+            CPUProfiler::Get().AddCounter("Physics.CenterOfMass.InvalidBody", 1.0);
+        }
+        if (body.Type == BodyType::Kinematic && body.IsCenterOfMassBlocked() == false)
         {
             // Kinematic入力は毎Step Gameplay/Animationが所有します。前StepのQuaternionで上書きしません。
             body.Orientation = PhysicsOrientationFromEuler(transform.Rotation);
@@ -1248,6 +1299,13 @@ void PhysicsWorld::Step(Scene& scene, float dt)
         }
     }
 
+    m_IsStepping = true;
+    struct StepScope
+    {
+        bool& m_IsStepping;
+        ~StepScope() { m_IsStepping = false; }
+    };
+    const StepScope stepScope{ m_IsStepping };
     m_SolverDebugStatistics.Reset();
 
     // 1) Force/Torque反映

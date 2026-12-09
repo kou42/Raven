@@ -37,7 +37,8 @@ void AnimationSystem::Update(Scene& scene, float deltaTime)
         // Skeletal Animationを導入した後は、Character root motionとPhysicsの関係を別途設計します。
         if (const auto* rigidBody = scene.TryGetComponent<RigidBodyComponent>(entity.GetIndex()))
         {
-            if (rigidBody->Type == BodyType::Dynamic)
+            if (rigidBody->Type == BodyType::Dynamic || rigidBody->IsCenterOfMassBlocked()
+                || rigidBody->GetCenterOfMassMode() != ph::CenterOfMassMode::LegacyOrigin)
             {
                 continue;
             }

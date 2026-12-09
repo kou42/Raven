@@ -234,7 +234,9 @@ bool CharacterController::UpdateWithMovingPlatforms(
 
         for (auto [sourceEntity, sourceRigidBody] : scene.View<RigidBodyComponent>())
         {
-            if (sourceRigidBody.Type != BodyType::Dynamic || sourceRigidBody.InverseMass <= 0.0f)
+            if (sourceRigidBody.Type != BodyType::Dynamic || sourceRigidBody.InverseMass <= 0.0f
+                || sourceRigidBody.GetCenterOfMassMode() == ph::CenterOfMassMode::ShapeCenter
+                || sourceRigidBody.IsCenterOfMassBlocked())
             {
                 continue;
             }
@@ -254,7 +256,9 @@ bool CharacterController::UpdateWithMovingPlatforms(
             }
 
             const RigidBodyComponent* hitRigidBody = scene.TryGetComponent<RigidBodyComponent>(dynamicHit.HitEntity.GetIndex());
-            if (hitRigidBody == nullptr || hitRigidBody->Type != BodyType::Dynamic || hitRigidBody->InverseMass <= 0.0f)
+            if (hitRigidBody == nullptr || hitRigidBody->Type != BodyType::Dynamic || hitRigidBody->InverseMass <= 0.0f
+                || hitRigidBody->GetCenterOfMassMode() == ph::CenterOfMassMode::ShapeCenter
+                || hitRigidBody->IsCenterOfMassBlocked())
             {
                 continue;
             }

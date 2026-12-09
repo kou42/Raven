@@ -712,6 +712,8 @@ D:.
     |   |   |           WindowsTcpSocket.h
     |   |   |
     |   |   +---Physics
+    |   |   |   |   CenterOfMassIntegration.cpp
+    |   |   |   |   CenterOfMassIntegration.h
     |   |   |   |   Contact.h
     |   |   |   |   PhysicsSimulationWorld.cpp
     |   |   |   |   PhysicsSimulationWorld.h
@@ -1055,6 +1057,8 @@ D:.
     |   |   |   |       CapsuleCollisionSelfTests.cpp
     |   |   |   |       CoulombBenchmark.cpp
     |   |   |   |       CoulombBenchmark.h
+    |   |   |   |       CenterOfMassIntegrationSelfTests.cpp
+    |   |   |   |       CenterOfMassIntegrationSelfTests.h
     |   |   |   |       ConservationCoreSelfTests.cpp
     |   |   |   |       ConservationCoreSelfTests.h
     |   |   |   |       ElectricPotentialFieldSelfTests.cpp

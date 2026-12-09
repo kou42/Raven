@@ -8,6 +8,7 @@
 #include "Raven/Math/MathVector.h"
 #include "Raven/Math/MathMatrix.h"
 #include "Raven/Math/MathQuatanion.h"
+#include "Raven/Physics/CenterOfMassIntegration.h"
 #include "Raven/Scene/SceneCamera.h"
 #include "Raven/Scene/Entity.h"
 
@@ -164,8 +165,15 @@ enum class BodyType
 // Local opt-inのRigidBodyは親Worldと自身Worldが正の一様Scaleで表せる場合だけ対応します。
 // 非一様/反射Scaleを暗黙にColliderや慣性へ適用せず、Scene Transform APIで拒否します。
 // Sceneの親子関係はJoint拘束ではなく、DynamicのWorld速度/姿勢を親座標へ変換しません。
+namespace ph
+{
+class PhysicsWorld;
+}
+
 struct RigidBodyComponent
 {
+    ph::CenterOfMassMode GetCenterOfMassMode() const { return m_CenterOfMass.m_Mode; }
+    bool IsCenterOfMassBlocked() const { return m_CenterOfMass.m_IsBlocked; }
     BodyType Type = BodyType::Dynamic;
 
     float Mass = 1.0f;
@@ -235,6 +243,35 @@ struct RigidBodyComponent
             SleepTimer = 0.0f;
         }
     }
+
+private:
+    friend class ph::PhysicsWorld;
+
+    // ECS内の移動では登録状態を維持し、コピー/Undoでは実行時opt-inを転写しない。
+    struct CenterOfMassRuntimeState
+    {
+        CenterOfMassRuntimeState() = default;
+        CenterOfMassRuntimeState(const CenterOfMassRuntimeState&) {}
+        CenterOfMassRuntimeState(CenterOfMassRuntimeState&&) noexcept = default;
+        CenterOfMassRuntimeState& operator=(CenterOfMassRuntimeState&&) noexcept = default;
+        CenterOfMassRuntimeState& operator=(const CenterOfMassRuntimeState&)
+        {
+            if (m_Mode == ph::CenterOfMassMode::ShapeCenter)
+            {
+                // 既存登録へ直接Componentを代入すると速度の基準を判定できない。
+                m_WasOverwritten = true;
+                m_IsBlocked = true;
+            }
+            return *this;
+        }
+
+        ph::CenterOfMassMode m_Mode = ph::CenterOfMassMode::LegacyOrigin;
+        const Scene* m_pScene = nullptr; // 所有しない。登録のScene同一性だけを確認する。
+        EntityHandle m_Entity;
+        bool m_IsBlocked = false;
+        bool m_WasOverwritten = false;
+    };
+    CenterOfMassRuntimeState m_CenterOfMass;
 };
 
 enum class ColliderType

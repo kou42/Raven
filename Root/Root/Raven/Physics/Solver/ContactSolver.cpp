@@ -49,6 +49,12 @@ struct SolverBodies
     float InverseMassA = 0.0f;
     float InverseMassB = 0.0f;
     float InverseMassSum = 0.0f;
+    math::Vec3 CenterA{};
+    math::Vec3 CenterB{};
+    bool ShapeCenterA = false;
+    bool ShapeCenterB = false;
+    bool FixedSphereAnchorA = false;
+    bool FixedSphereAnchorB = false;
     math::Mat3 InverseInertiaA{};
     math::Mat3 InverseInertiaB{};
 };
@@ -72,6 +78,19 @@ bool GetSolverBodies(Scene& scene, const ContactManifold& manifold, SolverBodies
     outBodies.BodyB = scene.TryGetComponent<RigidBodyComponent>(manifold.B.GetIndex());
     outBodies.ColliderA = scene.TryGetComponent<ColliderComponent>(manifold.A.GetIndex());
     outBodies.ColliderB = scene.TryGetComponent<ColliderComponent>(manifold.B.GetIndex());
+
+    if ((outBodies.BodyA != nullptr && outBodies.BodyA->IsCenterOfMassBlocked())
+        || (outBodies.BodyB != nullptr && outBodies.BodyB->IsCenterOfMassBlocked()))
+    {
+        return false;
+    }
+
+    outBodies.ShapeCenterA = UsesShapeCenter(outBodies.BodyA) && outBodies.ColliderA != nullptr;
+    outBodies.ShapeCenterB = UsesShapeCenter(outBodies.BodyB) && outBodies.ColliderB != nullptr;
+    outBodies.FixedSphereAnchorA = outBodies.ShapeCenterA && outBodies.ColliderA->Type == ColliderType::Sphere;
+    outBodies.FixedSphereAnchorB = outBodies.ShapeCenterB && outBodies.ColliderB->Type == ColliderType::Sphere;
+    outBodies.CenterA = GetWorldCenterOfMass(outBodies.BodyA, *outBodies.TransformA, outBodies.ColliderA);
+    outBodies.CenterB = GetWorldCenterOfMass(outBodies.BodyB, *outBodies.TransformB, outBodies.ColliderB);
 
     outBodies.InverseMassA = GetInverseMass(outBodies.BodyA);
     outBodies.InverseMassB = GetInverseMass(outBodies.BodyB);
@@ -141,11 +160,11 @@ void InitializePositionAnchors(SolverBodies& bodies, ContactManifold& manifold)
             continue;
         }
 
-        point.LocalAnchorA = InverseRotateByOrientation(
+        point.LocalAnchorA = bodies.FixedSphereAnchorA ? point.Position - bodies.CenterA : InverseRotateByOrientation(
             bodies.BodyA,
             bodies.TransformA,
             point.Position - bodies.TransformA->Position);
-        point.LocalAnchorB = InverseRotateByOrientation(
+        point.LocalAnchorB = bodies.FixedSphereAnchorB ? point.Position - bodies.CenterB : InverseRotateByOrientation(
             bodies.BodyB,
             bodies.TransformB,
             point.Position - bodies.TransformB->Position);
@@ -156,12 +175,20 @@ void InitializePositionAnchors(SolverBodies& bodies, ContactManifold& manifold)
 
 math::Vec3 WorldAnchorA(const SolverBodies& bodies, const ContactPoint& point)
 {
+    if (bodies.FixedSphereAnchorA)
+    {
+        return bodies.CenterA + point.LocalAnchorA;
+    }
     return bodies.TransformA->Position
         + RotateByOrientation(bodies.BodyA, bodies.TransformA, point.LocalAnchorA);
 }
 
 math::Vec3 WorldAnchorB(const SolverBodies& bodies, const ContactPoint& point)
 {
+    if (bodies.FixedSphereAnchorB)
+    {
+        return bodies.CenterB + point.LocalAnchorB;
+    }
     return bodies.TransformB->Position
         + RotateByOrientation(bodies.BodyB, bodies.TransformB, point.LocalAnchorB);
 }
@@ -177,7 +204,7 @@ void ApplyImpulseAtPoint(
         WakeIfSleeping(bodies.BodyA);
         bodies.BodyA->LinearVelocity -= impulse * bodies.InverseMassA;
         bodies.BodyA->AngularVelocity -= bodies.InverseInertiaA
-            * math::Vec3::Cross(point - bodies.TransformA->Position, impulse);
+            * math::Vec3::Cross(point - bodies.CenterA, impulse);
     }
 
     if (bodies.BodyB != nullptr && bodies.InverseMassB > 0.0f)
@@ -185,7 +212,7 @@ void ApplyImpulseAtPoint(
         WakeIfSleeping(bodies.BodyB);
         bodies.BodyB->LinearVelocity += impulse * bodies.InverseMassB;
         bodies.BodyB->AngularVelocity += bodies.InverseInertiaB
-            * math::Vec3::Cross(point - bodies.TransformB->Position, impulse);
+            * math::Vec3::Cross(point - bodies.CenterB, impulse);
     }
 }
 
@@ -195,8 +222,8 @@ float ComputeEffectiveMassDenominator(
     const math::Vec3& point,
     const math::Vec3& direction)
 {
-    const math::Vec3 ra = point - bodies.TransformA->Position;
-    const math::Vec3 rb = point - bodies.TransformB->Position;
+    const math::Vec3 ra = point - bodies.CenterA;
+    const math::Vec3 rb = point - bodies.CenterB;
     const math::Vec3 angularA = math::Vec3::Cross(
         bodies.InverseInertiaA * math::Vec3::Cross(ra, direction),
         ra);
@@ -268,8 +295,8 @@ void SolvePositionConstraint(
         }
 
         const math::Vec3 contactPoint = (anchorA + anchorB) * 0.5f;
-        const math::Vec3 ra = contactPoint - bodies.TransformA->Position;
-        const math::Vec3 rb = contactPoint - bodies.TransformB->Position;
+        const math::Vec3 ra = contactPoint - bodies.CenterA;
+        const math::Vec3 rb = contactPoint - bodies.CenterB;
 
         // 反復中の姿勢変化を反映するため、ワールド慣性は毎点更新します。
         bodies.InverseInertiaA = ComputeWorldInverseInertia(
@@ -291,20 +318,40 @@ void SolvePositionConstraint(
 
         if (bodies.BodyA != nullptr && bodies.InverseMassA > 0.0f)
         {
-            bodies.TransformA->Position -= normal * (lambda * bodies.InverseMassA);
+            const math::Vec3 translation = normal * (lambda * bodies.InverseMassA);
+            if (bodies.ShapeCenterA == false)
+            {
+                bodies.TransformA->Position -= translation;
+            }
+            bodies.CenterA -= translation;
             ApplyOrientationCorrection(
                 bodies.TransformA,
                 bodies.BodyA,
                 -(bodies.InverseInertiaA * math::Vec3::Cross(ra, normal)) * lambda);
+            if (bodies.ShapeCenterA)
+            {
+                SetOriginFromCenter(*bodies.TransformA, *bodies.BodyA, *bodies.ColliderA, bodies.CenterA);
+                bodies.CenterA = GetWorldCenterOfMass(bodies.BodyA, *bodies.TransformA, bodies.ColliderA);
+            }
         }
 
         if (bodies.BodyB != nullptr && bodies.InverseMassB > 0.0f)
         {
-            bodies.TransformB->Position += normal * (lambda * bodies.InverseMassB);
+            const math::Vec3 translation = normal * (lambda * bodies.InverseMassB);
+            if (bodies.ShapeCenterB == false)
+            {
+                bodies.TransformB->Position += translation;
+            }
+            bodies.CenterB += translation;
             ApplyOrientationCorrection(
                 bodies.TransformB,
                 bodies.BodyB,
                 (bodies.InverseInertiaB * math::Vec3::Cross(rb, normal)) * lambda);
+            if (bodies.ShapeCenterB)
+            {
+                SetOriginFromCenter(*bodies.TransformB, *bodies.BodyB, *bodies.ColliderB, bodies.CenterB);
+                bodies.CenterB = GetWorldCenterOfMass(bodies.BodyB, *bodies.TransformB, bodies.ColliderB);
+            }
         }
     }
 }
@@ -355,8 +402,8 @@ void SolvePointVelocityConstraint(
     // 法線方向の相対速度を先に解いて貫入側速度を抑え、
     // その後に接線方向を解いて摩擦を適用します。
     math::Vec3 relativeVelocity =
-        GetVelocityAtPoint(bodies.BodyB, bodies.TransformB, point.Position)
-        - GetVelocityAtPoint(bodies.BodyA, bodies.TransformA, point.Position);
+        GetVelocityAtPoint(bodies.BodyB, bodies.CenterB, point.Position)
+        - GetVelocityAtPoint(bodies.BodyA, bodies.CenterA, point.Position);
 
     const float normalVelocity = math::Vec3::Dot(relativeVelocity, normal);
 
@@ -382,8 +429,8 @@ void SolvePointVelocityConstraint(
         normal * (point.AccumulatedNormalImpulse - oldNormalImpulse));
 
     relativeVelocity =
-        GetVelocityAtPoint(bodies.BodyB, bodies.TransformB, point.Position)
-        - GetVelocityAtPoint(bodies.BodyA, bodies.TransformA, point.Position);
+        GetVelocityAtPoint(bodies.BodyB, bodies.CenterB, point.Position)
+        - GetVelocityAtPoint(bodies.BodyA, bodies.CenterA, point.Position);
 
     // 接線が反転/回転しても、すでに適用した摩擦ImpulseのWorld方向は変わりません。
     // 新しい接線へ古いスカラーをそのまま移すと、保存値と実際の運動量変化が食い違い、

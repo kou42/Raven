@@ -293,6 +293,33 @@ inline math::Mat3 ComputeWorldInverseInertia(
     return rotation * localInverse * rotation.Transposed();
 }
 
+inline bool IsFiniteCenterOfMassVector(const math::Vec3& value)
+{
+    return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+inline bool UsesShapeCenter(const RigidBodyComponent* pBody)
+{
+    return pBody != nullptr && pBody->GetCenterOfMassMode() == CenterOfMassMode::ShapeCenter;
+}
+
+inline math::Vec3 GetWorldCenterOfMass(const RigidBodyComponent* pBody, const TransformComponent& transform,
+    const ColliderComponent* pCollider)
+{
+    if (UsesShapeCenter(pBody) && pCollider != nullptr)
+    {
+        return transform.Position + ResolveShapeCenterOffset(*pBody, transform, *pCollider);
+    }
+    return transform.Position;
+}
+
+inline void SetOriginFromCenter(TransformComponent& transform, const RigidBodyComponent& body,
+    const ColliderComponent& collider, const math::Vec3& center)
+{
+    transform.Position = center - ResolveShapeCenterOffset(body, transform, collider);
+}
+
+// 既存3引数APIはTransform原点基準の速度場専用。
 inline math::Vec3 GetVelocityAtPoint(
     const RigidBodyComponent* body,
     const TransformComponent* transform,
@@ -305,6 +332,26 @@ inline math::Vec3 GetVelocityAtPoint(
     }
     const math::Vec3 r = worldPoint - transform->Position;
     return body->LinearVelocity + math::Vec3::Cross(body->AngularVelocity, r);
+}
+
+inline math::Vec3 GetVelocityAtPoint(const RigidBodyComponent* pBody, const math::Vec3& center,
+    const math::Vec3& worldPoint)
+{
+    if (pBody == nullptr)
+    {
+        return {};
+    }
+    return pBody->LinearVelocity + math::Vec3::Cross(pBody->AngularVelocity, worldPoint - center);
+}
+
+inline math::Vec3 GetVelocityAtPoint(const RigidBodyComponent* pBody, const TransformComponent* pTransform,
+    const ColliderComponent* pCollider, const math::Vec3& worldPoint)
+{
+    if (pBody == nullptr || pTransform == nullptr)
+    {
+        return {};
+    }
+    return GetVelocityAtPoint(pBody, GetWorldCenterOfMass(pBody, *pTransform, pCollider), worldPoint);
 }
 
 } // namespace Raven::ph

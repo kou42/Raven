@@ -165,6 +165,7 @@ struct SoftBodyParticleTriangleCollisionStatistics
 // Constraint Solverが実際に適用したLambda増減を直接利用するため、反復回数による過大評価を抑えられます。
 struct SoftBodySphereCollider
 {
+    bool m_IsEnabled = true;
     math::Vec3 Center{};
     float Radius = 0.5f;
 
@@ -304,6 +305,7 @@ public:
     // 戻り値はCollider Indexで、SetSphereCollider()による後続更新に利用できます。
     uint32_t AddSphereCollider(const math::Vec3& center, float radius);
     void SetSphereCollider(uint32_t colliderIndex, const math::Vec3& center, float radius);
+    void SetSphereColliderEnabled(uint32_t colliderIndex, bool isEnabled);
     void ClearSphereColliders();
 
     // 静的Plane Colliderを追加します。

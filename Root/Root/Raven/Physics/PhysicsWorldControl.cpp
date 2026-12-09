@@ -49,6 +49,12 @@ void PhysicsWorld::AddTorque(Scene& scene, Entity entity, const math::Vec3& torq
     if (rigidBody == nullptr || rigidBody->Type != BodyType::Dynamic || rigidBody->InverseMass <= 0.0f)
         return;
 
+    if ((UsesShapeCenter(rigidBody) || rigidBody->IsCenterOfMassBlocked())
+        && (IsCenterOfMassBodyAvailable(scene, entity, rigidBody) == false
+            || IsFiniteCenterOfMassVector(torque) == false))
+    {
+        return;
+    }
     WakeRigidBody(*rigidBody);
     // Torqueは1 step分を蓄積し、ApplyForces内で
     // deltaOmega = I_world^-1 * Torque * dt として積分されます。
@@ -69,6 +75,12 @@ void PhysicsWorld::AddImpulseAtPoint(Scene& scene, Entity entity, const math::Ve
         || rigidBody->Type != BodyType::Dynamic || rigidBody->InverseMass <= 0.0f)
         return;
 
+    if ((UsesShapeCenter(rigidBody) || rigidBody->IsCenterOfMassBlocked())
+        && (IsCenterOfMassBodyAvailable(scene, entity, rigidBody) == false
+            || IsFiniteCenterOfMassVector(impulse) == false || IsFiniteCenterOfMassVector(worldPoint) == false))
+    {
+        return;
+    }
     WakeRigidBody(*rigidBody);
     EnsurePhysicsOrientation(*transform, *rigidBody);
 
@@ -84,7 +96,7 @@ void PhysicsWorld::AddImpulseAtPoint(Scene& scene, Entity entity, const math::Ve
     //
     // 作用点が重心ならr=0となり角速度は変化しません。箱の端を押す・爆発で
     // オブジェクトを回す、といったゲーム側の操作をCollision Solverと同じ式で扱えます。
-    const math::Vec3 r = worldPoint - transform->Position;
+    const math::Vec3 r = worldPoint - GetWorldCenterOfMass(rigidBody, *transform, collider);
     const math::Vec3 angularImpulse = math::Vec3::Cross(r, impulse);
     const math::Mat3 inverseInertia = ComputeWorldInverseInertia(transform, rigidBody, collider);
     rigidBody->AngularVelocity += inverseInertia * angularImpulse;
@@ -95,6 +107,12 @@ void PhysicsWorld::SetLinearVelocity(Scene& scene, Entity entity, const math::Ve
     // 速度を直接上書きする制御API。動的剛体は即起床して次stepへ反映します。
     RigidBodyComponent* rigidBody = TryGetAliveRigidBody(scene, entity);
     if (rigidBody == nullptr || rigidBody->Type == BodyType::Static) return;
+    if ((UsesShapeCenter(rigidBody) || rigidBody->IsCenterOfMassBlocked())
+        && (IsCenterOfMassBodyAvailable(scene, entity, rigidBody) == false
+            || IsFiniteCenterOfMassVector(velocity) == false))
+    {
+        return;
+    }
     rigidBody->LinearVelocity = velocity;
     if (rigidBody->Type == BodyType::Dynamic) WakeRigidBody(*rigidBody);
 }
@@ -116,6 +134,13 @@ void PhysicsWorld::Teleport(Scene& scene, Entity entity, const math::Vec3& posit
         return;
     }
     TransformComponent target = *transform;
+    auto* pBody = scene.TryGetComponent<RigidBodyComponent>(entity.GetIndex());
+    if ((UsesShapeCenter(pBody) || (pBody != nullptr && pBody->IsCenterOfMassBlocked()))
+        && (IsCenterOfMassBodyAvailable(scene, entity, pBody) == false
+            || IsFiniteCenterOfMassVector(position) == false))
+    {
+        return;
+    }
     target.Position = position;
     if (scene.SetWorldTransform(entity.GetHandle(), target) == false)
     {
@@ -123,6 +148,10 @@ void PhysicsWorld::Teleport(Scene& scene, Entity entity, const math::Vec3& posit
     }
 
     RigidBodyComponent* rigidBody = scene.TryGetComponent<RigidBodyComponent>(entity.GetIndex());
+    if (UsesShapeCenter(rigidBody))
+    {
+        InvalidateCenterOfMassContacts(entity);
+    }
     if (rigidBody != nullptr && rigidBody->Type == BodyType::Dynamic) WakeRigidBody(*rigidBody);
 }
 
@@ -131,7 +160,8 @@ void PhysicsWorld::MovePosition(Scene& scene, Entity entity, const math::Vec3& p
     // Kinematic専用: 速度解法に任せずゲーム側が直接位置をドライブします。
     TransformComponent* transform = TryGetAliveTransform(scene, entity);
     RigidBodyComponent* rigidBody = TryGetAliveRigidBody(scene, entity);
-    if (transform == nullptr || rigidBody == nullptr || rigidBody->Type != BodyType::Kinematic)
+    if (transform == nullptr || rigidBody == nullptr || rigidBody->Type != BodyType::Kinematic
+        || UsesShapeCenter(rigidBody) || rigidBody->IsCenterOfMassBlocked())
     {
         return;
     }
