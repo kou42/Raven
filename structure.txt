@@ -676,10 +676,11 @@ D:.
     |   |   |       Math.cpp
     |   |   |       Math.h
     |   |   |       MathConstants.h
-    |   |   |       MathMatrix.cpp
     |   |   |       MathMatrix.h
-    |   |   |       MathQuatanion.cpp
+    |   |   |       MathMatrix.inl
     |   |   |       MathQuatanion.h
+    |   |   |       MathQuaternion.h
+    |   |   |       MathQuaternion.inl
     |   |   |       MathScalar.h
     |   |   |       MathScalar.inl
     |   |   |       MathRounding.h
@@ -709,8 +710,8 @@ D:.
     |   |   |       MathGraphics.inl
     |   |   |       MathUtility.cpp
     |   |   |       MathUtility.h
-    |   |   |       MathVector.cpp
     |   |   |       MathVector.h
+    |   |   |       MathVector.inl
     |   |   |       TransformMath.cpp
     |   |   |       TransformMath.h
     |   |   |   |

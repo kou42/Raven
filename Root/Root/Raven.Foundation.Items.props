@@ -18,10 +18,7 @@
     <RavenFoundationSource Include="Raven\Core\Memory\MemoryTracker.cpp" />
     <RavenFoundationSource Include="Raven\Core\Memory\PoolAllocator.cpp" />
     <RavenFoundationSource Include="Raven\Math\Math.cpp" />
-    <RavenFoundationSource Include="Raven\Math\MathMatrix.cpp" />
-    <RavenFoundationSource Include="Raven\Math\MathQuatanion.cpp" />
     <RavenFoundationSource Include="Raven\Math\MathUtility.cpp" />
-    <RavenFoundationSource Include="Raven\Math\MathVector.cpp" />
     <RavenFoundationSource Include="Raven\Math\TransformMath.cpp" />
     <RavenFoundationSource Include="Raven\Math\SIMD\CpuFeatures.cpp" />
     <RavenFoundationSource Include="Raven\Math\SIMD\SimdDispatch.cpp" />
@@ -237,9 +234,13 @@
     <RavenFoundationHeader Include="Raven\Math\Deterministic\FixedPoint.h" />
     <RavenFoundationHeader Include="Raven\Math\Deterministic\FixedPoint.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathMatrix.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathMatrix.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathQuatanion.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathQuaternion.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathQuaternion.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathUtility.h" />
     <RavenFoundationHeader Include="Raven\Math\MathVector.h" />
+    <RavenFoundationHeader Include="Raven\Math\MathVector.inl" />
     <RavenFoundationHeader Include="Raven\Math\TransformMath.h" />
     <RavenFoundationInline Include="Raven\Core\Containers\Array.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\BitSet.inl" />

@@ -459,6 +459,10 @@ void TestSimdUnaryArrays()
                 std::vector<float> output(length + 1, 12345.0f);
                 Check(testCase.m_Function(std::span<const float>(input.data(), length), std::span<float>(output.data(), length), level) == true, "SIMD array returns true");
                 Check(output[length] == 12345.0f, "SIMD array does not write past the end");
+                if (testCase.m_Function == &simd::SinArray && length > 6)
+                {
+                    Check(SameBits(output[6], -0.0f), "SIMD sin preserves negative zero");
+                }
                 for (std::size_t i = 0; i < length; ++i)
                 {
                     if (SameBits(output[i], reference[i]) == false && (std::isnan(output[i]) && std::isnan(reference[i])) == false)

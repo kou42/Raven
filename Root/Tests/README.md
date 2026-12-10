@@ -288,9 +288,9 @@ Local/World、Dirty、親変更、Shear拒否、破棄・世代再利用、Camer
 独立数値テストはLinuxでもGPU/Windowなしで実行できます。
 
 ```sh
-g++ -std=c++17 -Wall -Wextra -Werror -g -fsanitize=address,undefined -I Root/Root \
+g++ -std=c++23 -Wall -Wextra -Werror -g -fsanitize=address,undefined -I Root/Root \
   Root/Tests/TransformMathTests.cpp Root/Root/Raven/Math/TransformMath.cpp \
-  Root/Root/Raven/Math/MathQuatanion.cpp -o /tmp/raven-transform-math-tests
+  -o /tmp/raven-transform-math-tests
 ASAN_OPTIONS=detect_leaks=0 /tmp/raven-transform-math-tests
 ```
 

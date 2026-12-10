@@ -1,236 +1,122 @@
 #pragma once
 
 #include "Raven/Math/Math.h"
+#include "Raven/Math/MathScalar.h"
 
-#include <cassert>
-#include <cmath>
+#include <array>
+#include <cstddef>
 
-namespace Raven
+namespace Raven::math
 {
-namespace math
+namespace detail
 {
-
-//============================================================
-// Vec2
-//============================================================
-struct Vec2
+// Dual、HyperDual、FixedPoint も、型を保つ基本演算で利用できます。
+// 長さや正規化のように浮動小数点の契約を持つ操作は個別に制約します。
+template<class T>
+concept VectorElement = Scalar<T> || (std::regular<T> && requires(T a, T b)
 {
-    float x = 0.0f;
-    float y = 0.0f;
+    { -a } -> std::same_as<T>;
+    { a + b } -> std::same_as<T>;
+    { a - b } -> std::same_as<T>;
+    { a * b } -> std::same_as<T>;
+    { a / b } -> std::same_as<T>;
+});
 
-    constexpr Vec2() = default;
-    constexpr Vec2(float x_, float y_) : x(x_), y(y_) {}
-    explicit constexpr Vec2(float v) : x(v), y(v) {}
-
-    float& operator[](int i)
-    {
-        assert(i >= 0 && i < 2);
-        return (&x)[i];
-    }
-
-    const float& operator[](int i) const
-    {
-        assert(i >= 0 && i < 2);
-        return (&x)[i];
-    }
-
-    constexpr Vec2 operator+() const { return *this; }
-    constexpr Vec2 operator-() const { return { -x, -y }; }
-
-    constexpr Vec2 operator+(const Vec2& v) const { return { x + v.x, y + v.y }; }
-    constexpr Vec2 operator-(const Vec2& v) const { return { x - v.x, y - v.y }; }
-    constexpr Vec2 operator*(float s) const { return { x * s, y * s }; }
-    constexpr Vec2 operator/(float s) const { return { x / s, y / s }; }
-
-    Vec2& operator+=(const Vec2& v) { x += v.x; y += v.y; return *this; }
-    Vec2& operator-=(const Vec2& v) { x -= v.x; y -= v.y; return *this; }
-    Vec2& operator*=(float s) { x *= s; y *= s; return *this; }
-    Vec2& operator/=(float s) { x /= s; y /= s; return *this; }
-
-    constexpr bool operator==(const Vec2& v) const { return x == v.x && y == v.y; }
-    constexpr bool operator!=(const Vec2& v) const { return !(*this == v); }
-
-    constexpr float LengthSq() const { return x * x + y * y; }
-    float Length() const { return std::sqrt(LengthSq()); }
-
-    Vec2 Normalized(float eps = Epsilon) const
-    {
-        float len = Length();
-        if (len <= eps) return Vec2{};
-        return *this / len;
-    }
-
-    void Normalize(float eps = Epsilon)
-    {
-        *this = Normalized(eps);
-    }
-
-    static constexpr float Dot(const Vec2& a, const Vec2& b)
-    {
-        return a.x * b.x + a.y * b.y;
-    }
-
-    static constexpr float Cross(const Vec2& a, const Vec2& b)
-    {
-        return a.x * b.y - a.y * b.x;
-    }
-
-    static Vec2 Lerp(const Vec2& a, const Vec2& b, float t)
-    {
-        return a * (1.0f - t) + b * t;
-    }
+// 2〜4 次元は公開成分の順序を維持します。
+template<class T, std::size_t N>
+struct VectorStorage
+{
+    std::array<T, N> m_Values{};
 };
 
-constexpr Vec2 operator*(float s, const Vec2 & v)
+template<class T>
+struct VectorStorage<T, 2>
 {
-    return v * s;
-}
-
-//============================================================
-// Vec3
-//============================================================
-struct Vec3
-{
-    float x = 0.0f;
-    float y = 0.0f;
-    float z = 0.0f;
-
-    constexpr Vec3() = default;
-    constexpr Vec3(float x_, float y_, float z_) : x(x_), y(y_), z(z_) {}
-    explicit constexpr Vec3(float v) : x(v), y(v), z(v) {}
-    constexpr Vec3(const Vec2& xy, float z_) : x(xy.x), y(xy.y), z(z_) {}
-
-    float& operator[](int i)
-    {
-        assert(i >= 0 && i < 3);
-        return (&x)[i];
-    }
-
-    const float& operator[](int i) const
-    {
-        assert(i >= 0 && i < 3);
-        return (&x)[i];
-    }
-
-    constexpr Vec3 operator+() const { return *this; }
-    constexpr Vec3 operator-() const { return { -x, -y, -z }; }
-
-    constexpr Vec3 operator+(const Vec3& v) const { return { x + v.x, y + v.y, z + v.z }; }
-    constexpr Vec3 operator-(const Vec3& v) const { return { x - v.x, y - v.y, z - v.z }; }
-    constexpr Vec3 operator*(float s) const { return { x * s, y * s, z * s }; }
-    constexpr Vec3 operator/(float s) const { return { x / s, y / s, z / s }; }
-
-    Vec3& operator+=(const Vec3& v) { x += v.x; y += v.y; z += v.z; return *this; }
-    Vec3& operator-=(const Vec3& v) { x -= v.x; y -= v.y; z -= v.z; return *this; }
-    Vec3& operator*=(float s) { x *= s; y *= s; z *= s; return *this; }
-    Vec3& operator/=(float s) { x /= s; y /= s; z /= s; return *this; }
-
-    constexpr bool operator==(const Vec3& v) const { return x == v.x && y == v.y && z == v.z; }
-    constexpr bool operator!=(const Vec3& v) const { return !(*this == v); }
-
-    constexpr float LengthSq() const { return x * x + y * y + z * z; }
-    float Length() const { return std::sqrt(LengthSq()); }
-
-    Vec3 Normalized(float eps = Epsilon) const
-    {
-        float len = Length();
-        if (len <= eps) return Vec3{};
-        return *this / len;
-    }
-
-    void Normalize(float eps = Epsilon)
-    {
-        *this = Normalized(eps);
-    }
-
-    static constexpr float Dot(const Vec3& a, const Vec3& b)
-    {
-        return a.x * b.x + a.y * b.y + a.z * b.z;
-    }
-
-    static constexpr Vec3 Cross(const Vec3& a, const Vec3& b)
-    {
-        return {
-            a.y * b.z - a.z * b.y,
-            a.z * b.x - a.x * b.z,
-            a.x * b.y - a.y * b.x
-        };
-    }
-
-    static Vec3 Lerp(const Vec3& a, const Vec3& b, float t)
-    {
-        return a * (1.0f - t) + b * t;
-    }
+    T x{};
+    T y{};
 };
 
-constexpr Vec3 operator*(float s, const Vec3 & v)
+template<class T>
+struct VectorStorage<T, 3>
 {
-    return v * s;
-}
-
-//============================================================
-// Vec4
-//============================================================
-struct Vec4
-{
-    float x = 0.0f;
-    float y = 0.0f;
-    float z = 0.0f;
-    float w = 0.0f;
-
-    constexpr Vec4() = default;
-    constexpr Vec4(float x_, float y_, float z_, float w_) : x(x_), y(y_), z(z_), w(w_) {}
-    explicit constexpr Vec4(float v) : x(v), y(v), z(v), w(v) {}
-    constexpr Vec4(const Vec3& xyz, float w_) : x(xyz.x), y(xyz.y), z(xyz.z), w(w_) {}
-
-    float& operator[](int i)
-    {
-        assert(i >= 0 && i < 4);
-        return (&x)[i];
-    }
-
-    const float& operator[](int i) const
-    {
-        assert(i >= 0 && i < 4);
-        return (&x)[i];
-    }
-
-    constexpr Vec4 operator+() const { return *this; }
-    constexpr Vec4 operator-() const { return { -x, -y, -z, -w }; }
-
-    constexpr Vec4 operator+(const Vec4& v) const { return { x + v.x, y + v.y, z + v.z, w + v.w }; }
-    constexpr Vec4 operator-(const Vec4& v) const { return { x - v.x, y - v.y, z - v.z, w - v.w }; }
-    constexpr Vec4 operator*(float s) const { return { x * s, y * s, z * s, w * s }; }
-    constexpr Vec4 operator/(float s) const { return { x / s, y / s, z / s, w / s }; }
-
-    Vec4& operator+=(const Vec4& v) { x += v.x; y += v.y; z += v.z; w += v.w; return *this; }
-    Vec4& operator-=(const Vec4& v) { x -= v.x; y -= v.y; z -= v.z; w -= v.w; return *this; }
-    Vec4& operator*=(float s) { x *= s; y *= s; z *= s; w *= s; return *this; }
-    Vec4& operator/=(float s) { x /= s; y /= s; z /= s; w /= s; return *this; }
-
-    constexpr bool operator==(const Vec4& v) const { return x == v.x && y == v.y && z == v.z && w == v.w; }
-    constexpr bool operator!=(const Vec4& v) const { return !(*this == v); }
-
-    constexpr float LengthSq() const { return x * x + y * y + z * z + w * w; }
-    float Length() const { return std::sqrt(LengthSq()); }
-
-    Vec4 Normalized(float eps = Epsilon) const
-    {
-        float len = Length();
-        if (len <= eps) return Vec4{};
-        return *this / len;
-    }
-
-    static constexpr float Dot(const Vec4& a, const Vec4& b)
-    {
-        return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
-    }
+    T x{};
+    T y{};
+    T z{};
 };
 
-constexpr Vec4 operator*(float s, const Vec4 & v)
+template<class T>
+struct VectorStorage<T, 4>
 {
-    return v * s;
+    T x{};
+    T y{};
+    T z{};
+    T w{};
+};
 }
 
-} // math
-} // raven
+template<detail::VectorElement T, std::size_t N>
+    requires (N > 0)
+struct Vector : detail::VectorStorage<T, N>
+{
+    constexpr Vector() = default;
+    explicit constexpr Vector(T value);
+
+    template<class... TValues>
+        requires (N > 1 && sizeof...(TValues) == N && (std::convertible_to<TValues, T> && ...))
+    constexpr Vector(TValues... values);
+
+    constexpr Vector(const Vector<T, 2>& prefix, T last) requires (N == 3);
+    constexpr Vector(const Vector<T, 3>& prefix, T last) requires (N == 4);
+
+    constexpr T& operator[](std::size_t index);
+    constexpr const T& operator[](std::size_t index) const;
+
+    constexpr Vector operator+() const;
+    constexpr Vector operator-() const;
+    constexpr Vector operator+(const Vector& other) const;
+    constexpr Vector& operator+=(const Vector& other);
+    constexpr Vector operator-(const Vector& other) const;
+    constexpr Vector& operator-=(const Vector& other);
+    constexpr Vector operator*(T scalar) const;
+    constexpr Vector& operator*=(T scalar);
+    constexpr Vector operator/(T scalar) const;
+    constexpr Vector& operator/=(T scalar);
+    constexpr bool operator==(const Vector& other) const;
+    constexpr bool operator!=(const Vector& other) const;
+    constexpr T LengthSq() const;
+    T Length() const requires std::floating_point<T>;
+    Vector Normalized(T epsilon = static_cast<T>(Epsilon)) const requires std::floating_point<T>;
+    void Normalize(T epsilon = static_cast<T>(Epsilon)) requires std::floating_point<T>;
+    static constexpr T Dot(const Vector& a, const Vector& b);
+    static constexpr T Cross(const Vector& a, const Vector& b) requires (N == 2);
+    static constexpr Vector Cross(const Vector& a, const Vector& b) requires (N == 3);
+    static constexpr Vector Perpendicular(const Vector& value) requires (N == 2);
+    static T Distance(const Vector& a, const Vector& b) requires std::floating_point<T>;
+    static constexpr Vector Lerp(const Vector& a, const Vector& b, T t) requires std::floating_point<T>;
+    // ゼロ軸への射影はゼロとし、Reject は元のベクトルを返します。
+    static constexpr Vector Project(const Vector& value, const Vector& axis) requires std::floating_point<T>;
+    static constexpr Vector Reject(const Vector& value, const Vector& axis) requires std::floating_point<T>;
+
+private:
+    template<class TSelf>
+    static constexpr decltype(auto) Component(TSelf& vector, std::size_t index);
+};
+
+template<detail::VectorElement T, std::size_t N>
+constexpr Vector<T, N> operator*(std::type_identity_t<T> scalar, const Vector<T, N>& vector);
+
+template<std::floating_point T, std::size_t N>
+constexpr std::array<T, N> ToDense(const Vector<T, N>& value);
+
+template<std::floating_point T, std::size_t N>
+constexpr Vector<T, N> FromDense(const std::array<T, N>& value);
+
+using Vec2 = Vector<float, 2>;
+using Vec3 = Vector<float, 3>;
+using Vec4 = Vector<float, 4>;
+using DVec2 = Vector<double, 2>;
+using DVec3 = Vector<double, 3>;
+using DVec4 = Vector<double, 4>;
+}
+
+#include "Raven/Math/MathVector.inl"

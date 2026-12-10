@@ -41,6 +41,8 @@ RAVEN_SIMD_KERNEL_ATTRIBUTE inline SimdSinCosResult<Float> SinCos(Float x) noexc
     const Float sinValue = Select(isSwapped, c, s);
     const Float cosValue = Select(isSwapped, s, c);
     SimdSinCosResult<Float> result{Select(isSinNegative, -sinValue, sinValue), Select(isCosNegative, -cosValue, cosValue)};
+    // 最適化で引数還元中の +0 加算が省略されても、sin(±0) は入力の符号を保ちます。
+    result.m_Sin = Select(x == Float::Zero(), x, result.m_Sin);
     // 範囲外・NaN・±∞ の要素がある場合だけ、その要素を標準関数で計算し直します（fast::FastSinCos と同じ契約）。
     const Mask isOutOfRange = Not(Abs(x) <= Float::Splat(fast::FastTrigonometryMaxInput<float>));
     if (Any(isOutOfRange) == true)

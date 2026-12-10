@@ -234,6 +234,11 @@ constexpr FixedPoint<TStorage, FractionBits> operator*(FixedPoint<TStorage, Frac
 }
 
 template<std::signed_integral TStorage, int FractionBits>
+#if defined(_MSC_VER) && !defined(__clang__)
+// MSVC 18 の /O2 ではインライン展開時に非ゼロの除数で誤った商を返すことがあります。
+// 定数評価は維持し、実行時だけ呼び出し境界を残します。
+__declspec(noinline)
+#endif
 constexpr FixedPoint<TStorage, FractionBits> operator/(FixedPoint<TStorage, FractionBits> a, FixedPoint<TStorage, FractionBits> b) noexcept
 {
     using Fixed = FixedPoint<TStorage, FractionBits>;
