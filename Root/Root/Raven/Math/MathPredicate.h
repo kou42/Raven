@@ -17,9 +17,9 @@ namespace Raven::math
 // Orient3D が正の四面体の外接球内で正となる行列式を返します。
 [[nodiscard]] inline double InSphere(Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 p) noexcept;
 // 倍面積の絶対値が許容値以下か判定します。
-[[nodiscard]] inline bool IsCollinear(Vec2 a, Vec2 b, Vec2 c, double tolerance=0) noexcept;
+[[nodiscard]] inline bool IsCollinear(Vec2 a, Vec2 b, Vec2 c, double tolerance = 0) noexcept;
 // 6倍体積の絶対値が許容値以下か判定します。
-[[nodiscard]] inline bool IsCoplanar(Vec3 a, Vec3 b, Vec3 c, Vec3 d, double tolerance=0) noexcept;
+[[nodiscard]] inline bool IsCoplanar(Vec3 a, Vec3 b, Vec3 c, Vec3 d, double tolerance = 0) noexcept;
 // 単純多角形の各頂点の回転方向が一致するか判定します。全共線は false。
 [[nodiscard]] inline bool IsConvex(std::span<const Vec2> points) noexcept;
 }

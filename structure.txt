@@ -747,19 +747,52 @@ D:.
     |   |   |   |       VectorCalculus.inl
     |   |   |   |
     |   |   |   +---Numerical
+    |   |   |       |   IterativeStatus.h
     |   |   |       |   RootFinding.h
     |   |   |       |   RootFinding.inl
+    |   |   |       |
     |   |   |       +---LinearAlgebra
-    |   |   |               DenseEigen.h
-    |   |   |               DenseEigen.inl
-    |   |   |               DenseIterativeSolver.h
-    |   |   |               DenseIterativeSolver.inl
-    |   |   |               DenseMatrix.h
-    |   |   |               DenseMatrix.inl
-    |   |   |               DenseQR.h
-    |   |   |               DenseQR.inl
-    |   |   |               DenseSVD.h
-    |   |   |               DenseSVD.inl
+    |   |   |       |       DenseEigen.h
+    |   |   |       |       DenseEigen.inl
+    |   |   |       |       DenseIterativeSolver.h
+    |   |   |       |       DenseIterativeSolver.inl
+    |   |   |       |       DenseMatrix.h
+    |   |   |       |       DenseMatrix.inl
+    |   |   |       |       DenseQR.h
+    |   |   |       |       DenseQR.inl
+    |   |   |       |       DenseSVD.h
+    |   |   |       |       DenseSVD.inl
+    |   |   |       |
+    |   |   |       +---Nonlinear
+    |   |   |       |       Constraint.h
+    |   |   |       |       Constraint.inl
+    |   |   |       |       NewtonSystem.h
+    |   |   |       |       NewtonSystem.inl
+    |   |   |       |       NonlinearLeastSquares.h
+    |   |   |       |       NonlinearLeastSquares.inl
+    |   |   |       |
+    |   |   |       +---ODE
+    |   |   |       |       AdaptiveODE.h
+    |   |   |       |       AdaptiveODE.inl
+    |   |   |       |       ExplicitODE.h
+    |   |   |       |       ExplicitODE.inl
+    |   |   |       |       ImplicitODE.h
+    |   |   |       |       ImplicitODE.inl
+    |   |   |       |       SymplecticIntegrator.h
+    |   |   |       |       SymplecticIntegrator.inl
+    |   |   |       |
+    |   |   |       +---Optimization
+    |   |   |               GradientOptimizer.h
+    |   |   |               GradientOptimizer.inl
+    |   |   |               LeastSquaresOptimizer.h
+    |   |   |               LeastSquaresOptimizer.inl
+    |   |   |               LineSearch.h
+    |   |   |               LineSearch.inl
+    |   |   |               NelderMead.h
+    |   |   |               NelderMead.inl
+    |   |   |               OptimizationResult.h
+    |   |   |               ScalarMinimization.h
+    |   |   |               ScalarMinimization.inl
     |   |   |
     |   |   +---Network
     |   |   |   |   ControlMessageCodec.cpp

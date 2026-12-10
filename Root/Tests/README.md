@@ -348,3 +348,5 @@ Stage 2: MathStage2Tests を追加。三角関数、指数対数、角度境界�
 Stage 4: MathStage4Tests と MathStage4LinearAlgebraTests を追加。数値微分・複合積分公式の観測収束次数、Gauss-Legendre の多項式厳密性、局所適応 Simpson・大域適応 Gauss-Kronrod・Romberg・広義積分の収束と評価上限、逆向き区間、三次・四次方程式の重根、各求根法の非収束、LU/Cholesky/LDLT/QR/最小二乗/固有値/SVD/擬似逆行列/反復法の残差と失敗条件を検証します。Linux の g++ 13 / clang++ で C++23 ビルド・実行を確認済み、MSVC 実行は未確認です。
 
 Stage 5: MathStage5Tests を追加。数値勾配・偏微分・方向微分の解析解比較と収束次数、Jacobian の成分順、Hessian の厳密対称性、発散・回転の向き、線積分・面積分（外向き流束）・体積分、前進モード（Dual・Nested Dual・Hyper-Dual）と逆モード（Tape の再利用・勾配蓄積・無効ハンドル）の微分を検証します。Linux の g++ 13 / clang++ で C++23 ビルド・実行を確認済み、MSVC 実行は未確認です。
+
+Stage 6: MathStage6Tests を追加。陽解法（Euler/中点/Heun/RK4）と陰解法（陰的 Euler/陰的中点）の観測収束次数、硬い方程式での陽解法の発散と陰解法の安定性、シンプレクティック解法（半陰的 Euler/Verlet/速度 Verlet/Leapfrog）のエネルギー誤差の有界性と陽的 Euler のドリフト、RK45・Dormand-Prince の埋め込み誤差推定の次数・適応刻みの精度・逆向き積分・棄却・刻み下限・ステップ上限、直線探索（Armijo/強 Wolfe）の条件、黄金分割・Brent 最小化、最急降下・Newton（不定値 Hessian の修正）・BFGS・L-BFGS・射影勾配・Gauss-Newton・Levenberg-Marquardt・Nelder-Mead の収束と非収束、連立 Newton 法の特異 Jacobian、拘束射影の線形従属拘束、KKT 系と Lagrange 乗数の符号規約、非線形最小二乗フィットを検証します。Linux の g++ 13 / clang++ で C++23 ビルド・実行を確認済み、MSVC 実行は未確認です。

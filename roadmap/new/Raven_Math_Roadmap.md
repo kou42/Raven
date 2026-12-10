@@ -222,20 +222,20 @@ Stage 2: 全公開関数に日本語の説明コメントを追加。既存 floa
 
 #### Phase 26 — ODE Solver
 
-- [ ] 配置候補: `Numerical/ODE/`
-- [ ] 実装候補: Explicit Euler, Semi-Implicit Euler, Midpoint, Heun, RK4, Verlet, Velocity Verlet, Leapfrog, RK45, Dormand-Prince, Implicit Euler, Implicit Midpoint。
+- [x] 配置: `Numerical/ODE/ExplicitODE` / `SymplecticIntegrator` / `AdaptiveODE` / `ImplicitODE`（各 .h / .inl）、共通の終了理由 `Numerical/IterativeStatus.h`
+- [x] 実装: Explicit Euler, Semi-Implicit Euler, Midpoint, Heun, RK4（IntegrateExplicit）, Verlet（Störmer）, Velocity Verlet, Leapfrog（半ステップ速度）, RK45（Fehlberg、4次解で前進）, Dormand-Prince（5次解・FSAL）と適応刻み, Implicit Euler, Implicit Midpoint（解析/数値 Jacobian の Newton 法）。
 - [ ] 完了条件: 解析解、収束次数、安定性、エネルギー挙動、適応刻みを検証する。陰解法は Phase 28 の非線形解法を必要に応じて先行利用する。
 
 #### Phase 27 — 数値最適化
 
-- [ ] 配置候補: `Numerical/Optimization/`
-- [ ] 実装候補: Gradient Descent, Newton, BFGS, L-BFGS, Gauss-Newton, Levenberg-Marquardt, Nelder-Mead, Golden Section, Brent Minimization, Line Search, Armijo, Projected Gradient。
+- [x] 配置: `Numerical/Optimization/OptimizationResult.h`、`LineSearch` / `ScalarMinimization` / `GradientOptimizer` / `LeastSquaresOptimizer` / `NelderMead`（各 .h / .inl）
+- [x] 実装: Gradient Descent, Newton（不定値 Hessian は τI シフト）, BFGS, L-BFGS（固定長リングバッファ）, Gauss-Newton（QR）, Levenberg-Marquardt（Nielsen 更新）, Nelder-Mead, Golden Section, Brent Minimization, Line Search（強 Wolfe）, Armijo, Projected Gradient（箱型制約）。
 - [ ] 完了条件: 目的関数、停止条件、勾配、非収束を検証する。
 
 #### Phase 28 — 非線形方程式・拘束条件
 
-- [ ] 配置候補: `Numerical/Nonlinear/`
-- [ ] 実装候補: Newton System Solver, Jacobian-based Solver, Nonlinear Least Squares, Constraint Projection, Lagrange Multiplier, KKT System。
+- [x] 配置: `Numerical/Nonlinear/NewtonSystem` / `Constraint` / `NonlinearLeastSquares`（各 .h / .inl）
+- [x] 実装: Newton System Solver（解析 Jacobian、減衰付き）, Jacobian-based Solver（数値 Jacobian）, Nonlinear Least Squares（数値 Jacobian + LM）, Constraint Projection（最小ノルム補正）, Lagrange Multiplier（Newton-Lagrange）, KKT System（等式拘束、LU で求解）。
 - [ ] 完了条件: 残差、拘束違反、特異 Jacobian を検証する。PBD/XPBD/Joint 固有処理は Physics に残す。
 
 ### Stage 7 — 応用数学
