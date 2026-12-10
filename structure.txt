@@ -765,6 +765,8 @@ D:.
     |   |   |   |   |       DenseQR.inl
     |   |   |   |   |       DenseSVD.h
     |   |   |   |   |       DenseSVD.inl
+    |   |   |   |   |       PolarDecomposition.h
+    |   |   |   |   |       PolarDecomposition.inl
     |   |   |   |   |
     |   |   |   |   +---Nonlinear
     |   |   |   |   |       Constraint.h
@@ -823,6 +825,10 @@ D:.
     |   |   |   |       WeightedRandom.h
     |   |   |   |       WeightedRandom.inl
     |   |   |   |
+    |   |   |   +---Rotation
+    |   |   |   |       QuaternionOperations.h
+    |   |   |   |       QuaternionOperations.inl
+    |   |   |   |
     |   |   |   +---Sampling
     |   |   |   |       GeometricSampling.h
     |   |   |   |       GeometricSampling.inl
@@ -846,6 +852,10 @@ D:.
     |   |   |   +---Statistics
     |   |   |   |       DescriptiveStatistics.h
     |   |   |   |       DescriptiveStatistics.inl
+    |   |   |   |       PCA.h
+    |   |   |   |       PCA.inl
+    |   |   |   |       PointAlignment.h
+    |   |   |   |       PointAlignment.inl
     |   |   |   |       Regression.h
     |   |   |   |       Regression.inl
     |   |   |   |       RunningStatistics.h

@@ -132,6 +132,8 @@
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\DenseEigen.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\DenseSVD.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\DenseSVD.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\PolarDecomposition.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\PolarDecomposition.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\DenseIterativeSolver.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\DenseIterativeSolver.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\IterativeStatus.h"><Filter>Raven\Math</Filter></ClInclude>
@@ -196,6 +198,10 @@
     <ClInclude Include="Raven\Math\Noise\TileableNoise.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Statistics\DescriptiveStatistics.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Statistics\DescriptiveStatistics.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Statistics\PCA.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Statistics\PCA.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Statistics\PointAlignment.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Statistics\PointAlignment.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Statistics\Regression.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Statistics\Regression.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Statistics\RunningStatistics.h"><Filter>Raven\Math</Filter></ClInclude>
@@ -245,6 +251,8 @@
     <ClInclude Include="Raven\Math\MathQuatanion.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathQuaternion.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathQuaternion.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Rotation\QuaternionOperations.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Rotation\QuaternionOperations.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathUtility.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathVector.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathVector.inl"><Filter>Raven\Math</Filter></ClInclude>

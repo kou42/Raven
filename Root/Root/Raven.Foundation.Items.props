@@ -125,6 +125,8 @@
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\DenseEigen.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\DenseSVD.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\DenseSVD.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\PolarDecomposition.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\PolarDecomposition.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\DenseIterativeSolver.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\DenseIterativeSolver.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\IterativeStatus.h" />
@@ -189,6 +191,10 @@
     <RavenFoundationHeader Include="Raven\Math\Noise\TileableNoise.inl" />
     <RavenFoundationHeader Include="Raven\Math\Statistics\DescriptiveStatistics.h" />
     <RavenFoundationHeader Include="Raven\Math\Statistics\DescriptiveStatistics.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Statistics\PCA.h" />
+    <RavenFoundationHeader Include="Raven\Math\Statistics\PCA.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Statistics\PointAlignment.h" />
+    <RavenFoundationHeader Include="Raven\Math\Statistics\PointAlignment.inl" />
     <RavenFoundationHeader Include="Raven\Math\Statistics\Regression.h" />
     <RavenFoundationHeader Include="Raven\Math\Statistics\Regression.inl" />
     <RavenFoundationHeader Include="Raven\Math\Statistics\RunningStatistics.h" />
@@ -238,6 +244,8 @@
     <RavenFoundationHeader Include="Raven\Math\MathQuatanion.h" />
     <RavenFoundationHeader Include="Raven\Math\MathQuaternion.h" />
     <RavenFoundationHeader Include="Raven\Math\MathQuaternion.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Rotation\QuaternionOperations.h" />
+    <RavenFoundationHeader Include="Raven\Math\Rotation\QuaternionOperations.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathUtility.h" />
     <RavenFoundationHeader Include="Raven\Math\MathVector.h" />
     <RavenFoundationHeader Include="Raven\Math\MathVector.inl" />
