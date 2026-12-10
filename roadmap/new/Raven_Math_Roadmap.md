@@ -242,32 +242,32 @@ Stage 2: 全公開関数に日本語の説明コメントを追加。既存 floa
 
 #### Phase 29 — 乱数・確率分布
 
-- [ ] 配置候補: `Random/`
-- [ ] 実装候補: PCG, Xoshiro, Random01, RandomRange, Uniform, Normal, Exponential, Bernoulli, Binomial, Poisson, WeightedRandom, Alias Method, Shuffle。
+- [x] 配置: `Random/RandomEngine` / `RandomDistribution` / `WeightedRandom` / `Shuffle`（各 .h / .inl）
+- [x] 実装: SplitMix64, PCG32（XSH-RR、Advance）, Xoshiro256**（Jump）, Random01, RandomRange, RandomRangeInt（棄却法で偏りなし）, Uniform, Normal（Box-Muller）, Exponential, Bernoulli, Binomial（第2待ち時間法）, Poisson（乗算法 / PTRS）, WeightedRandom（線形 CDF）, Alias Method（Vose）, Shuffle（Fisher–Yates）。
 - [ ] 完了条件: Seed と状態、分布特性、再現性を検証する。
 
 #### Phase 30 — サンプリング
 
-- [ ] 配置候補: `Sampling/`
-- [ ] 実装候補: SampleDisk/Sphere/Hemisphere/Triangle, Halton, Hammersley, Sobol, Poisson Disk, Stratified, Jittered, Importance Sampling, Cosine Weighted Sampling, Monte Carlo Integration。
+- [x] 配置: `Sampling/GeometricSampling` / `LowDiscrepancy` / `PoissonDisk` / `StratifiedSampling` / `MonteCarlo`（各 .h / .inl）
+- [x] 実装: SampleUniformDisk（同心写像）/ Sphere / Hemisphere / CosineHemisphere / Triangle と各 PDF, RadicalInverse, Halton, Hammersley, Sobol（Joe-Kuo 方向数、16次元）, Poisson Disk（2D Bridson）, Stratified, Jittered, Importance Sampling, Monte Carlo Integration（標準誤差付き）。
 - [ ] 完了条件: 分布、PDF、最小距離、再現性を検証する。
 
 #### Phase 31 — ノイズ
 
-- [ ] 配置候補: `Noise/`
-- [ ] 実装候補: Perlin, Simplex, Worley, ValueNoise, FBM, Turbulence, RidgedNoise, DomainWarp, TileableNoise, NoiseGradient, CurlNoise。
+- [x] 配置: `Noise/NoiseHash` / `GradientNoise` / `CellularNoise` / `FractalNoise` / `TileableNoise` / `NoiseGradient` / `CurlNoise`（各 .h / .inl）
+- [x] 実装: Perlin（2D/3D、解析勾配付き）, Simplex（2D/3D）, Worley（F1/F2）, ValueNoise, FBM, Turbulence, RidgedNoise, DomainWarp, TileablePerlinNoise / TileableFbm, NoiseGradient（中心差分）, CurlNoise（解析勾配版と汎用版）。
 - [ ] 完了条件: 連続性、周期性、Seed、勾配を検証する。
 
 #### Phase 32 — 統計・信号処理
 
-- [ ] 配置候補: `Statistics/ / Signal/`
-- [ ] 実装候補: Sum, Mean, WeightedMean, Median, Mode, Variance, StandardDeviation, RMS, Covariance, Correlation, Percentile, Quantile, Welford, Moving Average, EMA, Linear/Polynomial Regression, Convolution, CrossCorrelation, DFT, FFT, IFFT, LowPass, HighPass, Gaussian Filter。
+- [x] 配置: `Statistics/DescriptiveStatistics` / `RunningStatistics` / `Regression`、`Signal/Convolution` / `Fourier` / `Filter`（各 .h / .inl）
+- [x] 実装: Sum（Neumaier 補償加算）, Mean, WeightedMean, Median, Mode, Variance / StandardDeviation（VarianceKind で母集団・標本を区別）, RMS, Covariance, Correlation, Percentile, Quantile（Type 7）, Welford（RunningStatistics、Merge）, Moving Average, EMA, Linear Regression, Polynomial Regression（Givens QR）, Convolution, CrossCorrelation, DFT, FFT, IFFT（基数2）, LowPass, HighPass（1次 IIR）, Gaussian Filter。
 - [ ] 完了条件: 空入力、母集団・標本の区別、数値安定性、FFT 往復を検証する。
 
 #### Phase 33 — グラフィックス向け数学
 
-- [ ] 配置候補: `MathGraphics.h`
-- [ ] 実装候補: LinearToSRGB, SRGBToLinear, Exposure, Tone Mapping, Fresnel, Schlick, GGX, Beckmann, LinearizeDepth, PackUNorm, PackSNorm, FloatToHalf, HalfToFloat, Spherical Coordinates, Spherical Harmonics, Legendre Polynomial。
+- [x] 配置: `MathGraphics.h` / `MathGraphics.inl`
+- [x] 実装: LinearToSRGB, SRGBToLinear, ApplyExposure, Tone Mapping（Reinhard / Reinhard Extended / ACES 近似）, FresnelDielectric, FresnelSchlick, DistributionGGX, DistributionBeckmann, LinearizeDepth / ViewDepthToDeviceDepth（DepthConvention で [0,1]・Reversed-Z・[-1,1] を明示）, PackUNorm / PackSNorm, FloatToHalf / HalfToFloat, Spherical Coordinates, Spherical Harmonics（一般の実 SH と L2 閉形式）, Legendre Polynomial, Associated Legendre。
 - [ ] 完了条件: 色空間、深度規約、丸め、分布の正規化を検証する。GPU リソースや描画 API に依存させない。
 
 ### Stage 8 — 高精度化・高速化
@@ -428,3 +428,11 @@ Phase 21–25 の候補 API を .h + .inl で実装。MathStage5Tests を追加�
 - 非微分点の契約: Abs(0) の微分は0、Sqrt(0) の微分は +∞、Log は x <= 0 で浮動小数点 Log と同じ NaN / -∞。
 - 逆モードの Variable は Tape への非所有ハンドル。Tape はコピー・ムーブ不可で、Clear() で世代が進み古いハンドルは無効になる（Tape 破棄後のアクセスは検出できない）。Backward は作業領域で伝播してから加算するため、複数回呼ぶと勾配が正しく蓄積される。
 - SurfaceIntegral / VolumeIntegral は入れ子の適応 Gauss-Kronrod。m_Error は外側の推定値のみで、内側は収束フラグに集約する。
+
+### Stage 7 実装状況
+Phase 29–33 の候補 API を .h + .inl で実装。MathStage7Tests を追加し、Linux の g++ 13（-Wall -Wextra -Wpedantic -Wshadow、ASan/UBSan 付きを含む）/ clang++ 18（C++23）でビルド・実行が成功。MSVC Debug/Release は未実行のため完了条件は未チェック。
+- 乱数・分布は標準ライブラリの分布クラスを使わず、アルゴリズムと乱数の消費数を固定してプラットフォーム間で同じ列を返す。PCG32 は参照実装の出力と一致することをテストで確認。xoshiro256** の Jump は GF(2) 行列の 2^128 乗との一致を確認したが、xoshiro256** の出力列そのものは公式の参照実装（prng.di.unimi.it）に接続できず照合していない。
+- Sobol は Joe-Kuo の方向数（new-joe-kuo-6.21201 の先頭16次元、scipy 同梱の値から転記）で、scipy.stats.qmc.Sobol（scramble=False）と 16 次元 × 1024 点で一致。
+- ノイズは置換表ではなく整数ハッシュで格子乱数を決めるため、参照実装の Perlin / Simplex とは値が一致しない。3D Simplex は不連続を避けるため寄与半径 r² < 0.5 を使用。Simplex の正規化係数は数値探索による最大値の逆数で、厳密な [-1, 1] は保証しない。Worley 3D の F2 は 5×5×5 セル探索のため厳密性を保証しない。
+- 補償加算は -ffast-math / /fp:fast では効果がない（Raven の vcxproj は /fp:precise）。FFT は基数2のみで、任意長は O(N²) の DFT を使う。
+- 球面座標・球面調和関数は +Z を天頂とする数学の慣習で、Condon-Shortley 位相を含まない。ゲームの Y-up 座標系との対応付けは呼び出し側の責務。
