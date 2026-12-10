@@ -9,7 +9,7 @@ namespace Raven::math
 // 単体の頂点の関数値の幅 max f - min f と、最良点からの最大距離（∞ノルム）の両方が tolerance 以下で収束です。
 // 収束の理論保証はなく（N >= 2 で非停留点に収束する反例が知られています）、高次元では遅くなります。
 // m_GradientNorm は使わないため NaN です。
-template<class F,std::floating_point T,std::size_t N>
-[[nodiscard]] OptimizationResult<T,N> NelderMead(F&& f,const DenseVector<T,N>& x,const DenseVector<T,N>& initialStep,T tolerance,std::size_t limit=10000);
+template<class F, std::floating_point T, std::size_t N>
+[[nodiscard]] OptimizationResult<T, N> NelderMead(F&& f, const DenseVector<T, N>& x, const DenseVector<T, N>& initialStep, T tolerance, std::size_t limit = 10000);
 }
 #include "Raven/Math/Numerical/Optimization/NelderMead.inl"
