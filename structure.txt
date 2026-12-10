@@ -825,7 +825,17 @@ D:.
     |   |   |   |       WeightedRandom.h
     |   |   |   |       WeightedRandom.inl
     |   |   |   |
+    |   |   |   +---Lie
+    |   |   |   |       LieJacobian.h
+    |   |   |   |       LieJacobian.inl
+    |   |   |   |       RigidTransform.h
+    |   |   |   |       RigidTransform.inl
+    |   |   |   |       Rotation.h
+    |   |   |   |       Rotation.inl
+    |   |   |   |
     |   |   |   +---Rotation
+    |   |   |   |       DualQuaternion.h
+    |   |   |   |       DualQuaternion.inl
     |   |   |   |       QuaternionOperations.h
     |   |   |   |       QuaternionOperations.inl
     |   |   |   |
