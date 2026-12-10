@@ -17,12 +17,12 @@ template<class TValue> struct Dual;
 // Dual の入れ子を剥がした最内側の浮動小数点型です。
 template<class TValue> struct DualTraits
 {
-    using Base=TValue;
+    using Base = TValue;
 };
 
 template<class TValue> struct DualTraits<Dual<TValue>>
 {
-    using Base=typename DualTraits<TValue>::Base;
+    using Base = typename DualTraits<TValue>::Base;
 };
 
 template<class TValue> struct Dual
@@ -30,13 +30,13 @@ template<class TValue> struct Dual
     TValue m_Value{};
     TValue m_Derivative{};
 
-    constexpr Dual()=default;
+    constexpr Dual() = default;
 
     // 定数（微分係数0）として扱います。暗黙変換を許し、式中のリテラルを自然に書けるようにします。
     template<Scalar TScalar>
     constexpr Dual(TScalar value) noexcept;
 
-    constexpr Dual(const TValue& value,const TValue& derivative) noexcept;
+    constexpr Dual(const TValue& value, const TValue& derivative) noexcept;
 
     constexpr Dual& operator+=(const Dual& other) noexcept;
     constexpr Dual& operator-=(const Dual& other) noexcept;
@@ -54,41 +54,41 @@ template<class TValue>
 [[nodiscard]] constexpr Dual<TValue> operator-(const Dual<TValue>& a) noexcept;
 
 template<class TValue>
-[[nodiscard]] constexpr Dual<TValue> operator+(const Dual<TValue>& a,const Dual<TValue>& b) noexcept;
+[[nodiscard]] constexpr Dual<TValue> operator+(const Dual<TValue>& a, const Dual<TValue>& b) noexcept;
 template<class TValue>
-[[nodiscard]] constexpr Dual<TValue> operator-(const Dual<TValue>& a,const Dual<TValue>& b) noexcept;
+[[nodiscard]] constexpr Dual<TValue> operator-(const Dual<TValue>& a, const Dual<TValue>& b) noexcept;
 template<class TValue>
-[[nodiscard]] constexpr Dual<TValue> operator*(const Dual<TValue>& a,const Dual<TValue>& b) noexcept;
+[[nodiscard]] constexpr Dual<TValue> operator*(const Dual<TValue>& a, const Dual<TValue>& b) noexcept;
 // 商の微分 (a/b)' = (a'b - ab')/b² です。b の値が0なら非有限値になります。
 template<class TValue>
-[[nodiscard]] constexpr Dual<TValue> operator/(const Dual<TValue>& a,const Dual<TValue>& b) noexcept;
+[[nodiscard]] constexpr Dual<TValue> operator/(const Dual<TValue>& a, const Dual<TValue>& b) noexcept;
 
-template<class TValue,Scalar TScalar>
-[[nodiscard]] constexpr Dual<TValue> operator+(const Dual<TValue>& a,TScalar b) noexcept;
-template<class TValue,Scalar TScalar>
-[[nodiscard]] constexpr Dual<TValue> operator+(TScalar a,const Dual<TValue>& b) noexcept;
-template<class TValue,Scalar TScalar>
-[[nodiscard]] constexpr Dual<TValue> operator-(const Dual<TValue>& a,TScalar b) noexcept;
-template<class TValue,Scalar TScalar>
-[[nodiscard]] constexpr Dual<TValue> operator-(TScalar a,const Dual<TValue>& b) noexcept;
-template<class TValue,Scalar TScalar>
-[[nodiscard]] constexpr Dual<TValue> operator*(const Dual<TValue>& a,TScalar b) noexcept;
-template<class TValue,Scalar TScalar>
-[[nodiscard]] constexpr Dual<TValue> operator*(TScalar a,const Dual<TValue>& b) noexcept;
-template<class TValue,Scalar TScalar>
-[[nodiscard]] constexpr Dual<TValue> operator/(const Dual<TValue>& a,TScalar b) noexcept;
-template<class TValue,Scalar TScalar>
-[[nodiscard]] constexpr Dual<TValue> operator/(TScalar a,const Dual<TValue>& b) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] constexpr Dual<TValue> operator+(const Dual<TValue>& a, TScalar b) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] constexpr Dual<TValue> operator+(TScalar a, const Dual<TValue>& b) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] constexpr Dual<TValue> operator-(const Dual<TValue>& a, TScalar b) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] constexpr Dual<TValue> operator-(TScalar a, const Dual<TValue>& b) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] constexpr Dual<TValue> operator*(const Dual<TValue>& a, TScalar b) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] constexpr Dual<TValue> operator*(TScalar a, const Dual<TValue>& b) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] constexpr Dual<TValue> operator/(const Dual<TValue>& a, TScalar b) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] constexpr Dual<TValue> operator/(TScalar a, const Dual<TValue>& b) noexcept;
 
 // 比較は最内側の関数値だけで行います（微分係数は比較しません）。
 template<class TValue>
-[[nodiscard]] constexpr bool operator==(const Dual<TValue>& a,const Dual<TValue>& b) noexcept;
-template<class TValue,Scalar TScalar>
-[[nodiscard]] constexpr bool operator==(const Dual<TValue>& a,TScalar b) noexcept;
+[[nodiscard]] constexpr bool operator==(const Dual<TValue>& a, const Dual<TValue>& b) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] constexpr bool operator==(const Dual<TValue>& a, TScalar b) noexcept;
 template<class TValue>
-[[nodiscard]] constexpr std::partial_ordering operator<=>(const Dual<TValue>& a,const Dual<TValue>& b) noexcept;
-template<class TValue,Scalar TScalar>
-[[nodiscard]] constexpr std::partial_ordering operator<=>(const Dual<TValue>& a,TScalar b) noexcept;
+[[nodiscard]] constexpr std::partial_ordering operator<=>(const Dual<TValue>& a, const Dual<TValue>& b) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] constexpr std::partial_ordering operator<=>(const Dual<TValue>& a, TScalar b) noexcept;
 
 // 初等関数の連鎖律です。定義域外の振る舞い（NaN・±∞）は対応する浮動小数点関数に従います。
 template<class TValue>
@@ -106,11 +106,11 @@ template<class TValue>
 template<class TValue>
 [[nodiscard]] Dual<TValue> Sqrt(const Dual<TValue>& a) noexcept;
 // 定数指数のべき乗 x^p です。微分係数は p·x^(p-1)·x' です。
-template<class TValue,Scalar TScalar>
-[[nodiscard]] Dual<TValue> Pow(const Dual<TValue>& a,TScalar exponent) noexcept;
+template<class TValue, Scalar TScalar>
+[[nodiscard]] Dual<TValue> Pow(const Dual<TValue>& a, TScalar exponent) noexcept;
 // 変数指数のべき乗 a^b = exp(b·log a) です。a > 0 を前提とします。
 template<class TValue>
-[[nodiscard]] Dual<TValue> Pow(const Dual<TValue>& a,const Dual<TValue>& b) noexcept;
+[[nodiscard]] Dual<TValue> Pow(const Dual<TValue>& a, const Dual<TValue>& b) noexcept;
 // 絶対値です。x = 0 は微分不可能点で、劣勾配の1つとして微分係数0を返す契約とします。
 template<class TValue>
 [[nodiscard]] Dual<TValue> Abs(const Dual<TValue>& a) noexcept;

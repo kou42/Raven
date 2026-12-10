@@ -25,17 +25,17 @@ template<std::floating_point T> class Tape;
 // 計算グラフの1ノードです。最大2つの親（被演算子）と、それぞれへの局所偏微分を保持します。
 template<std::floating_point T> struct ReverseNode
 {
-    T m_Value=0;
-    std::array<std::size_t,2> m_Parents{};
-    std::array<T,2> m_Partials{};
-    std::uint8_t m_ParentCount=0;
+    T m_Value = 0;
+    std::array<std::size_t, 2> m_Parents{};
+    std::array<T, 2> m_Partials{};
+    std::uint8_t m_ParentCount = 0;
 };
 
 // Tape 上のノードを指すハンドルです。既定構築・異なる Tape 同士の演算結果・Clear 前のハンドルは無効です。
 template<std::floating_point T> class Variable
 {
 public:
-    Variable()=default;
+    Variable() = default;
 
     // ノードの値を返します。無効なハンドルは NaN です。
     [[nodiscard]] T GetValue() const noexcept;
@@ -49,21 +49,21 @@ public:
 private:
     friend class Tape<T>;
 
-    Variable(Tape<T>* pTape,std::size_t index,std::uint64_t generation) noexcept;
+    Variable(Tape<T>* pTape, std::size_t index, std::uint64_t generation) noexcept;
 
-    Tape<T>* m_pTape=nullptr;
-    std::size_t m_Index=0;
-    std::uint64_t m_Generation=0;
+    Tape<T>* m_pTape = nullptr;
+    std::size_t m_Index = 0;
+    std::uint64_t m_Generation = 0;
 };
 
 template<std::floating_point T> class Tape
 {
 public:
-    Tape()=default;
-    Tape(const Tape&)=delete;
-    Tape& operator=(const Tape&)=delete;
-    Tape(Tape&&)=delete;
-    Tape& operator=(Tape&&)=delete;
+    Tape() = default;
+    Tape(const Tape&) = delete;
+    Tape& operator=(const Tape&) = delete;
+    Tape(Tape&&) = delete;
+    Tape& operator=(Tape&&) = delete;
 
     // ノード用の容量を事前確保します。
     void Reserve(std::size_t nodeCount);
@@ -75,10 +75,10 @@ public:
     [[nodiscard]] Variable<T> CreateVariable(T value);
 
     // 1項演算の結果を記録します。partial は ∂(結果)/∂a です。a が無効なら無効なハンドルを返します。
-    [[nodiscard]] Variable<T> Record(T value,const Variable<T>& a,T partial);
+    [[nodiscard]] Variable<T> Record(T value, const Variable<T>& a, T partial);
 
     // 2項演算の結果を記録します。a・b のどちらかが無効、または別の Tape のものなら無効なハンドルを返します。
-    [[nodiscard]] Variable<T> Record(T value,const Variable<T>& a,T partialA,const Variable<T>& b,T partialB);
+    [[nodiscard]] Variable<T> Record(T value, const Variable<T>& a, T partialA, const Variable<T>& b, T partialB);
 
     // output から逆伝播し、各ノードの ∂output/∂node を勾配へ加算します。
     // 複数回呼ぶと勾配は蓄積されます（Σ ∂output_k/∂node）。リセットは ClearGradients() で行います。
@@ -105,7 +105,7 @@ private:
     std::vector<ReverseNode<T>> m_Nodes;
     std::vector<T> m_Gradients;
     std::vector<T> m_Work;
-    std::uint64_t m_Generation=1;
+    std::uint64_t m_Generation = 1;
 };
 }
 #include "Raven/Math/AutomaticDifferentiation/Reverse/Tape.inl"
