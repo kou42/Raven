@@ -592,13 +592,21 @@ Quaternion の Exp／Log は回転用の半角ベクトルを使う。Swing-Twis
 
 ### 拡張計画 5. Phase 2 — リー群・リー代数と双対四元数
 
-- [ ] **2.1 SO(2) / SO(3)** — Exp、Log、Hat、Vee。
-- [ ] **2.2 SE(2) / SE(3)** — 剛体変換、合成、逆元、Exp、Log。
-- [ ] **2.3 Lie Jacobian / Adjoint** — Left/Right Jacobian と逆 Jacobian、Adjoint。
-- [ ] **2.4 Dual Quaternion** — 回転・平行移動、正規化、合成、点変換。
-- [ ] **2.5 Dual Quaternion Blend / ScLERP** — 符号整合、剛体補間、スキニング用ブレンド。
+- [x] **2.1 SO(2) / SO(3)** — Exp、Log、Hat、Vee。
+- [x] **2.2 SE(2) / SE(3)** — 剛体変換、合成、逆元、Exp、Log。
+- [x] **2.3 Lie Jacobian / Adjoint** — Left/Right Jacobian と逆 Jacobian、Adjoint。
+- [x] **2.4 Dual Quaternion** — 回転・平行移動、正規化、合成、点変換。
+- [x] **2.5 Dual Quaternion Blend / ScLERP** — 符号整合、剛体補間、スキニング用ブレンド。
 
-**配置候補:** `Lie/SO3.h`、`Lie/SE3.h`、`Lie/LieJacobian.h`、`Rotation/DualQuaternion.h`。
+**配置:** `Lie/Rotation.h`、`Lie/RigidTransform.h`、`Lie/LieJacobian.h`、`Rotation/DualQuaternion.h`。
+
+リー群 API は `Raven::math::lie` に置く。SE 接ベクトルは並進が先、角速度成分が後。変換の積は右辺を先に作用させ、点には列ベクトルとして `R·p+t` を適用する。SO(3) の Exp／Log は全角ベクトルを使い、Phase 1 の半角 Quaternion API に変換する。Log は主値を選び、半回転の軸符号は QuaternionLog の規約に従う。
+
+微小角では級数を使う。SE Jacobian はリー代数の随伴の級数を小さい角度で評価し、群の Adjoint でスケールを戻す。非ゼロの一周回転に対応する数値的な特異点では逆 Jacobian が失敗する。SO(2) の左右 Jacobian と逆、Adjoint は恒等写像。
+
+双対四元数は回転・並進を表し、正規化時に実部の長さと両部の直交条件を整える。ブレンドは有限・非負の重みを対象とし、正の重みを持つ最初の回転へ両部の符号を揃える。ScLERP は SE(3) の主値 Log を使う。スキニングの呼び出し側への組み込みや非一様スケールは今後の別作業とする。
+
+`Root/Tests/MathExpansionPhase2Tests.cpp` で float／double の往復、合成・逆元、左右の有限差分、Adjoint の共役作用、単位条件、符号整合、補間端点を確認した。MSVC x64 Debug／Release で Raven の全体ビルドと数学テストが成功した。Phase 2 の単独テストは C++23 と `/W4 /WX` でも成功した。
 
 **完了条件:** Exp/Log の往復、群の合成と逆元、有限差分による Jacobian 検証、行列変換との一致、微小角・π近傍の安定性。双対四元数は単位条件を検証し、非一様スケールを対象外とする。既存 Dual 型への無理な統合は行わない。
 

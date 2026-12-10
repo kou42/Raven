@@ -253,6 +253,14 @@
     <ClInclude Include="Raven\Math\MathQuaternion.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Rotation\QuaternionOperations.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Rotation\QuaternionOperations.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Lie\Rotation.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Lie\Rotation.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Lie\RigidTransform.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Lie\RigidTransform.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Lie\LieJacobian.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Lie\LieJacobian.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Rotation\DualQuaternion.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Rotation\DualQuaternion.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathUtility.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathVector.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathVector.inl"><Filter>Raven\Math</Filter></ClInclude>

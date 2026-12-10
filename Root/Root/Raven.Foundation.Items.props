@@ -246,6 +246,14 @@
     <RavenFoundationHeader Include="Raven\Math\MathQuaternion.inl" />
     <RavenFoundationHeader Include="Raven\Math\Rotation\QuaternionOperations.h" />
     <RavenFoundationHeader Include="Raven\Math\Rotation\QuaternionOperations.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Lie\Rotation.h" />
+    <RavenFoundationHeader Include="Raven\Math\Lie\Rotation.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Lie\RigidTransform.h" />
+    <RavenFoundationHeader Include="Raven\Math\Lie\RigidTransform.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Lie\LieJacobian.h" />
+    <RavenFoundationHeader Include="Raven\Math\Lie\LieJacobian.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Rotation\DualQuaternion.h" />
+    <RavenFoundationHeader Include="Raven\Math\Rotation\DualQuaternion.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathUtility.h" />
     <RavenFoundationHeader Include="Raven\Math\MathVector.h" />
     <RavenFoundationHeader Include="Raven\Math\MathVector.inl" />
