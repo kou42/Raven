@@ -54,6 +54,9 @@ static_assert(DVec2::Perpendicular({2, 3}) == DVec2{-3, 2});
 static_assert(FromDense(ToDense(DVec3{0.125, 2, 3})) == DVec3{0.125, 2, 3});
 
 constexpr Matrix<int, 2, 3> Rectangular{1, 2, 3, 4, 5, 6};
+constexpr Vec3 SceneOrigin{50.0f, 4.0f, 50.0f};
+constexpr Vec3 SceneOffset = SceneOrigin + Vec3{-0.5f, 0.0f, -0.5f};
+static_assert(SceneOffset.x == 49.5f && SceneOffset[2] == 49.5f);
 constexpr auto RectangularProduct = Rectangular * Rectangular.Transposed();
 static_assert(RectangularProduct.m[0][1] == 32 && RectangularProduct.m[1][1] == 77);
 static_assert(Rectangular * Vector<int, 3>{1, 0, 1} == Vector<int, 2>{4, 10});

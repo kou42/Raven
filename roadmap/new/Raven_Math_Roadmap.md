@@ -505,7 +505,7 @@ Vector と Matrix の基本算術は float、double、long double、整数、Dua
 
 旧 float エイリアスは成分順、サイズ、アライメントを維持する。型名が変わるため、以前ビルドした静的ライブラリやオブジェクトは再ビルドする。行列は行優先で列ベクトルを掛け、Quaternion の成分順は x/y/z/w、Euler 合成順は qz·qy·qx とする。
 
-`Root/Tests/MathFoundationBenchmarks.cpp` は移行前後で同じ入力を使う。MSVC Developer PowerShell で `cl /O2 /DNDEBUG /std:c++latest /EHsc /I Root/Root Root/Tests/MathFoundationBenchmarks.cpp` を実行する。比較元 `f9bed558` では同じベンチマークソースを使用し、旧 `MathQuatanion.cpp` をリンクする。i9-10900K、MSVC 19.51.36260 x64 の7回中央値では Vec3 が1.526→1.537 ms、Mat4 が12.086→5.685 ms、Quat が6.519→4.782 ms で、チェックサムは一致した。実行ファイルは156,160→155,648バイト。コンパイラ環境初期化を含む単体ビルドの3回中央値は4.72→4.01秒だった。
+`Root/Tests/MathFoundationBenchmarks.cpp` は移行前後で同じ入力を使う。MSVC Developer PowerShell で `cl /O2 /DNDEBUG /std:c++latest /EHsc /I Root/Root Root/Tests/MathFoundationBenchmarks.cpp` を実行する。比較元 `f9bed558` では同じベンチマークソースを使用し、旧 `MathQuatanion.cpp` をリンクする。i9-10900K、MSVC 19.51.36260 x64 の7回中央値では Vec3 が1.527→1.526 ms、Mat4 が11.920→5.685 ms、Quat が6.214→4.864 ms で、チェックサムは一致した。実行ファイルは156,160→155,136バイト。ビルド時間はコンパイラ環境初期化を含む単体ビルドで比較する。
 
 - [ ] 最新 HEAD と対象の `.h / .cpp`、利用箇所、ビルド設定を確認する。
 - [ ] Vec2/3/4、Mat3/4、Quat のコンストラクタ、演算、既定値、失敗時の挙動を記録する。

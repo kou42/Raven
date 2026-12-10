@@ -22,7 +22,7 @@ concept VectorElement = Scalar<T> || (std::regular<T> && requires(T a, T b)
     { a / b } -> std::same_as<T>;
 });
 
-// 2〜4 次元の float 型は公開成分の順序を維持します。添字はメンバーポインタで解決します。
+// 2〜4 次元は公開成分の順序を維持します。
 template<class T, std::size_t N>
 struct VectorStorage
 {
@@ -34,8 +34,6 @@ struct VectorStorage<T, 2>
 {
     T x{};
     T y{};
-
-    static constexpr T VectorStorage::* s_Members[]{&VectorStorage::x, &VectorStorage::y};
 };
 
 template<class T>
@@ -44,8 +42,6 @@ struct VectorStorage<T, 3>
     T x{};
     T y{};
     T z{};
-
-    static constexpr T VectorStorage::* s_Members[]{&VectorStorage::x, &VectorStorage::y, &VectorStorage::z};
 };
 
 template<class T>
@@ -55,8 +51,6 @@ struct VectorStorage<T, 4>
     T y{};
     T z{};
     T w{};
-
-    static constexpr T VectorStorage::* s_Members[]{&VectorStorage::x, &VectorStorage::y, &VectorStorage::z, &VectorStorage::w};
 };
 }
 
@@ -102,6 +96,10 @@ struct Vector : detail::VectorStorage<T, N>
     // ゼロ軸への射影はゼロとし、Reject は元のベクトルを返します。
     static constexpr Vector Project(const Vector& value, const Vector& axis) requires std::floating_point<T>;
     static constexpr Vector Reject(const Vector& value, const Vector& axis) requires std::floating_point<T>;
+
+private:
+    template<class TSelf>
+    static constexpr decltype(auto) Component(TSelf& vector, std::size_t index);
 };
 
 template<detail::VectorElement T, std::size_t N>

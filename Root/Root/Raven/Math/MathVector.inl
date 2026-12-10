@@ -21,9 +21,22 @@ template<class... TValues>
 constexpr Vector<T, N>::Vector(TValues... values)
 {
     const std::array<T, N> components{static_cast<T>(values)...};
-    for (std::size_t i = 0; i < N; ++i)
+    if constexpr (N >= 2 && N <= 4)
     {
-        (*this)[i] = components[i];
+        this->x = components[0];
+        this->y = components[1];
+        if constexpr (N >= 3)
+        {
+            this->z = components[2];
+        }
+        if constexpr (N == 4)
+        {
+            this->w = components[3];
+        }
+    }
+    else
+    {
+        this->m_Values = components;
     }
 }
 
@@ -50,29 +63,49 @@ template<detail::VectorElement T, std::size_t N>
     requires (N > 0)
 constexpr T& Vector<T, N>::operator[](std::size_t index)
 {
-    assert(index < N);
-    if constexpr (N >= 2 && N <= 4)
-    {
-        return this->*detail::VectorStorage<T, N>::s_Members[index];
-    }
-    else
-    {
-        return this->m_Values[index];
-    }
+    return Component(*this, index);
 }
 
 template<detail::VectorElement T, std::size_t N>
     requires (N > 0)
 constexpr const T& Vector<T, N>::operator[](std::size_t index) const
 {
+    return Component(*this, index);
+}
+
+template<detail::VectorElement T, std::size_t N>
+    requires (N > 0)
+template<class TSelf>
+constexpr decltype(auto) Vector<T, N>::Component(TSelf& vector, std::size_t index)
+{
     assert(index < N);
-    if constexpr (N >= 2 && N <= 4)
+    // 名前付き成分を直接参照し、静的なメンバーポインタ表に頼らず定数評価できます。
+    if constexpr (N == 2)
     {
-        return this->*detail::VectorStorage<T, N>::s_Members[index];
+        return index == 0 ? vector.x : vector.y;
+    }
+    else if constexpr (N == 3 || N == 4)
+    {
+        if (index == 0)
+        {
+            return (vector.x);
+        }
+        if (index == 1)
+        {
+            return (vector.y);
+        }
+        if constexpr (N == 4)
+        {
+            return index == 2 ? vector.z : vector.w;
+        }
+        else
+        {
+            return (vector.z);
+        }
     }
     else
     {
-        return this->m_Values[index];
+        return vector.m_Values[index];
     }
 }
 
