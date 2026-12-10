@@ -522,38 +522,40 @@ Vector と Matrix の基本算術は float、double、long double、整数、Dua
 
 #### 0.3 Vector 汎用化（最初の実装対象）
 
-- [ ] `Vector<T, N>`（N > 0）を `MathVector.h / MathVector.inl` に実装する。
-- [ ] `Vec2/3/4 = Vector<float, 2/3/4>` の互換エイリアスを維持し、DVec2/3/4 等を追加する。
-- [ ] 2/3/4 次元の x/y/z/w アクセスを維持する。部分特殊化または Storage 型を比較し、非標準 union や別メンバー間のポインタ演算に依存しない。
-- [ ] 添字、初期化、加減算、スカラー演算、Dot、LengthSq、Length、Normalize、Distance、Lerp を汎用化する。
-- [ ] Cross（3D）、Perpendicular（2D）、Project、Reject 等を適切な次元・要素型に制約する。
-- [ ] 既存利用箇所と回帰テストを通した後、MathVector.cpp とビルド登録を整理する。
+- [x] `Vector<T, N>`（N > 0）を `MathVector.h / MathVector.inl` に実装する。
+- [x] `Vec2/3/4 = Vector<float, 2/3/4>` の互換エイリアスを維持し、DVec2/3/4 等を追加する。
+- [x] 2/3/4 次元の x/y/z/w アクセスを維持する。部分特殊化または Storage 型を比較し、非標準 union や別メンバー間のポインタ演算に依存しない。
+- [x] 添字、初期化、加減算、スカラー演算、Dot、LengthSq、Length、Normalize、Distance、Lerp を汎用化する。
+- [x] Cross（3D）、Perpendicular（2D）、Project、Reject 等を適切な次元・要素型に制約する。
+- [x] 既存利用箇所と回帰テストを通した後、MathVector.cpp とビルド登録を整理する。
 
 #### 0.4 Matrix 汎用化
 
-- [ ] `Matrix<T, Rows, Cols = Rows>` を `MathMatrix.h / MathMatrix.inl` に実装する（各次元 > 0）。
-- [ ] Mat3/4 の互換 API を維持し、Mat2、DMat 系、長方形行列を追加する。
-- [ ] 行列積の次元整合、Vector との積、Transpose、Row/Column、OuterProduct、HadamardProduct を実装する。
-- [ ] 正方行列に Identity、Trace、Determinant、Inverse を制約し、特異行列の契約を明示する。
-- [ ] Perspective / Orthographic / LookAt 等は既存互換 API を維持しつつ、汎用演算との責務分離を検討する。
-- [ ] 小規模行列の専用最適化は計測後に判断し、MathMatrix.cpp とビルド登録を整理する。
+- [x] `Matrix<T, Rows, Cols = Rows>` を `MathMatrix.h / MathMatrix.inl` に実装する（各次元 > 0）。
+- [x] Mat3/4 の互換 API を維持し、Mat2、DMat 系、長方形行列を追加する。
+- [x] 行列積の次元整合、Vector との積、Transpose、Row/Column、OuterProduct、HadamardProduct を実装する。
+- [x] 正方行列に Identity、Trace、Determinant、Inverse を制約し、特異行列の契約を明示する。
+- [x] Perspective / Orthographic / LookAt 等は既存互換 API を維持しつつ、汎用演算との責務分離を検討する。
+- [x] 小規模行列の専用最適化は計測後に判断し、MathMatrix.cpp とビルド登録を整理する。
 
 #### 0.5 Quaternion 汎用化
 
-- [ ] `Quaternion<T>` を `MathQuaternion.h / MathQuaternion.inl` に実装し、Quat / DQuat を提供する。
-- [ ] 既存 x/y/z/w、Identity、Hamilton 積、正規化、逆元、Rotate、Euler/軸角変換、ToMat3/4、Lerp/Slerp の規約を維持する。
-- [ ] 回転型としての制約と一般四元数演算を区別し、ゼロノルム・微小角・符号反転を検証する。
-- [ ] 旧 `MathQuatanion.h` は互換 include として残し、MathQuatanion.cpp とビルド登録を整理する。
-- [ ] Exp/Log、Squad、Swing-Twist 等の新規演算は Phase 1 で扱い、移行と機能追加を分離する。
+- [x] `Quaternion<T>` を `MathQuaternion.h / MathQuaternion.inl` に実装し、Quat / DQuat を提供する。
+- [x] 既存 x/y/z/w、Identity、Hamilton 積、正規化、逆元、Rotate、Euler/軸角変換、ToMat3/4、Lerp/Slerp の規約を維持する。
+- [x] 回転型としての制約と一般四元数演算を区別し、ゼロノルム・微小角・符号反転を検証する。
+- [x] 旧 `MathQuatanion.h` は互換 include として残し、MathQuatanion.cpp とビルド登録を整理する。
+- [x] Exp/Log、Squad、Swing-Twist 等の新規演算は Phase 1 で扱い、移行と機能追加を分離する。
 
 #### 0.6 Dense 型・周辺 API との連携
 
-- [ ] DenseVector / DenseMatrix / DenseMatrixRect と共通型の相互変換を実装する。
-- [ ] SVD、Eigen、QR、Solver、AD 等の既存 API とテストを維持する。全面統合は別途影響調査の上で判断する。
-- [ ] TransformMath、MathUtility、Geometry、Physics、Animation、Rendering の依存を確認し、必要な箇所のみ段階移行する。
-- [ ] 非テンプレート関数を無条件にヘッダー化しない。移行する場合は inline / constexpr と include 依存を確認する。
+- [x] DenseVector / DenseMatrix / DenseMatrixRect と共通型の相互変換を実装する。
+- [x] SVD、Eigen、QR、Solver、AD 等の既存 API とテストを維持する。全面統合は別途影響調査の上で判断する。
+- [x] TransformMath、MathUtility、Geometry、Physics、Animation、Rendering の依存を確認し、必要な箇所のみ段階移行する。
+- [x] 非テンプレート関数を無条件にヘッダー化しない。移行する場合は inline / constexpr と include 依存を確認する。
 
 #### 0.7 完了判定・最適化
+
+MSVC x64 の Debug／Release で Raven 全体ビルドと数学テストが成功した。最新の Debug 実行ファイルで Scene、Transform、Physics、データ文書編集の回帰を確認し、Release の GPU 統合テストも成功した。旧 float 型のレイアウト検証はテストに残す。コンパイラ環境初期化を含む単体ベンチマークのビルド時間は、3回の中央値で4.64→3.52秒だった。
 
 - [ ] float / double、任意次元、長方形行列、整数基本演算、対応を宣言した AD 型のテストを実施する。
 - [ ] constexpr、無効次元・無効演算のコンパイル時拒否、ゼロ・特異・非有限入力の契約を検証する。
