@@ -205,9 +205,12 @@ constexpr Vector<T, N> Vector<T, N>::operator/(T scalar) const
     {
         return {this->x / scalar, this->y / scalar, this->z / scalar, this->w / scalar};
     }
-    Vector result = *this;
-    result /= scalar;
-    return result;
+    else
+    {
+        Vector result = *this;
+        result /= scalar;
+        return result;
+    }
 }
 
 template<detail::VectorElement T, std::size_t N>
@@ -291,12 +294,15 @@ constexpr T Vector<T, N>::Dot(const Vector& a, const Vector& b)
     {
         return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
     }
-    T result = a[0] * b[0];
-    for (std::size_t i = 1; i < N; ++i)
+    else
     {
-        result = result + a[i] * b[i];
+        T result = a[0] * b[0];
+        for (std::size_t i = 1; i < N; ++i)
+        {
+            result = result + a[i] * b[i];
+        }
+        return result;
     }
-    return result;
 }
 
 template<detail::VectorElement T, std::size_t N>
