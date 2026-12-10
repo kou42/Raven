@@ -411,6 +411,8 @@ Math.h は既存互換性を優先し、必要に応じて軽量な共通入口�
 
 ## 10. 次の作業
 
+**現在の最優先:** 下記「拡張ロードマップ」の Phase 0（基礎数学型の汎用化）。既存 Phase 00–38 の番号・実装記録は維持し、拡張 Phase 0–6 は別系列として扱う。
+
 Phase 00 の承認済み静的調査をレビューし、未検証事項を解消または明示的に受容する。その後 Stage 1 を進め、Stage 4 の微分積分・数値解析と Stage 5 の自動微分を主要な到達目標とする。本書の追加時点ではコード変更・ビルド・テストは実施していない。
 
 ### Stage 3 実装状況
@@ -445,3 +447,220 @@ Phase 34–38 の候補 API を実装（テンプレートは .h + .inl、非テ
 - Payne–Hanek は double の既知の最悪ケース（6381956970095103·2^797）を含む入力で mpmath（3500 ビット）の還元結果と一致。Double-Double の初等関数は mpmath と相対 1e-28〜1e-30 で一致。
 - 厳密述語は Shewchuk の静的フィルタ + 展開算術（適応的な中間段階は省略）。入力が有限で積がオーバーフロー・アンダーフローしない範囲が前提。
 - ベンチマーク（g++ 13 -O2、AVX2 対応 CPU、1 機種）では SIMD 配列版は AVX2 で std::sin / exp / log の約 3〜8 倍のスループット。一方、スカラーの fast:: 関数の遅延は glibc の標準関数より大きく、スカラーでの速度向上は確認できていない。
+
+## 11. 拡張ロードマップ（Generic Math Foundation 以降）
+
+既存 Stage 1–8 の記録を保持した上で、次の開発計画を追加する。既存実装と重複する候補は再実装せず、着手前に確認する。疎行列の責務変更は既存 Physics 側との調整を前提とする。
+
+### 拡張計画 1. 目的と現状
+
+既存の数学基盤を再利用し、回転・剛体運動、大規模数値計算、離散微分幾何、信号処理へ段階的に拡張する。数学関数の追加自体を目的とせず、Physics、Geometry、Animation、Rendering への応用を重視する。
+
+- 対象: [kou42/Raven](https://github.com/kou42/Raven)
+- 対象ディレクトリ: `Root/Root/Raven/Math`
+- 調査時点: master / [`677f8da`](https://github.com/kou42/Raven/commit/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c)（2026-12-11 JST）
+- 本文のチェックボックスは追加・検証タスクを示し、未実装であることを断定するものではない。
+
+#### 既存資産
+
+| 分野 | 再利用する機能 |
+|---|---|
+| 基礎数学 | Vec、Mat、Quat、補間、曲線、幾何述語 |
+| 線形代数 | DenseMatrix、QR、SVD、固有値分解、擬似逆行列、CG/PCG |
+| 自動微分 | Dual、HyperDual、Reverse Mode、Tape |
+| 数値解析 | 数値積分、ODE、非線形最小二乗、最適化 |
+| 精度 | Compensated、DoubleWord、RobustPredicate |
+| 信号処理 | DFT/IDFT、基数2 FFT/IFFT、Convolution、Filter |
+| 描画数学 | BRDF、色空間、球面調和関数（SH） |
+| サンプリング | Halton、Sobol、Hammersley、Poisson Disk、Monte Carlo |
+| その他 | SIMD、固定小数点、Noise、Statistics |
+
+独自 Complex 型の追加は原則不要。既存の `std::complex<T>` を利用する。Physics 側の SDF、Multigrid、格子演算との重複も避ける。
+
+### 拡張計画 2. 実装順序
+
+| Phase | 主題 | 優先度 | 主な依存 |
+|---|---|---|---|
+| 0 | 基礎数学型の汎用化（最優先） | S | 既存 API・ABI・テスト |
+| 1 | 既存数学の活用・拡張 | S | Phase 0、SVD、Eigen、Quat |
+| 2 | リー群・双対四元数 | S | Phase 1 の回転演算 |
+| 3 | 大規模数値計算 | A | Dense Solver、AD |
+| 4 | 離散微分幾何 | S | Phase 3 の疎行列・Solver |
+| 5 | 信号処理・描画数学 | A | 既存 FFT、SH、Sampling |
+| 6 | 高度な数学体系 | B | 個別の利用要件 |
+
+まず Phase 0 に着手し、Vector → Matrix → Quaternion の順で移行する。Phase 0 の完了後、Phase 1 以降へ進む。Phase 5 は Phase 2〜4 と独立して並行着手可能。優先度は価値の目安であり、実装順は依存関係を優先する。
+
+### 拡張計画 3. Phase 0 — Generic Math Foundation（最優先）
+
+**目的:** `MathVector`、`MathMatrix`、`MathQuatanion` の `.h / .cpp` 構成をテンプレート主体の `.h / .inl` に移行し、型・次元・精度を汎用化する。既存のゲームエンジン向け API と挙動を維持し、後続の数学体系の共通基盤とする。
+
+#### 0.1 現状調査・回帰テストの確立
+
+- [ ] 最新 HEAD と対象の `.h / .cpp`、利用箇所、ビルド設定を確認する。
+- [ ] Vec2/3/4、Mat3/4、Quat のコンストラクタ、演算、既定値、失敗時の挙動を記録する。
+- [ ] sizeof、alignof、メンバー配置、GPU 転送、シリアライズ、SIMD、外部 API との互換性を確認する。
+- [ ] 行列の格納順、乗算規約、座標系、Quaternion の成分順を固定し、移行前の回帰テストと性能基準を用意する。
+
+#### 0.2 Scalar Concept / Traits
+
+- [ ] 既存 MathScalar.h の Scalar 制約を確認し、重複する Concept を新設しない。
+- [ ] 必要に応じて MathConcepts.h / MathTraits.h を追加し、演算単位で制約する。
+- [ ] float / double を必須とし、long double、整数の基本演算を検証する。
+- [ ] Dual / HyperDual / FixedPoint との連携は演算ごとに検証する。整数の正規化や複素内積などは別契約とし、未対応演算を明示する。
+- [ ] 数学関数の呼び出し、許容誤差、結果型、暗黙変換の方針を整理する。
+
+#### 0.3 Vector 汎用化（最初の実装対象）
+
+- [ ] `Vector<T, N>`（N > 0）を `MathVector.h / MathVector.inl` に実装する。
+- [ ] `Vec2/3/4 = Vector<float, 2/3/4>` の互換エイリアスを維持し、DVec2/3/4 等を追加する。
+- [ ] 2/3/4 次元の x/y/z/w アクセスを維持する。部分特殊化または Storage 型を比較し、非標準 union や別メンバー間のポインタ演算に依存しない。
+- [ ] 添字、初期化、加減算、スカラー演算、Dot、LengthSq、Length、Normalize、Distance、Lerp を汎用化する。
+- [ ] Cross（3D）、Perpendicular（2D）、Project、Reject 等を適切な次元・要素型に制約する。
+- [ ] 既存利用箇所と回帰テストを通した後、MathVector.cpp とビルド登録を整理する。
+
+#### 0.4 Matrix 汎用化
+
+- [ ] `Matrix<T, Rows, Cols = Rows>` を `MathMatrix.h / MathMatrix.inl` に実装する（各次元 > 0）。
+- [ ] Mat3/4 の互換 API を維持し、Mat2、DMat 系、長方形行列を追加する。
+- [ ] 行列積の次元整合、Vector との積、Transpose、Row/Column、OuterProduct、HadamardProduct を実装する。
+- [ ] 正方行列に Identity、Trace、Determinant、Inverse を制約し、特異行列の契約を明示する。
+- [ ] Perspective / Orthographic / LookAt 等は既存互換 API を維持しつつ、汎用演算との責務分離を検討する。
+- [ ] 小規模行列の専用最適化は計測後に判断し、MathMatrix.cpp とビルド登録を整理する。
+
+#### 0.5 Quaternion 汎用化
+
+- [ ] `Quaternion<T>` を `MathQuaternion.h / MathQuaternion.inl` に実装し、Quat / DQuat を提供する。
+- [ ] 既存 x/y/z/w、Identity、Hamilton 積、正規化、逆元、Rotate、Euler/軸角変換、ToMat3/4、Lerp/Slerp の規約を維持する。
+- [ ] 回転型としての制約と一般四元数演算を区別し、ゼロノルム・微小角・符号反転を検証する。
+- [ ] 旧 `MathQuatanion.h` は互換 include として残し、MathQuatanion.cpp とビルド登録を整理する。
+- [ ] Exp/Log、Squad、Swing-Twist 等の新規演算は Phase 1 で扱い、移行と機能追加を分離する。
+
+#### 0.6 Dense 型・周辺 API との連携
+
+- [ ] DenseVector / DenseMatrix / DenseMatrixRect と共通型の相互変換を実装する。
+- [ ] SVD、Eigen、QR、Solver、AD 等の既存 API とテストを維持する。全面統合は別途影響調査の上で判断する。
+- [ ] TransformMath、MathUtility、Geometry、Physics、Animation、Rendering の依存を確認し、必要な箇所のみ段階移行する。
+- [ ] 非テンプレート関数を無条件にヘッダー化しない。移行する場合は inline / constexpr と include 依存を確認する。
+
+#### 0.7 完了判定・最適化
+
+- [ ] float / double、任意次元、長方形行列、整数基本演算、対応を宣言した AD 型のテストを実施する。
+- [ ] constexpr、無効次元・無効演算のコンパイル時拒否、ゼロ・特異・非有限入力の契約を検証する。
+- [ ] 複数翻訳単位でのリンク、ODR、全体ビルド、既存回帰テストを確認する。
+- [ ] GPU 転送、シリアライズ、SIMD、サイズ・アライメントの互換性を確認する。破壊的変更は別途承認・移行計画を必要とする。
+- [ ] 既存 float 型の性能を比較し、実行時間・コードサイズ・ビルド時間の許容範囲を決める。
+
+**完了条件:** Vector → Matrix → Quaternion の各段階で既存 API・回帰テストが成立し、対象の `.cpp` が不要になったことを確認してから削除する。未対応の要素型や ABI 差異は明記する。Dense 型の全面統合は必須条件にしない。
+
+**配置候補:** `MathVector.h/.inl`、`MathMatrix.h/.inl`、`MathQuaternion.h/.inl`、互換用 `MathQuatanion.h`。Concept / Traits は既存の MathScalar 等を優先し、必要な場合のみ新設する。
+
+**次の着手:** 0.1 の調査と回帰テストを確立し、0.2 の最小限の制約設計を経て 0.3 Vector を実装する。Matrix / Quaternion は Vector の移行が安定してから進める。
+
+### 拡張計画 4. Phase 1 — 既存数学の活用・拡張
+
+- [ ] **1.1 Polar Decomposition / Closest Rotation** — SVD を利用した回転・伸縮分離。反転、特異行列、SO(3) への射影を区別する。
+- [ ] **1.2 Kabsch / Orthogonal Procrustes** — 点群の剛体位置合わせ。重み付き対応は必要に応じて追加。
+- [ ] **1.3 Covariance / PCA** — 固有値分解を利用した主軸推定、平面フィッティング、PCA ベース OBB。
+- [ ] **1.4 Quaternion Exp / Log / Squad / Swing-Twist** — 回転補間と関節制限の基礎。
+
+**配置候補:** `Numerical/LinearAlgebra/PolarDecomposition.h`、`Statistics/PCA.h`、`Rotation/QuaternionOperations.h`。
+
+**完了条件:** 再構成誤差、直交性、行列式、既知の剛体変換の復元、退化点群、微小角・180度付近の回転をテストする。既存 SVD はゼロ特異値に対応する U の列を補完しないため、特異ケースの直交基底補完を明示する。
+
+**応用:** Shape Matching、FEM、IK、Animation、点群解析。
+
+### 拡張計画 5. Phase 2 — リー群・リー代数と双対四元数
+
+- [ ] **2.1 SO(2) / SO(3)** — Exp、Log、Hat、Vee。
+- [ ] **2.2 SE(2) / SE(3)** — 剛体変換、合成、逆元、Exp、Log。
+- [ ] **2.3 Lie Jacobian / Adjoint** — Left/Right Jacobian と逆 Jacobian、Adjoint。
+- [ ] **2.4 Dual Quaternion** — 回転・平行移動、正規化、合成、点変換。
+- [ ] **2.5 Dual Quaternion Blend / ScLERP** — 符号整合、剛体補間、スキニング用ブレンド。
+
+**配置候補:** `Lie/SO3.h`、`Lie/SE3.h`、`Lie/LieJacobian.h`、`Rotation/DualQuaternion.h`。
+
+**完了条件:** Exp/Log の往復、群の合成と逆元、有限差分による Jacobian 検証、行列変換との一致、微小角・π近傍の安定性。双対四元数は単位条件を検証し、非一様スケールを対象外とする。既存 Dual 型への無理な統合は行わない。
+
+**応用:** Ragdoll、IK、カメラ、剛体運動、Dual Quaternion Skinning。
+
+### 拡張計画 6. Phase 3 — 大規模数値計算
+
+- [ ] **3.1 Sparse Matrix** — COO 組み立て、CSR 変換、重複要素の集約、SpMV。
+- [ ] **3.2 Matrix-Free Solver** — 線形演算子インターフェース、CG/PCG、Jacobi 前処理。
+- [ ] **3.3 Block Sparse Matrix** — 3×3 ブロックなど、物理自由度に適した格納。
+- [ ] **3.4 Hessian-Vector Product** — 自動微分を利用した行列非構築型二階微分。
+- [ ] **3.5 L-BFGS / Trust Region** — 既存 L-BFGS を再利用し、Trust Region は需要に応じて追加。
+
+**配置候補:** `Numerical/LinearAlgebra/SparseMatrix.h`、`MatrixFreeSolver.h`、`BlockSparseMatrix.h`。
+
+**完了条件:** Dense 版との比較、SPD 系の残差と収束、非収束・不正入力の扱い、メモリ使用量と実行時間の計測。Physics 側の既存 Solver と責務を整理してから共通化する。
+
+**応用:** FEM、Implicit Cloth、Projective Dynamics、大規模最適化。
+
+### 拡張計画 7. Phase 4 — 離散微分幾何学
+
+- [ ] **4.1 Cotangent Laplacian / Mass Matrix** — 三角形メッシュの離散演算子。
+- [ ] **4.2 Gaussian / Mean Curvature** — 角度欠損、面積、離散 Laplacian に基づく曲率。
+- [ ] **4.3 Principal Curvature** — 主曲率・主方向の推定。
+- [ ] **4.4 Geodesic Distance** — グラフ距離を基準実装とし、Heat Method へ拡張。
+- [ ] **4.5 Parallel Transport / Discrete Exterior Calculus** — 利用要件に応じて追加。
+
+**配置候補:** `DifferentialGeometry/`（局所数学演算）、Geometry 側（メッシュ接続・疎行列組み立て）。
+
+**完了条件:** 平面・球面での曲率、定数場の Laplacian、行列の対称性、境界・退化三角形の扱い、測地線の解析解との比較。Heat Method では連結成分と Poisson 系の零空間を処理する。
+
+**応用:** メッシュ平滑化、形状解析、曲面上の距離、Cloth、曲面流体。
+
+### 拡張計画 8. Phase 5 — 信号処理・レンダリング数学
+
+- [ ] **5.1 FFT2D / FFT3D** — 既存 1D FFT の軸方向適用、stride と scratch buffer の設計。
+- [ ] **5.2 Real FFT / FFT Plan** — 共役対称性、回転因子の再利用、反復実行の高速化。
+- [ ] **5.3 Bluestein FFT / STFT / Window** — 任意長 FFT と時間周波数解析（需要に応じて）。
+- [ ] **5.4 SH Projection / Rotation / Convolution** — 既存 SH の基底・符号規約を維持。
+- [ ] **5.5 Owen Scrambling / MIS / Blue Noise** — サンプリング品質の向上。
+- [ ] **5.6 SIMD / GPU FFT** — CPU 参照実装と比較し、Compute/RHI 側で実行。
+
+**配置候補:** `Signal/FourierND.h`、`Signal/FftPlan.h`、`Sampling/Scrambling.h`、`MathGraphics.h` の拡張。
+
+**完了条件:** DFT との比較、FFT/IFFT 往復、Parseval の等式、実数入力の共役対称性、非正方形・非立方体の多次元変換、SH の直交性・回転整合、CPU/GPU 誤差と性能の計測。
+
+**応用:** FFT Ocean、Convolution Bloom、Spectral Fluid、Convolution Reverb、Light Probe、Path Tracing。周期境界を仮定するスペクトル解法は適用条件を明記する。
+
+### 拡張計画 9. Phase 6 — 高度な数学体系（選択実装）
+
+- [ ] **6.1 Interval / Affine Arithmetic** — 外向き丸めと保守的な誤差境界。CCD・曲線交差へ応用。
+- [ ] **6.2 Tensor Algebra** — 二階・四階テンソル、縮約、座標変換。材料構成則は Physics 側。
+- [ ] **6.3 Control Theory** — PID、State Space、Kalman Filter。車両・キャラクター制御。
+- [ ] **6.4 Wavelet / DCT** — Haar、Daubechies、離散コサイン変換。圧縮・多重解像度解析。
+- [ ] **6.5 Geometric Algebra** — Clifford Algebra、Rotor、Motor、PGA。既存回転表現を置換する前提にはしない。
+- [ ] **6.6 Special Functions / Polynomial Algebra** — Bessel、Gamma、Beta、Bernstein、Sturm 列など、用途に応じて追加。
+
+**完了条件:** 各数学体系の恒等式、解析解、境界条件、異常値、既存機能との整合を検証する。実際の利用先を決めてから API を確定する。
+
+### 拡張計画 10. 設計・テスト共通方針
+
+- Math は純粋な数学演算を担当し、Scene、PhysicsWorld、GPU リソースへの依存を持たない。
+- Geometry はメッシュ接続と組み立て、Physics は材料・拘束・境界条件、Compute/RHI は GPU 実行を担当する。
+- 既存の `Raven::math`、型・命名規約、`.h` / `.inl` 構成を優先する。新規ディレクトリ名は候補であり確定ではない。
+- float/double、座標系、行列・Quaternion の規約、正規化、許容誤差、失敗時の契約を明記する。
+- 既知解、数学的恒等式、退化入力、ランダム入力、参照実装比較をテストする。
+- 最適化は正しさを確認してから行い、SIMD/GPU 化の前後で計測する。
+- 各タスクは既存コード・テストの重複確認 → API 設計 → 実装 → テスト → 利用例 → 必要な性能計測の順に進める。
+
+### 拡張計画 11. 調査根拠と制約
+
+主要参照ファイル（調査時 HEAD 固定）:
+
+- [Signal/Fourier.h](https://github.com/kou42/Raven/blob/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c/Root/Root/Raven/Math/Signal/Fourier.h)
+- [Signal/Fourier.inl](https://github.com/kou42/Raven/blob/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c/Root/Root/Raven/Math/Signal/Fourier.inl)
+- [Numerical/LinearAlgebra/DenseSVD.h](https://github.com/kou42/Raven/blob/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c/Root/Root/Raven/Math/Numerical/LinearAlgebra/DenseSVD.h)
+- [Numerical/LinearAlgebra/DenseEigen.h](https://github.com/kou42/Raven/blob/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c/Root/Root/Raven/Math/Numerical/LinearAlgebra/DenseEigen.h)
+- [Numerical/LinearAlgebra/DenseIterativeSolver.h](https://github.com/kou42/Raven/blob/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c/Root/Root/Raven/Math/Numerical/LinearAlgebra/DenseIterativeSolver.h)
+- [MathQuatanion.h](https://github.com/kou42/Raven/blob/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c/Root/Root/Raven/Math/MathQuatanion.h)
+- [MathGraphics.h](https://github.com/kou42/Raven/blob/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c/Root/Root/Raven/Math/MathGraphics.h)
+- [Calculus/VectorCalculus.h](https://github.com/kou42/Raven/blob/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c/Root/Root/Raven/Math/Calculus/VectorCalculus.h)
+- [Sampling/LowDiscrepancy.h](https://github.com/kou42/Raven/blob/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c/Root/Root/Raven/Math/Sampling/LowDiscrepancy.h)
+- [AutomaticDifferentiation/HyperDual.h](https://github.com/kou42/Raven/blob/677f8da0914dec536f4a47ca82c2c1ccc3c5d90c/Root/Root/Raven/Math/AutomaticDifferentiation/HyperDual.h)
+
+調査はファイル構成・主要 API・一部実装の静的確認に基づく。全実装、呼び出し箇所、テスト網羅性、ビルド、性能・精度の実測は未確認。実装着手時には最新 HEAD と既存ロードマップを再確認すること。優先順位、配置候補、完了条件は提案であり、元の調査時点ではリポジトリへの変更は行っていない。
