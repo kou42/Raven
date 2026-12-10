@@ -11,6 +11,8 @@ New-Item -ItemType Directory -Force -Path $output | Out-Null
 $flags = '/nologo /std:c++latest /utf-8 /EHsc /W4 /permissive- /DNOMINMAX'
 if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
 else { $flags += ' /Od /Zi /D_DEBUG' }
+# Stage 8 のテストとベンチマークは .cpp（CPU 判定・SIMD ディスパッチ・SoA 変換・引数還元・厳密述語）を一緒にコンパイルします。
+$stage8Sources = @('SIMD\CpuFeatures.cpp', 'SIMD\SimdDispatch.cpp', 'SIMD\SimdLayout.cpp', 'Precision\ArgumentReduction.cpp', 'Precision\RobustPredicate.cpp' | ForEach-Object { "`"$repo\Root\Root\Raven\Math\$_`"" }) -join ' '
 $batch = @(
     '@echo off'
     "call `"$vcvars`" >nul"
@@ -54,6 +56,14 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage7Tests.cpp`" /Fe:MathStage7Tests.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'MathStage7Tests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Tests.cpp`" $stage8Sources /Fe:MathStage8Tests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'MathStage8Tests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'MathStage8Benchmarks.exe > benchmarks.log 2>&1'
     'exit /b %errorlevel%'
 )
 $batchPath = Join-Path $output 'math-tests.cmd'
@@ -67,6 +77,7 @@ try {
         Get-Content 'build.log' | Select-String 'error|warning' | Select-Object -First 30
     }
     Get-Content 'tests.log'
+    if (Test-Path 'benchmarks.log') { Get-Content 'benchmarks.log' }
     if ($result -ne 0) { throw "Math verification failed (exit=$result). Logs: $output" }
     Write-Output "Math $Configuration passed. Logs: $output"
 }

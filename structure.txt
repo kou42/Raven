@@ -843,12 +843,59 @@ D:.
     |   |   |   |       Fourier.inl
     |   |   |   |
     |   |   |   +---Statistics
-    |   |   |       DescriptiveStatistics.h
-    |   |   |       DescriptiveStatistics.inl
-    |   |   |       Regression.h
-    |   |   |       Regression.inl
-    |   |   |       RunningStatistics.h
-    |   |   |       RunningStatistics.inl
+    |   |   |   |       DescriptiveStatistics.h
+    |   |   |   |       DescriptiveStatistics.inl
+    |   |   |   |       Regression.h
+    |   |   |   |       Regression.inl
+    |   |   |   |       RunningStatistics.h
+    |   |   |   |       RunningStatistics.inl
+    |   |   |   |
+    |   |   |   +---Approximation
+    |   |   |   |       Chebyshev.h
+    |   |   |   |       Chebyshev.inl
+    |   |   |   |       FastMath.h
+    |   |   |   |       FastMath.inl
+    |   |   |   |       Minimax.h
+    |   |   |   |       Minimax.inl
+    |   |   |   |       Polynomial.h
+    |   |   |   |       Polynomial.inl
+    |   |   |   |       RationalApproximation.h
+    |   |   |   |       RationalApproximation.inl
+    |   |   |   |
+    |   |   |   +---Deterministic
+    |   |   |   |       DeterministicTrigonometry.h
+    |   |   |   |       DeterministicTrigonometry.inl
+    |   |   |   |       FixedPoint.h
+    |   |   |   |       FixedPoint.inl
+    |   |   |   |
+    |   |   |   +---Precision
+    |   |   |   |       ArgumentReduction.cpp
+    |   |   |   |       ArgumentReduction.h
+    |   |   |   |       Compensated.h
+    |   |   |   |       Compensated.inl
+    |   |   |   |       DoubleWord.h
+    |   |   |   |       DoubleWord.inl
+    |   |   |   |       ErrorMetrics.h
+    |   |   |   |       ErrorMetrics.inl
+    |   |   |   |       RobustPredicate.cpp
+    |   |   |   |       RobustPredicate.h
+    |   |   |   |
+    |   |   |   +---SIMD
+    |   |   |       CpuFeatures.cpp
+    |   |   |       CpuFeatures.h
+    |   |   |       Float4.h
+    |   |   |       Float4.inl
+    |   |   |       Float8.h
+    |   |   |       Float8.inl
+    |   |   |       SimdConfig.h
+    |   |   |       SimdDispatch.cpp
+    |   |   |       SimdDispatch.h
+    |   |   |       SimdKernels.inl
+    |   |   |       SimdLayout.cpp
+    |   |   |       SimdLayout.h
+    |   |   |       SimdLayout.inl
+    |   |   |       SimdMath.h
+    |   |   |       SimdMath.inl
     |   |   |
     |   |   +---Network
     |   |   |   |   ControlMessageCodec.cpp

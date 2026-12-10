@@ -274,32 +274,33 @@ Stage 2: 全公開関数に日本語の説明コメントを追加。既存 floa
 
 #### Phase 34 — 多項式・関数近似
 
-- [ ] 配置候補: `Approximation/`
-- [ ] 実装候補: EvaluatePolynomial, Horner, Estrin, Taylor, Chebyshev, Minimax, Rational Approximation, Remez。
+- [x] 配置: `Approximation/Polynomial` / `Chebyshev` / `RationalApproximation` / `Minimax`（各 .h / .inl）
+- [x] 実装: EvaluatePolynomial / EvaluateHorner（値と導関数の同時評価付き）, EvaluateEstrin, MakeTaylorCoefficients / EvaluateTaylor, FitChebyshev（第1種 Chebyshev 点の補間）/ EvaluateChebyshev（Clenshaw）/ ChebyshevToMonomial, RationalFunction / PadeApproximant, RemezPolynomial（交換法、絶対誤差・相対誤差、MinimaxResult に最大誤差と等振動誤差）。
 - [ ] 完了条件: 近似区間と最大誤差を検証する。Horner 等は必要なら先行導入する。
 
 #### Phase 35 — 高速数学関数
 
-- [ ] 配置候補: `Approximation/FastMath.h`
-- [ ] 実装候補: FastSin, FastCos, FastSinCos, FastTan, FastAtan2, FastExp, FastLog, FastInvSqrt, FastReciprocal。
+- [x] 配置: `Approximation/FastMath.h` / `FastMath.inl`（名前空間 `Raven::math::fast` で通常 API と分離）
+- [x] 実装: FastSin, FastCos, FastSinCos, FastTan, FastAtan2, FastExp, FastLog（Remez 係数、Cody–Waite 還元）, FastInvSqrt, FastReciprocal（ビット演算の初期値 + Newton 反復）。入力範囲と誤差上限をヘッダーに記載。
 - [ ] 完了条件: 通常 API と分離し、入力範囲・最大誤差・性能を測定する。
 
 #### Phase 36 — SIMD数学ライブラリ
 
-- [ ] 配置候補: `SIMD/`
-- [ ] 実装候補: SSE2, SSE4.1, AVX2, NEON, Float4/8, Int4, Mask, 四則演算, Sin/Cos/Exp/Log, Dot/Cross/Normalize, Matrix Multiply/Transform, AoS/SoA/AoSoA, Scalar Fallback, CPU Dispatch。
+- [x] 配置: `SIMD/SimdConfig.h`, `CpuFeatures`（.h / .cpp）, `Float4` / `Float8`（.h / .inl）, `SimdMath`（.h / .inl）+ `SimdKernels.inl`, `SimdLayout`（.h / .inl / .cpp）, `SimdDispatch`（.h / .cpp）
+- [x] 実装: SSE2, SSE4.1（丸め命令）, AVX2 + FMA（関数単位の target 属性）, Float4 / Float8, Int4 / Int8, Mask4 / Mask8, 四則演算・比較・Select・丸め・変換, Sin / Cos / SinCos / Exp / Log, Dot / Cross / Length / Normalize, MultiplyMatrix4 / TransformPoint / TransformDirection, AoS / SoA / AoSoA 変換, Scalar Fallback（std::array による移植版、RAVEN_SIMD_FORCE_SCALAR で x86 上でも検証可能）, CPU Dispatch（cpuid / XGETBV、配列関数で端数処理）。NEON は承認範囲外（ARM は移植版を使用）。
 - [ ] 完了条件: CPU 機能判定、端数処理、参照実装との差、実測性能を検証する。
 
 #### Phase 37 — 高精度・決定論的数学
 
-- [ ] 配置候補: `Precision/ / Deterministic/`
-- [ ] 実装候補: Cody–Waite, Payne–Hanek, Double-Double, Compensated Arithmetic, Robust Predicate, Correctly Rounded Math, Fixed Point, Deterministic Trigonometry。
+- [x] 配置: `Precision/DoubleWord` / `Compensated`（.h / .inl）, `ArgumentReduction` / `RobustPredicate`（.h / .cpp）、`Deterministic/FixedPoint` / `DeterministicTrigonometry`（.h / .inl）
+- [x] 実装: Cody–Waite, Payne–Hanek（2/π の 1408 ビット表、整数演算）, Double-Double（DoubleWord<T>、TwoSum / TwoProduct、Joldes–Muller–Popescu の四則演算、Sqrt / Exp / Log / Sin / Cos）, Compensated Arithmetic（CompensatedDot / CompensatedHorner）, Robust Predicate（Orient2DSign / Orient3DSign / InCircleSign、静的フィルタ + 展開算術）, Fixed Point（Q16.16 / Q32.32、128 ビット中間値）, Deterministic Trigonometry（整数多項式の Sin / Cos、CORDIC の Atan2）。
+- [ ] Correctly Rounded Math は承認範囲外（外部ライブラリを追加しないため未実装。Double-Double を高精度の参照値として使用）。
 - [ ] 完了条件: 精度と決定論を別契約とし、丸めモード、FMA、コンパイラ、CPU 差を検証する。正しい丸めは既存ライブラリも検討する。
 
 #### Phase 38 — 総合精度検証・ベンチマーク
 
-- [ ] 配置候補: `Tests/Math/ / Benchmarks/Math/`
-- [ ] 実装候補: Absolute/Relative/ULP/RMS Error, Convergence Order, Latency, Throughput, Determinism, Memory Usage。
+- [x] 配置: `Precision/ErrorMetrics`（.h / .inl）、テストとベンチマークは既存の構成に合わせて `Root/Tests/MathStage8Tests.cpp` / `MathStage8Benchmarks.cpp`
+- [x] 実装: Absolute / Relative Error（既存の MathNumeric を使用）, UlpError, RmsError, MeasureError / MeasureErrorOnGrid（ErrorSummary）, ConvergenceOrder / EstimateConvergenceOrder, Latency / Throughput の計測, Determinism（固定小数点の結果ハッシュ）, Memory Usage（型のサイズと動的確保の有無の表示）。
 - [ ] 完了条件: 再現可能な条件で標準実装・高精度参照・高速版を比較する。単体テストは各 Phase から実施する。
 
 ## 6. 微分積分 API の設計例
@@ -436,3 +437,11 @@ Phase 29–33 の候補 API を .h + .inl で実装。MathStage7Tests を追加�
 - ノイズは置換表ではなく整数ハッシュで格子乱数を決めるため、参照実装の Perlin / Simplex とは値が一致しない。3D Simplex は不連続を避けるため寄与半径 r² < 0.5 を使用。Simplex の正規化係数は数値探索による最大値の逆数で、厳密な [-1, 1] は保証しない。Worley 3D の F2 は 5×5×5 セル探索のため厳密性を保証しない。
 - 補償加算は -ffast-math / /fp:fast では効果がない（Raven の vcxproj は /fp:precise）。FFT は基数2のみで、任意長は O(N²) の DFT を使う。
 - 球面座標・球面調和関数は +Z を天頂とする数学の慣習で、Condon-Shortley 位相を含まない。ゲームの Y-up 座標系との対応付けは呼び出し側の責務。
+
+### Stage 8 実装状況
+Phase 34–38 の候補 API を実装（テンプレートは .h + .inl、非テンプレートの CPU 判定・ディスパッチ・SoA 変換・引数還元・厳密述語は .h + .cpp）。MathStage8Tests と計測用の MathStage8Benchmarks を追加し、Linux の g++ 13 / clang++ 18（C++23、-Wall -Wextra -Wpedantic -Wshadow、-O0 / -O2、g++ は ASan/UBSan 付きを含む、RAVEN_SIMD_FORCE_SCALAR の移植版、-ffp-contract=fast と -mfma / -march=native）でビルド・実行が成功。MSVC Debug/Release は未実行のため完了条件は未チェック。
+- 精度と決定論は別契約。fast:: と SIMD の関数は float 精度（誤差上限をヘッダーに記載、テストで double の標準関数と比較）で、決定論は保証しない（AVX2 は融合積和のため他の段階と丸め誤差の範囲で異なる）。決定論は FixedPoint と DeterministicTrigonometry が担い、整数演算だけで計算する。結果のハッシュが上記の全構成と全丸めモード（FE_TONEAREST / UPWARD / DOWNWARD / TOWARDZERO）で一致することを確認。CPU 間の差は x86-64（AVX2 対応）1 機種でのみ確認。
+- SIMD の AVX2 / SSE4.1 版は SimdKernels.inl を命令セットごとの名前空間で複数回 include して生成する（gcc / clang の target 属性がテンプレートの実体化に引き継がれないため）。MSVC では属性を使わず、組み込み関数を /arch なしで使う。
+- Payne–Hanek は double の既知の最悪ケース（6381956970095103·2^797）を含む入力で mpmath（3500 ビット）の還元結果と一致。Double-Double の初等関数は mpmath と相対 1e-28〜1e-30 で一致。
+- 厳密述語は Shewchuk の静的フィルタ + 展開算術（適応的な中間段階は省略）。入力が有限で積がオーバーフロー・アンダーフローしない範囲が前提。
+- ベンチマーク（g++ 13 -O2、AVX2 対応 CPU、1 機種）では SIMD 配列版は AVX2 で std::sin / exp / log の約 3〜8 倍のスループット。一方、スカラーの fast:: 関数の遅延は glibc の標準関数より大きく、スカラーでの速度向上は確認できていない。
