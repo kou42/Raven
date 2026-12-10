@@ -705,6 +705,8 @@ D:.
     |   |   |       MathClosestPoint.h
     |   |   |       MathIntersection.h
     |   |   |       MathCurve.h
+    |   |   |       MathGraphics.h
+    |   |   |       MathGraphics.inl
     |   |   |       MathUtility.cpp
     |   |   |       MathUtility.h
     |   |   |       MathVector.cpp
@@ -747,52 +749,106 @@ D:.
     |   |   |   |       VectorCalculus.inl
     |   |   |   |
     |   |   |   +---Numerical
-    |   |   |       |   IterativeStatus.h
-    |   |   |       |   RootFinding.h
-    |   |   |       |   RootFinding.inl
-    |   |   |       |
-    |   |   |       +---LinearAlgebra
-    |   |   |       |       DenseEigen.h
-    |   |   |       |       DenseEigen.inl
-    |   |   |       |       DenseIterativeSolver.h
-    |   |   |       |       DenseIterativeSolver.inl
-    |   |   |       |       DenseMatrix.h
-    |   |   |       |       DenseMatrix.inl
-    |   |   |       |       DenseQR.h
-    |   |   |       |       DenseQR.inl
-    |   |   |       |       DenseSVD.h
-    |   |   |       |       DenseSVD.inl
-    |   |   |       |
-    |   |   |       +---Nonlinear
-    |   |   |       |       Constraint.h
-    |   |   |       |       Constraint.inl
-    |   |   |       |       NewtonSystem.h
-    |   |   |       |       NewtonSystem.inl
-    |   |   |       |       NonlinearLeastSquares.h
-    |   |   |       |       NonlinearLeastSquares.inl
-    |   |   |       |
-    |   |   |       +---ODE
-    |   |   |       |       AdaptiveODE.h
-    |   |   |       |       AdaptiveODE.inl
-    |   |   |       |       ExplicitODE.h
-    |   |   |       |       ExplicitODE.inl
-    |   |   |       |       ImplicitODE.h
-    |   |   |       |       ImplicitODE.inl
-    |   |   |       |       SymplecticIntegrator.h
-    |   |   |       |       SymplecticIntegrator.inl
-    |   |   |       |
-    |   |   |       +---Optimization
-    |   |   |               GradientOptimizer.h
-    |   |   |               GradientOptimizer.inl
-    |   |   |               LeastSquaresOptimizer.h
-    |   |   |               LeastSquaresOptimizer.inl
-    |   |   |               LineSearch.h
-    |   |   |               LineSearch.inl
-    |   |   |               NelderMead.h
-    |   |   |               NelderMead.inl
-    |   |   |               OptimizationResult.h
-    |   |   |               ScalarMinimization.h
-    |   |   |               ScalarMinimization.inl
+    |   |   |   |   |   IterativeStatus.h
+    |   |   |   |   |   RootFinding.h
+    |   |   |   |   |   RootFinding.inl
+    |   |   |   |   |
+    |   |   |   |   +---LinearAlgebra
+    |   |   |   |   |       DenseEigen.h
+    |   |   |   |   |       DenseEigen.inl
+    |   |   |   |   |       DenseIterativeSolver.h
+    |   |   |   |   |       DenseIterativeSolver.inl
+    |   |   |   |   |       DenseMatrix.h
+    |   |   |   |   |       DenseMatrix.inl
+    |   |   |   |   |       DenseQR.h
+    |   |   |   |   |       DenseQR.inl
+    |   |   |   |   |       DenseSVD.h
+    |   |   |   |   |       DenseSVD.inl
+    |   |   |   |   |
+    |   |   |   |   +---Nonlinear
+    |   |   |   |   |       Constraint.h
+    |   |   |   |   |       Constraint.inl
+    |   |   |   |   |       NewtonSystem.h
+    |   |   |   |   |       NewtonSystem.inl
+    |   |   |   |   |       NonlinearLeastSquares.h
+    |   |   |   |   |       NonlinearLeastSquares.inl
+    |   |   |   |   |
+    |   |   |   |   +---ODE
+    |   |   |   |   |       AdaptiveODE.h
+    |   |   |   |   |       AdaptiveODE.inl
+    |   |   |   |   |       ExplicitODE.h
+    |   |   |   |   |       ExplicitODE.inl
+    |   |   |   |   |       ImplicitODE.h
+    |   |   |   |   |       ImplicitODE.inl
+    |   |   |   |   |       SymplecticIntegrator.h
+    |   |   |   |   |       SymplecticIntegrator.inl
+    |   |   |   |   |
+    |   |   |   |   +---Optimization
+    |   |   |   |           GradientOptimizer.h
+    |   |   |   |           GradientOptimizer.inl
+    |   |   |   |           LeastSquaresOptimizer.h
+    |   |   |   |           LeastSquaresOptimizer.inl
+    |   |   |   |           LineSearch.h
+    |   |   |   |           LineSearch.inl
+    |   |   |   |           NelderMead.h
+    |   |   |   |           NelderMead.inl
+    |   |   |   |           OptimizationResult.h
+    |   |   |   |           ScalarMinimization.h
+    |   |   |   |           ScalarMinimization.inl
+    |   |   |   |
+    |   |   |   +---Noise
+    |   |   |   |       CellularNoise.h
+    |   |   |   |       CellularNoise.inl
+    |   |   |   |       CurlNoise.h
+    |   |   |   |       CurlNoise.inl
+    |   |   |   |       FractalNoise.h
+    |   |   |   |       FractalNoise.inl
+    |   |   |   |       GradientNoise.h
+    |   |   |   |       GradientNoise.inl
+    |   |   |   |       NoiseGradient.h
+    |   |   |   |       NoiseGradient.inl
+    |   |   |   |       NoiseHash.h
+    |   |   |   |       NoiseHash.inl
+    |   |   |   |       TileableNoise.h
+    |   |   |   |       TileableNoise.inl
+    |   |   |   |
+    |   |   |   +---Random
+    |   |   |   |       RandomDistribution.h
+    |   |   |   |       RandomDistribution.inl
+    |   |   |   |       RandomEngine.h
+    |   |   |   |       RandomEngine.inl
+    |   |   |   |       Shuffle.h
+    |   |   |   |       Shuffle.inl
+    |   |   |   |       WeightedRandom.h
+    |   |   |   |       WeightedRandom.inl
+    |   |   |   |
+    |   |   |   +---Sampling
+    |   |   |   |       GeometricSampling.h
+    |   |   |   |       GeometricSampling.inl
+    |   |   |   |       LowDiscrepancy.h
+    |   |   |   |       LowDiscrepancy.inl
+    |   |   |   |       MonteCarlo.h
+    |   |   |   |       MonteCarlo.inl
+    |   |   |   |       PoissonDisk.h
+    |   |   |   |       PoissonDisk.inl
+    |   |   |   |       StratifiedSampling.h
+    |   |   |   |       StratifiedSampling.inl
+    |   |   |   |
+    |   |   |   +---Signal
+    |   |   |   |       Convolution.h
+    |   |   |   |       Convolution.inl
+    |   |   |   |       Filter.h
+    |   |   |   |       Filter.inl
+    |   |   |   |       Fourier.h
+    |   |   |   |       Fourier.inl
+    |   |   |   |
+    |   |   |   +---Statistics
+    |   |   |       DescriptiveStatistics.h
+    |   |   |       DescriptiveStatistics.inl
+    |   |   |       Regression.h
+    |   |   |       Regression.inl
+    |   |   |       RunningStatistics.h
+    |   |   |       RunningStatistics.inl
     |   |   |
     |   |   +---Network
     |   |   |   |   ControlMessageCodec.cpp
