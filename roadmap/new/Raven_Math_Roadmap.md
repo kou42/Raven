@@ -571,12 +571,20 @@ MSVC x64 の Debug／Release で Raven 全体ビルドと数学テストが成�
 
 ### 拡張計画 4. Phase 1 — 既存数学の活用・拡張
 
-- [ ] **1.1 Polar Decomposition / Closest Rotation** — SVD を利用した回転・伸縮分離。反転、特異行列、SO(3) への射影を区別する。
-- [ ] **1.2 Kabsch / Orthogonal Procrustes** — 点群の剛体位置合わせ。重み付き対応は必要に応じて追加。
-- [ ] **1.3 Covariance / PCA** — 固有値分解を利用した主軸推定、平面フィッティング、PCA ベース OBB。
-- [ ] **1.4 Quaternion Exp / Log / Squad / Swing-Twist** — 回転補間と関節制限の基礎。
+- [x] **1.1 Polar Decomposition / Closest Rotation** — SVD を利用した回転・伸縮分離。反転、特異行列、SO(3) への射影を区別する。
+- [x] **1.2 Kabsch / Orthogonal Procrustes** — 対応点群の位置合わせ。Kabsch は回転と並進を、直交 Procrustes は反転を含み得る直交変換と並進を返す。
+- [x] **1.3 Covariance / PCA** — 固有値分解を利用した主軸推定、平面フィッティング、PCA ベース OBB。
+- [x] **1.4 Quaternion Exp / Log / Squad / Swing-Twist** — 回転補間と関節制限の基礎。
 
-**配置候補:** `Numerical/LinearAlgebra/PolarDecomposition.h`、`Statistics/PCA.h`、`Rotation/QuaternionOperations.h`。
+**配置:** `Numerical/LinearAlgebra/PolarDecomposition.h`、`Statistics/PointAlignment.h`、`Statistics/PCA.h`、`Rotation/QuaternionOperations.h`。対象は float／double の3次元演算。位置合わせは順序が対応する点を等重みで扱う。
+
+極分解と点群位置合わせは既存 `DenseSVD` を共有する。相対閾値で判定した零空間の基底は座標軸から補完し、非一意な解を判断できるよう数値ランクを返す。極分解の直交因子は反転を含められ、`ClosestRotation` と `Kabsch` は最小特異値方向で反転を補正する。
+
+PCA は母共分散を使う。相対閾値以下の分散をゼロとみなして数値ランクを判定し、分散の降順に右手系の軸を返す。平面の法線が一意に定まらない場合は失敗とする。PCA ベースの OBB は選んだ主軸への射影範囲を包む。
+
+Quaternion の Exp／Log は回転用の半角ベクトルを使う。Swing-Twist は `q = swing·twist` とし、非一意な半回転では単位 twist と非一意フラグを返す。既存 Ragdoll の退化閾値とフォールバックは物理側の契約として維持する。
+
+`Root/Tests/MathExpansionPhase1Tests.cpp` で再構成、直交性、反転、点群位置合わせ、退化・非有限入力、遠方の共分散、微小角・180度・補間端点を確認した。MSVC x64 Debug／Release で数学テスト一式と Raven 全体ビルドが成功した。Phase 1 の単独テストは `/W4 /WX` でも両構成で成功した。
 
 **完了条件:** 再構成誤差、直交性、行列式、既知の剛体変換の復元、退化点群、微小角・180度付近の回転をテストする。既存 SVD はゼロ特異値に対応する U の列を補完しないため、特異ケースの直交基底補完を明示する。
 
