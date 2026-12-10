@@ -56,9 +56,8 @@ Write-Host "Scene storage tests passed."
 
 $mathSource = Join-Path $RepoRoot "Root\Tests\TransformMathTests.cpp"
 $mathImplementation = Join-Path $RepoRoot "Root\Root\Raven\Math\TransformMath.cpp"
-$quaternionImplementation = Join-Path $RepoRoot "Root\Root\Raven\Math\MathQuatanion.cpp"
 $mathExecutable = Join-Path $testDirectory "TransformMathTests.exe"
-$mathCommand = "call `"$vcvars`" >nul && cd /d `"$testDirectory`" && cl /nologo /utf-8 /std:c++17 /EHsc /W4 /WX /MT /UNDEBUG /I `"$includeDirectory`" `"$mathSource`" `"$mathImplementation`" `"$quaternionImplementation`" /Fe:`"$mathExecutable`""
+$mathCommand = "call `"$vcvars`" >nul && cd /d `"$testDirectory`" && cl /nologo /utf-8 /std:c++latest /EHsc /W4 /WX /MT /UNDEBUG /I `"$includeDirectory`" `"$mathSource`" `"$mathImplementation`" /Fe:`"$mathExecutable`""
 $mathOutput = @(& $env:ComSpec /d /s /c $mathCommand 2>&1)
 $mathExit = $LASTEXITCODE
 $mathLog = Join-Path $logDirectory "windows-scene-transform-math-build.log"

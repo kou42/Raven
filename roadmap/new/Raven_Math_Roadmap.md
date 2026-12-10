@@ -497,6 +497,16 @@ Phase 34–38 の候補 API を実装（テンプレートは .h + .inl、非テ
 
 #### 0.1 現状調査・回帰テストの確立
 
+移行前の検証基準は master の `f9bed558`。Windows x64 では `scripts/test-windows-math.ps1` を Debug と Release で実行する。`MathFoundationTests` は既存 float 型のサイズ、アライメント、成分位置と、添字・行列積・回転・ゼロ正規化の互換性を検証する。
+
+MSVC Debug はテスト用 CRT を `/MTd` で指定する。移行前の MSVC Release で観測した Stage 8 の3件は、SIMD の負のゼロの保持と MSVC の FixedPoint 除算のインライン展開回避で解消した。
+
+Vector と Matrix の基本算術は float、double、long double、整数、Dual、HyperDual、FixedPoint を扱う。整数演算は結果が表現範囲内であることを前提とする。長さ・正規化・投影、行列の逆行列、Quaternion の回転演算は浮動小数点型に限る。浮動小数点の Dense 型とは明示変換し、既存 Solver の入口を維持する。
+
+旧 float エイリアスは成分順、サイズ、アライメントを維持する。型名が変わるため、以前ビルドした静的ライブラリやオブジェクトは再ビルドする。行列は行優先で列ベクトルを掛け、Quaternion の成分順は x/y/z/w、Euler 合成順は qz·qy·qx とする。
+
+`Root/Tests/MathFoundationBenchmarks.cpp` は移行前後で同じ入力を使う。MSVC Developer PowerShell で `cl /O2 /DNDEBUG /std:c++latest /EHsc /I Root/Root Root/Tests/MathFoundationBenchmarks.cpp` を実行する。比較元 `f9bed558` では同じベンチマークソースを使用し、旧 `MathQuatanion.cpp` をリンクする。i9-10900K、MSVC 19.51.36260 x64 の7回中央値では Vec3 が1.526→1.537 ms、Mat4 が12.086→5.685 ms、Quat が6.519→4.782 ms で、チェックサムは一致した。実行ファイルは156,160→155,648バイト。コンパイラ環境初期化を含む単体ビルドの3回中央値は4.72→4.01秒だった。
+
 - [ ] 最新 HEAD と対象の `.h / .cpp`、利用箇所、ビルド設定を確認する。
 - [ ] Vec2/3/4、Mat3/4、Quat のコンストラクタ、演算、既定値、失敗時の挙動を記録する。
 - [ ] sizeof、alignof、メンバー配置、GPU 転送、シリアライズ、SIMD、外部 API との互換性を確認する。

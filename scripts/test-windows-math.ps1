@@ -10,16 +10,20 @@ $output = Join-Path $repo "artifacts\math\$Configuration"
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $flags = '/nologo /std:c++latest /utf-8 /EHsc /W4 /permissive- /DNOMINMAX'
 if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
-else { $flags += ' /Od /Zi /D_DEBUG' }
+else { $flags += ' /Od /Zi /MTd /D_DEBUG' }
 # Stage 8 のテストとベンチマークは .cpp（CPU 判定・SIMD ディスパッチ・SoA 変換・引数還元・厳密述語）を一緒にコンパイルします。
 $stage8Sources = @('SIMD\CpuFeatures.cpp', 'SIMD\SimdDispatch.cpp', 'SIMD\SimdLayout.cpp', 'Precision\ArgumentReduction.cpp', 'Precision\RobustPredicate.cpp' | ForEach-Object { "`"$repo\Root\Root\Raven\Math\$_`"" }) -join ' '
 $batch = @(
     '@echo off'
     "call `"$vcvars`" >nul"
     'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathConstantsTests.cpp`" /Fe:MathConstantsTests.exe > build.log 2>&1"
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathFoundationTests.cpp`" /Fe:MathFoundationTests.exe > build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
-    'MathConstantsTests.exe > tests.log 2>&1'
+    'MathFoundationTests.exe > tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathConstantsTests.cpp`" /Fe:MathConstantsTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'MathConstantsTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathScalarTests.cpp`" /Fe:MathScalarTests.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
