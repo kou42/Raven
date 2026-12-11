@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug')
+param([ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug', [switch]$Strict)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -13,6 +13,28 @@ if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
 else { $flags += ' /Od /Zi /MTd /D_DEBUG' }
 # Stage 8 のテストとベンチマークは .cpp（CPU 判定・SIMD ディスパッチ・SoA 変換・引数還元・厳密述語）を一緒にコンパイルします。
 $stage8Sources = @('SIMD\CpuFeatures.cpp', 'SIMD\SimdDispatch.cpp', 'SIMD\SimdLayout.cpp', 'Precision\ArgumentReduction.cpp', 'Precision\RobustPredicate.cpp' | ForEach-Object { "`"$repo\Root\Root\Raven\Math\$_`"" }) -join ' '
+# Geometry / Tensor の統合検証（V01）: -Strict 指定時だけ、G/T 系のテストを警告をエラーにし（/WX）、浮動小数点の縮約・再結合を禁止して（/fp:strict）
+# もう一度ビルド・実行します。既定の動作は変えません。厳密述語は FMA 縮約などの影響を受けないことを、この設定でも確認するためです。
+$robustPredicateSource = "`"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`""
+$integrationSources = "`"$repo\Root\Tests\MathTensorIntegrationSecondUnit.cpp`" $robustPredicateSource"
+$strictLines = @()
+if ($Strict) {
+    $strictFlags = "$flags /WX /fp:strict"
+    $strictTests = [ordered]@{
+        'MathGeometricPredicatesTests' = $robustPredicateSource
+        'MathTetrahedronGeometryTests' = $robustPredicateSource
+        'MathTensorAlgebraTests' = ''
+        'MathSecondOrderTensorTests' = ''
+        'MathFourthOrderTensorTests' = ''
+        'MathTensorIntegrationTests' = $integrationSources
+    }
+    foreach ($name in $strictTests.Keys) {
+        $strictLines += "cl $strictFlags /I`"$repo\Root\Root`" `"$repo\Root\Tests\$name.cpp`" $($strictTests[$name]) /Fe:${name}Strict.exe >> build.log 2>&1"
+        $strictLines += 'if errorlevel 1 exit /b %errorlevel%'
+        $strictLines += "${name}Strict.exe >> tests.log 2>&1"
+        $strictLines += 'if errorlevel 1 exit /b %errorlevel%'
+    }
+}
 $batch = @(
     '@echo off'
     "call `"$vcvars`" >nul"
@@ -109,6 +131,11 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'MathFourthOrderTensorTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathTensorIntegrationTests.cpp`" $integrationSources /Fe:MathTensorIntegrationTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'MathTensorIntegrationTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    $strictLines
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'MathStage8Benchmarks.exe > benchmarks.log 2>&1'
