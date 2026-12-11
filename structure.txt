@@ -919,6 +919,14 @@ D:.
     |   |   |   |       TetrahedronQuality.h
     |   |   |   |       TetrahedronQuality.inl
     |   |   |   |
+    |   |   |   +---Tensor
+    |   |   |   |       Tensor.h
+    |   |   |   |       Tensor.inl
+    |   |   |   |       TensorOperations.h
+    |   |   |   |       TensorOperations.inl
+    |   |   |   |       TensorContraction.h
+    |   |   |   |       TensorContraction.inl
+    |   |   |   |
     |   |   |   +---Precision
     |   |   |   |       ArgumentReduction.cpp
     |   |   |   |       ArgumentReduction.h

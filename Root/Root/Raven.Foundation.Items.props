@@ -262,6 +262,12 @@
     <RavenFoundationHeader Include="Raven\Math\Geometry\ClosestPoint.inl" />
     <RavenFoundationHeader Include="Raven\Math\Geometry\TetrahedronQuality.h" />
     <RavenFoundationHeader Include="Raven\Math\Geometry\TetrahedronQuality.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\Tensor.h" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\Tensor.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\TensorOperations.h" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\TensorOperations.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\TensorContraction.h" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\TensorContraction.inl" />
     <RavenFoundationHeader Include="Raven\Math\Deterministic\DeterministicTrigonometry.h" />
     <RavenFoundationHeader Include="Raven\Math\Deterministic\DeterministicTrigonometry.inl" />
     <RavenFoundationHeader Include="Raven\Math\Deterministic\FixedPoint.h" />

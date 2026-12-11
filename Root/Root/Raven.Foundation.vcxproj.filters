@@ -269,6 +269,12 @@
     <ClInclude Include="Raven\Math\Geometry\ClosestPoint.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Geometry\TetrahedronQuality.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Geometry\TetrahedronQuality.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Tensor\Tensor.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Tensor\Tensor.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Tensor\TensorOperations.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Tensor\TensorOperations.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Tensor\TensorContraction.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Tensor\TensorContraction.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Deterministic\DeterministicTrigonometry.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Deterministic\DeterministicTrigonometry.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Deterministic\FixedPoint.h"><Filter>Raven\Math</Filter></ClInclude>

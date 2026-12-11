@@ -112,35 +112,37 @@ G2 結果: `Math/Geometry/{SimplexGeometry,BarycentricCoordinates,ClosestPoint,T
 ## 7. T1 — Tensor 基本代数
 
 ### T01 — 型と格納規約
-- [ ] 固定次元・固定階数の `Tensor<T, Extents...>` を候補とする。任意階数の公開は必要性を確認して決定。
-- [ ] 行優先の添字順序、成分アクセス、ゼロ初期化、型制約、constexpr、Vector/Matrix 変換。
-- [ ] 0〜2階は既存スカラー・Vector・Matrix を優先し、重複 API を避ける。
+- [x] 固定次元・固定階数の `Tensor<T, Extents...>` を候補とする。任意階数の公開は必要性を確認して決定。
+- [x] 行優先の添字順序、成分アクセス、ゼロ初期化、型制約、constexpr、Vector/Matrix 変換。
+- [x] 0〜2階は既存スカラー・Vector・Matrix を優先し、重複 API を避ける。
 
 完了条件: 添字と線形格納の往復、型制約、既存 Matrix との相互運用、範囲外アクセス契約を検証。
 
 ### T02 — 基本演算
-- [ ] 加減算、スカラー倍、成分積、ノルム、有限性判定。
-- [ ] Frobenius 内積 A:B = Σij Aij Bij。
+- [x] 加減算、スカラー倍、成分積、ノルム、有限性判定。
+- [x] Frobenius 内積 A:B = Σij Aij Bij。
 
 完了条件: 線形性、ノルム、ゼロ・非有限入力、float/double を検証。
 
 ### T03 — Tensor Product
-- [ ] (a⊗b)ij = ai bj、(A⊗B)ijkl = Aij Bkl。
-- [ ] 既存 OuterProduct と整合させる。
+- [x] (a⊗b)ij = ai bj、(A⊗B)ijkl = Aij Bkl。
+- [x] 既存 OuterProduct と整合させる。
 
 完了条件: 成分参照実装、双線形性、異なる次元の組み合わせを検証。
 
 ### T04 — Contraction
-- [ ] 指定軸の縮約、二つの Tensor 間の縮約、Trace。
-- [ ] 軸の重複・範囲・次元不一致を拒否。
+- [x] 指定軸の縮約、二つの Tensor 間の縮約、Trace。
+- [x] 軸の重複・範囲・次元不一致を拒否。
 
 完了条件: Matrix 積、内積、Trace との一致。
 
 ### T05 — Double Contraction / Permutation
-- [ ] (C:A)ij = Σkl Cijkl Akl。
-- [ ] 軸置換、転置、対称化。添字の対応を明示する。
+- [x] (C:A)ij = Σkl Cijkl Akl。
+- [x] 軸置換、転置、対称化。添字の対応を明示する。
 
 完了条件: 明示ループとの一致、置換と逆置換の往復。
+
+T1 結果: `Math/Tensor/{Tensor,TensorOperations,TensorContraction}.h/.inl` を新規追加した（名前空間 `Raven::math::tensor`）。`Tensor<T, Extents...>` は固定次元・固定階数（1 以上）で、成分は `std::array` に行優先（最後の添字が最も速い）で格納し、ゼロ初期化する。要素型は既存の `VectorElement`（Dual 等を含む）、ノルム等は浮動小数点のみ。範囲外アクセスは assert の契約で、値として判定する `Contains` / `TryAt` を併設。Vector / Matrix とは `ToTensor` / `ToVector` / `ToMatrix` で明示的に変換し、既存 Vector / Matrix / OuterProduct は変更していない。任意階数（実行時階数）の Tensor は見送った。縮約・置換の軸はテンプレート引数で、軸の重複・範囲外・次元不一致は requires 制約で拒否する。二重縮約は (C:X)ij = Σkl Cijkl Xkl、(X:C)、(C:D) と Matrix 版。テスト `Root/Tests/MathTensorAlgebraTests.cpp`。MSVC は未実行。
 
 ## 8. T2 — 二階 Tensor
 
