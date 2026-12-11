@@ -614,13 +614,17 @@ Quaternion の Exp／Log は回転用の半角ベクトルを使う。Swing-Twis
 
 ### 拡張計画 6. Phase 3 — 大規模数値計算
 
-- [ ] **3.1 Sparse Matrix** — COO 組み立て、CSR 変換、重複要素の集約、SpMV。
-- [ ] **3.2 Matrix-Free Solver** — 線形演算子インターフェース、CG/PCG、Jacobi 前処理。
-- [ ] **3.3 Block Sparse Matrix** — 3×3 ブロックなど、物理自由度に適した格納。
-- [ ] **3.4 Hessian-Vector Product** — 自動微分を利用した行列非構築型二階微分。
-- [ ] **3.5 L-BFGS / Trust Region** — 既存 L-BFGS を再利用し、Trust Region は需要に応じて追加。
+- [x] **3.1 Sparse Matrix** — COO 組み立て、CSR 変換、重複要素の集約、SpMV。
+- [x] **3.2 Matrix-Free Solver** — 線形演算子インターフェース、CG/PCG、Jacobi 前処理。
+- [x] **3.3 Block Sparse Matrix** — 3×3 ブロックなど、物理自由度に適した格納。
+- [x] **3.4 Hessian-Vector Product** — 自動微分を利用した行列非構築型二階微分。
+- [x] **3.5 L-BFGS / Trust Region** — 既存 L-BFGS と Rosenbrock 回帰を維持。Trust Region は具体的な利用要件が出た時点で検討する。
 
-**配置候補:** `Numerical/LinearAlgebra/SparseMatrix.h`、`MatrixFreeSolver.h`、`BlockSparseMatrix.h`。
+**配置:** `Numerical/LinearAlgebra/SparseMatrix.h`、`MatrixFreeSolver.h`、`AutomaticDifferentiation/AutoDifferentiation.h`。ブロック CSR は同じ疎行列実装を共有し、COO の位置はブロック単位、演算の入出力はスカラー単位とする。
+
+Matrix-Free CG／PCG は演算子の `GetSize` と `Apply` を使い、終了時に真の残差を測る。前処理や演算子の失敗と、反復上限・数値的な破綻を結果型で区別する。Physics の Solver は格子・境界条件・Workspace を管理する既存経路として維持する。Hessian-vector 積は HyperDual の二つの方向に座標軸と入力方向を設定し、N 回の評価で結果を求める。
+
+MSVC x64 Debug／Release の全体ビルド・数学テストと、Phase 3 の `/W4 /WX` テストが成功した。Release の `MathExpansionPhase3Tests.exe --benchmark` では、512 行の三重対角 SPD 行列に対する 128 回の積の5回中央値が Dense 32.103 ms、CSR 0.344 ms。行列格納容量は Dense 2,097,152 B、CSR 29,688 B。COO 組み立てと入出力ベクトルはこの計測に含めない。
 
 **完了条件:** Dense 版との比較、SPD 系の残差と収束、非収束・不正入力の扱い、メモリ使用量と実行時間の計測。Physics 側の既存 Solver と責務を整理してから共通化する。
 

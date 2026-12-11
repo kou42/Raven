@@ -56,5 +56,10 @@ template<class F, std::floating_point T, std::size_t N>
 // 上三角の N(N+1)/2 回だけ評価して下三角へ写すため、結果は厳密に対称です。
 template<class F, std::floating_point T, std::size_t N>
 [[nodiscard]] DenseMatrix<T, N> AutoHessian(F&& f, const DenseVector<T, N>& x);
+
+// 方向 v を ε₂、各座標軸を ε₁ に設定します。N 回の評価で H·v を求め、H は格納しません。
+template<class F, std::floating_point T, std::size_t N>
+[[nodiscard]] DenseVector<T, N> AutoHessianVectorProduct(
+    F&& f, const DenseVector<T, N>& x, const DenseVector<T, N>& direction);
 }
 #include "Raven/Math/AutomaticDifferentiation/AutoDifferentiation.inl"
