@@ -829,6 +829,11 @@ D:.
     |   |   |   |       WeightedRandom.h
     |   |   |   |       WeightedRandom.inl
     |   |   |   |
+    |   |   |   +---DifferentialGeometry
+    |   |   |   |       TriangleMesh.h
+    |   |   |   |       TriangleMesh.inl
+    |   |   |   |       TriangleMeshAnalysis.inl
+    |   |   |   |
     |   |   |   +---Lie
     |   |   |   |       LieJacobian.h
     |   |   |   |       LieJacobian.inl

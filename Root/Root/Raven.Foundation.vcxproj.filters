@@ -140,6 +140,9 @@
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\MatrixFreeSolver.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\SparseMatrix.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\SparseMatrix.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\DifferentialGeometry\TriangleMesh.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\DifferentialGeometry\TriangleMesh.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\DifferentialGeometry\TriangleMeshAnalysis.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\IterativeStatus.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\Nonlinear\Constraint.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\Nonlinear\Constraint.inl"><Filter>Raven\Math</Filter></ClInclude>

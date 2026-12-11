@@ -133,6 +133,9 @@
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\MatrixFreeSolver.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\SparseMatrix.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\SparseMatrix.inl" />
+    <RavenFoundationHeader Include="Raven\Math\DifferentialGeometry\TriangleMesh.h" />
+    <RavenFoundationHeader Include="Raven\Math\DifferentialGeometry\TriangleMesh.inl" />
+    <RavenFoundationHeader Include="Raven\Math\DifferentialGeometry\TriangleMeshAnalysis.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\IterativeStatus.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Nonlinear\Constraint.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Nonlinear\Constraint.inl" />
