@@ -171,6 +171,7 @@
     <None Include="Raven\Assets\Shaders\Compute\AMRDiffusion1D.comp;Raven\Assets\Shaders\Compute\AMRDiffusion1D.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\GridPoisson.comp;Raven\Assets\Shaders\Compute\GridPoisson.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\Scan.comp;Raven\Assets\Shaders\Compute\Scan.hlsl" />
+    <None Include="Raven\Assets\Shaders\Compute\FourierFft.comp" />
     <None Include="Raven\Assets\Shaders\Compute\RadixSort.comp;Raven\Assets\Shaders\Compute\RadixSort.hlsl" />
     <None Include="Raven\Assets\Shaders\Compute\Histogram.comp;Raven\Assets\Shaders\Compute\Histogram.hlsl;Raven\Assets\Shaders\Compute\HistogramGroup.inc" />
     <None Include="Raven\Assets\Shaders\Compute\IndirectArguments.comp;Raven\Assets\Shaders\Compute\IndirectArguments.hlsl" />

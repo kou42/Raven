@@ -3,6 +3,7 @@
 #include <array>
 #include <concepts>
 #include <cstdint>
+#include <span>
 namespace Raven::math
 {
 // グラフィックス向けのスカラー数学です。GPU リソースや描画 API には依存せず、シェーダーと同じ式を CPU で評価・検証するためのものです。
@@ -162,5 +163,28 @@ template<std::floating_point T>
 // 係数 coefficients で表された関数を方向 direction で再構成します（Σ cᵢ·Yᵢ(direction)）。
 template<std::floating_point T>
 [[nodiscard]] T ReconstructSphericalHarmonicsL2(const SphericalHarmonicsL2<T>& coefficients, const DenseVector<T, 3>& direction);
+
+template<std::floating_point T>
+struct SphericalHarmonicsSample
+{
+    DenseVector<T, 3> m_Direction;
+    T m_Value;
+    T m_SolidAngle;
+};
+
+// 単位方向のサンプルに立体角（sr）を掛けて球面積分を近似します。
+template<std::floating_point T>
+[[nodiscard]] std::optional<SphericalHarmonicsL2<T>> ProjectSphericalHarmonicsL2(
+    std::span<const SphericalHarmonicsSample<T>> samples);
+
+// 列ベクトルへ作用する正規回転 R を使い、回転後の関数を f(Rᵀ·direction) とします。
+template<std::floating_point T>
+[[nodiscard]] SphericalHarmonicsL2<T> RotateSphericalHarmonicsL2(
+    const SphericalHarmonicsL2<T>& coefficients, const DenseMatrix<T, 3>& rotation);
+
+// +Z 軸対称カーネルの実 SH 係数 (h00,h10,h20) を使ってバンドごとに畳み込みます。
+template<std::floating_point T>
+[[nodiscard]] SphericalHarmonicsL2<T> ConvolveSphericalHarmonicsL2(
+    const SphericalHarmonicsL2<T>& coefficients, const std::array<T, 3>& zonalKernel);
 }
 #include "Raven/Math/MathGraphics.inl"

@@ -1,5 +1,7 @@
 #include "ComputeSmokeReference.h"
+#include "Raven/Math/Signal/FftPlan.h"
 #include "Raven/Renderer/Compute/GPUComputeResources.h"
+#include "Raven/Renderer/Compute/GPUFourierTransform.h"
 #include "Raven/Renderer/Compute/GPUIndirectArguments.h"
 #include "Raven/Renderer/Compute/GPUStreamCompaction.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
@@ -446,6 +448,148 @@ bool VerifyCompute()
     }
     return true;
 }
+bool VerifyFourierTransform()
+{
+    using namespace Raven::math;
+    using Clock = std::chrono::steady_clock;
+    constexpr std::uint32_t length = 256;
+    constexpr std::uint32_t batches = 16;
+    constexpr auto samples = length * batches;
+    using Element = std::array<float, 2>;
+    static_assert(sizeof(Element) == 8);
+    OpenGLRHIDevice device;
+    const auto caps = device.QueryComputeCapabilities();
+    auto encoder = device.CreateComputeCommandEncoder();
+    if (Check(encoder != nullptr, "OpenGL FFT encoder") == false)
+    {
+        return false;
+    }
+    auto resources = CreateRef<GPUComputeResources>(encoder, caps);
+    RHIComputePipelineSpecification shader;
+    GPUFourierTransform forward;
+    GPUFourierTransform inverse;
+    auto cpuPlan = FftPlan<float>::Create(length);
+    if (Check(cpuPlan.has_value() &&
+        LoadComputeTestShader(RHIBackend::OpenGL, "FourierFft", "FourierFft", shader) &&
+        forward.Prepare(resources, caps, shader, length, batches, false) &&
+        inverse.Prepare(resources, caps, shader, length, batches, true) &&
+        forward.GetRequiredBytes() == samples * sizeof(Element), "OpenGL FFT plans") == false)
+    {
+        return false;
+    }
+    std::vector<Element> input(samples);
+    std::vector<std::complex<float>> cpuInput(samples);
+    for (std::size_t i = 0; i < input.size(); ++i)
+    {
+        input[i] = {static_cast<float>(i % 31) / 31.0f, static_cast<float>(i % 17) / 17.0f};
+        cpuInput[i] = {input[i][0], input[i][1]};
+    }
+    const auto cpuRun = [&](FftExecution execution, std::vector<std::complex<float>>& output)
+    {
+        std::array<double, 5> times{};
+        for (auto& time : times)
+        {
+            output = cpuInput;
+            const auto start = Clock::now();
+            for (std::size_t group = 0; group < batches; ++group)
+            {
+                if (cpuPlan->Execute(std::span{output}.subspan(group * length, length), {},
+                    FftDirection::Forward, execution) == false)
+                {
+                    return -1.0;
+                }
+            }
+            time = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+        }
+        std::ranges::sort(times);
+        return times[times.size() / 2];
+    };
+    std::vector<std::complex<float>> reference;
+    std::vector<std::complex<float>> simd;
+    const double scalarUs = cpuRun(FftExecution::Scalar, reference);
+    const double simdUs = cpuRun(FftExecution::Simd, simd);
+    if (Check(scalarUs >= 0 && simdUs >= 0, "CPU FFT timings") == false)
+    {
+        return false;
+    }
+    const auto readback = [&](const Ref<RHIComputeResource>& buffer, std::span<Element> result)
+    {
+        if (encoder->Barrier(RHIComputeConsumer::BufferReadback) == false)
+        {
+            return false;
+        }
+        const auto ticket = encoder->RequestBufferReadback(buffer, 0, result.size_bytes());
+        if (ticket == nullptr)
+        {
+            return false;
+        }
+        const auto deadline = Clock::now() + std::chrono::seconds(3);
+        std::vector<std::byte> bytes;
+        auto state = ticket->Poll(bytes);
+        while (state == RHIComputeReadbackStatus::Pending && Clock::now() < deadline)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            state = ticket->Poll(bytes);
+        }
+        if (state != RHIComputeReadbackStatus::Ready || bytes.size() != result.size_bytes())
+        {
+            return false;
+        }
+        std::memcpy(result.data(), bytes.data(), bytes.size());
+        return true;
+    };
+    const auto start = Clock::now();
+    const auto buffer = encoder->CreateStorageBuffer(forward.GetRequiredBytes(), input.data());
+    Ref<RHIComputeTimestamp> timestamp;
+    std::vector<Element> result(samples);
+    if (Check(buffer != nullptr &&
+        encoder->MeasureGpuWork([&](RHIComputeCommandEncoder& e) { return forward.Record(e, buffer); }, timestamp) &&
+        readback(buffer, result), "OpenGL batched FFT readback") == false)
+    {
+        return false;
+    }
+    const double endToEndUs = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+    double gpuNanoseconds = 0;
+    auto state = timestamp != nullptr ? timestamp->Poll(gpuNanoseconds) : RHIComputeReadbackStatus::Failed;
+    const auto deadline = Clock::now() + std::chrono::seconds(3);
+    while (state == RHIComputeReadbackStatus::Pending && Clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        state = timestamp->Poll(gpuNanoseconds);
+    }
+    float gpuError = 0;
+    float simdError = 0;
+    for (std::size_t i = 0; i < samples; ++i)
+    {
+        const std::complex<float> value{result[i][0], result[i][1]};
+        const float error = std::abs(value - reference[i]);
+        const float simdDifference = std::abs(simd[i] - reference[i]);
+        if (Check(std::isfinite(error) && std::isfinite(simdDifference), "finite FFT spectrum") == false)
+        {
+            return false;
+        }
+        gpuError = std::max(gpuError, error);
+        simdError = std::max(simdError, simdDifference);
+    }
+    if (Check(state == RHIComputeReadbackStatus::Ready && gpuError < 0.001f && simdError < 0.001f &&
+        inverse.Record(*encoder, buffer) && readback(buffer, result), "OpenGL FFT spectrum and inverse replay") == false)
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < samples; ++i)
+    {
+        if (Check(std::hypot(result[i][0] - input[i][0], result[i][1] - input[i][1]) < 1e-5f,
+            "OpenGL FFT inverse normalization") == false)
+        {
+            return false;
+        }
+    }
+    std::cout << "[PASS] FFT " << batches << "x" << length
+        << " scalar=" << scalarUs << " us SSE2=" << simdUs << " us GPU=" << gpuNanoseconds / 1000.0
+        << " us upload+execute+readback=" << endToEndUs << " us max GPU error=" << gpuError
+        << " max SSE2 error=" << simdError << '\n';
+    return true;
+}
 } // namespace
 
 bool RunOpenGLComputeGPUIntegrationTests()
@@ -468,7 +612,7 @@ bool RunOpenGLComputeGPUIntegrationTests()
         {
             std::cout << "OpenGL " << glGetString(GL_VERSION) << " / " << glGetString(GL_RENDERER) << '\n';
             // Compute Encoderと全ResourceをContext破棄前に解放します。
-            passed = VerifyCompute();
+            passed = VerifyCompute() && VerifyFourierTransform();
         }
         glfwDestroyWindow(window);
     }

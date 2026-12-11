@@ -652,14 +652,24 @@ Heat Method は連結成分ごとに平均辺長から拡散時間を決める�
 
 ### 拡張計画 8. Phase 5 — 信号処理・レンダリング数学
 
-- [ ] **5.1 FFT2D / FFT3D** — 既存 1D FFT の軸方向適用、stride と scratch buffer の設計。
-- [ ] **5.2 Real FFT / FFT Plan** — 共役対称性、回転因子の再利用、反復実行の高速化。
-- [ ] **5.3 Bluestein FFT / STFT / Window** — 任意長 FFT と時間周波数解析（需要に応じて）。
-- [ ] **5.4 SH Projection / Rotation / Convolution** — 既存 SH の基底・符号規約を維持。
-- [ ] **5.5 Owen Scrambling / MIS / Blue Noise** — サンプリング品質の向上。
-- [ ] **5.6 SIMD / GPU FFT** — CPU 参照実装と比較し、Compute/RHI 側で実行。
+- [x] **5.1 FFT2D / FFT3D** — 軸別の計画、stride、呼び出し側の作業領域を使う。
+- [x] **5.2 Real FFT / FFT Plan** — 実数の片側スペクトルと逆変換、回転因子・並べ替えを再利用する計画。
+- [x] **5.3 Bluestein FFT / STFT / Window** — 任意長 FFT と矩形・Hann・Hamming 窓付き STFT。
+- [x] **5.4 SH Projection / Rotation / Convolution** — 既存実 SH の符号・軸・添字規約を維持して2次まで扱う。
+- [x] **5.5 Owen Scrambling / MIS / Blue Noise** — Sobol の接頭辞依存の置換、二戦略の MIS、既存 Poisson Disk の再現性を確認。
+- [x] **5.6 SIMD / GPU FFT** — float の SSE2 バタフライと、OpenGL Compute のバッチ FFT。
 
-**配置候補:** `Signal/FourierND.h`、`Signal/FftPlan.h`、`Sampling/Scrambling.h`、`MathGraphics.h` の拡張。
+**配置:** `Signal/FourierND.h`、`Signal/FftPlan.h`、`Sampling/Scrambling.h`、`MathGraphics.h`、`Renderer/Compute/GPUFourierTransform.h` と OpenGL Compute Shader。
+
+FFT は順変換に負の位相を使い、逆変換だけを長さで割る。多次元変換は行優先で軸ごとの stride を要素数で受け取り、余白を維持する。実数 FFT は複素計画で計算して共役対称な半分だけを公開する。STFT はパディングなしの完全フレームを出力し、窓の振幅補正は呼び出し側で行う。
+
+SH の射影はサンプルの立体角で積分し、回転は (f(Rᵀ·d)) の規約で実行する。畳み込みは軸対称カーネルの各次数の係数を使う。ブルーノイズ点群は既存の `PoissonDiskSample2D` を使う。
+
+OpenGL は一つのワークグループで一つの1次元変換を行い、float の複素数をバッチ処理する。長さは1〜256の2の累乗。GPU バッファは既存 Encoder の Storage Barrier で後続処理に引き渡す。多次元・任意長の GPU 実行および他の GPU バックエンドは今後の作業とする。
+
+MSVC x64 Debug／Release の全体ビルド、数学テスト一式、Phase 5 の `/W4 /WX` 単独テストが成功した。`Root/Root` を作業ディレクトリとして、Release の `../x64/Release/RavenUIGPUTests.exe --opengl-compute` で GPU を検証できる。
+
+GeForce RTX 3080 の OpenGL 4.3 で16バッチ×256複素要素を比較した。CPU 順変換は5回中央値でスカラー 34.0 µs、SSE2 24.4 µs。GPU 順変換のタイムスタンプは 11.264 µs、バッファ生成・転送・読み戻し待ちを含むホスト側の計測は 4136.9 µs（各1回）。CPU スカラー版との最大絶対誤差は GPU が 1.63e-5、SSE2 が 0。GPU の逆変換で入力への復元も確認した。
 
 **完了条件:** DFT との比較、FFT/IFFT 往復、Parseval の等式、実数入力の共役対称性、非正方形・非立方体の多次元変換、SH の直交性・回転整合、CPU/GPU 誤差と性能の計測。
 

@@ -37,6 +37,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'MathExpansionPhase4Tests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathExpansionPhase5Tests.cpp`" /Fe:MathExpansionPhase5Tests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'MathExpansionPhase5Tests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathConstantsTests.cpp`" /Fe:MathConstantsTests.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'MathConstantsTests.exe >> tests.log 2>&1'
