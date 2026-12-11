@@ -932,6 +932,14 @@ D:.
     |   |   |   |       TensorInvariants.inl
     |   |   |   |       TensorTransform.h
     |   |   |   |       TensorTransform.inl
+    |   |   |   |       FourthOrderTensor.h
+    |   |   |   |       FourthOrderTensor.inl
+    |   |   |   |       TensorNotation.h
+    |   |   |   |       TensorNotation.inl
+    |   |   |   |       TangentOperator.h
+    |   |   |   |       TangentOperator.inl
+    |   |   |   |       TensorAutoDiff.h
+    |   |   |   |       TensorAutoDiff.inl
     |   |   |   |
     |   |   |   +---Precision
     |   |   |   |       ArgumentReduction.cpp

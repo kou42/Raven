@@ -180,33 +180,35 @@ T2 結果: `Math/Tensor/{TensorDecomposition,TensorInvariants,TensorTransform}.h
 ## 9. T3 — 四階 Tensor / FEM 基盤
 
 ### T11 — Fourth-Order Tensor
-- [ ] 3×3×3×3 の81成分、恒等作用素、対称恒等作用素、minor/major symmetry 判定。
-- [ ] 対称性は材料・演算に依存するため全 Tensor に強制しない。
-- [ ] 線形弾性の例 Cijkl=λδijδkl+μ(δikδjl+δilδjk) をテストに利用（材料構成則は Physics）。
+- [x] 3×3×3×3 の81成分、恒等作用素、対称恒等作用素、minor/major symmetry 判定。
+- [x] 対称性は材料・演算に依存するため全 Tensor に強制しない。
+- [x] 線形弾性の例 Cijkl=λδijδkl+μ(δikδjl+δilδjk) をテストに利用（材料構成則は Physics）。
 
 完了条件: 恒等作用、対称射影、既知の縮約結果。
 
 ### T12 — Voigt / Mandel Notation
-- [ ] 対称二階 Tensor の順序を xx, yy, zz, yz, xz, xy に固定する候補。
-- [ ] Voigt の応力と工学ひずみ（せん断2倍）の規約を区別。
-- [ ] Mandel はせん断成分を √2 倍し、内積を保存。
-- [ ] minor symmetry を持つ四階 Tensor の6×6表現、一般四階 Tensor の9×9表現を区別。
+- [x] 対称二階 Tensor の順序を xx, yy, zz, yz, xz, xy に固定する候補。
+- [x] Voigt の応力と工学ひずみ（せん断2倍）の規約を区別。
+- [x] Mandel はせん断成分を √2 倍し、内積を保存。
+- [x] minor symmetry を持つ四階 Tensor の6×6表現、一般四階 Tensor の9×9表現を区別。
 
 完了条件: 往復、内積・エネルギー・作用の保存、非対称入力の拒否。一般の ∂P/∂F を無条件に6×6へ縮約しない。
 
 ### T13 — Tangent Operator / Matrix-Free Action
-- [ ] 9×9 と四階 Tensor の対応を固定（例: index=3i+j）。
-- [ ] A:ΔF の作用を明示行列と行列非構築型で比較。
-- [ ] 対称性と正定値性を区別し、PCG 適用条件は Solver 側で検証。
+- [x] 9×9 と四階 Tensor の対応を固定（例: index=3i+j）。
+- [x] A:ΔF の作用を明示行列と行列非構築型で比較。
+- [x] 対称性と正定値性を区別し、PCG 適用条件は Solver 側で検証。
 
 完了条件: 成分・行列・作用の一致、メモリと実行時間を計測。
 
 ### T14 — Automatic Differentiation Integration
-- [ ] 既存 HyperDual / HVP の対応型・演算制約を調査し、必要な最小限の相互運用を追加。
-- [ ] スカラーエネルギー Ψ(F) の勾配と Hessian を9自由度で評価。
-- [ ] 解析微分、自動微分、中心差分による独立比較。SVD の重複特異値等、微分不能点は別扱い。
+- [x] 既存 HyperDual / HVP の対応型・演算制約を調査し、必要な最小限の相互運用を追加。
+- [x] スカラーエネルギー Ψ(F) の勾配と Hessian を9自由度で評価。
+- [x] 解析微分、自動微分、中心差分による独立比較。SVD の重複特異値等、微分不能点は別扱い。
 
 完了条件: 滑らかな既知関数で勾配・Hessian・HVP が許容誤差内で一致する。
+
+T3 結果: `Math/Tensor/{FourthOrderTensor,TensorNotation,TangentOperator,TensorAutoDiff}.h/.inl` を新規追加した（名前空間 `Raven::math::tensor`）。四階 Tensor は T1 の `Tensor<T, N, N, N, N>` で表し、恒等・転置・対称恒等作用素と minor / major symmetry の判定を提供する（対称性は型に強制しない）。6 成分表記の順序は xx, yy, zz, yz, xz, xy、Voigt 応力と工学ひずみ（せん断 2 倍）、Mandel（せん断 √2 倍）を区別し、非対称入力・minor symmetry のない四階 Tensor は nullopt。一般の四階 Tensor は 9×9（index = 3i + j、Tensor の行優先格納そのもの）で扱う。接線作用素は作用（関数）から 9×9 / 四階 Tensor を組み立てる関数と 9×9 の作用を提供し、正定値性は判定しない。エネルギー Ψ(F) の勾配・Hessian・Hessian の作用は既存 `AutoGradient` / `AutoHessian` / `AutoHessianVectorProduct` を 9 自由度で使う。テスト `Root/Tests/MathFourthOrderTensorTests.cpp`（neo-Hookean 型エネルギーで解析・AD・中心差分を比較）、計測 `Root/Tests/MathTensorBenchmarks.cpp`。Linux g++ -O2 の計測例: 作用 1 回あたり四階 Tensor 約 42 ns、9×9 約 34〜41 ns、行列非構築 約 21 ns、保持メモリ 648 / 648 / 16 バイト。MSVC は未実行。
 
 ## 10. V — 統合検証と Flesh への接続
 

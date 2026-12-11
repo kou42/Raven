@@ -274,6 +274,14 @@
     <RavenFoundationHeader Include="Raven\Math\Tensor\TensorInvariants.inl" />
     <RavenFoundationHeader Include="Raven\Math\Tensor\TensorTransform.h" />
     <RavenFoundationHeader Include="Raven\Math\Tensor\TensorTransform.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\FourthOrderTensor.h" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\FourthOrderTensor.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\TensorNotation.h" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\TensorNotation.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\TangentOperator.h" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\TangentOperator.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\TensorAutoDiff.h" />
+    <RavenFoundationHeader Include="Raven\Math\Tensor\TensorAutoDiff.inl" />
     <RavenFoundationHeader Include="Raven\Math\Deterministic\DeterministicTrigonometry.h" />
     <RavenFoundationHeader Include="Raven\Math\Deterministic\DeterministicTrigonometry.inl" />
     <RavenFoundationHeader Include="Raven\Math\Deterministic\FixedPoint.h" />
