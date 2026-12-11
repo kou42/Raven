@@ -926,6 +926,12 @@ D:.
     |   |   |   |       TensorOperations.inl
     |   |   |   |       TensorContraction.h
     |   |   |   |       TensorContraction.inl
+    |   |   |   |       TensorDecomposition.h
+    |   |   |   |       TensorDecomposition.inl
+    |   |   |   |       TensorInvariants.h
+    |   |   |   |       TensorInvariants.inl
+    |   |   |   |       TensorTransform.h
+    |   |   |   |       TensorTransform.inl
     |   |   |   |
     |   |   |   +---Precision
     |   |   |   |       ArgumentReduction.cpp
