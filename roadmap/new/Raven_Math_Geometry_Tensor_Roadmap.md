@@ -213,19 +213,21 @@ T3 結果: `Math/Tensor/{FourthOrderTensor,TensorNotation,TangentOperator,Tensor
 ## 10. V — 統合検証と Flesh への接続
 
 ### V01 — 数学統合テスト
-- [ ] MSVC x64 Debug/Release、C++23、可能な範囲で /W4 /WX。
-- [ ] Robust 判定は厳密性を保証できる浮動小数点設定（例 /fp:strict）で検証。
-- [ ] 既存 Math、Physics、Geometry の回帰、複数翻訳単位、型・レイアウト互換性を確認。
-- [ ] 固定 seed、入力範囲、許容誤差、失敗件数、中央値を記録。精度基準は型とスケールに応じて決定。
+- [ ] MSVC x64 Debug/Release、C++23、可能な範囲で /W4 /WX。（手順のみ: `scripts/test-windows-math.ps1 -Strict`。MSVC は未実行）
+- [ ] Robust 判定は厳密性を保証できる浮動小数点設定（例 /fp:strict）で検証。（Linux g++ / clang++ で `-ffp-contract=off` と FMA 縮約ありの両方を確認済み。MSVC /fp:strict は `-Strict` の手順のみで未実行）
+- [ ] 既存 Math、Physics、Geometry の回帰、複数翻訳単位、型・レイアウト互換性を確認。（Math・Geometry の回帰、複数翻訳単位、レイアウトは確認済み。Physics の回帰は Math API を変更していないため未実行）
+- [x] 固定 seed、入力範囲、許容誤差、失敗件数、中央値を記録。精度基準は型とスケールに応じて決定。
 
 ### V02 — Flesh / FEM 接続試験
-- [ ] 単一四面体で Dm、F=Ds Dm⁻¹、J=det(F)=V/V0 を比較。
-- [ ] 剛体回転で FᵀF=I、体積比1、ひずみゼロを確認。
-- [ ] 既知の伸長・せん断・圧縮、反転、退化を評価。
-- [ ] 試験用エネルギーの勾配・Hessian を AD と比較。実材料モデルは Flesh 側で実装。
-- [ ] 重心座標で描画頂点のアフィン変形を再現。
+- [x] 単一四面体で Dm、F=Ds Dm⁻¹、J=det(F)=V/V0 を比較。
+- [x] 剛体回転で FᵀF=I、体積比1、ひずみゼロを確認。
+- [x] 既知の伸長・せん断・圧縮、反転、退化を評価。
+- [x] 試験用エネルギーの勾配・Hessian を AD と比較。実材料モデルは Flesh 側で実装。
+- [x] 重心座標で描画頂点のアフィン変形を再現。
 
 完了条件: 数学 API を変更せず Physics 側から必要な演算を利用できる。未対応項目は明記する。
+
+V 結果: テストのみ追加し、数学 API と `Root/Root/Raven` 以下は変更していない。`Root/Tests/MathTensorIntegrationTests.cpp`（V01 のレイアウト・複数翻訳単位・固定 seed 統計と V02 の接続試験）と 2 つ目の翻訳単位 `MathTensorIntegrationSecondUnit.cpp`。V02 は Math の公開 API だけで、四面体の F = Ds Dm⁻¹（G05/G06）、J = V/V0、剛体回転、一軸伸長・単純せん断・等方圧縮の F・J・Green ひずみ・主ストレッチ（T08/T09）、反転（Orient3DExact・品質評価の向き）、退化、neo-Hookean 型試験エネルギーの 12 自由度の節点力・剛性（AD と連鎖律の解析解、平行移動不変性、Hessian の作用）、重心座標による描画頂点の埋め込みを確認した（Linux で誤差の最大値はいずれも 5e-15 以下）。`scripts/test-windows-math.ps1` に統合テストを登録し、任意の `-Strict` で G/T 系テストを `/WX /fp:strict` で再ビルド・実行する手順を追加した（MSVC は未実行）。Linux では G/T 系 6 テストを g++ / clang++ の `-Wall -Wextra -Wpedantic -Werror`、`-ffp-contract=off` と FMA 縮約あり、-O0 / -O2 の全組み合わせで確認した。
 
 ## 11. X — 選択拡張（初期必須ではない）
 
