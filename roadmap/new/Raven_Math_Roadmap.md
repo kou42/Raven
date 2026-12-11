@@ -684,6 +684,14 @@ GeForce RTX 3080 の OpenGL 4.3 で16バッチ×256複素要素を比較した�
 - [ ] **6.5 Geometric Algebra** — Clifford Algebra、Rotor、Motor、PGA。既存回転表現を置換する前提にはしない。
 - [ ] **6.6 Special Functions / Polynomial Algebra** — Bessel、Gamma、Beta、Bernstein、Sturm 列など、用途に応じて追加。
 
+**今回実装した選択範囲**
+
+- [x] **6.1 区間演算** — `Precision/Interval.h`。有限端点の閉区間を扱い、加減乗除の境界を `nextafter` で外側へ広げる。丸めモードを変更せず、ゼロを含む除数や有限端点で包めない結果は失敗とする。IEC 559 準拠の演算を前提とし、fast-math や非正規化数のゼロ化を使う構成は包含保証の対象外。
+- [x] **6.4 Haar／DCT** — `Signal/OrthonormalTransforms.h`。Haar は2の累乗長を DC、粗い詳細、細かい詳細の順に変換する。任意の正の長さの DCT-II と逆 DCT-III は直交正規化し、2N の鏡映拡張を既存 FFT 計画で処理する。作業領域は入力と別領域で呼び出し側が確保する。
+- [x] **6.6 Bernstein 多項式** — `Approximation/Bernstein.h`。de Casteljau 評価、左右の再パラメータ化、区間演算と制御点の凸包による値域境界を追加した。値域は保守的な包含であり、同じパラメータを何度も使うため真の値域より広くなる場合がある。
+
+`Root/Tests/MathExpansionPhase6Tests.cpp` では float／double の丸め境界、Haar／DCT の往復とエネルギー、係数の間引き、既存 Bézier 評価との一致、Bernstein 分割と値域の包含を確認した。MSVC x64 Debug／Release の全体ビルド・数学テストと、Phase 6 の `/W4 /WX /fp:strict` 単独テストが成功した。
+
 **完了条件:** 各数学体系の恒等式、解析解、境界条件、異常値、既存機能との整合を検証する。実際の利用先を決めてから API を確定する。
 
 ### 拡張計画 10. 設計・テスト共通方針
