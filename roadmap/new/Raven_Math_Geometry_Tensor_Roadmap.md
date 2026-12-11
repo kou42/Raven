@@ -147,33 +147,35 @@ T1 結果: `Math/Tensor/{Tensor,TensorOperations,TensorContraction}.h/.inl` を�
 ## 8. T2 — 二階 Tensor
 
 ### T06 — Symmetric / Skew
-- [ ] sym(A)=(A+Aᵀ)/2、skew(A)=(A−Aᵀ)/2。
-- [ ] 対称性判定と直交分解。
+- [x] sym(A)=(A+Aᵀ)/2、skew(A)=(A−Aᵀ)/2。
+- [x] 対称性判定と直交分解。
 
 完了条件: 再構成、対称・反対称性、Frobenius 直交性。
 
 ### T07 — Volumetric / Deviatoric
-- [ ] sph(A)=tr(A)I/n、dev(A)=A−sph(A)。
+- [x] sph(A)=tr(A)I/n、dev(A)=A−sph(A)。
 
 完了条件: dev の Trace がゼロ、等方 Tensor の dev がゼロ、再構成。
 
 ### T08 — Tensor Invariants
-- [ ] I1=tr(A)、I2=((tr A)²−tr(A²))/2、I3=det(A)（3次元）。
-- [ ] 対称偏差 Tensor の J2=dev(A):dev(A)/2、J3=det(dev(A))。
+- [x] I1=tr(A)、I2=((tr A)²−tr(A²))/2、I3=det(A)（3次元）。
+- [x] 対称偏差 Tensor の J2=dev(A):dev(A)/2、J3=det(dev(A))。
 
 完了条件: 既知の対角行列、回転による不変性、スケーリングを検証。
 
 ### T09 — Principal Values / Directions
-- [ ] 対称 Tensor の固有値・固有方向に既存 DenseEigen を利用。
-- [ ] 重複固有値では固有方向の非一意性を明示。
+- [x] 対称 Tensor の固有値・固有方向に既存 DenseEigen を利用。
+- [x] 重複固有値では固有方向の非一意性を明示。
 
 完了条件: 再構成、直交性、残差、重複固有値・ほぼ重複した固有値の検証。
 
 ### T10 — Coordinate Transformation
-- [ ] 直交回転 Q に対し A′=QAQᵀ（能動回転規約）。受動変換は逆変換を明示。
-- [ ] 四階 Tensor は各添字に Q を作用させる。一般基底・共変反変の扱いは別途設計。
+- [x] 直交回転 Q に対し A′=QAQᵀ（能動回転規約）。受動変換は逆変換を明示。
+- [x] 四階 Tensor は各添字に Q を作用させる。一般基底・共変反変の扱いは別途設計。
 
 完了条件: 回転往復、不変量、縮約の整合性。変形勾配の空間・物質側の変換は Physics 側で区別する。
+
+T2 結果: `Math/Tensor/{TensorDecomposition,TensorInvariants,TensorTransform}.h/.inl` を新規追加した（名前空間 `Raven::math::tensor`）。二階 Tensor は新しい型を作らず既存 `Matrix<T, N>` で受け渡し、四階の回転のみ T1 の `Tensor` を使う。分解・I1/I2/I3・J2/J3・回転は Dual を含む要素型で使え（2 や N で割る関数は整数を除外）、許容値付き判定と主値分解は浮動小数点のみ。I3 は余因子展開、I2 は主小行列式の和で計算する。主値・主方向は既存 `JacobiEigenvalue` を使い、昇順・列が主方向・3 次元は右手系にそろえ、隣の主値との差が 64ε·max|λ| 以下なら主方向を非一意として返す（成分が完全一致しない非対称入力は既存どおり nullopt）。回転は能動 A′ = QAQᵀ と逆（受動）QᵀAQ、四階は各軸に Q を順に作用させる。Q の直交性は前提条件で `IsOrthogonal` を併設。テスト `Root/Tests/MathSecondOrderTensorTests.cpp`。MSVC は未実行。
 
 ## 9. T3 — 四階 Tensor / FEM 基盤
 
