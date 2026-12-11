@@ -225,6 +225,8 @@
     <ClInclude Include="Raven\Math\Signal\FftPlan.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Signal\FourierND.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Signal\FourierND.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Signal\OrthonormalTransforms.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Signal\OrthonormalTransforms.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Approximation\Chebyshev.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Approximation\Chebyshev.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Approximation\FastMath.h"><Filter>Raven\Math</Filter></ClInclude>
@@ -233,6 +235,8 @@
     <ClInclude Include="Raven\Math\Approximation\Minimax.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Approximation\Polynomial.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Approximation\Polynomial.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Approximation\Bernstein.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Approximation\Bernstein.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Approximation\RationalApproximation.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Approximation\RationalApproximation.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\SIMD\CpuFeatures.h"><Filter>Raven\Math</Filter></ClInclude>
@@ -252,6 +256,8 @@
     <ClInclude Include="Raven\Math\Precision\Compensated.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Precision\DoubleWord.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Precision\DoubleWord.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Precision\Interval.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Precision\Interval.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Precision\ErrorMetrics.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Precision\ErrorMetrics.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Precision\RobustPredicate.h"><Filter>Raven\Math</Filter></ClInclude>

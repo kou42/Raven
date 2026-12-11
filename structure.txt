@@ -874,6 +874,8 @@ D:.
     |   |   |   |       FftPlan.inl
     |   |   |   |       FourierND.h
     |   |   |   |       FourierND.inl
+    |   |   |   |       OrthonormalTransforms.h
+    |   |   |   |       OrthonormalTransforms.inl
     |   |   |   |
     |   |   |   +---Statistics
     |   |   |   |       DescriptiveStatistics.h
@@ -896,6 +898,8 @@ D:.
     |   |   |   |       Minimax.inl
     |   |   |   |       Polynomial.h
     |   |   |   |       Polynomial.inl
+    |   |   |   |       Bernstein.h
+    |   |   |   |       Bernstein.inl
     |   |   |   |       RationalApproximation.h
     |   |   |   |       RationalApproximation.inl
     |   |   |   |
@@ -912,6 +916,8 @@ D:.
     |   |   |   |       Compensated.inl
     |   |   |   |       DoubleWord.h
     |   |   |   |       DoubleWord.inl
+    |   |   |   |       Interval.h
+    |   |   |   |       Interval.inl
     |   |   |   |       ErrorMetrics.h
     |   |   |   |       ErrorMetrics.inl
     |   |   |   |       RobustPredicate.cpp

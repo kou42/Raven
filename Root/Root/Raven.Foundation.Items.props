@@ -218,6 +218,8 @@
     <RavenFoundationHeader Include="Raven\Math\Signal\FftPlan.inl" />
     <RavenFoundationHeader Include="Raven\Math\Signal\FourierND.h" />
     <RavenFoundationHeader Include="Raven\Math\Signal\FourierND.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Signal\OrthonormalTransforms.h" />
+    <RavenFoundationHeader Include="Raven\Math\Signal\OrthonormalTransforms.inl" />
     <RavenFoundationHeader Include="Raven\Math\Approximation\Chebyshev.h" />
     <RavenFoundationHeader Include="Raven\Math\Approximation\Chebyshev.inl" />
     <RavenFoundationHeader Include="Raven\Math\Approximation\FastMath.h" />
@@ -226,6 +228,8 @@
     <RavenFoundationHeader Include="Raven\Math\Approximation\Minimax.inl" />
     <RavenFoundationHeader Include="Raven\Math\Approximation\Polynomial.h" />
     <RavenFoundationHeader Include="Raven\Math\Approximation\Polynomial.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Approximation\Bernstein.h" />
+    <RavenFoundationHeader Include="Raven\Math\Approximation\Bernstein.inl" />
     <RavenFoundationHeader Include="Raven\Math\Approximation\RationalApproximation.h" />
     <RavenFoundationHeader Include="Raven\Math\Approximation\RationalApproximation.inl" />
     <RavenFoundationHeader Include="Raven\Math\SIMD\CpuFeatures.h" />
@@ -245,6 +249,8 @@
     <RavenFoundationHeader Include="Raven\Math\Precision\Compensated.inl" />
     <RavenFoundationHeader Include="Raven\Math\Precision\DoubleWord.h" />
     <RavenFoundationHeader Include="Raven\Math\Precision\DoubleWord.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Precision\Interval.h" />
+    <RavenFoundationHeader Include="Raven\Math\Precision\Interval.inl" />
     <RavenFoundationHeader Include="Raven\Math\Precision\ErrorMetrics.h" />
     <RavenFoundationHeader Include="Raven\Math\Precision\ErrorMetrics.inl" />
     <RavenFoundationHeader Include="Raven\Math\Precision\RobustPredicate.h" />
