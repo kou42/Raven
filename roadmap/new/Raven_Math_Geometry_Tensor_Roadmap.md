@@ -37,11 +37,13 @@
 ## 4. G0 — 現状調査
 
 ### G00 — API・テスト棚卸し
-- [ ] Math、Geometry、Physics の Orient、Volume、Barycentric、OuterProduct、SVD、Eigen、AD、Interval の実装と呼び出し元を調査。
-- [ ] 行優先格納・列ベクトル規約、右手系、符号、単位、エラー型を確定。
-- [ ] 既存数学テスト、MSVC Debug/Release、性能計測手順を確認。
+- [x] Math、Geometry、Physics の Orient、Volume、Barycentric、OuterProduct、SVD、Eigen、AD、Interval の実装と呼び出し元を調査。
+- [ ] 行優先格納・列ベクトル規約、右手系、符号、単位、エラー型を確定。（現状の事実と方針案を記録済み。確定は G1 着手時の承認で行う）
+- [ ] 既存数学テスト、MSVC Debug/Release、性能計測手順を確認。（Linux g++ の Debug/Release は 38 件成功、手順は確認済み。MSVC は未実行）
 
 完了条件: API 対応表、重複候補、依存図、既存回帰結果が揃う。
+
+結果: [G0 Baseline](Raven_Math_Geometry_Tensor_G0_Baseline.md)（調査基準 master `75539fe`）。
 
 ## 5. G1 — Geometric Predicates
 
@@ -246,6 +248,8 @@ Root/Tests/
 ```
 
 既存の MathPredicate.h / MathGeometry.h の計画や実装が存在する場合はそれを優先し、上記の新規ディレクトリを強制しない。
+
+G0 の調査で、`MathPredicate.h`（近似 Orient2D/3D、InCircle、InSphere）、`Precision/RobustPredicate.h`（厳密 Orient2DSign、Orient3DSign、InCircleSign）、`MathGeometry.h`（SignedVolume、TetrahedronVolume、2D Barycentric）、`MathClosestPoint.h`、`MathMatrix.h`（OuterProduct）の実在を確認した。詳細は [G0 Baseline](Raven_Math_Geometry_Tensor_G0_Baseline.md) の G00-A、G00-G を参照。
 
 ## 13. Flesh ロードマップとの依存関係
 
