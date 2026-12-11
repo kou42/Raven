@@ -759,6 +759,10 @@ D:.
     |   |   |   |   |       DenseEigen.inl
     |   |   |   |   |       DenseIterativeSolver.h
     |   |   |   |   |       DenseIterativeSolver.inl
+    |   |   |   |   |       MatrixFreeSolver.h
+    |   |   |   |   |       MatrixFreeSolver.inl
+    |   |   |   |   |       SparseMatrix.h
+    |   |   |   |   |       SparseMatrix.inl
     |   |   |   |   |       DenseMatrix.h
     |   |   |   |   |       DenseMatrix.inl
     |   |   |   |   |       DenseQR.h

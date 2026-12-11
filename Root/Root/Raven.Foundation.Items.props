@@ -129,6 +129,10 @@
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\PolarDecomposition.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\DenseIterativeSolver.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\DenseIterativeSolver.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\MatrixFreeSolver.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\MatrixFreeSolver.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\SparseMatrix.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\SparseMatrix.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\IterativeStatus.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Nonlinear\Constraint.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Nonlinear\Constraint.inl" />

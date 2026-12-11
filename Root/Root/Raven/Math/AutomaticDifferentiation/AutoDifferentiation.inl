@@ -89,4 +89,23 @@ DenseMatrix<T, N> AutoHessian(F&& f, const DenseVector<T, N>& x)
     }
     return hessian;
 }
+
+template<class F, std::floating_point T, std::size_t N>
+DenseVector<T, N> AutoHessianVectorProduct(F&& f, const DenseVector<T, N>& x, const DenseVector<T, N>& direction)
+{
+    DenseVector<T, N> result{};
+    std::array<HyperDual<T>, N> input{};
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        input[i] = HyperDual<T>{x[i], T{}, direction[i], T{}};
+    }
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        input[i].m_E1 = T{1};
+        const HyperDual<T> output = f(input);
+        result[i] = output.m_E1E2;
+        input[i].m_E1 = T{};
+    }
+    return result;
+}
 }
