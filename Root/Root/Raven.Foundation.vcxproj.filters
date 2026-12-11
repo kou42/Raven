@@ -261,6 +261,14 @@
     <ClInclude Include="Raven\Math\Precision\ErrorMetrics.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Precision\ErrorMetrics.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Precision\RobustPredicate.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Geometry\SimplexGeometry.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Geometry\SimplexGeometry.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Geometry\BarycentricCoordinates.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Geometry\BarycentricCoordinates.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Geometry\ClosestPoint.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Geometry\ClosestPoint.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Geometry\TetrahedronQuality.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Geometry\TetrahedronQuality.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Deterministic\DeterministicTrigonometry.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Deterministic\DeterministicTrigonometry.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Deterministic\FixedPoint.h"><Filter>Raven\Math</Filter></ClInclude>

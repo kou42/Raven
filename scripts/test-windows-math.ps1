@@ -93,6 +93,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'MathGeometricPredicatesTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathTetrahedronGeometryTests.cpp`" `"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`" /Fe:MathTetrahedronGeometryTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'MathTetrahedronGeometryTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'MathStage8Benchmarks.exe > benchmarks.log 2>&1'
