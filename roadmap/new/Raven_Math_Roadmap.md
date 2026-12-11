@@ -632,13 +632,19 @@ MSVC x64 Debug／Release の全体ビルド・数学テストと、Phase 3 の `
 
 ### 拡張計画 7. Phase 4 — 離散微分幾何学
 
-- [ ] **4.1 Cotangent Laplacian / Mass Matrix** — 三角形メッシュの離散演算子。
-- [ ] **4.2 Gaussian / Mean Curvature** — 角度欠損、面積、離散 Laplacian に基づく曲率。
-- [ ] **4.3 Principal Curvature** — 主曲率・主方向の推定。
-- [ ] **4.4 Geodesic Distance** — グラフ距離を基準実装とし、Heat Method へ拡張。
+- [x] **4.1 Cotangent Laplacian / Mass Matrix** — 三角形メッシュの離散演算子。
+- [x] **4.2 Gaussian / Mean Curvature** — 角度欠損、面積、離散 Laplacian に基づく曲率。
+- [x] **4.3 Principal Curvature** — 主曲率・主方向の推定。
+- [x] **4.4 Geodesic Distance** — 辺長による Dijkstra 法と Heat Method。
 - [ ] **4.5 Parallel Transport / Discrete Exterior Calculus** — 利用要件に応じて追加。
 
-**配置候補:** `DifferentialGeometry/`（局所数学演算）、Geometry 側（メッシュ接続・疎行列組み立て）。
+**配置:** `Math/DifferentialGeometry/TriangleMesh.h`。頂点座標と三角形インデックスを受け取って所有し、辺の接続と頂点の面扇を検証する。Renderer や Physics の型に依存せず、Phase 3 の CSR と Jacobi 前処理付き PCG を再利用する。
+
+剛性行列は `K = -MΔ` の符号規約で、集中質量は三角形面積の 1/3 を各頂点に割り当てる。曲率は内部頂点で評価し、境界では積分境界曲率 `π-Σθ` を返す。主曲率は法線変化を接平面上の対称作用素に当てはめ、主曲率が等しい点では主方向を未定義とする。
+
+Heat Method は連結成分ごとに平均辺長から拡散時間を決める。熱勾配から向きを求め、Poisson 系では成分ごとに一つの始点の値を固定し、対応する行と列を対称に除去して定数零空間を除く。始点のない成分は距離 `+∞`、非収束時は `nullopt`。距離はメッシュ解像度と拡散時間に依存する近似値。
+
+`Root/Tests/MathExpansionPhase4Tests.cpp` で float／double の定数場、対称性、平面・球面の曲率、円筒の主方向、境界・退化入力、直線距離と球面の四分円弧、複数始点と非連結成分を検証した。
 
 **完了条件:** 平面・球面での曲率、定数場の Laplacian、行列の対称性、境界・退化三角形の扱い、測地線の解析解との比較。Heat Method では連結成分と Poisson 系の零空間を処理する。
 
