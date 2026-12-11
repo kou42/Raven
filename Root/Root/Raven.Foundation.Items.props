@@ -176,6 +176,8 @@
     <RavenFoundationHeader Include="Raven\Math\Sampling\GeometricSampling.inl" />
     <RavenFoundationHeader Include="Raven\Math\Sampling\LowDiscrepancy.h" />
     <RavenFoundationHeader Include="Raven\Math\Sampling\LowDiscrepancy.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Sampling\Scrambling.h" />
+    <RavenFoundationHeader Include="Raven\Math\Sampling\Scrambling.inl" />
     <RavenFoundationHeader Include="Raven\Math\Sampling\MonteCarlo.h" />
     <RavenFoundationHeader Include="Raven\Math\Sampling\MonteCarlo.inl" />
     <RavenFoundationHeader Include="Raven\Math\Sampling\PoissonDisk.h" />
@@ -212,6 +214,10 @@
     <RavenFoundationHeader Include="Raven\Math\Signal\Filter.inl" />
     <RavenFoundationHeader Include="Raven\Math\Signal\Fourier.h" />
     <RavenFoundationHeader Include="Raven\Math\Signal\Fourier.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Signal\FftPlan.h" />
+    <RavenFoundationHeader Include="Raven\Math\Signal\FftPlan.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Signal\FourierND.h" />
+    <RavenFoundationHeader Include="Raven\Math\Signal\FourierND.inl" />
     <RavenFoundationHeader Include="Raven\Math\Approximation\Chebyshev.h" />
     <RavenFoundationHeader Include="Raven\Math\Approximation\Chebyshev.inl" />
     <RavenFoundationHeader Include="Raven\Math\Approximation\FastMath.h" />

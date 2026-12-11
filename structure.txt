@@ -195,6 +195,7 @@ D:.
     |   |   |   |   |       Reduction.comp
     |   |   |   |   |       Reduction.hlsl
     |   |   |   |   |       Scan.comp
+    |   |   |   |   |       FourierFft.comp
     |   |   |   |   |       Scan.hlsl
     |   |   |   |   |       StreamCompaction.comp
     |   |   |   |   |       StreamCompaction.hlsl
@@ -853,6 +854,8 @@ D:.
     |   |   |   |       GeometricSampling.inl
     |   |   |   |       LowDiscrepancy.h
     |   |   |   |       LowDiscrepancy.inl
+    |   |   |   |       Scrambling.h
+    |   |   |   |       Scrambling.inl
     |   |   |   |       MonteCarlo.h
     |   |   |   |       MonteCarlo.inl
     |   |   |   |       PoissonDisk.h
@@ -867,6 +870,10 @@ D:.
     |   |   |   |       Filter.inl
     |   |   |   |       Fourier.h
     |   |   |   |       Fourier.inl
+    |   |   |   |       FftPlan.h
+    |   |   |   |       FftPlan.inl
+    |   |   |   |       FourierND.h
+    |   |   |   |       FourierND.inl
     |   |   |   |
     |   |   |   +---Statistics
     |   |   |   |       DescriptiveStatistics.h
@@ -1513,6 +1520,8 @@ D:.
     |   |   |   |       GPUIndirectArguments.h
     |   |   |   |       GPUParallelReduction.cpp
     |   |   |   |       GPUParallelReduction.h
+    |   |   |   |       GPUFourierTransform.cpp
+    |   |   |   |       GPUFourierTransform.h
     |   |   |   |       GPURadixSort.cpp
     |   |   |   |       GPURadixSort.h
     |   |   |   |       GPUStreamCompaction.cpp

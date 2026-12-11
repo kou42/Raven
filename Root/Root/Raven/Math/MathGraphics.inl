@@ -402,4 +402,71 @@ T ReconstructSphericalHarmonicsL2(const SphericalHarmonicsL2<T>& coefficients, c
     }
     return sum;
 }
+
+template<std::floating_point T>
+std::optional<SphericalHarmonicsL2<T>> ProjectSphericalHarmonicsL2(
+    std::span<const SphericalHarmonicsSample<T>> samples)
+{
+    SphericalHarmonicsL2<T> result{};
+    for (const auto& sample : samples)
+    {
+        const T squaredNorm = DenseDot(sample.m_Direction, sample.m_Direction);
+        if ((std::abs(squaredNorm - T{1}) <= T{64} * std::numeric_limits<T>::epsilon()) == false ||
+            std::isfinite(sample.m_Value) == false || std::isfinite(sample.m_SolidAngle) == false ||
+            sample.m_SolidAngle < T{})
+        {
+            return std::nullopt;
+        }
+        const auto basis = EvaluateSphericalHarmonicsL2(sample.m_Direction);
+        for (std::size_t i = 0; i < result.size(); ++i)
+        {
+            result[i] += (basis[i] * sample.m_SolidAngle) * sample.m_Value;
+        }
+    }
+    for (const T value : result)
+    {
+        if (std::isfinite(value) == false)
+        {
+            return std::nullopt;
+        }
+    }
+    return result;
+}
+
+template<std::floating_point T>
+SphericalHarmonicsL2<T> RotateSphericalHarmonicsL2(
+    const SphericalHarmonicsL2<T>& coefficients, const DenseMatrix<T, 3>& rotation)
+{
+    const auto linear = DenseMultiply(rotation, DenseVector<T, 3>{coefficients[3], coefficients[1], coefficients[2]});
+    const T c20 = std::sqrt(T{5}) / (T{4} * std::sqrt(PiV<T>));
+    const T c22 = std::sqrt(T{15}) / (T{4} * std::sqrt(PiV<T>));
+    const T diagonal = c22 * coefficients[8];
+    const T zonal = c20 * coefficients[6];
+    const T xy = c22 * coefficients[4];
+    const T yz = c22 * coefficients[5];
+    const T xz = c22 * coefficients[7];
+    // l=2 は単位球上のトレースゼロ二次形式です。基底の xy/yz/xz 項は対称行列の両側に分配します。
+    const DenseMatrix<T, 3> quadratic{{{diagonal - zonal, xy, xz},
+        {xy, -diagonal - zonal, yz}, {xz, yz, T{2} * zonal}}};
+    const auto rotated = DenseMultiply(DenseMultiply(rotation, quadratic), DenseTranspose(rotation));
+    return {coefficients[0], linear[1], linear[2], linear[0], rotated[0][1] / c22,
+        rotated[1][2] / c22, rotated[2][2] / (T{2} * c20), rotated[0][2] / c22,
+        (rotated[0][0] - rotated[1][1]) / (T{2} * c22)};
+}
+
+template<std::floating_point T>
+SphericalHarmonicsL2<T> ConvolveSphericalHarmonicsL2(
+    const SphericalHarmonicsL2<T>& coefficients, const std::array<T, 3>& zonalKernel)
+{
+    auto result = coefficients;
+    for (std::size_t band = 0; band < 3; ++band)
+    {
+        const T gain = std::sqrt(T{4} * PiV<T> / static_cast<T>(2 * band + 1)) * zonalKernel[band];
+        for (std::size_t i = band * band; i < (band + 1) * (band + 1); ++i)
+        {
+            result[i] *= gain;
+        }
+    }
+    return result;
+}
 }

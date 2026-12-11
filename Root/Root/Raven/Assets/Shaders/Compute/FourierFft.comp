@@ -1,0 +1,52 @@
+#version 430 core
+layout(local_size_x = 128) in;
+layout(std430, binding = 0) buffer Data { vec2 values[]; };
+layout(std430, binding = 1) readonly buffer Plan {
+    uint count;
+    uint levels;
+    uint inverseTransform;
+};
+
+shared vec2 line[256];
+
+void main()
+{
+    const uint lane = gl_LocalInvocationID.x;
+    const uint offset = gl_WorkGroupID.x * count;
+    if (offset + count > uint(values.length()))
+    {
+        return;
+    }
+    for (uint i = lane; i < count; i += gl_WorkGroupSize.x)
+    {
+        const uint reversed = levels == 0u ? 0u : bitfieldReverse(i) >> (32u - levels);
+        line[reversed] = values[offset + i];
+    }
+    barrier();
+
+    // 一段の各バタフライは別々の組を読み書きします。段間のみ共有メモリを同期します。
+    const float direction = inverseTransform == 0u ? -1.0 : 1.0;
+    for (uint width = 2u; width <= count; width *= 2u)
+    {
+        if (lane < count / 2u)
+        {
+            const uint halfWidth = width / 2u;
+            const uint j = lane % halfWidth;
+            const uint even = (lane / halfWidth) * width + j;
+            const uint odd = even + halfWidth;
+            const float angle = direction * 6.28318530718 * (float(j) / float(width));
+            const vec2 w = vec2(cos(angle), sin(angle));
+            const vec2 a = line[even];
+            const vec2 b = line[odd];
+            const vec2 product = vec2(b.x * w.x - b.y * w.y, b.x * w.y + b.y * w.x);
+            line[even] = a + product;
+            line[odd] = a - product;
+        }
+        barrier();
+    }
+    const float scale = inverseTransform == 0u ? 1.0 : 1.0 / float(count);
+    for (uint i = lane; i < count; i += gl_WorkGroupSize.x)
+    {
+        values[offset + i] = line[i] * scale;
+    }
+}

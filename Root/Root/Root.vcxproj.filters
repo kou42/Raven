@@ -324,6 +324,7 @@
     <Filter Include="Raven\Assets\Shaders"><UniqueIdentifier>{397c438f-d05c-4f20-bca7-71dbc4f0473d}</UniqueIdentifier></Filter>
     <Filter Include="Raven\Assets\Shaders\Compute" />
     <None Include="Raven\Assets\Shaders\Compute\Reduction.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\FourierFft.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\AMRDiffusion1D.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\GridPoisson.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\AMRDiffusion1D.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
