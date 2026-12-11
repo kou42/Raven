@@ -48,32 +48,34 @@
 ## 5. G1 — Geometric Predicates
 
 ### G01 — Orient2D / Orient3D
-- [ ] Orient2D(a,b,c) = det[b−a,c−a]。
-- [ ] Orient3D(a,b,c,d) = det[b−a,c−a,d−a]（列ベクトル）。
-- [ ] 正・負・ゼロ・無効入力の結果型と高速近似 API を分離。
+- [x] Orient2D(a,b,c) = det[b−a,c−a]。
+- [x] Orient3D(a,b,c,d) = det[b−a,c−a,d−a]（列ベクトル）。
+- [x] 正・負・ゼロ・無効入力の結果型と高速近似 API を分離。
 
 テスト: 頂点交換で符号反転、平行移動、共線・共面、極小・極大座標。完了条件: 規約が文書化され既知解に一致する。
 
 ### G02 — InCircle / InSphere
-- [ ] 平行移動した座標と二乗距離を用いた行列式評価。
-- [ ] 向き依存の生の符号と、向きを正規化した Inside/On/Outside 判定を分離。
-- [ ] 退化した基準単体は無効として扱う。
+- [x] 平行移動した座標と二乗距離を用いた行列式評価。
+- [x] 向き依存の生の符号と、向きを正規化した Inside/On/Outside 判定を分離。
+- [x] 退化した基準単体は無効として扱う。
 
 テスト: 内部・外部・境界、頂点順序の変更、ほぼ共円・共球。完了条件: 向き正規化後の分類が頂点順序に依存しない。
 
 ### G03 — Robust Predicates
-- [ ] 高速浮動小数点評価 → 証明された誤差境界または保守的区間フィルター → 厳密符号フォールバック。
-- [ ] expansion arithmetic または二進有理数の厳密演算を比較し採用方式を決定。
-- [ ] overflow/underflow、subnormal、FMA、丸めモード、fast-math の影響を明示。既存 Interval の有限端点制約を尊重する。
-- [ ] 厳密性は入力された有限浮動小数点値に対するものとする。
+- [x] 高速浮動小数点評価 → 証明された誤差境界または保守的区間フィルター → 厳密符号フォールバック。
+- [x] expansion arithmetic または二進有理数の厳密演算を比較し採用方式を決定。
+- [x] overflow/underflow、subnormal、FMA、丸めモード、fast-math の影響を明示。既存 Interval の有限端点制約を尊重する。
+- [x] 厳密性は入力された有限浮動小数点値に対するものとする。
 
 テスト: 独立した多倍長参照、ランダム・敵対的入力、ほぼ退化した単体、広い指数範囲。完了条件: 対応範囲で符号不一致ゼロ、未確定をゼロと誤認しない。高速経路率と処理時間を記録。
 
 ### G04 — 派生述語
-- [ ] IsCollinear、IsCoplanar、局所凸性、境界分類。
-- [ ] 厳密版と許容誤差付き近似版を分離。3D 共線は必要な成分の厳密判定を行う。
+- [x] IsCollinear、IsCoplanar、局所凸性、境界分類。
+- [x] 厳密版と許容誤差付き近似版を分離。3D 共線は必要な成分の厳密判定を行う。
 
 完了条件: 境界・退化・頂点順序の規約が一貫する。
+
+G1 結果: `Math/Precision/RobustPredicate.h/.cpp` を拡張した（新規ヘッダーなし）。評価は静的フィルタ（Shewchuk の誤差上限）→ 展開算術 → 二進有理数（大整数）の3段で、展開算術の前提（途中でオーバーフロー・アンダーフローしない）を入力座標の二進表現から保守的に判定し、満たさない有限入力は大整数で計算する。無効入力（非有限）は `std::optional` の nullopt。近似版 `MathPredicate.h` は変更していない。テスト `Root/Tests/MathGeometricPredicatesTests.cpp`、独立参照 `scripts/generate-predicate-reference.py`（Python fractions、4述語 × 312 件）。MSVC は未実行。
 
 ## 6. G2 — Basic Geometry
 
