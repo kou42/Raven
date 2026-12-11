@@ -80,32 +80,34 @@ G1 結果: `Math/Precision/RobustPredicate.h/.cpp` を拡張した（新規ヘ�
 ## 6. G2 — Basic Geometry
 
 ### G05 — 単体の幾何量
-- [ ] TriangleArea、SignedArea、SignedTetrahedronVolume、Centroid、辺長。
-- [ ] V = det(Dm)/6。絶対体積と符号付き体積を区別。
-- [ ] Circumcenter / Circumsphere は特異入力で失敗を返す。
+- [x] TriangleArea、SignedArea、SignedTetrahedronVolume、Centroid、辺長。
+- [x] V = det(Dm)/6。絶対体積と符号付き体積を区別。
+- [x] Circumcenter / Circumsphere は特異入力で失敗を返す。
 
 テスト: 単位単体、剛体変換、相似変換、退化。完了条件: 長さ・面積・体積のスケーリングが正しい。
 
 ### G06 — Barycentric Coordinates / Shape Functions
-- [ ] 三角形・四面体の重心座標、再構成、内包分類。
-- [ ] 四面体では Dm = [X1−X0, X2−X0, X3−X0]、(b1,b2,b3)^T = Dm⁻¹(p−X0)、b0 = 1−Σbi。
-- [ ] 線形形状関数の勾配は Dm⁻¹ の各行、b0 の勾配は残りの負の和。
-- [ ] 退化・悪条件の単体で失敗を返す。外挿と内包を区別。
+- [x] 三角形・四面体の重心座標、再構成、内包分類。
+- [x] 四面体では Dm = [X1−X0, X2−X0, X3−X0]、(b1,b2,b3)^T = Dm⁻¹(p−X0)、b0 = 1−Σbi。
+- [x] 線形形状関数の勾配は Dm⁻¹ の各行、b0 の勾配は残りの負の和。
+- [x] 退化・悪条件の単体で失敗を返す。外挿と内包を区別。
 
 完了条件: 頂点で Kronecker delta、Σbi=1、Σ∇bi=0、アフィン場の再現、有限差分との一致。
 
 ### G07 — Closest Point / Intersection
-- [ ] 線分・三角形の最近接点、点と四面体の内包判定、必要な交差判定。
-- [ ] 境界分類には robust predicates を利用。Collider 固有の応答は Physics に残す。
+- [x] 線分・三角形の最近接点、点と四面体の内包判定、必要な交差判定。
+- [x] 境界分類には robust predicates を利用。Collider 固有の応答は Physics に残す。
 
 完了条件: 頂点・辺・面・内部・外部・退化ケースを検証。
 
 ### G08 — Tetrahedron Quality
-- [ ] 最小二面角、radius ratio（3r/R）、条件数、scaled Jacobian の定義を固定。
-- [ ] 向きと品質を別々に返し、ゼロ体積・非有限値を検出。
-- [ ] メッシュ隣接構造や境界面抽出は Geometry 側の後続実装とする。
+- [x] 最小二面角、radius ratio（3r/R）、条件数、scaled Jacobian の定義を固定。
+- [x] 向きと品質を別々に返し、ゼロ体積・非有限値を検出。
+- [x] メッシュ隣接構造や境界面抽出は Geometry 側の後続実装とする。
 
 完了条件: 正四面体、sliver、反転、相似変換で期待した品質値を得る。
+
+G2 結果: `Math/Geometry/{SimplexGeometry,BarycentricCoordinates,ClosestPoint,TetrahedronQuality}.h/.inl` を新規追加した（`Vector<T,N>` / `Matrix<T,3>` 上のテンプレート、名前空間 `Raven::math::geometry`）。既存の float 専用 `MathGeometry.h` / `MathClosestPoint.h` と Physics 側の重複実装は変更・移行していない。特異・悪条件判定は相対許容値（既定 16ε）で行い、失敗は `std::optional` の nullopt。内包分類と線分–三角形の厳密交差は G1 の厳密述語を使う。品質指標の定義: 最小/最大二面角、radius ratio 3r/R、scaled Jacobian（頂点ごとの √2·|det| / 3辺長の積の最小値）、条件数 κ = ‖Dm W⁻¹‖_F‖W Dm⁻¹‖_F / 3（W は単位正四面体）。向き（符号付き体積・PredicateSign）は品質とは別フィールド。テスト `Root/Tests/MathTetrahedronGeometryTests.cpp`（線分–三角形厳密交差は int64 有理数参照と 20000 件比較）。MSVC は未実行。
 
 ## 7. T1 — Tensor 基本代数
 

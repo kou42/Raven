@@ -254,6 +254,14 @@
     <RavenFoundationHeader Include="Raven\Math\Precision\ErrorMetrics.h" />
     <RavenFoundationHeader Include="Raven\Math\Precision\ErrorMetrics.inl" />
     <RavenFoundationHeader Include="Raven\Math\Precision\RobustPredicate.h" />
+    <RavenFoundationHeader Include="Raven\Math\Geometry\SimplexGeometry.h" />
+    <RavenFoundationHeader Include="Raven\Math\Geometry\SimplexGeometry.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Geometry\BarycentricCoordinates.h" />
+    <RavenFoundationHeader Include="Raven\Math\Geometry\BarycentricCoordinates.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Geometry\ClosestPoint.h" />
+    <RavenFoundationHeader Include="Raven\Math\Geometry\ClosestPoint.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Geometry\TetrahedronQuality.h" />
+    <RavenFoundationHeader Include="Raven\Math\Geometry\TetrahedronQuality.inl" />
     <RavenFoundationHeader Include="Raven\Math\Deterministic\DeterministicTrigonometry.h" />
     <RavenFoundationHeader Include="Raven\Math\Deterministic\DeterministicTrigonometry.inl" />
     <RavenFoundationHeader Include="Raven\Math\Deterministic\FixedPoint.h" />

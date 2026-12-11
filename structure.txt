@@ -909,6 +909,16 @@ D:.
     |   |   |   |       FixedPoint.h
     |   |   |   |       FixedPoint.inl
     |   |   |   |
+    |   |   |   +---Geometry
+    |   |   |   |       SimplexGeometry.h
+    |   |   |   |       SimplexGeometry.inl
+    |   |   |   |       BarycentricCoordinates.h
+    |   |   |   |       BarycentricCoordinates.inl
+    |   |   |   |       ClosestPoint.h
+    |   |   |   |       ClosestPoint.inl
+    |   |   |   |       TetrahedronQuality.h
+    |   |   |   |       TetrahedronQuality.inl
+    |   |   |   |
     |   |   |   +---Precision
     |   |   |   |       ArgumentReduction.cpp
     |   |   |   |       ArgumentReduction.h
