@@ -12,6 +12,7 @@
     <Filter Include="Raven\Geometry\Topology" />
     <Filter Include="Raven\Geometry\ConvexHull" />
     <Filter Include="Raven\Geometry\Delaunay" />
+    <Filter Include="Raven\Geometry\Voronoi" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Core\Base.cpp"><Filter>Raven\Core</Filter></ClCompile>
@@ -44,6 +45,10 @@
     <ClCompile Include="Raven\Geometry\Topology\TopologyConversion.cpp"><Filter>Raven\Geometry\Topology</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Topology\TopologyValidation.cpp"><Filter>Raven\Geometry\Topology</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Delaunay\TriangleConnectivity2D.cpp"><Filter>Raven\Geometry\Delaunay</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Voronoi\BoundedVoronoi2D.cpp"><Filter>Raven\Geometry\Voronoi</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Voronoi\FortuneVoronoi2D.cpp"><Filter>Raven\Geometry\Voronoi</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Voronoi\VoronoiPolygon2D.cpp"><Filter>Raven\Geometry\Voronoi</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Voronoi\VoronoiQueries2D.cpp"><Filter>Raven\Geometry\Voronoi</Filter></ClCompile>
     <ClInclude Include="Raven\Core\Base.h"><Filter>Raven\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\Array.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\BitSet.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
@@ -349,6 +354,15 @@
     <ClInclude Include="Raven\Geometry\Delaunay\DelaunayTriangulation2D.inl"><Filter>Raven\Geometry\Delaunay</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Delaunay\DelaunayDivideConquer2D.h"><Filter>Raven\Geometry\Delaunay</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Delaunay\DelaunayDivideConquer2D.inl"><Filter>Raven\Geometry\Delaunay</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Voronoi\VoronoiPolygon2D.h"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Voronoi\VoronoiDiagram2D.h"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Voronoi\VoronoiDiagram2D.inl"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Voronoi\BoundedVoronoi2D.h"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Voronoi\BoundedVoronoi2D.inl"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Voronoi\FortuneVoronoi2D.h"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Voronoi\FortuneVoronoi2D.inl"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Voronoi\VoronoiQueries2D.h"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Voronoi\VoronoiQueries2D.inl"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
     <None Include="Raven\Core\Containers\Array.inl"><Filter>Raven\Core\Containers</Filter></None>
     <None Include="Raven\Core\Containers\BitSet.inl"><Filter>Raven\Core\Containers</Filter></None>
     <None Include="Raven\Core\Containers\FixedVector.inl"><Filter>Raven\Core\Containers</Filter></None>

@@ -23,6 +23,8 @@ $geometrySources = (@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topolo
 $convexHullSources = "$geometrySources $robustPredicateSource"
 # Computational Geometry Stage 2（CG07–CG11）: 2D Delaunay は Geometry/Delaunay の .cpp も使います。
 $delaunaySources = "$convexHullSources `"$repo\Root\Root\Raven\Geometry\Delaunay\TriangleConnectivity2D.cpp`""
+# Computational Geometry Stage 3（CG12–CG15）: 2D Voronoi は Geometry/Voronoi の .cpp も使います。
+$voronoiSources = "$delaunaySources " + ((@('BoundedVoronoi2D.cpp', 'FortuneVoronoi2D.cpp', 'VoronoiPolygon2D.cpp', 'VoronoiQueries2D.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\Geometry\Voronoi\$_`"" }) -join ' ')
 $strictLines = @()
 if ($Strict) {
     $strictFlags = "$flags /WX /fp:strict"
@@ -153,6 +155,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryDelaunayTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVoronoiTests.cpp`" $voronoiSources /Fe:GeometryVoronoiTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryVoronoiTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     $strictLines
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
@@ -173,6 +179,10 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryDelaunayBenchmarks.cpp`" $delaunaySources /Fe:GeometryDelaunayBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryDelaunayBenchmarks.exe >> benchmarks.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVoronoiBenchmarks.cpp`" $voronoiSources /Fe:GeometryVoronoiBenchmarks.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryVoronoiBenchmarks.exe >> benchmarks.log 2>&1'
     'exit /b %errorlevel%'
 )
 $batchPath = Join-Path $output 'math-tests.cmd'

@@ -2,7 +2,7 @@
 
 作成日: 2026-12-12  
 対象: kou42/Raven / C++23  
-状態: Stage 0–2（CG00–11）実装済み・MSVC 未検証、Stage 3 以降は未着手  
+状態: Stage 0–3（CG00–15）実装済み・MSVC 未検証、Stage 4 以降は未着手  
 配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
 
 ## 1. 目的
@@ -158,27 +158,36 @@ master の `Raven_Math_Geometry_Tensor_Roadmap.md` を再取得した。G1 の�
 
 #### CG12 — Delaunay Dual
 
-- [ ] 実装: 外心、双対辺、凸包境界の無限ray、共円時の重複頂点統合。
+- [x] 実装: 外心、双対辺、凸包境界の無限ray、共円時の重複頂点統合。
 - [ ] テスト・完了条件: 双対隣接、等距離性、無限辺方向を検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG13 — Bounded Voronoi
 
-- [ ] 実装: 半平面クリッピング、凸領域、全site比較の参照実装。
+- [x] 実装: 半平面クリッピング、凸領域、全site比較の参照実装。
 - [ ] テスト・完了条件: セル面積和、非重複、最近傍条件、空セルを検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG14 — Fortune Sweep Line
 
-- [ ] 実装: Beach Line、Site/Circle Event、無効イベント破棄、退化処理（比較拡張）。
+- [x] 実装: Beach Line、Site/Circle Event、無効イベント破棄、退化処理（比較拡張）。
 - [ ] テスト・完了条件: CG13とのセル比較、同一y・共円・イベント競合を検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG15 — Voronoi Queries
 
-- [ ] 実装: 最近傍、セル隣接、重心、面積、自然近傍補間の基礎。
+- [x] 実装: 最近傍、セル隣接、重心、面積、自然近傍補間の基礎。
 - [ ] テスト・完了条件: 総面積・重心、境界tie、補間の定数再現を検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### Stage 3 実装記録
+
+- 成果物: `Raven/Geometry/Voronoi/VoronoiDiagram2D.h/.inl`、`BoundedVoronoi2D.h/.inl/.cpp`、`FortuneVoronoi2D.h/.inl/.cpp`、`VoronoiQueries2D.h/.inl/.cpp`。計画外の追加として、外心・多角形の面積と重心・垂直二等分線による凸多角形クリップを `VoronoiPolygon2D.h/.cpp` にまとめた（CG13・CG15 が共用）。テンプレートでない処理は .cpp に置いた。
+- CG12 は `DelaunayTriangulation2D` の双対。Voronoi 頂点は実三角形の外心（double）。隣接する実三角形が厳密 InCircle = 0 のとき union-find で 1 つの頂点に統合し、統合された三角形の間には辺を作らない。凸包の辺 p→q は外向き方向 (q.y − p.y, −(q.x − p.x)) の半直線。全点共線のときは隣接 site 間の垂直二等分線（直線）。セルは頂点の星の順（反時計回り）で、非有界セルは入ってくる半直線から始まり出ていく半直線で終わる。
+- CG13 は凸領域を各隣接 site との垂直二等分線で順にクリップする（Sutherland–Hodgman）。領域の検証は厳密 Orient2D（時計回り・凹・平坦・二重巻きを InvalidArgument）。隣接は Delaunay の星から取る方式と、全 site 対の参照実装（O(n²)）の 2 種類。面積 0 になったセルは空セル。
+- CG14 は Fortune の掃引線法（y の大きい方から）。beach line は std::list の線形探索、circle event は優先度付きキューで、無効になったイベントは取り出し時に捨てる。circle event の発生判定は厳密 Orient2D < 0 だが、イベントの順序と breakpoint の位置は平方根を含む double の近似計算で、既存の厳密述語では厳密化できない（計画時の「近似のイベント順序」）。同じ y の site は弧を分割せず隣に挿入する。共円の 4 点以上では同じ位置の Voronoi 頂点が複数でき、統合しない。一致する重複 site は統合して Completeness::Partial。
+- CG15 の最近傍は Delaunay の星の上を (距離², 番号) の順で貪欲に歩く（距離は double の近似計算、同距離は小さい番号）。セル隣接は CG12 の辺から取る。面積・重心は CG13 のセルから。自然近傍補間は Sibson 座標で、三角形分割をコピーして問い合わせ点を挿入し、新しいセルと各近傍の旧セルの重なり面積（double の近似計算）を重みにする。1 回の問い合わせでコピーが O(n)。凸包の外・凸包の辺上は InvalidArgument、site と一致する点は重み 1。
+- テスト: `Root/Tests/GeometryVoronoiTests.cpp`、計測: `Root/Tests/GeometryVoronoiBenchmarks.cpp`。Linux の g++ 13 / clang++ 18 / g++ ASan+UBSan で成功、MSVC は未実行のため「テスト・完了条件」は未チェック。
 
 ### Stage 4 — Weighted Geometry
 
@@ -600,3 +609,5 @@ Fractureではセル分割のみで物理的破壊が成立するとは扱わな
 2026-12-12: Stage 1（CG04–06）を実装。内容は 5 章の「Stage 1 実装記録」を参照。MSVC でのビルド・テストは未実施。
 
 2026-12-12: Stage 2（CG07–11）を実装。内容は 5 章の「Stage 2 実装記録」と CG0 Baseline の計測表を参照。MSVC でのビルド・テストは未実施。
+
+2026-12-12: Stage 3（CG12–15）を実装。内容は 5 章の「Stage 3 実装記録」と CG0 Baseline の計測表を参照。MSVC でのビルド・テストは未実施。
