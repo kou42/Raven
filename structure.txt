@@ -654,20 +654,27 @@ D:.
     |   |   |   |       TopologyValidation.cpp
     |   |   |   |       TopologyValidation.h
     |   |   |   |
-    |   |   |   \---Voronoi
-    |   |   |           BoundedVoronoi2D.cpp
-    |   |   |           BoundedVoronoi2D.h
-    |   |   |           BoundedVoronoi2D.inl
-    |   |   |           FortuneVoronoi2D.cpp
-    |   |   |           FortuneVoronoi2D.h
-    |   |   |           FortuneVoronoi2D.inl
-    |   |   |           VoronoiDiagram2D.h
-    |   |   |           VoronoiDiagram2D.inl
-    |   |   |           VoronoiPolygon2D.cpp
-    |   |   |           VoronoiPolygon2D.h
-    |   |   |           VoronoiQueries2D.cpp
-    |   |   |           VoronoiQueries2D.h
-    |   |   |           VoronoiQueries2D.inl
+    |   |   |   +---Voronoi
+    |   |   |   |       BoundedVoronoi2D.cpp
+    |   |   |   |       BoundedVoronoi2D.h
+    |   |   |   |       BoundedVoronoi2D.inl
+    |   |   |   |       FortuneVoronoi2D.cpp
+    |   |   |   |       FortuneVoronoi2D.h
+    |   |   |   |       FortuneVoronoi2D.inl
+    |   |   |   |       VoronoiDiagram2D.h
+    |   |   |   |       VoronoiDiagram2D.inl
+    |   |   |   |       VoronoiPolygon2D.cpp
+    |   |   |   |       VoronoiPolygon2D.h
+    |   |   |   |       VoronoiQueries2D.cpp
+    |   |   |   |       VoronoiQueries2D.h
+    |   |   |   |       VoronoiQueries2D.inl
+    |   |   |   |
+    |   |   |   \---Weighted
+    |   |   |           PowerDiagram2D.cpp
+    |   |   |           PowerDiagram2D.h
+    |   |   |           PowerDiagram2D.inl
+    |   |   |           RegularTriangulation2D.h
+    |   |   |           RegularTriangulation2D.inl
     |   |   |
     |   |   +---Gltf
     |   |   |   |   AccessorReader.cpp

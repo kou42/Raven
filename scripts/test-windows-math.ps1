@@ -25,6 +25,8 @@ $convexHullSources = "$geometrySources $robustPredicateSource"
 $delaunaySources = "$convexHullSources `"$repo\Root\Root\Raven\Geometry\Delaunay\TriangleConnectivity2D.cpp`""
 # Computational Geometry Stage 3（CG12–CG15）: 2D Voronoi は Geometry/Voronoi の .cpp も使います。
 $voronoiSources = "$delaunaySources " + ((@('BoundedVoronoi2D.cpp', 'FortuneVoronoi2D.cpp', 'VoronoiPolygon2D.cpp', 'VoronoiQueries2D.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\Geometry\Voronoi\$_`"" }) -join ' ')
+# Computational Geometry Stage 4（CG16–CG18）: 重み付き幾何は Geometry/Weighted の .cpp も使います（Voronoi の多角形処理を共用）。
+$weightedSources = "$voronoiSources `"$repo\Root\Root\Raven\Geometry\Weighted\PowerDiagram2D.cpp`""
 $strictLines = @()
 if ($Strict) {
     $strictFlags = "$flags /WX /fp:strict"
@@ -159,6 +161,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryVoronoiTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryWeightedTests.cpp`" $weightedSources /Fe:GeometryWeightedTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryWeightedTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     $strictLines
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
@@ -183,6 +189,10 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVoronoiBenchmarks.cpp`" $voronoiSources /Fe:GeometryVoronoiBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryVoronoiBenchmarks.exe >> benchmarks.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryWeightedBenchmarks.cpp`" $weightedSources /Fe:GeometryWeightedBenchmarks.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryWeightedBenchmarks.exe >> benchmarks.log 2>&1'
     'exit /b %errorlevel%'
 )
 $batchPath = Join-Path $output 'math-tests.cmd'

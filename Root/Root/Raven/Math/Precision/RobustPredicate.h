@@ -81,6 +81,44 @@ struct PredicateEvaluation
 [[nodiscard]] std::optional<PredicateSign> InSphereExact(const DVec3& a, const DVec3& b, const DVec3& c, const DVec3& d, const DVec3& e);
 
 // ---------------------------------------------------------------------------------------------------------------------
+// 重み付き点の power test（Computational Geometry ロードマップ CG16）
+// ---------------------------------------------------------------------------------------------------------------------
+// 重み付き点 (p, w) の power distance は π(x) = |x - p|² - w です。点を持ち上げ p̂ = (p, |p|² - w) とすると、
+// 重み付き Delaunay（regular triangulation）は持ち上げた点の下側凸包の射影になります（F. Aurenhammer,
+// "Power diagrams: properties, algorithms and applications", SIAM J. Comput. 16(1), 1987）。
+// 以下の述語は「持ち上げた点が、他の点の持ち上げで決まる直線・平面より厳密に下にあるか」の符号を返します。
+// 重みがすべて等しい場合、PowerTest2D / 3D は InCircle / InSphere と同じ符号です（持ち上げの差 |p|² - w の差が同じになるため）。
+//
+// 規約:
+// - 戻り値の +1 は「下（衝突する）」、-1 は「上」、0 は「同じ直線・平面上」です。
+// - 評価段は静的フィルタ → 大整数の 2 段です（展開算術の段はありません）。フィルタで符号が確定しない入力は
+//   PredicateStage::ArbitraryPrecision になります。フィルタの誤差上限は Shewchuk の手法に倣ってこの実装で導出した係数で、
+//   大整数の結果との一致をテストで確認しています。
+// - 大整数の段では、座標を共通の 2^k、重みを 2^(2k) で割って整数にします（持ち上げ |p|² - w を同じ単位で表すため）。
+//   有限の double 入力であれば常に厳密です。
+// - 非有限入力は Evaluate* / *Exact が nullopt、int 版が 0 を返します。
+
+// 同一直線上の 3 点 a, c, b（a ≠ c）について、持ち上げた b が持ち上げた a, c を通る直線より厳密に下なら +1、上なら -1、
+// 直線上なら 0 です（b の位置は a, c の間でも外でもかまいません）。直線に沿った座標は、a と c の x が異なれば x、同じなら y を使います。
+// a, c, b が厳密に同一直線上にあることが前提で、そうでない入力の符号は定義しません（例外は投げず、何らかの符号を返します）。
+// a と c が一致する場合は nullopt（int 版は 0）です。
+[[nodiscard]] std::optional<PredicateEvaluation> EvaluatePowerTest1D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& b, double weightB);
+[[nodiscard]] std::optional<PredicateSign> PowerTest1DExact(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& b, double weightB);
+[[nodiscard]] int PowerTestSign1D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& b, double weightB);
+
+// 反時計回りの三角形 a, b, c について、持ち上げた d が持ち上げた a, b, c を通る平面より厳密に下なら +1、上なら -1、
+// 平面上なら 0 です（時計回りの三角形では符号が反転します。InCircleSign と同じ規約）。
+[[nodiscard]] std::optional<PredicateEvaluation> EvaluatePowerTest2D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& b, double weightB, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& d, double weightD);
+[[nodiscard]] std::optional<PredicateSign> PowerTest2DExact(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& b, double weightB, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& d, double weightD);
+[[nodiscard]] int PowerTestSign2D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& b, double weightB, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& d, double weightD);
+
+// Orient3DSign(a, b, c, d) が正の四面体について、持ち上げた e が持ち上げた a, b, c, d を通る超平面より厳密に下なら +1、
+// 上なら -1、超平面上なら 0 です（Orient3DSign が負の四面体では符号が反転します。InSphereSign と同じ規約）。
+[[nodiscard]] std::optional<PredicateEvaluation> EvaluatePowerTest3D(const DenseVector<double, 3>& a, double weightA, const DenseVector<double, 3>& b, double weightB, const DenseVector<double, 3>& c, double weightC, const DenseVector<double, 3>& d, double weightD, const DenseVector<double, 3>& e, double weightE);
+[[nodiscard]] std::optional<PredicateSign> PowerTest3DExact(const DenseVector<double, 3>& a, double weightA, const DenseVector<double, 3>& b, double weightB, const DenseVector<double, 3>& c, double weightC, const DenseVector<double, 3>& d, double weightD, const DenseVector<double, 3>& e, double weightE);
+[[nodiscard]] int PowerTestSign3D(const DenseVector<double, 3>& a, double weightA, const DenseVector<double, 3>& b, double weightB, const DenseVector<double, 3>& c, double weightC, const DenseVector<double, 3>& d, double weightD, const DenseVector<double, 3>& e, double weightE);
+
+// ---------------------------------------------------------------------------------------------------------------------
 // 向きを正規化した外接円・外接球判定（G02）
 // ---------------------------------------------------------------------------------------------------------------------
 
