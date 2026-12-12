@@ -22,6 +22,12 @@ struct TetMesh
     double m_Volume = 0;
 };
 
+namespace detail
+{
+[[nodiscard]] GeometryResult<TetMesh> TriangulateUniqueSites3D(std::span<const math::DVec3> points,
+                                                               std::span<const double> weights);
+}
+
 struct DelaunayVolume
 {
     TetMesh m_Mesh;
