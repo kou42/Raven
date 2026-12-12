@@ -614,7 +614,17 @@ D:.
     |   |   |           InspectorSnapshotSelfTests.h
     |   |   |
     |   |   +---Geometry
+    |   |   |   +---ConvexHull
+    |   |   |   |       ConvexClipping.h
+    |   |   |   |       ConvexClipping.inl
+    |   |   |   |       ConvexHull2D.h
+    |   |   |   |       ConvexHull2D.inl
+    |   |   |   |       ConvexHull3D.h
+    |   |   |   |       ConvexHull3D.inl
+    |   |   |   |
     |   |   |   +---Core
+    |   |   |   |       ExactPredicates.h
+    |   |   |   |       ExactPredicates.inl
     |   |   |   |       GeometryIndex.h
     |   |   |   |       GeometryResult.cpp
     |   |   |   |       GeometryResult.h
