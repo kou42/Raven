@@ -2,7 +2,7 @@
 
 作成日: 2026-12-12  
 対象: kou42/Raven / C++23  
-状態: Stage 0–4（CG00–18）実装済み・MSVC 未検証、Stage 5 以降は未着手  
+状態: Stage 0–5（CG00–23）実装済み、Stage 6 以降は未着手
 配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
 
 ## 1. 目的
@@ -149,7 +149,7 @@ master の `Raven_Math_Geometry_Tensor_Roadmap.md` を再取得した。G1 の�
 - 成果物: `Raven/Geometry/Delaunay/TriangleConnectivity2D.h/.cpp`、`DelaunayTriangulation2D.h/.inl`、`DelaunayDivideConquer2D.h/.inl`。
 - CG07 は三角形と隣接三角形の配列。凸包の外は無限遠頂点を持つゴースト三角形で覆い、構造を閉じた球面にする。キャビティ置換・flip・頂点の星の巡回・三角形列からの構築・Quad-Edge への変換（逆方向は未実装）を持つ。
 - CG08 は数値的な super triangle を使わず、ゴースト三角形で凸包外の点を扱う。衝突判定は厳密 InCircle > 0、点位置探索は可視性歩行（上限超過時のみ全走査）。全点が一致・共線の間は三角形を作らない。
-- CG09 は挿入後の Lawson flip と反転禁止の印（既存の辺にのみ付けられる）。印がある間の挿入は常に Lawson。制約辺の挿入（CDT）は Stage 4 の範囲で未実装。
+- CG09 は挿入後の Lawson flip と反転禁止の印（既存の辺にのみ付けられる）。印がある間の挿入は常に Lawson。制約辺の回復（CDT）は Stage 5 の CG21 で実装。
 - CG10 は Guibas–Stolfi の縦分割のみ（Dwyer の交互分割は未実装）。共円配置では CG08 と辺集合が一致するとは限らない。
 - CG11 の削除は「星を取り除く → 耳の切り取りで穴を三角形分割 → Lawson flip で回復」。凸包上の頂点は、リンクの鎖を Graham 走査して新しい凸包の辺とポケットを作る。計画時の「Devillers の耳」は優先度の計算に構成値（冪）が必要なため採用せず、厳密述語だけで済むこの方式にした。耳が見つからない場合は全再構築に fallback（統計で回数を記録、テスト・計測では 0 回）。移動は削除＋同じ頂点番号での再挿入。挿入順序は入力順・ランダム・BRIO（Morton 順）。
 - テスト: `Root/Tests/GeometryDelaunayTests.cpp`、計測: `Root/Tests/GeometryDelaunayBenchmarks.cpp`。Linux の g++ 13 / clang++ 18 / g++ ASan+UBSan で成功、MSVC は未実行のため「テスト・完了条件」は未チェック。
@@ -222,33 +222,59 @@ master の `Raven_Math_Geometry_Tensor_Roadmap.md` を再取得した。G1 の�
 
 #### CG19 — Segment Arrangement
 
-- [ ] 実装: Bentley–Ottmann、交差イベント、重なり線分、PSLG正規化。
-- [ ] テスト・完了条件: 全組合せ参照と比較、T字・重複・同時イベントを検証。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: Bentley–Ottmann、交差イベント、重なり線分、PSLG正規化。
+- [x] テスト・完了条件: 全組合せ参照と比較、T字・重複・同時イベントを検証。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG20 — Polygon Triangulation
 
-- [ ] 実装: Ear Clippingを基準、Monotone Triangulationを比較。
-- [ ] テスト・完了条件: 面積和、内部三角形、自己交差入力の拒否。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: Ear Clippingを基準、Monotone Triangulationを比較。
+- [x] テスト・完了条件: 面積和、内部三角形、自己交差入力の拒否。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG21 — Constrained Delaunay
 
-- [ ] 実装: 制約辺回復、交差分割、局所flip、PSLG。
-- [ ] テスト・完了条件: 全制約保持、可視性に基づく空円条件、交差なし。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: 制約辺回復、交差分割、局所flip、PSLG。
+- [x] テスト・完了条件: 全制約保持、可視性に基づく空円条件、交差なし。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG22 — Domain Classification
 
-- [ ] 実装: 穴、複数輪郭、even-odd/nonzero、flood fill。
-- [ ] テスト・完了条件: 穴・島・ネスト・境界一致、領域面積保存。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: 穴、複数輪郭、even-odd/nonzero、flood fill。
+- [x] テスト・完了条件: 穴・島・ネスト・境界一致、領域面積保存。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG23 — Delaunay Refinement 2D
 
-- [ ] 実装: Ruppert/Chew、Steiner点、encroachment、最小角・サイズ制御。
-- [ ] テスト・完了条件: 品質分布改善、制約保持、鋭角・上限到達時の明示的失敗。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: Ruppert/Chew、Steiner点、encroachment、最小角・サイズ制御。
+- [x] テスト・完了条件: 品質分布改善、制約保持、鋭角・上限到達時の明示的失敗。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### Stage 5 実装記録
+
+公開 API は `Root/Root/Raven/Geometry/Meshing/Meshing2D.h`、実装は同名の .cpp（Raven.Foundation）。`Raven::geometry` の関数は入力を変更せず、失敗時には GeometryResult のエラーのみを返す。結果が座標・辺・三角形を所有し、添字はその配列に対してのみ有効。XY 平面で +Z から見て反時計回りを正とする。入力単位は任意で長さ指定にも同じ単位を使う。float は `PlanarGraph2D::FromFloat` で double に昇格する。
+
+- **CG19** `ArrangeSegments2D(graph)` は線分端点を点配列の添字で受け取る。Bentley–Ottmann のイベントを x、同値なら y の順で処理し、鉛直辺・孤立点・T 字・同時交差も分割する。元の点からの対応は m_InputToVertex。重複点・重複部分辺は統合し、Partial と両件数を返す。結果辺は小さい添字から大きい添字へ向け、元の向きに応じて重みを加減する。相殺後も辺を保持する。状態配列の走査と移動は線形。向きは厳密符号、構成交点は double で、交点追加時は再走査で残存交差や未分割点を検査する。極端に近い交点の順序や厳密有理数座標の復元は保証しない。
+- **CG20** `TriangulatePolygon2D(points, method)` は始点の反復を含まない単一輪郭を受け、元の添字を使った CCW 三角形列を返す。自己交差・重複を拒否する。一般の単純多角形には既定の EarClipping を使う。辞書順単調な場合に限り Monotone で上下鎖をマージしスタックで分割できる。非単調入力への自動分割は行わない。
+- **CG21** `BuildConstrainedDelaunay2D(graph, rule)` は CG19 と既存 Delaunay を実行し、交差する対角線を凸な四辺形から順に反転して制約を回復する。制約を固定して Lawson flip を行い、重み 0 の厳密 power test で局所空円条件を判定する。共円なら対角線を維持する。結果の三角形は m_Arrangement.m_Graph.m_Points を参照する。
+- **CG22** 既定の ConvexHull は全域を返す。EvenOdd と NonZero は外部を 0 として面間の flood fill で領域を抽出する。左側へ渡ると m_Winding（既定 1）を加算する。内部の開いた制約は 0 にする。NonZero の穴は外周と逆向きにする。残るのは内部の面とその境界で、全制約はグラフにも残る。内部がなければ面配列は空。
+- **CG23** `RefineDelaunay2D(graph, options)` は既定で最小角 20°、最大辺長無制限、追加点予算 1024。Ruppert は直径円内部への侵入を優先し、Chew II 系は面重心から外心への経路が制約を横切る場合に分割し直径円内の自由な追加点を取り除く。凸包の開放辺を重み 0 で補い、制約中点または既存 Voronoi の外心を挿入する。各回 CDT を再構築するため大規模入力ではコストが高い。削除した追加点も予算に含む。鋭角入力一般での収束保証はない。
+
+**失敗契約**　空の点集合は EmptyInput、非有限座標は NonFiniteInput、範囲外の端点は IndexOutOfRange、零長辺・潰れた交点・面を作れない配置は DegenerateElement。InvalidArgument は不正な品質設定、固定された両辺が目標角を下回る場合、単調条件を満たさない場合など。巻き数の矛盾は InconsistentOrientation、回復不能な接続は BrokenConnectivity、添字・巻き数・反転・追加点の上限は CapacityExceeded。既存 Delaunay の失敗も伝播する。
+
+**検証と計測**　Windows x64、MSVC Release（/O2 /DNDEBUG）。`Root/Tests/GeometryMeshingTests.cpp` と `GeometryMeshingBenchmarks.cpp` を `scripts/test-windows-math.ps1` に登録。対象 2 本と既存 Geometry テスト 5 本、Foundation ビルドが成功。乱数 seed 19 の 30 ケースで全組合せと比較。新規実装とテストは /WX /fp:strict でもコンパイル・実行した。下表は初回を除く 11 回、単位 µs。入出力検証と再構築を含む各 API 全体の時間。
+
+| 対象 | 入力と出力 | p10 | 中央値 | p90 |
+|---|---|---:|---:|---:|
+| CG19 | 縦横各 32 本 → 2112 辺 | 4187.5 | 4239.1 | 4332.5 |
+| CG20 EarClipping | 256 頂点 → 254 面 | 1386.1 | 1397.7 | 1423.2 |
+| CG20 Monotone | 同上 | 207.8 | 213.9 | 220.7 |
+| CG21 | 104 点、対角制約 → 202 面 | 1003.1 | 1020.9 | 1073.3 |
+| CG22 | 同上、NonZero 込み | 1080.9 | 1086.2 | 1102.9 |
+| CG23 Ruppert | 12×4、最大辺長 3 → 20 点 22 面 | 644.2 | 645.7 | 651.9 |
+| CG23 Chew | 同上 → 21 点 28 面 | 1132.5 | 1138.7 | 1144.4 |
+
+各面の最小角の最小値 / 中央値は入力 18.43° / 18.43°、Ruppert 36.87° / 53.13°、Chew 23.35° / 50.39°。この入力では既定の Ruppert が少ない点数で目標を達成した。大規模入力の計測、Linux・サニタイザでの Stage 5 検証は未実施。
 
 ### Stage 6 — Sampling / CVT
 
@@ -622,3 +648,5 @@ Fractureではセル分割のみで物理的破壊が成立するとは扱わな
 2026-12-12: Stage 3（CG12–15）を実装。内容は 5 章の「Stage 3 実装記録」と CG0 Baseline の計測表を参照。MSVC でのビルド・テストは未実施。
 
 2026-12-12: Stage 4（CG16–18）を実装。内容は 5 章の「Stage 4 実装記録」と CG0 Baseline の計測表を参照。MSVC でのビルド・テストは未実施。
+
+2026-12-12: Stage 5（CG19–23）を実装。MSVC での検証と計測は 5 章の「Stage 5 実装記録」を参照。
