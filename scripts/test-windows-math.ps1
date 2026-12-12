@@ -17,6 +17,8 @@ $stage8Sources = @('SIMD\CpuFeatures.cpp', 'SIMD\SimdDispatch.cpp', 'SIMD\SimdLa
 # もう一度ビルド・実行します。既定の動作は変えません。厳密述語は FMA 縮約などの影響を受けないことを、この設定でも確認するためです。
 $robustPredicateSource = "`"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`""
 $integrationSources = "`"$repo\Root\Tests\MathTensorIntegrationSecondUnit.cpp`" $robustPredicateSource"
+# Computational Geometry Stage 0（CG01–CG03）: Geometry/Core と Geometry/Topology の .cpp を一緒にコンパイルします。
+$geometrySources = (@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topology\HalfEdgeMesh.cpp', 'Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\Geometry\$_`"" }) -join ' '
 $strictLines = @()
 if ($Strict) {
     $strictFlags = "$flags /WX /fp:strict"
@@ -135,6 +137,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'MathTensorIntegrationTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryTopologyTests.cpp`" $geometrySources /Fe:GeometryTopologyTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryTopologyTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     $strictLines
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
@@ -143,6 +149,10 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathTensorBenchmarks.cpp`" /Fe:MathTensorBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'MathTensorBenchmarks.exe >> benchmarks.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryTopologyBenchmarks.cpp`" $geometrySources /Fe:GeometryTopologyBenchmarks.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryTopologyBenchmarks.exe >> benchmarks.log 2>&1'
     'exit /b %errorlevel%'
 )
 $batchPath = Join-Path $output 'math-tests.cmd'
