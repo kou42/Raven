@@ -27,6 +27,7 @@ $delaunaySources = "$convexHullSources `"$repo\Root\Root\Raven\Geometry\Delaunay
 $voronoiSources = "$delaunaySources " + ((@('BoundedVoronoi2D.cpp', 'FortuneVoronoi2D.cpp', 'VoronoiPolygon2D.cpp', 'VoronoiQueries2D.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\Geometry\Voronoi\$_`"" }) -join ' ')
 # Computational Geometry Stage 4（CG16–CG18）: 重み付き幾何は Geometry/Weighted の .cpp も使います（Voronoi の多角形処理を共用）。
 $weightedSources = "$voronoiSources `"$repo\Root\Root\Raven\Geometry\Weighted\PowerDiagram2D.cpp`""
+$meshingSources = "$voronoiSources `"$repo\Root\Root\Raven\Geometry\Meshing\Meshing2D.cpp`""
 $strictLines = @()
 if ($Strict) {
     $strictFlags = "$flags /WX /fp:strict"
@@ -165,6 +166,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryWeightedTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryMeshingTests.cpp`" $meshingSources /Fe:GeometryMeshingTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryMeshingTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     $strictLines
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
@@ -193,6 +198,10 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryWeightedBenchmarks.cpp`" $weightedSources /Fe:GeometryWeightedBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryWeightedBenchmarks.exe >> benchmarks.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryMeshingBenchmarks.cpp`" $meshingSources /Fe:GeometryMeshingBenchmarks.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryMeshingBenchmarks.exe >> benchmarks.log 2>&1'
     'exit /b %errorlevel%'
 )
 $batchPath = Join-Path $output 'math-tests.cmd'

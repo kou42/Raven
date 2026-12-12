@@ -642,6 +642,10 @@ D:.
     |   |   |   |       TriangleConnectivity2D.cpp
     |   |   |   |       TriangleConnectivity2D.h
     |   |   |   |
+    |   |   |   +---Meshing
+    |   |   |   |       Meshing2D.cpp
+    |   |   |   |       Meshing2D.h
+    |   |   |   |
     |   |   |   +---Topology
     |   |   |   |       HalfEdgeMesh.cpp
     |   |   |   |       HalfEdgeMesh.h
@@ -1018,22 +1022,22 @@ D:.
     |   |   |   |       RobustPredicate.cpp
     |   |   |   |       RobustPredicate.h
     |   |   |   |
-    |   |   |   +---SIMD
-    |   |   |       CpuFeatures.cpp
-    |   |   |       CpuFeatures.h
-    |   |   |       Float4.h
-    |   |   |       Float4.inl
-    |   |   |       Float8.h
-    |   |   |       Float8.inl
-    |   |   |       SimdConfig.h
-    |   |   |       SimdDispatch.cpp
-    |   |   |       SimdDispatch.h
-    |   |   |       SimdKernels.inl
-    |   |   |       SimdLayout.cpp
-    |   |   |       SimdLayout.h
-    |   |   |       SimdLayout.inl
-    |   |   |       SimdMath.h
-    |   |   |       SimdMath.inl
+    |   |   |   \---SIMD
+    |   |   |           CpuFeatures.cpp
+    |   |   |           CpuFeatures.h
+    |   |   |           Float4.h
+    |   |   |           Float4.inl
+    |   |   |           Float8.h
+    |   |   |           Float8.inl
+    |   |   |           SimdConfig.h
+    |   |   |           SimdDispatch.cpp
+    |   |   |           SimdDispatch.h
+    |   |   |           SimdKernels.inl
+    |   |   |           SimdLayout.cpp
+    |   |   |           SimdLayout.h
+    |   |   |           SimdLayout.inl
+    |   |   |           SimdMath.h
+    |   |   |           SimdMath.inl
     |   |   |
     |   |   +---Network
     |   |   |   |   ControlMessageCodec.cpp
