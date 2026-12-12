@@ -677,6 +677,8 @@ D:.
     |   |   |   |       FortuneVoronoi2D.cpp
     |   |   |   |       FortuneVoronoi2D.h
     |   |   |   |       FortuneVoronoi2D.inl
+    |   |   |   |       Voronoi3D.cpp
+    |   |   |   |       Voronoi3D.h
     |   |   |   |       VoronoiDiagram2D.h
     |   |   |   |       VoronoiDiagram2D.inl
     |   |   |   |       VoronoiPolygon2D.cpp
@@ -691,6 +693,8 @@ D:.
     |   |   |           PowerDiagram2D.inl
     |   |   |           RegularTriangulation2D.h
     |   |   |           RegularTriangulation2D.inl
+    |   |   |           RegularTriangulation3D.cpp
+    |   |   |           RegularTriangulation3D.h
     |   |   |
     |   |   +---Gltf
     |   |   |   |   AccessorReader.cpp

@@ -216,14 +216,14 @@ int Sphere(Points p, T t, const V& q)
 }
 }
 
-GeometryResult<DelaunayVolume> BuildDelaunay3D(Points input)
+namespace detail
 {
-    auto normalized = NormalizePoints<double, 3>(input);
-    if (normalized.HasValue() == false)
+GeometryResult<TetMesh> TriangulateUniqueSites3D(Points p, std::span<const double> weights)
+{
+    if (weights.empty() == false && weights.size() != p.size())
     {
-        return MakeGeometryError(normalized.GetError());
+        return MakeGeometryError(GeometryStatus::InvalidArgument);
     }
-    const auto& p = normalized->m_Points;
     T seed{0, 1, 2, 3};
     while (seed[2] < p.size() && AreCollinear3D(p[0], p[1], p[seed[2]]))
     {
@@ -267,7 +267,10 @@ GeometryResult<DelaunayVolume> BuildDelaunay3D(Points input)
         for (const auto& t : cells)
         {
             // 共球は先に挿入されたセルを優先する。外接球の中心座標は判定に使わない。
-            if (Sphere(p, t, p[i]) <= 0)
+            const auto [a, b, c, d] = t;
+            const int conflict = weights.empty() ? Sphere(p, t, p[i]) :
+                ExactPowerTest3D(p[a], weights[a], p[b], weights[b], p[c], weights[c], p[d], weights[d], p[i], weights[i]);
+            if (conflict <= 0)
             {
                 next.push_back(t);
                 continue;
@@ -278,6 +281,11 @@ GeometryResult<DelaunayVolume> BuildDelaunay3D(Points input)
                 Toggle(cavity, f);
                 Toggle(hull, f);
             }
+        }
+        // 持ち上げた点が下側凸包より上なら空の競合領域になる。既存セルはそのまま残す。
+        if (weights.empty() == false && cavity.empty() && next.size() == cells.size())
+        {
+            continue;
         }
         const auto before = next.size();
         for (const auto& [key, f] : cavity)
@@ -299,7 +307,18 @@ GeometryResult<DelaunayVolume> BuildDelaunay3D(Points input)
         }
         cells.swap(next);
     }
-    auto mesh = BuildTetMesh(p, cells);
+    return BuildTetMesh(p, cells);
+}
+}
+
+GeometryResult<DelaunayVolume> BuildDelaunay3D(Points input)
+{
+    auto normalized = NormalizePoints<double, 3>(input);
+    if (normalized.HasValue() == false)
+    {
+        return MakeGeometryError(normalized.GetError());
+    }
+    auto mesh = detail::TriangulateUniqueSites3D(normalized->m_Points, {});
     if (mesh.HasValue() == false)
     {
         return MakeGeometryError(mesh.GetError());

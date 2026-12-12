@@ -37,10 +37,12 @@
     <RavenFoundationSource Include="Raven\Geometry\Voronoi\VoronoiPolygon2D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Voronoi\VoronoiQueries2D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Weighted\PowerDiagram2D.cpp" />
+    <RavenFoundationSource Include="Raven\Geometry\Weighted\RegularTriangulation3D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Meshing\Meshing2D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Sampling\Sampling.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Spatial\Spatial3D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Tetrahedral\Tetrahedral3D.cpp" />
+    <RavenFoundationSource Include="Raven\Geometry\Voronoi\Voronoi3D.cpp" />
     <RavenFoundationHeader Include="Raven\Core\Base.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\Array.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\BitSet.h" />
@@ -358,10 +360,12 @@
     <RavenFoundationHeader Include="Raven\Geometry\Weighted\RegularTriangulation2D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Weighted\RegularTriangulation2D.inl" />
     <RavenFoundationHeader Include="Raven\Geometry\Weighted\PowerDiagram2D.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\Weighted\RegularTriangulation3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Meshing\Meshing2D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Sampling\Sampling.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Spatial\Spatial3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Tetrahedral\Tetrahedral3D.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\Voronoi\Voronoi3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Weighted\PowerDiagram2D.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\Array.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\BitSet.inl" />
