@@ -613,6 +613,29 @@ D:.
     |   |   |           InspectorSnapshotSelfTests.cpp
     |   |   |           InspectorSnapshotSelfTests.h
     |   |   |
+    |   |   +---Geometry
+    |   |   |   +---Core
+    |   |   |   |       GeometryIndex.h
+    |   |   |   |       GeometryResult.cpp
+    |   |   |   |       GeometryResult.h
+    |   |   |   |       GeometryResult.inl
+    |   |   |   |       InputNormalization.h
+    |   |   |   |       InputNormalization.inl
+    |   |   |   |       PolygonList.cpp
+    |   |   |   |       PolygonList.h
+    |   |   |   |
+    |   |   |   \---Topology
+    |   |   |           HalfEdgeMesh.cpp
+    |   |   |           HalfEdgeMesh.h
+    |   |   |           QuadEdgeMesh.cpp
+    |   |   |           QuadEdgeMesh.h
+    |   |   |           SelfIntersectionCandidates.h
+    |   |   |           SelfIntersectionCandidates.inl
+    |   |   |           TopologyConversion.cpp
+    |   |   |           TopologyConversion.h
+    |   |   |           TopologyValidation.cpp
+    |   |   |           TopologyValidation.h
+    |   |   |
     |   |   +---Gltf
     |   |   |   |   AccessorReader.cpp
     |   |   |   |   AccessorReader.h

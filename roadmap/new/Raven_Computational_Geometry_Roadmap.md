@@ -2,7 +2,7 @@
 
 作成日: 2026-12-12  
 対象: kou42/Raven / C++23  
-状態: 設計提案・未着手  
+状態: Stage 0（CG00–03）実装済み・MSVC 未検証、Stage 1 以降は未着手  
 配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
 
 ## 1. 目的
@@ -55,27 +55,34 @@ master の `Raven_Math_Geometry_Tensor_Roadmap.md` を再取得した。G1 の�
 
 #### CG00 — 既存API棚卸し
 
-- [ ] 実装: Math/Geometry、Renderer、Physics、SVG、Spatial Hash、BVH、テストを調査し再利用表を作成。
+- [x] 実装: Math/Geometry、Renderer、Physics、SVG、Spatial Hash、BVH、テストを調査し再利用表を作成。
 - [ ] テスト・完了条件: 既存テストの基準結果と重複候補、依存図を記録。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG01 — Geometry Core
 
-- [ ] 実装: Point/Index/Handle、結果型、境界・退化・属性規約、入力正規化。
+- [x] 実装: Point/Index/Handle、結果型、境界・退化・属性規約、入力正規化。
 - [ ] テスト・完了条件: 無効入力・重複点・順序変更・削除後の参照を検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG02 — Surface Topology
 
-- [ ] 実装: Half-Edge/DCEL、Quad-Edge（MakeEdge/Splice/Connect/Delete/Swap）、変換API。
+- [x] 実装: Half-Edge/DCEL、Quad-Edge（MakeEdge/Splice/Connect/Delete/Swap）、変換API。
 - [ ] テスト・完了条件: twin/next/face/vertex、Quad-Edgeの双対恒等式、境界ループを検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG03 — Topology Validation
 
-- [ ] 実装: 連結成分、Euler標数、manifold、向き、境界、自己交差候補。
+- [x] 実装: 連結成分、Euler標数、manifold、向き、境界、自己交差候補。
 - [ ] テスト・完了条件: 閉球面・円板・穴・非多様体・破損接続を分類。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### Stage 0 実装記録
+
+- 成果物: CG00 は [CG0 Baseline](Raven_Computational_Geometry_CG0_Baseline.md)（再利用表、重複候補、依存図、既存 Math テスト基準、計測）。CG01–03 は `Raven/Geometry/Core/{GeometryIndex,GeometryResult,PolygonList,InputNormalization}`、`Raven/Geometry/Topology/{HalfEdgeMesh,QuadEdgeMesh,TopologyConversion,TopologyValidation,SelfIntersectionCandidates}`（namespace `Raven::geometry`、Raven.Foundation）。
+- テスト: `Root/Tests/GeometryTopologyTests.cpp`、計測: `Root/Tests/GeometryTopologyBenchmarks.cpp`（`scripts/test-windows-math.ps1` に登録）。Linux の g++ 13 / clang++ 18 / g++ ASan+UBSan で成功。MSVC は未実行のため「テスト・完了条件」「API文書…」の項目は未チェックのまま。
+- Point 型は新設せず `Raven::math::Vector<T, N>` を使う。Handle の世代管理は削除・再利用がある Quad-Edge だけに適用した。属性の保持は Stage 0 では行わず、番号（Index）で呼び出し側が対応付ける。
+- 自己交差は AABB による候補列挙のみ（厳密判定は CG19 / CG56）。
 
 ### Stage 1 — Convex Hull
 
@@ -568,4 +575,6 @@ Fractureではセル分割のみで物理的破壊が成立するとは扱わな
 
 ## 12. 作業記録
 
-今回の成果物はロードマップのみ。既存数学拡張ロードマップをGitHubから再取得したが、全ソース・最新HEADの完全な棚卸し、ビルド、性能比較は未実施。Phase区分、優先度、API・配置、アルゴリズム選定は提案であり、CG00で確定する。GitHubへのコミット・プッシュは未実施。
+作成時の成果物はロードマップのみ。既存数学拡張ロードマップをGitHubから再取得したが、全ソース・最新HEADの完全な棚卸し、ビルド、性能比較は未実施。Phase区分、優先度、API・配置、アルゴリズム選定は提案であり、CG00で確定する。GitHubへのコミット・プッシュは未実施。
+
+2026-12-12: Stage 0（CG00–03）を実装。内容は 5 章の「Stage 0 実装記録」と CG0 Baseline を参照。MSVC でのビルド・テストは未実施。

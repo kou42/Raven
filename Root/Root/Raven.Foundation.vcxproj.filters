@@ -7,6 +7,9 @@
     <Filter Include="Raven\Core\Jobs" />
     <Filter Include="Raven\Core\Memory" />
     <Filter Include="Raven\Math" />
+    <Filter Include="Raven\Geometry" />
+    <Filter Include="Raven\Geometry\Core" />
+    <Filter Include="Raven\Geometry\Topology" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Core\Base.cpp"><Filter>Raven\Core</Filter></ClCompile>
@@ -32,6 +35,12 @@
     <ClCompile Include="Raven\Math\SIMD\SimdLayout.cpp"><Filter>Raven\Math</Filter></ClCompile>
     <ClCompile Include="Raven\Math\Precision\ArgumentReduction.cpp"><Filter>Raven\Math</Filter></ClCompile>
     <ClCompile Include="Raven\Math\Precision\RobustPredicate.cpp"><Filter>Raven\Math</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Core\GeometryResult.cpp"><Filter>Raven\Geometry\Core</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Core\PolygonList.cpp"><Filter>Raven\Geometry\Core</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Topology\HalfEdgeMesh.cpp"><Filter>Raven\Geometry\Topology</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Topology\QuadEdgeMesh.cpp"><Filter>Raven\Geometry\Topology</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Topology\TopologyConversion.cpp"><Filter>Raven\Geometry\Topology</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Topology\TopologyValidation.cpp"><Filter>Raven\Geometry\Topology</Filter></ClCompile>
     <ClInclude Include="Raven\Core\Base.h"><Filter>Raven\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\Array.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\BitSet.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
@@ -312,6 +321,18 @@
     <ClInclude Include="Raven\Math\MathVector.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathVector.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\TransformMath.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Core\GeometryIndex.h"><Filter>Raven\Geometry\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Core\GeometryResult.h"><Filter>Raven\Geometry\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Core\GeometryResult.inl"><Filter>Raven\Geometry\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Core\PolygonList.h"><Filter>Raven\Geometry\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Core\InputNormalization.h"><Filter>Raven\Geometry\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Core\InputNormalization.inl"><Filter>Raven\Geometry\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Topology\HalfEdgeMesh.h"><Filter>Raven\Geometry\Topology</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Topology\QuadEdgeMesh.h"><Filter>Raven\Geometry\Topology</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Topology\TopologyConversion.h"><Filter>Raven\Geometry\Topology</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Topology\TopologyValidation.h"><Filter>Raven\Geometry\Topology</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Topology\SelfIntersectionCandidates.h"><Filter>Raven\Geometry\Topology</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Topology\SelfIntersectionCandidates.inl"><Filter>Raven\Geometry\Topology</Filter></ClInclude>
     <None Include="Raven\Core\Containers\Array.inl"><Filter>Raven\Core\Containers</Filter></None>
     <None Include="Raven\Core\Containers\BitSet.inl"><Filter>Raven\Core\Containers</Filter></None>
     <None Include="Raven\Core\Containers\FixedVector.inl"><Filter>Raven\Core\Containers</Filter></None>
