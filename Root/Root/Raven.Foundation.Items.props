@@ -31,6 +31,7 @@
     <RavenFoundationSource Include="Raven\Geometry\Topology\QuadEdgeMesh.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Topology\TopologyConversion.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Topology\TopologyValidation.cpp" />
+    <RavenFoundationSource Include="Raven\Geometry\Delaunay\TriangleConnectivity2D.cpp" />
     <RavenFoundationHeader Include="Raven\Core\Base.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\Array.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\BitSet.h" />
@@ -331,6 +332,11 @@
     <RavenFoundationHeader Include="Raven\Geometry\ConvexHull\ConvexHull3D.inl" />
     <RavenFoundationHeader Include="Raven\Geometry\ConvexHull\ConvexClipping.h" />
     <RavenFoundationHeader Include="Raven\Geometry\ConvexHull\ConvexClipping.inl" />
+    <RavenFoundationHeader Include="Raven\Geometry\Delaunay\TriangleConnectivity2D.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\Delaunay\DelaunayTriangulation2D.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\Delaunay\DelaunayTriangulation2D.inl" />
+    <RavenFoundationHeader Include="Raven\Geometry\Delaunay\DelaunayDivideConquer2D.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\Delaunay\DelaunayDivideConquer2D.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\Array.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\BitSet.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\FixedVector.inl" />
