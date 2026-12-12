@@ -1,0 +1,571 @@
+# Raven Computational Geometry Roadmap
+
+作成日: 2026-12-12  
+対象: kou42/Raven / C++23  
+状態: 設計提案・未着手  
+配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
+
+## 1. 目的
+
+数学体系拡張の成果を利用し、点群・曲面・体積メッシュの生成、編集、探索、検証を共通基盤化する。Flesh / FEM、Fracture、Cloth、SPH / MPM、衝突判定、SVG、描画に接続する。既存数学ロードマップの番号は変更しない。
+
+対象は Computational Geometry、Computational Topology、Geometry Processing、Mesh Generation、Spatial Data Structures の5体系。アルゴリズムを複数実装する場合も共通入出力と検証器を使用し、比較結果に基づき既定方式を選ぶ。
+
+## 2. 既存基盤と前提
+
+master の `Raven_Math_Geometry_Tensor_Roadmap.md` を再取得した。G1 の記録には `Math/Precision/RobustPredicate.h/.cpp` の静的フィルタ → 展開算術 → 二進有理数による厳密符号判定、非有限入力の optional による失敗が記載されている。G2 には `Math/Geometry/{SimplexGeometry,BarycentricCoordinates,ClosestPoint,TetrahedronQuality}.h/.inl` の追加が記録されている。これらを再利用し、述語・外心・重心座標・品質評価を再実装しない。Tensor、Polar Decomposition、疎行列、AD、L-BFGS は既存 API の確認後に利用する。
+
+前回の検索基準 `65dbcd8` では SPH と SoftBody の Spatial Hash が確認された。Delaunay、Voronoi の生成器、ConvexHull は未確認であり、不在と断定しない。既存ロードマップでは MSVC 未実行の記録、選択拡張 X01/X02 の未完了表示がある。今回のビルド・テストは未実施。
+
+## 3. 設計規約
+
+- Math は純粋な演算、Geometry は接続・形状・アルゴリズム、Physics は材料・拘束・応答、Renderer は表示。逆依存は禁止。
+- C++23、既存 Vector/Matrix、float/double。テンプレートは .h/.inl、通常関数は .h/.cpp を基本とし、AGENTS.md と既存規約を優先する。
+- 安定した Index/Handle、無効値、世代管理の要否、所有権、削除・再利用・失敗時の原子性を明示する。ポインタの安定性を暗黙に仮定しない。
+- 右手系・向き・境界・重複点・共線・共面・共円・共球・非有限入力を明文化。厳密な符号と近似的な構成座標を区別する。交点の丸めが後続の位相を壊す場合は厳密構成または認証付き構成を採用する。
+- 退化時は決定的な tie-break（必要に応じ Simulation of Simplicity）を設計する。固定 epsilon で厳密述語を置換しない。
+- 乱数 seed、入力順序、許容誤差、最大反復・メモリ上限、エラー理由を記録。部分成功と完全成功を区別する。
+- 外部ライブラリは比較・参考候補。依存追加やコード転用はライセンス・保守性を確認し承認を得る。
+- 各 Phase は着手前に API、対象ファイル、テスト、リスク、完了条件を提示し承認を得る。完了時は structure.txt、プロジェクト設定、filters、テスト登録、ロードマップを更新する。
+
+## 4. 全体計画
+
+| Stage | Phase | 内容 | 優先度 |
+|---|---|---|---|
+| 0 | CG00–03 | 基盤・Topology | 必須 |
+| 1 | CG04–06 | Convex Hull / Clipping | 必須 |
+| 2 | CG07–11 | 2D Delaunay | 必須・比較方式あり |
+| 3 | CG12–15 | 2D Voronoi | 必須・比較方式あり |
+| 4 | CG16–18 | Weighted Geometry | 拡張 |
+| 5 | CG19–23 | Constrained Meshing | 高 |
+| 6 | CG24–27 | Sampling / CVT | 高 |
+| 7 | CG28–31 | Spatial Structures | 高 |
+| 8 | CG32–37 | 3D Delaunay | 高・Flesh |
+| 9 | CG38–41 | 3D Voronoi | 高・Fracture |
+| 10 | CG42–46 | Volumetric Meshing | 高・Flesh |
+| 11 | CG47–52 | Geometry Processing | 拡張 |
+| 12 | CG53–59 | Implicit Geometry | 高・一部先行 |
+| 13 | CG60–63 | Advanced Geometry / Integration | 拡張 |
+
+全14 Stage・64 Phase。番号は識別子であり、依存関係を満たす独立 Phase は並行可能。比較方式・研究拡張は初期必須ではない。
+
+## 5. Phase 詳細
+
+### Stage 0 — Foundation
+
+#### CG00 — 既存API棚卸し
+
+- [ ] 実装: Math/Geometry、Renderer、Physics、SVG、Spatial Hash、BVH、テストを調査し再利用表を作成。
+- [ ] テスト・完了条件: 既存テストの基準結果と重複候補、依存図を記録。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG01 — Geometry Core
+
+- [ ] 実装: Point/Index/Handle、結果型、境界・退化・属性規約、入力正規化。
+- [ ] テスト・完了条件: 無効入力・重複点・順序変更・削除後の参照を検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG02 — Surface Topology
+
+- [ ] 実装: Half-Edge/DCEL、Quad-Edge（MakeEdge/Splice/Connect/Delete/Swap）、変換API。
+- [ ] テスト・完了条件: twin/next/face/vertex、Quad-Edgeの双対恒等式、境界ループを検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG03 — Topology Validation
+
+- [ ] 実装: 連結成分、Euler標数、manifold、向き、境界、自己交差候補。
+- [ ] テスト・完了条件: 閉球面・円板・穴・非多様体・破損接続を分類。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 1 — Convex Hull
+
+#### CG04 — 2D Convex Hull
+
+- [ ] 実装: Andrew Monotone Chainを既定、Graham Scan/Chanは比較候補。
+- [ ] テスト・完了条件: 全点が内部または境界、凸性、共線・重複・順序変更を検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG05 — 3D Convex Hull
+
+- [ ] 実装: QuickHull、可視面・horizon・conflict list、低次元入力の分類。
+- [ ] テスト・完了条件: 全点の内包、閉多様体、外向き面、Euler標数、共面入力を検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG06 — Convex Clipping
+
+- [ ] 実装: 半平面・半空間、Sutherland–Hodgman、凸多面体の切断とcap生成。
+- [ ] テスト・完了条件: 切断後の閉性・向き・体積保存、接線・頂点通過を検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 2 — 2D Delaunay
+
+#### CG07 — Triangle Connectivity
+
+- [ ] 実装: 三角形隣接、境界、点位置探索、cavity API、Quad-Edgeとの変換。
+- [ ] テスト・完了条件: 相互隣接・境界・局所編集の整合性。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG08 — Bowyer–Watson 2D
+
+- [ ] 実装: 厳密InCircle、cavity境界、挿入、外部点処理、super triangleの安全性。
+- [ ] テスト・完了条件: 全点保持、交差なし、空円条件、共円・極端座標で検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG09 — Lawson Flip
+
+- [ ] 実装: 凸四辺形の合法性、局所反転、挿入後legalization、削除は別契約。
+- [ ] テスト・完了条件: 制約辺を壊さず局所Delaunay条件を回復、停止性を確認。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG10 — Divide and Conquer
+
+- [ ] 実装: Guibas–Stolfi、Quad-Edge、下側共通接線、merge。
+- [ ] テスト・完了条件: CG08と同じ不変条件、退化時は辺集合の一致を強制しない。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG11 — Dynamic Delaunay / Benchmark
+
+- [ ] 実装: 点追加・削除・移動、局所再構築、walking探索、ランダム化・空間順序比較。
+- [ ] テスト・完了条件: 全再構築との比較、時間・メモリ・述語fallback率を記録。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 3 — 2D Voronoi
+
+#### CG12 — Delaunay Dual
+
+- [ ] 実装: 外心、双対辺、凸包境界の無限ray、共円時の重複頂点統合。
+- [ ] テスト・完了条件: 双対隣接、等距離性、無限辺方向を検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG13 — Bounded Voronoi
+
+- [ ] 実装: 半平面クリッピング、凸領域、全site比較の参照実装。
+- [ ] テスト・完了条件: セル面積和、非重複、最近傍条件、空セルを検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG14 — Fortune Sweep Line
+
+- [ ] 実装: Beach Line、Site/Circle Event、無効イベント破棄、退化処理（比較拡張）。
+- [ ] テスト・完了条件: CG13とのセル比較、同一y・共円・イベント競合を検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG15 — Voronoi Queries
+
+- [ ] 実装: 最近傍、セル隣接、重心、面積、自然近傍補間の基礎。
+- [ ] テスト・完了条件: 総面積・重心、境界tie、補間の定数再現を検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 4 — Weighted Geometry
+
+#### CG16 — Power Predicates
+
+- [ ] 実装: power distance、weighted lifting、weighted InCircle/InSphere、hidden site規約。
+- [ ] テスト・完了条件: 全重み同値で通常版に一致、独立参照と符号一致。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG17 — Regular Triangulation 2D
+
+- [ ] 実装: 重み付き挿入・flip、下側凸包との対応。
+- [ ] テスト・完了条件: 空power circle条件、hidden site、重み変更を検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG18 — Power Diagram 2D
+
+- [ ] 実装: 重み付き半平面、双対構築、目標面積調整の準備。
+- [ ] テスト・完了条件: 面積和、power最小条件、空セル、重み平行移動不変性。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 5 — Constrained Meshing
+
+#### CG19 — Segment Arrangement
+
+- [ ] 実装: Bentley–Ottmann、交差イベント、重なり線分、PSLG正規化。
+- [ ] テスト・完了条件: 全組合せ参照と比較、T字・重複・同時イベントを検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG20 — Polygon Triangulation
+
+- [ ] 実装: Ear Clippingを基準、Monotone Triangulationを比較。
+- [ ] テスト・完了条件: 面積和、内部三角形、自己交差入力の拒否。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG21 — Constrained Delaunay
+
+- [ ] 実装: 制約辺回復、交差分割、局所flip、PSLG。
+- [ ] テスト・完了条件: 全制約保持、可視性に基づく空円条件、交差なし。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG22 — Domain Classification
+
+- [ ] 実装: 穴、複数輪郭、even-odd/nonzero、flood fill。
+- [ ] テスト・完了条件: 穴・島・ネスト・境界一致、領域面積保存。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG23 — Delaunay Refinement 2D
+
+- [ ] 実装: Ruppert/Chew、Steiner点、encroachment、最小角・サイズ制御。
+- [ ] テスト・完了条件: 品質分布改善、制約保持、鋭角・上限到達時の明示的失敗。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 6 — Sampling / CVT
+
+#### CG24 — Poisson Disk 2D
+
+- [ ] 実装: Bridson、背景grid、seed、領域判定。
+- [ ] テスト・完了条件: 最小距離、境界内、再現性、分布統計。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG25 — Poisson Disk 3D
+
+- [ ] 実装: 3D Bridson、体積領域、可変半径は拡張。
+- [ ] テスト・完了条件: 最小距離、内包、密度・時間・メモリ比較。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG26 — Lloyd Relaxation
+
+- [ ] 実装: bounded Voronoi重心、固定境界、空セル処理。
+- [ ] テスト・完了条件: 一様密度のCVTエネルギー非増加、停止条件。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG27 — CVT Optimization
+
+- [ ] 実装: 密度付き積分、L-BFGS、勾配検証、3DはCG40後。
+- [ ] テスト・完了条件: 有限差分との一致、Lloydとの品質・収束比較。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 7 — Spatial Structures
+
+#### CG28 — KD-Tree
+
+- [ ] 実装: median split、kNN、radius query、静的点群。
+- [ ] テスト・完了条件: 全探索と一致、同距離tie、偏った分布。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG29 — BVH
+
+- [ ] 実装: 既存実装棚卸し、SAH/LBVH、AABB query、ray、refit。
+- [ ] テスト・完了条件: 全探索と一致、更新後の包含、build/query計測。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG30 — Octree / Morton
+
+- [ ] 実装: 疎Octree、Morton code、範囲・近傍探索。
+- [ ] テスト・完了条件: 境界・最大深度・座標範囲、全探索比較。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG31 — Spatial Hash Integration
+
+- [ ] 実装: 既存SPH/SoftBodyとの共通化可否、Uniform Grid、用途別adapter。
+- [ ] テスト・完了条件: 候補取りこぼしゼロ、重複管理、既存性能回帰。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 8 — 3D Delaunay
+
+#### CG32 — Tetrahedral Connectivity
+
+- [ ] 実装: 4頂点・4面隣接、向き、境界抽出、局所cavity。
+- [ ] テスト・完了条件: 正体積、共有面の逆向き、面の出現回数、境界閉性。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG33 — Bowyer–Watson 3D
+
+- [ ] 実装: Orient3D/InSphere、cavity、点位置探索、外部点・共球処理。
+- [ ] テスト・完了条件: 空球条件、凸包体積一致、重複・共面・共球ケース。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG34 — Tetrahedral Flips
+
+- [ ] 実装: 2–3/3–2、必要に応じ4–4、合法性・局所品質。
+- [ ] テスト・完了条件: 正体積、境界・総体積保存、反転禁止、flip不能を明示。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG35 — PLC Boundary Recovery
+
+- [ ] 実装: 面・辺の回復、Steiner点、制約付き四面体化、領域分類（CG53依存）。
+- [ ] テスト・完了条件: 凹形状・穴、全境界保持、内部外部混入なし。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG36 — Tetrahedral Refinement
+
+- [ ] 実装: radius-edge、二面角、サイズ場、境界保護、Steiner点上限。
+- [ ] テスト・完了条件: 品質分布・体積・境界誤差を計測、未達を明示。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG37 — Sliver Improvement
+
+- [ ] 実装: 局所flip、頂点移動、重み付きsliver exudationはCG41後。
+- [ ] テスト・完了条件: 最小二面角・scaled Jacobian改善、反転・境界逸脱なし。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 9 — 3D Voronoi
+
+#### CG38 — 3D Dual Construction
+
+- [ ] 実装: 四面体外心、双対辺・面・セル、無限構造。
+- [ ] テスト・完了条件: 双対接続、等距離、共球退化を検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG39 — Polyhedron Clipping
+
+- [ ] 実装: CG06を再利用、セル面ID・隣接site、堅牢なcap。
+- [ ] テスト・完了条件: 閉多面体、面の対応、体積・重心の既知解。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG40 — Bounded 3D Voronoi
+
+- [ ] 実装: 凸領域内のセル、近傍探索による加速、凹領域は後続Boolean/分割。
+- [ ] テスト・完了条件: セル体積和、非重複、powerなしの最近傍条件。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG41 — 3D Regular / Power Diagram
+
+- [ ] 実装: weighted InSphere、regular tetrahedralization、重み付き半空間。
+- [ ] テスト・完了条件: hidden site、空power sphere、体積和、等重み一致。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 10 — Volumetric Meshing
+
+#### CG42 — Primitive Tetra Mesh
+
+- [ ] 実装: Box/Sphere/Cylinder、規則格子・境界適合、品質評価。
+- [ ] テスト・完了条件: 正体積、閉境界、解析体積との誤差、解像度収束。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG43 — Iso-Surface Stuffing
+
+- [ ] 実装: BCC格子、符号場、境界スナップ、局所テンプレート（CG54依存）。
+- [ ] テスト・完了条件: 境界誤差、正体積、品質分布、薄い形状の限界。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG44 — Advancing Front / Octree Meshing
+
+- [ ] 実装: 比較拡張、境界からの生成・階層サイズ場。
+- [ ] テスト・完了条件: 空洞・重複・不整合なし、停止失敗を明示。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG45 — TetWild / fTetWild研究
+
+- [ ] 実装: 許容包絡・局所操作・エネルギー最適化、実装または外部連携を別途承認。
+- [ ] テスト・完了条件: dirty meshの成功率、境界誤差、品質、ライセンス確認。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG46 — Volume Mesh Asset Pipeline
+
+- [ ] 実装: 入力検証、単位、材料領域、境界抽出、barycentric binding、シリアライズ。
+- [ ] テスト・完了条件: Flesh/FEMへの受け渡し、再読込、質量・体積整合。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 11 — Geometry Processing
+
+#### CG47 — Mesh Local Operations
+
+- [ ] 実装: edge split/collapse/flip、属性転送、link condition。
+- [ ] テスト・完了条件: manifold・境界・向き・属性維持、失敗時ロールバック。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG48 — Smoothing
+
+- [ ] 実装: Laplacian/Taubin、cotangent、固定境界、反転防止。
+- [ ] テスト・完了条件: ノイズ低減、体積変化・反転数・境界誤差を測定。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG49 — QEM Simplification
+
+- [ ] 実装: Garland–Heckbert、priority queue、境界・属性制約。
+- [ ] テスト・完了条件: 目標面数、Hausdorff近似誤差、位相・属性検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG50 — Remeshing
+
+- [ ] 実装: isotropic split/collapse/flip/relax/project、anisotropicは拡張。
+- [ ] テスト・完了条件: 辺長・角度分布、表面誤差、境界・特徴維持。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG51 — ARAP Deformation
+
+- [ ] 実装: local rotation / global sparse solve、拘束、既存Polar/PCG利用。
+- [ ] テスト・完了条件: 剛体変換再現、エネルギー、拘束誤差、反転診断。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG52 — Generalized Coordinates
+
+- [ ] 実装: Mean Value/Harmonic Coordinates、cage binding。
+- [ ] テスト・完了条件: partition of unity、線形再現、境界・特異入力。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 12 — Implicit Geometry
+
+#### CG53 — Inside / Outside
+
+- [ ] 実装: ray parity、Generalized Winding Number、BVH加速、開曲面の曖昧性。
+- [ ] テスト・完了条件: 閉形状の既知解、向き・穴・表面点・開曲面分類。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG54 — Signed Distance Field
+
+- [ ] 実装: 解析SDF、mesh closest point、符号、grid sampling。
+- [ ] テスト・完了条件: 解析距離比較、符号、格子解像度収束。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG55 — Distance Propagation
+
+- [ ] 実装: Fast Marching/Fast Sweeping、Eikonal離散化。
+- [ ] テスト・完了条件: 解析距離、勾配ノルム、境界条件・収束。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG56 — Mesh Boolean
+
+- [ ] 実装: 交差線構築、面分割、分類・再結合、coplanar処理。
+- [ ] テスト・完了条件: union/intersection/differenceの体積、閉性、接触退化。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG57 — Marching Cubes
+
+- [ ] 実装: 曖昧ケース解消、共有辺頂点、法線。
+- [ ] テスト・完了条件: 球・トーラス、亀裂なし、向き・収束。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG58 — Dual Contouring
+
+- [ ] 実装: Hermite data、QEF、特徴保存、Octree拡張。
+- [ ] テスト・完了条件: 鋭角形状、QEF残差、manifold条件・亀裂検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG59 — Poisson Surface Reconstruction
+
+- [ ] 実装: 向き付き点群、疎PDE、境界条件、等値面抽出（研究拡張）。
+- [ ] テスト・完了条件: ノイズ・欠損入力、表面誤差、解像度・計算量。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+### Stage 13 — Advanced Geometry / Integration
+
+#### CG60 — Alpha Complex / Shape
+
+- [ ] 実装: Delaunay filtration、alpha半径規約、境界抽出。
+- [ ] テスト・完了条件: alpha増加でcomplex包含、既知形状・退化検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG61 — Computational Topology
+
+- [ ] 実装: simplicial complex、boundary matrix、Betti数、persistent homology（研究拡張）。
+- [ ] テスト・完了条件: 境界の境界ゼロ、球・トーラス・連結成分の既知解。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG62 — Semi-discrete Optimal Transport
+
+- [ ] 実装: Power Diagram、目標質量、重み最適化、gauge固定。
+- [ ] テスト・完了条件: 質量残差、総質量保存、勾配・収束・空セル検証。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### CG63 — Integration / Benchmark
+
+- [ ] 実装: Cloth/Flesh/Fracture/SPH/SVG接続、共通Debug表示、回帰・性能比較。
+- [ ] テスト・完了条件: 用途別受入条件、既存機能回帰、再現可能なログ。
+- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+## 6. 数学的契約・アルゴリズム選定
+
+### 6.1 Delaunay / Voronoi
+
+Delaunay は空円・空球条件を厳密述語で判定する。共円・共球では分割が一意でないため、決定的な規約と不変条件を検証する。2D の基準は Bowyer–Watson、局所操作は Lawson、静的バッチ比較は Guibas–Stolfi。単純な全三角形探索は O(n²) になり得る。効率的な点位置探索とランダム化を伴う2D増分法は期待 O(n log n)、分割統治法は O(n log n)。3D は出力サイズ自体が最悪 O(n²) となるため同じ計算量を約束しない。
+
+Voronoi セルは `V_i = {x | ||x-p_i||² <= ||x-p_j||², all j}`。半空間は `2(p_j-p_i)·x <= ||p_j||²-||p_i||²`。Power Diagram では右辺に `w_i-w_j` を加える。座標の大きさに応じた安定な評価と構成誤差の管理が必要。無限セルと有限クリップ済みセルを型・APIで区別する。Fortune は2D比較方式であり3Dの前提ではない。
+
+### 6.2 Mesh quality
+
+四面体の符号付き体積 `V = det[b-a,c-a,d-a]/6`、radius-edge ratio `R/l_min`、最小二面角、既存 scaled Jacobian、radius ratio `3r/R` を併用する。空球条件だけでは sliver を排除できない。境界誤差と品質のトレードオフを記録し、すべての入力で品質目標が達成可能とは仮定しない。3D制約付き分割では Steiner 点を許容する設計とし、鋭角・薄い領域・非多様体の入力契約を明示する。
+
+### 6.3 CVT / Optimal Transport
+
+CVT エネルギー `E = sum_i integral_{V_i} rho(x)||x-p_i||² dx`。固定領域・正の密度で重心更新を行う。数値積分誤差を含むためエネルギー比較に許容値を設ける。Optimal Transport は重み付きセル質量を目標値に合わせる問題とし、重みの共通加算不変性を除去する。総質量一致と正の目標質量を確認する。
+
+## 7. 依存関係と優先ルート
+
+```text
+Math predicates / simplex geometry
+  -> CG00–03 -> CG04–06 -> CG07–09 -> CG12–13
+                            |            -> CG24–27 (3D CVTはCG40後)
+                            -> CG19–23 -> Cloth / SVG
+  -> CG28–31 (必要な探索器を先行)
+  -> CG32 -> CG42 -> Flesh primitive demo
+          -> CG33–34 -> CG35–37 -> CG46 -> arbitrary Flesh / FEM
+                         ^             ^
+                         CG53          CG43 (CG54依存)
+          -> CG38–40 -> Fracture geometry
+  -> CG16–18 -> CG41 -> weighted sliver improvement / CG62
+  -> CG47–52 / CG53–59 -> geometry processing / implicit assets
+  -> CG60–63 -> advanced integration
+```
+
+推奨: CG00から開始し、2D基準分割と双対の完成後、Fleshを優先するなら CG32・CG42 に進む。CG10、CG14、CG17–18、CG27、CG44–45、CG59、CG61–62 は比較・研究拡張として後回しにできる。CG53/54 は番号にかかわらず体積メッシュ生成の前に必要範囲を実装する。CG28–31 も必要な時点で先行可能。
+
+| Milestone | 受入条件 |
+|---|---|
+| M0 | CG00–03: 接続・検証基盤 |
+| M1 | CG04–09,12–13: 2D Delaunay/Voronoi基準実装 |
+| M2 | CG19–25: 境界付き2Dメッシュ・点群 |
+| M3 | CG32,42: プリミティブ体積メッシュとFlesh接続 |
+| M4 | CG33–37,53,46: 境界適合四面体化（品質未達は明示） |
+| M5 | CG38–40: 有界3D Voronoiと破片形状 |
+| M6 | CG47–58の必要範囲: 形状処理・SDF・再構築 |
+| M7 | CG63: 用途別統合・性能回帰 |
+
+## 8. 共通テスト・計測
+
+- 独立参照: 小規模全探索、厳密有理数、解析形状。CGAL等は利用可能かつライセンス確認済みの場合に外部比較として使用。
+- 入力群: 空・1点・低次元・重複、格子、ランダム、クラスタ、ほぼ退化、広い指数範囲、非有限値、凹形状、穴、薄い形状、非多様体。
+- 性質ベース: 平行移動・回転・正の相似変換（浮動小数点丸めで入力自体が変化する場合を除く）、順序変更、双対性、Euler標数、体積・面積の保存。
+- 構成座標の誤差、述語の符号誤り、位相破損を別々に集計。失敗時の診断と再現seedを保存。
+- 計測: 点数1k/10k/100kを候補とし3Dは出力規模・メモリ上限に合わせ調整。build/query/update時間、peak memory、predicate fallback率、cavityサイズ、品質分布、境界誤差を記録。固定環境・複数回測定で中央値と分位点を比較。
+- Debug/Release、MSVC、利用可能なg++/clang++、strict floating point、sanitizerを実行。未実行環境は明記し成功扱いしない。
+- Debug表示: 頂点、辺、外接円/球、cavity、双対セル、制約辺、品質ヒートマップ、反転・退化、境界誤差。描画はGeometryの依存にしない。
+
+## 9. 配置候補
+
+```text
+Root/Root/Raven/
+  Math/Precision/RobustPredicate.*  # 既存
+  Math/Geometry/                    # 既存純粋演算
+  Geometry/
+    Core/ Topology/ ConvexHull/ Delaunay/ Voronoi/
+    Triangulation/ Tetrahedralization/ Sampling/ Spatial/
+    Optimization/ Remeshing/ Boolean/ SDF/ Reconstruction/
+  Physics/                         # adapter・材料・solver
+  Renderer/                        # debug・surface binding表示
+Root/Tests/
+  GeometryTopologyTests.cpp
+  GeometryDelaunayTests.cpp
+  GeometryVoronoiTests.cpp
+  GeometryTetrahedralTests.cpp
+  GeometryProcessingTests.cpp
+  GeometryBenchmarks.cpp
+```
+
+候補名であり、CG00で既存ディレクトリ・namespace・ビルド構成に合わせる。Half-EdgeとQuad-Edgeを全用途に強制しない。3D体積は四面体隣接を正本とする。
+
+## 10. 物理への引き渡し
+
+| 用途 | Geometryの成果物 | Physics側の責務 |
+|---|---|---|
+| Flesh / FEM | 四面体、境界、品質、binding | 質量、材料、変形勾配、solver |
+| Fracture | クリップ済み多面体、隣接面、体積・重心 | 質量・慣性、bond、破壊仕事、保存診断 |
+| Cloth / SVG | 制約付き三角形、穴、境界 | 布拘束・材料、描画属性 |
+| SPH / MPM | 点群、近傍探索 | 粒子質量、密度、カーネル、時間積分 |
+| Collision | 凸包、BVH、SDF | 接触生成、摩擦、応答 |
+
+Fractureではセル分割のみで物理的破壊が成立するとは扱わない。凹形状の破片はBooleanまたは凸分解を別途検証する。Fleshでは四面体品質と材料安定性を別々に評価する。
+
+## 11. 参考資料（調査候補）
+
+- Shewchuk, Robust Predicates / Triangle: https://www.cs.cmu.edu/~quake/robust.html / https://www.cs.cmu.edu/~quake/triangle.html
+- Guibas & Stolfi, Primitives for the Manipulation of General Subdivisions and the Computation of Voronoi Diagrams (1985).
+- Bowyer (1981), Watson (1981), Fortune (1987), Ruppert (1995), Bridson (2007), Labelle & Shewchuk (2007, Isosurface Stuffing).
+- CGAL: https://www.cgal.org/ ; TetGen: https://www.wias-berlin.de/software/tetgen/ ; Geogram: https://github.com/BrunoLevy/geogram
+- Geometry Central: https://geometry-central.net/ ; libigl: https://libigl.github.io/ ; Voro++: https://math.lbl.gov/voro++/
+- fTetWild: https://github.com/wildmeshing/fTetWild ; Qhull: http://www.qhull.org/
+
+今回、上記外部資料の本文・最新ライセンスは再調査していない。採用前に原論文、ライセンス、実装上の前提を確認する。
+
+## 12. 作業記録
+
+今回の成果物はロードマップのみ。既存数学拡張ロードマップをGitHubから再取得したが、全ソース・最新HEADの完全な棚卸し、ビルド、性能比較は未実施。Phase区分、優先度、API・配置、アルゴリズム選定は提案であり、CG00で確定する。GitHubへのコミット・プッシュは未実施。
