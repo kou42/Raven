@@ -650,6 +650,10 @@ D:.
     |   |   |   |       Sampling.cpp
     |   |   |   |       Sampling.h
     |   |   |   |
+    |   |   |   +---Spatial
+    |   |   |   |       Spatial3D.cpp
+    |   |   |   |       Spatial3D.h
+    |   |   |   |
     |   |   |   +---Topology
     |   |   |   |       HalfEdgeMesh.cpp
     |   |   |   |       HalfEdgeMesh.h

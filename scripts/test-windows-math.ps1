@@ -29,6 +29,7 @@ $voronoiSources = "$delaunaySources " + ((@('BoundedVoronoi2D.cpp', 'FortuneVoro
 $weightedSources = "$voronoiSources `"$repo\Root\Root\Raven\Geometry\Weighted\PowerDiagram2D.cpp`""
 $meshingSources = "$voronoiSources `"$repo\Root\Root\Raven\Geometry\Meshing\Meshing2D.cpp`""
 $samplingSources = "$voronoiSources `"$repo\Root\Root\Raven\Geometry\Sampling\Sampling.cpp`""
+$spatialSources = "`"$repo\Root\Root\Raven\Geometry\Core\GeometryResult.cpp`" `"$repo\Root\Root\Raven\Geometry\Spatial\Spatial3D.cpp`" `"$repo\Root\Root\Raven\Physics\Particle\ParticleSpatialHashGrid.cpp`""
 $strictLines = @()
 if ($Strict) {
     $strictFlags = "$flags /WX /fp:strict"
@@ -175,6 +176,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometrySamplingTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometrySpatialTests.cpp`" $spatialSources /Fe:GeometrySpatialTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometrySpatialTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     $strictLines
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
@@ -211,6 +216,10 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometrySamplingBenchmarks.cpp`" $samplingSources /Fe:GeometrySamplingBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometrySamplingBenchmarks.exe >> benchmarks.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometrySpatialBenchmarks.cpp`" $spatialSources `"$repo\Root\Root\Raven\Physics\Collision\StaticMeshTriangleBVH.cpp`" /Fe:GeometrySpatialBenchmarks.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometrySpatialBenchmarks.exe >> benchmarks.log 2>&1'
     'exit /b %errorlevel%'
 )
 $batchPath = Join-Path $output 'math-tests.cmd'
