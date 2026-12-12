@@ -642,17 +642,32 @@ D:.
     |   |   |   |       TriangleConnectivity2D.cpp
     |   |   |   |       TriangleConnectivity2D.h
     |   |   |   |
-    |   |   |   \---Topology
-    |   |   |           HalfEdgeMesh.cpp
-    |   |   |           HalfEdgeMesh.h
-    |   |   |           QuadEdgeMesh.cpp
-    |   |   |           QuadEdgeMesh.h
-    |   |   |           SelfIntersectionCandidates.h
-    |   |   |           SelfIntersectionCandidates.inl
-    |   |   |           TopologyConversion.cpp
-    |   |   |           TopologyConversion.h
-    |   |   |           TopologyValidation.cpp
-    |   |   |           TopologyValidation.h
+    |   |   |   +---Topology
+    |   |   |   |       HalfEdgeMesh.cpp
+    |   |   |   |       HalfEdgeMesh.h
+    |   |   |   |       QuadEdgeMesh.cpp
+    |   |   |   |       QuadEdgeMesh.h
+    |   |   |   |       SelfIntersectionCandidates.h
+    |   |   |   |       SelfIntersectionCandidates.inl
+    |   |   |   |       TopologyConversion.cpp
+    |   |   |   |       TopologyConversion.h
+    |   |   |   |       TopologyValidation.cpp
+    |   |   |   |       TopologyValidation.h
+    |   |   |   |
+    |   |   |   \---Voronoi
+    |   |   |           BoundedVoronoi2D.cpp
+    |   |   |           BoundedVoronoi2D.h
+    |   |   |           BoundedVoronoi2D.inl
+    |   |   |           FortuneVoronoi2D.cpp
+    |   |   |           FortuneVoronoi2D.h
+    |   |   |           FortuneVoronoi2D.inl
+    |   |   |           VoronoiDiagram2D.h
+    |   |   |           VoronoiDiagram2D.inl
+    |   |   |           VoronoiPolygon2D.cpp
+    |   |   |           VoronoiPolygon2D.h
+    |   |   |           VoronoiQueries2D.cpp
+    |   |   |           VoronoiQueries2D.h
+    |   |   |           VoronoiQueries2D.inl
     |   |   |
     |   |   +---Gltf
     |   |   |   |   AccessorReader.cpp
