@@ -892,6 +892,343 @@ CircumsphereLocation ToCircumsphereLocation(int normalizedSign)
     }
     return CircumsphereLocation::On;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 重み付き点の power test（CG16）
+// ---------------------------------------------------------------------------------------------------------------------
+// 持ち上げの値は、基準点 o を原点に移した |p - o|² - (w_p - w_o) を使います。|p|² - w_p との差は o の座標の 1 次式
+// 2 o·(p - o) と定数で、行列式の各列の 1 次結合なので行列式の値は変わりません（1D では 3 点が同一直線上のときに限り成り立ちます）。
+//
+// 静的フィルタの誤差上限の係数は、u = 2^-53 として次のように見積もりました（γ_k = k u / (1 - k u)）。
+// - 座標差 x は 1 回、二乗和 S は γ4（1D/2D）・γ5（3D）、重み差 W は 1 回の丸め、持ち上げ L = S - W は γ6・γ7 × (S + |W|)。
+// - 2D: 2×2 小行列式 γ4、持ち上げとの積 γ11、3 項の和 γ13。1D: 積 γ7、差 γ8。3D: 3×3 小行列式 γ8、積 γ16、4 項の和 γ19。
+// - 上限に使う permanent（各項の絶対値の和）自体の計算誤差は高々 γ10 程度なので、係数を 12u・16u・32u とすれば上の値を上回ります。
+// 係数は Shewchuk の論文の値ではなくこの実装での見積もりです。テストで大整数の結果と照合しています。
+constexpr double PowerTest1DErrorBound = (12.0 + 128.0 * Epsilon) * Epsilon;
+constexpr double PowerTest2DErrorBound = (16.0 + 256.0 * Epsilon) * Epsilon;
+constexpr double PowerTest3DErrorBound = (32.0 + 1024.0 * Epsilon) * Epsilon;
+
+// 重みの簡易判定の範囲です。座標の範囲 [2^L, 2^(H+1)) に対して重みを [2^(2L), 2^(2H+2)) とすれば、重み × 座標差の (degree - 2) 次式は
+// 座標差の degree 次式と同じ範囲に入るため、座標と同じ前提（アンダーフロー・オーバーフローなし）が成り立ちます。
+constexpr FastRange MakeWeightFastRange(int degree)
+{
+    const FastRange& coordinate = FastRanges[static_cast<std::size_t>(degree)];
+    return FastRange{2 * coordinate.m_LowExponent, 2 * coordinate.m_HighExponent + 1};
+}
+
+// 床関数の 2 分の 1 です（負の奇数でも切り下げます）。
+constexpr int FloorHalf(int value)
+{
+    return value >= 0 ? value / 2 : -((-value + 1) / 2);
+}
+
+// 重みの範囲（CoordinateRange を流用します）と座標の範囲から、double の静的フィルタを使えるかを返します。
+bool IsPowerArithmeticSafe(const CoordinateRange& coordinates, const CoordinateRange& weights, int degree)
+{
+    if (IsDoubleArithmeticSafe(coordinates, degree) == false)
+    {
+        return false;
+    }
+    if (weights.m_HasNonZero == false || coordinates.m_HasNonZero == false)
+    {
+        // 座標がすべて 0 なら小行列式はすべて 0 で、行列式は厳密に 0 です（フィルタは符号を確定せず大整数へ進みます）。
+        return coordinates.m_HasNonZero == true || weights.m_HasNonZero == false;
+    }
+    if (weights.m_MinLowBitExponent + (degree - 2) * coordinates.m_MinLowBitExponent < MinNormalExponent)
+    {
+        return false;
+    }
+    if (weights.m_MaxExponent + 1 + (degree - 2) * (coordinates.m_MaxExponent + 1) + TermCountExponentMargin > MaxSafeExponent)
+    {
+        return false;
+    }
+    return true;
+}
+
+// 座標を 2^k、重みを 2^(2k) で割ると整数になる k を返します。
+int ComputePowerLowBitExponent(const CoordinateRange& coordinates, const CoordinateRange& weights)
+{
+    if (coordinates.m_HasNonZero == false)
+    {
+        return weights.m_HasNonZero == true ? FloorHalf(weights.m_MinLowBitExponent) : 0;
+    }
+    if (weights.m_HasNonZero == false)
+    {
+        return coordinates.m_MinLowBitExponent;
+    }
+    return std::min(coordinates.m_MinLowBitExponent, FloorHalf(weights.m_MinLowBitExponent));
+}
+
+// power test の 2 段（静的フィルタ → 大整数）の共通の流れです。points は全入力点、weights は全重みです。
+template<std::size_t N, std::size_t WeightCount, class TFilter, class TBig, class... TPoints>
+std::optional<PredicateEvaluation> EvaluatePowerStages(int degree, const std::array<double, WeightCount>& weights, TFilter&& filter, TBig&& big, const TPoints&... points)
+{
+    const FastRange& coordinateRange = FastRanges[static_cast<std::size_t>(degree)];
+    const FastRange weightRange = MakeWeightFastRange(degree);
+    bool isWithin = AreWithinFastRange<N>(coordinateRange, points...);
+    for (const double weight : weights)
+    {
+        isWithin = isWithin & IsWithinFastRange(weightRange, weight);
+    }
+    CoordinateRange coordinates;
+    CoordinateRange weightValues;
+    bool isSafe = isWithin;
+    if (isWithin == false)
+    {
+        coordinates = MeasureCoordinateRange<N>(points...);
+        for (const double weight : weights)
+        {
+            Accumulate(weightValues, weight);
+        }
+        if (coordinates.m_IsFinite == false || weightValues.m_IsFinite == false)
+        {
+            return std::nullopt;
+        }
+        isSafe = IsPowerArithmeticSafe(coordinates, weightValues, degree);
+    }
+    if (isSafe == true)
+    {
+        const std::optional<int> filtered = filter();
+        if (filtered.has_value() == true)
+        {
+            return PredicateEvaluation{ToPredicateSign(*filtered), PredicateStage::StaticFilter};
+        }
+        if (isWithin == true)
+        {
+            // 簡易判定で済ませた場合は、大整数の段のために範囲を正確に測ります。
+            coordinates = MeasureCoordinateRange<N>(points...);
+            for (const double weight : weights)
+            {
+                Accumulate(weightValues, weight);
+            }
+        }
+    }
+    return PredicateEvaluation{ToPredicateSign(big(ComputePowerLowBitExponent(coordinates, weightValues))), PredicateStage::ArbitraryPrecision};
+}
+
+// 1D: 直線に沿った座標の軸です（a と c の x が異なれば x）。
+int SelectPowerAxis(const DenseVector<double, 2>& a, const DenseVector<double, 2>& c)
+{
+    return a[0] != c[0] ? 0 : 1;
+}
+
+std::optional<int> FilterPowerTest1D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& b, double weightB, int axis)
+{
+    const double cax = c[0] - a[0];
+    const double cay = c[1] - a[1];
+    const double bax = b[0] - a[0];
+    const double bay = b[1] - a[1];
+    const double cSquared = cax * cax + cay * cay;
+    const double bSquared = bax * bax + bay * bay;
+    const double cWeight = weightC - weightA;
+    const double bWeight = weightB - weightA;
+    const double cLift = cSquared - cWeight;
+    const double bLift = bSquared - bWeight;
+    const double ct = axis == 0 ? cax : cay;
+    const double bt = axis == 0 ? bax : bay;
+    const double left = ct * bLift;
+    const double right = bt * cLift;
+    const double det = left - right;
+    const double permanent = std::abs(ct) * (bSquared + std::abs(bWeight)) + std::abs(bt) * (cSquared + std::abs(cWeight));
+    const double bound = PowerTest1DErrorBound * permanent;
+    if (det > bound || -det > bound)
+    {
+        // D = (t_c - t_a)(h_b - h_a) - (t_b - t_a)(h_c - h_a) が負なら、t_c > t_a のとき b は直線より下です。
+        return -SignOf(det) * SignOf(ct);
+    }
+    return std::nullopt;
+}
+
+int BigPowerTest1D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& b, double weightB, int axis, int lowBitExponent)
+{
+    const auto ia = ToScaledIntegers(a, lowBitExponent);
+    const auto ic = ToScaledIntegers(c, lowBitExponent);
+    const auto ib = ToScaledIntegers(b, lowBitExponent);
+    const int weightExponent = 2 * lowBitExponent;
+    const BigInteger wa = ToScaledInteger(weightA, weightExponent);
+    const BigInteger wc = ToScaledInteger(weightC, weightExponent);
+    const BigInteger wb = ToScaledInteger(weightB, weightExponent);
+    const BigInteger cax = ic[0] - ia[0];
+    const BigInteger cay = ic[1] - ia[1];
+    const BigInteger bax = ib[0] - ia[0];
+    const BigInteger bay = ib[1] - ia[1];
+    const BigInteger cLift = cax * cax + cay * cay - (wc - wa);
+    const BigInteger bLift = bax * bax + bay * bay - (wb - wa);
+    const BigInteger& ct = axis == 0 ? cax : cay;
+    const BigInteger& bt = axis == 0 ? bax : bay;
+    const BigInteger det = ct * bLift - bt * cLift;
+    return -Sign(det) * Sign(ct);
+}
+
+std::optional<int> FilterPowerTest2D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& b, double weightB, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& d, double weightD)
+{
+    const double adx = a[0] - d[0];
+    const double ady = a[1] - d[1];
+    const double bdx = b[0] - d[0];
+    const double bdy = b[1] - d[1];
+    const double cdx = c[0] - d[0];
+    const double cdy = c[1] - d[1];
+    const double bdxcdy = bdx * cdy;
+    const double cdxbdy = cdx * bdy;
+    const double cdxady = cdx * ady;
+    const double adxcdy = adx * cdy;
+    const double adxbdy = adx * bdy;
+    const double bdxady = bdx * ady;
+    const double aSquared = adx * adx + ady * ady;
+    const double bSquared = bdx * bdx + bdy * bdy;
+    const double cSquared = cdx * cdx + cdy * cdy;
+    const double aWeight = weightA - weightD;
+    const double bWeight = weightB - weightD;
+    const double cWeight = weightC - weightD;
+    const double aLift = aSquared - aWeight;
+    const double bLift = bSquared - bWeight;
+    const double cLift = cSquared - cWeight;
+    const double det = aLift * (bdxcdy - cdxbdy) + bLift * (cdxady - adxcdy) + cLift * (adxbdy - bdxady);
+    const double permanent = (aSquared + std::abs(aWeight)) * (std::abs(bdxcdy) + std::abs(cdxbdy)) + (bSquared + std::abs(bWeight)) * (std::abs(cdxady) + std::abs(adxcdy)) + (cSquared + std::abs(cWeight)) * (std::abs(adxbdy) + std::abs(bdxady));
+    const double bound = PowerTest2DErrorBound * permanent;
+    if (det > bound || -det > bound)
+    {
+        return SignOf(det);
+    }
+    return std::nullopt;
+}
+
+int BigPowerTest2D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& b, double weightB, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& d, double weightD, int lowBitExponent)
+{
+    const auto ia = ToScaledIntegers(a, lowBitExponent);
+    const auto ib = ToScaledIntegers(b, lowBitExponent);
+    const auto ic = ToScaledIntegers(c, lowBitExponent);
+    const auto id = ToScaledIntegers(d, lowBitExponent);
+    const int weightExponent = 2 * lowBitExponent;
+    const BigInteger wa = ToScaledInteger(weightA, weightExponent);
+    const BigInteger wb = ToScaledInteger(weightB, weightExponent);
+    const BigInteger wc = ToScaledInteger(weightC, weightExponent);
+    const BigInteger wd = ToScaledInteger(weightD, weightExponent);
+    const BigInteger adx = ia[0] - id[0];
+    const BigInteger ady = ia[1] - id[1];
+    const BigInteger bdx = ib[0] - id[0];
+    const BigInteger bdy = ib[1] - id[1];
+    const BigInteger cdx = ic[0] - id[0];
+    const BigInteger cdy = ic[1] - id[1];
+    const BigInteger aLift = adx * adx + ady * ady - (wa - wd);
+    const BigInteger bLift = bdx * bdx + bdy * bdy - (wb - wd);
+    const BigInteger cLift = cdx * cdx + cdy * cdy - (wc - wd);
+    const BigInteger det = aLift * (bdx * cdy - cdx * bdy) + bLift * (cdx * ady - adx * cdy) + cLift * (adx * bdy - bdx * ady);
+    return Sign(det);
+}
+
+std::optional<int> FilterPowerTest3D(const DenseVector<double, 3>& a, double weightA, const DenseVector<double, 3>& b, double weightB, const DenseVector<double, 3>& c, double weightC, const DenseVector<double, 3>& d, double weightD, const DenseVector<double, 3>& e, double weightE)
+{
+    const double aex = a[0] - e[0];
+    const double bex = b[0] - e[0];
+    const double cex = c[0] - e[0];
+    const double dex = d[0] - e[0];
+    const double aey = a[1] - e[1];
+    const double bey = b[1] - e[1];
+    const double cey = c[1] - e[1];
+    const double dey = d[1] - e[1];
+    const double aez = a[2] - e[2];
+    const double bez = b[2] - e[2];
+    const double cez = c[2] - e[2];
+    const double dez = d[2] - e[2];
+    const double aexbey = aex * bey;
+    const double bexaey = bex * aey;
+    const double ab = aexbey - bexaey;
+    const double bexcey = bex * cey;
+    const double cexbey = cex * bey;
+    const double bc = bexcey - cexbey;
+    const double cexdey = cex * dey;
+    const double dexcey = dex * cey;
+    const double cd = cexdey - dexcey;
+    const double dexaey = dex * aey;
+    const double aexdey = aex * dey;
+    const double da = dexaey - aexdey;
+    const double aexcey = aex * cey;
+    const double cexaey = cex * aey;
+    const double ac = aexcey - cexaey;
+    const double bexdey = bex * dey;
+    const double dexbey = dex * bey;
+    const double bd = bexdey - dexbey;
+    const double aSquared = aex * aex + aey * aey + aez * aez;
+    const double bSquared = bex * bex + bey * bey + bez * bez;
+    const double cSquared = cex * cex + cey * cey + cez * cez;
+    const double dSquared = dex * dex + dey * dey + dez * dez;
+    const double aWeight = weightA - weightE;
+    const double bWeight = weightB - weightE;
+    const double cWeight = weightC - weightE;
+    const double dWeight = weightD - weightE;
+    const double aLift = aSquared - aWeight;
+    const double bLift = bSquared - bWeight;
+    const double cLift = cSquared - cWeight;
+    const double dLift = dSquared - dWeight;
+    // FilterInSphere と同じ式で、持ち上げだけを重み付きにしています。
+    const double det = (cLift * (dez * ab + aez * bd + bez * da) - dLift * (aez * bc - bez * ac + cez * ab)) + (aLift * (bez * cd - cez * bd + dez * bc) - bLift * (cez * da + dez * ac + aez * cd));
+    const double aezPlus = std::abs(aez);
+    const double bezPlus = std::abs(bez);
+    const double cezPlus = std::abs(cez);
+    const double dezPlus = std::abs(dez);
+    const double abPlus = std::abs(aexbey) + std::abs(bexaey);
+    const double bcPlus = std::abs(bexcey) + std::abs(cexbey);
+    const double cdPlus = std::abs(cexdey) + std::abs(dexcey);
+    const double daPlus = std::abs(dexaey) + std::abs(aexdey);
+    const double acPlus = std::abs(aexcey) + std::abs(cexaey);
+    const double bdPlus = std::abs(bexdey) + std::abs(dexbey);
+    const double aLiftPlus = aSquared + std::abs(aWeight);
+    const double bLiftPlus = bSquared + std::abs(bWeight);
+    const double cLiftPlus = cSquared + std::abs(cWeight);
+    const double dLiftPlus = dSquared + std::abs(dWeight);
+    const double permanent = (cdPlus * bezPlus + bdPlus * cezPlus + bcPlus * dezPlus) * aLiftPlus + (daPlus * cezPlus + acPlus * dezPlus + cdPlus * aezPlus) * bLiftPlus + (abPlus * dezPlus + bdPlus * aezPlus + daPlus * bezPlus) * cLiftPlus + (bcPlus * aezPlus + acPlus * bezPlus + abPlus * cezPlus) * dLiftPlus;
+    const double bound = PowerTest3DErrorBound * permanent;
+    if (det > bound || -det > bound)
+    {
+        return InSphereConventionSign * SignOf(det);
+    }
+    return std::nullopt;
+}
+
+int BigPowerTest3D(const DenseVector<double, 3>& a, double weightA, const DenseVector<double, 3>& b, double weightB, const DenseVector<double, 3>& c, double weightC, const DenseVector<double, 3>& d, double weightD, const DenseVector<double, 3>& e, double weightE, int lowBitExponent)
+{
+    const auto ia = ToScaledIntegers(a, lowBitExponent);
+    const auto ib = ToScaledIntegers(b, lowBitExponent);
+    const auto ic = ToScaledIntegers(c, lowBitExponent);
+    const auto id = ToScaledIntegers(d, lowBitExponent);
+    const auto ie = ToScaledIntegers(e, lowBitExponent);
+    const int weightExponent = 2 * lowBitExponent;
+    const BigInteger wa = ToScaledInteger(weightA, weightExponent);
+    const BigInteger wb = ToScaledInteger(weightB, weightExponent);
+    const BigInteger wc = ToScaledInteger(weightC, weightExponent);
+    const BigInteger wd = ToScaledInteger(weightD, weightExponent);
+    const BigInteger we = ToScaledInteger(weightE, weightExponent);
+    // BigInSphere と同じ式で、持ち上げだけを重み付きにしています。
+    const BigInteger aex = ia[0] - ie[0];
+    const BigInteger aey = ia[1] - ie[1];
+    const BigInteger aez = ia[2] - ie[2];
+    const BigInteger bex = ib[0] - ie[0];
+    const BigInteger bey = ib[1] - ie[1];
+    const BigInteger bez = ib[2] - ie[2];
+    const BigInteger cex = ic[0] - ie[0];
+    const BigInteger cey = ic[1] - ie[1];
+    const BigInteger cez = ic[2] - ie[2];
+    const BigInteger dex = id[0] - ie[0];
+    const BigInteger dey = id[1] - ie[1];
+    const BigInteger dez = id[2] - ie[2];
+    const BigInteger ab = aex * bey - aey * bex;
+    const BigInteger bc = bex * cey - bey * cex;
+    const BigInteger cd = cex * dey - cey * dex;
+    const BigInteger da = dex * aey - dey * aex;
+    const BigInteger ac = aex * cey - aey * cex;
+    const BigInteger bd = bex * dey - bey * dex;
+    const BigInteger abc = aez * bc - bez * ac + cez * ab;
+    const BigInteger bcd = bez * cd - cez * bd + dez * bc;
+    const BigInteger cda = cez * da + dez * ac + aez * cd;
+    const BigInteger dab = dez * ab + aez * bd + bez * da;
+    const BigInteger aLift = aex * aex + aey * aey + aez * aez - (wa - we);
+    const BigInteger bLift = bex * bex + bey * bey + bez * bez - (wb - we);
+    const BigInteger cLift = cex * cex + cey * cey + cez * cez - (wc - we);
+    const BigInteger dLift = dex * dex + dey * dey + dez * dez - (wd - we);
+    const BigInteger det = (cLift * dab - dLift * abc) + (aLift * bcd - bLift * cda);
+    return InSphereConventionSign * Sign(det);
+}
 }
 
 std::optional<PredicateEvaluation> EvaluateOrient2D(const DenseVector<double, 2>& a, const DenseVector<double, 2>& b, const DenseVector<double, 2>& c)
@@ -1190,5 +1527,84 @@ std::optional<SimplexLocation> ClassifyPointInTetrahedron(const DenseVector<doub
         }
     }
     return hasZero == true ? SimplexLocation::Boundary : SimplexLocation::Inside;
+}
+std::optional<PredicateEvaluation> EvaluatePowerTest1D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& b, double weightB)
+{
+    if (a[0] == c[0] && a[1] == c[1])
+    {
+        return std::nullopt;
+    }
+    const int axis = SelectPowerAxis(a, c);
+    return EvaluatePowerStages<2>(
+        3, std::array<double, 3>{weightA, weightC, weightB},
+        [&]()
+        {
+            return FilterPowerTest1D(a, weightA, c, weightC, b, weightB, axis);
+        },
+        [&](int lowBitExponent)
+        {
+            return BigPowerTest1D(a, weightA, c, weightC, b, weightB, axis, lowBitExponent);
+        },
+        a, c, b);
+}
+
+std::optional<PredicateSign> PowerTest1DExact(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& b, double weightB)
+{
+    return ToSign(EvaluatePowerTest1D(a, weightA, c, weightC, b, weightB));
+}
+
+int PowerTestSign1D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& b, double weightB)
+{
+    return ToInt(EvaluatePowerTest1D(a, weightA, c, weightC, b, weightB));
+}
+
+std::optional<PredicateEvaluation> EvaluatePowerTest2D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& b, double weightB, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& d, double weightD)
+{
+    return EvaluatePowerStages<2>(
+        4, std::array<double, 4>{weightA, weightB, weightC, weightD},
+        [&]()
+        {
+            return FilterPowerTest2D(a, weightA, b, weightB, c, weightC, d, weightD);
+        },
+        [&](int lowBitExponent)
+        {
+            return BigPowerTest2D(a, weightA, b, weightB, c, weightC, d, weightD, lowBitExponent);
+        },
+        a, b, c, d);
+}
+
+std::optional<PredicateSign> PowerTest2DExact(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& b, double weightB, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& d, double weightD)
+{
+    return ToSign(EvaluatePowerTest2D(a, weightA, b, weightB, c, weightC, d, weightD));
+}
+
+int PowerTestSign2D(const DenseVector<double, 2>& a, double weightA, const DenseVector<double, 2>& b, double weightB, const DenseVector<double, 2>& c, double weightC, const DenseVector<double, 2>& d, double weightD)
+{
+    return ToInt(EvaluatePowerTest2D(a, weightA, b, weightB, c, weightC, d, weightD));
+}
+
+std::optional<PredicateEvaluation> EvaluatePowerTest3D(const DenseVector<double, 3>& a, double weightA, const DenseVector<double, 3>& b, double weightB, const DenseVector<double, 3>& c, double weightC, const DenseVector<double, 3>& d, double weightD, const DenseVector<double, 3>& e, double weightE)
+{
+    return EvaluatePowerStages<3>(
+        5, std::array<double, 5>{weightA, weightB, weightC, weightD, weightE},
+        [&]()
+        {
+            return FilterPowerTest3D(a, weightA, b, weightB, c, weightC, d, weightD, e, weightE);
+        },
+        [&](int lowBitExponent)
+        {
+            return BigPowerTest3D(a, weightA, b, weightB, c, weightC, d, weightD, e, weightE, lowBitExponent);
+        },
+        a, b, c, d, e);
+}
+
+std::optional<PredicateSign> PowerTest3DExact(const DenseVector<double, 3>& a, double weightA, const DenseVector<double, 3>& b, double weightB, const DenseVector<double, 3>& c, double weightC, const DenseVector<double, 3>& d, double weightD, const DenseVector<double, 3>& e, double weightE)
+{
+    return ToSign(EvaluatePowerTest3D(a, weightA, b, weightB, c, weightC, d, weightD, e, weightE));
+}
+
+int PowerTestSign3D(const DenseVector<double, 3>& a, double weightA, const DenseVector<double, 3>& b, double weightB, const DenseVector<double, 3>& c, double weightC, const DenseVector<double, 3>& d, double weightD, const DenseVector<double, 3>& e, double weightE)
+{
+    return ToInt(EvaluatePowerTest3D(a, weightA, b, weightB, c, weightC, d, weightD, e, weightE));
 }
 }

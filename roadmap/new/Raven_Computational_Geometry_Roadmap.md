@@ -2,7 +2,7 @@
 
 作成日: 2026-12-12  
 対象: kou42/Raven / C++23  
-状態: Stage 0–3（CG00–15）実装済み・MSVC 未検証、Stage 4 以降は未着手  
+状態: Stage 0–4（CG00–18）実装済み・MSVC 未検証、Stage 5 以降は未着手  
 配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
 
 ## 1. 目的
@@ -193,21 +193,30 @@ master の `Raven_Math_Geometry_Tensor_Roadmap.md` を再取得した。G1 の�
 
 #### CG16 — Power Predicates
 
-- [ ] 実装: power distance、weighted lifting、weighted InCircle/InSphere、hidden site規約。
+- [x] 実装: power distance、weighted lifting、weighted InCircle/InSphere、hidden site規約。
 - [ ] テスト・完了条件: 全重み同値で通常版に一致、独立参照と符号一致。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG17 — Regular Triangulation 2D
 
-- [ ] 実装: 重み付き挿入・flip、下側凸包との対応。
+- [x] 実装: 重み付き挿入・flip、下側凸包との対応。
 - [ ] テスト・完了条件: 空power circle条件、hidden site、重み変更を検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG18 — Power Diagram 2D
 
-- [ ] 実装: 重み付き半平面、双対構築、目標面積調整の準備。
+- [x] 実装: 重み付き半平面、双対構築、目標面積調整の準備。
 - [ ] テスト・完了条件: 面積和、power最小条件、空セル、重み平行移動不変性。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### Stage 4 実装記録
+
+- 成果物: `Math/Precision/RobustPredicate.h/.cpp` に重み付き点の power test（1D・2D・3D）を追加。`Geometry/Core/ExactPredicates.h/.inl` に float/double のラッパー。`Geometry/Weighted/RegularTriangulation2D.h/.inl`、`PowerDiagram2D.h/.inl/.cpp`。独立参照の生成は `scripts/generate-predicate-reference.py` を拡張。
+- 規約: power distance は |x − p|² − w、持ち上げは (p, |p|² − w)。power test の +1 は「持ち上げた点が直線・平面より厳密に下」。重みがすべて等しい場合は InCircle / InSphere と同じ符号。
+- CG16 の評価は静的フィルタ → 大整数の 2 段（展開算術の段なし）。大整数の段は座標を 2^k、重みを 2^(2k) で割って整数にするため、有限の double 入力すべてで厳密。フィルタの誤差上限の係数（1D 12u、2D 16u、3D 32u、u = 2^-53）はこの実装での見積もりで、Python fractions の独立参照 696 件との一致をテストで確認した。
+- CG17 は計画時の Edelsbrunner–Shah の flip 挿入から、Bowyer–Watson と同じキャビティ置換に変更した（作業中にユーザーへ報告済み）。持ち上げた空間で新しい点から見える面（power test > 0）を取り除き、境界と結ぶ。キャビティの内部に残った既存の頂点は hidden。この方式では 3→1 flip が不要なため、`TriangleConnectivity2D` は変更していない。hidden の規約: 挿入する点は PowerTest ≤ 0 なら hidden（面の上を含む）、既存の頂点は厳密に上になった場合だけ hidden。座標が一致する点は重みの大きい方、等しければ先に入れた方を残す。重みの変更は全再構築。重み付きの頂点削除は未実装。
+- CG18 は regular triangulation の双対（power center、凸包の辺の半直線、持ち上げが同一平面上の三角形の頂点統合）、凸領域での有界セル（Delaunay 隣接版と全 site 対の参照実装）、目標面積調整の準備としてセル面積の重みに対する偏微分（∂A_i/∂w_j = −l_ij / (2 d_ij)、対角は符号を反転した和）。この偏微分の式はこの実装での導出で、テストで中心差分と照合した。結果の型は Voronoi と同じ `VoronoiDiagram2D` / `BoundedVoronoi2D`。
+- テスト: `Root/Tests/GeometryWeightedTests.cpp`、計測: `Root/Tests/GeometryWeightedBenchmarks.cpp`。Linux の g++ 13 / clang++ 18 / g++ ASan+UBSan で成功、MSVC は未実行のため「テスト・完了条件」は未チェック。
 
 ### Stage 5 — Constrained Meshing
 
@@ -611,3 +620,5 @@ Fractureではセル分割のみで物理的破壊が成立するとは扱わな
 2026-12-12: Stage 2（CG07–11）を実装。内容は 5 章の「Stage 2 実装記録」と CG0 Baseline の計測表を参照。MSVC でのビルド・テストは未実施。
 
 2026-12-12: Stage 3（CG12–15）を実装。内容は 5 章の「Stage 3 実装記録」と CG0 Baseline の計測表を参照。MSVC でのビルド・テストは未実施。
+
+2026-12-12: Stage 4（CG16–18）を実装。内容は 5 章の「Stage 4 実装記録」と CG0 Baseline の計測表を参照。MSVC でのビルド・テストは未実施。

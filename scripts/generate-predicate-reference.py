@@ -11,6 +11,12 @@ C++ 実装（Precision/RobustPredicate.cpp）とは独立した参照として�
 指定したテストファイルの "// BEGIN GENERATED PREDICATE REFERENCE" と
 "// END GENERATED PREDICATE REFERENCE" の間を生成結果で置き換えます。乱数の種は固定しているため、
 同じ Python で実行すれば同じ表が得られます。
+
+Computational Geometry CG16 追記: テストファイルに "// BEGIN GENERATED POWER REFERENCE" と
+"// END GENERATED POWER REFERENCE" がある場合は、重み付き点の power test（1D / 2D / 3D）の期待符号をその間に生成します。
+    python3 scripts/generate-predicate-reference.py Root/Tests/GeometryWeightedTests.cpp
+power test の期待値は C++ 実装の式（基準点を原点に移した 3×3・4×4 行列式）とは別の形
+（2D は行 (x, y, x² + y² - w, 1) の 4×4、3D は 5×5 の行列式、1D は直線上の補間との比較）で計算します。
 """
 import math
 import random
@@ -254,30 +260,231 @@ def emit(name, dim, count, cases):
     return lines
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# 重み付き点の power test（CG16）
+# ---------------------------------------------------------------------------------------------------------------------
+POWER_BEGIN_MARKER = "// BEGIN GENERATED POWER REFERENCE"
+POWER_END_MARKER = "// END GENERATED POWER REFERENCE"
+POWER_SEED = SEED + 1
+
+
+def homogeneous_lifted_det(points, weights):
+    """各行を (座標..., |p|² - w, 1) とした正方行列の行列式の符号です（原点の移動をしない形）。"""
+    rows = []
+    for point, weight in zip(points, weights):
+        fs = [Fraction(v) for v in point]
+        rows.append(fs + [sum(x * x for x in fs) - Fraction(weight), Fraction(1)])
+    return sign(det(rows))
+
+
+# 規約（正の向きの単体に対して、持ち上げた最後の点が下なら正）との対応を、重み 0 の明らかな例で決めます。
+POWER2D_CONVENTION = homogeneous_lifted_det([(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (0.25, 0.25)], [0.0] * 4)
+POWER3D_CONVENTION = homogeneous_lifted_det([(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (0.2, 0.2, 0.2)], [0.0] * 5)
+assert POWER2D_CONVENTION != 0 and POWER3D_CONVENTION != 0
+
+
+def power2d(points, weights):
+    return POWER2D_CONVENTION * homogeneous_lifted_det(points, weights)
+
+
+def power3d(points, weights):
+    return POWER3D_CONVENTION * homogeneous_lifted_det(points, weights)
+
+
+def power1d(points, weights):
+    """a, c, b（同一直線上、a ≠ c）について、持ち上げた b が a, c を通る直線より下なら +1 です。"""
+    a, c, b = ([Fraction(v) for v in point] for point in points)
+    wa, wc, wb = (Fraction(w) for w in weights)
+    axis = 0 if a[0] != c[0] else 1
+    s = (b[axis] - a[axis]) / (c[axis] - a[axis])
+    for i in range(2):
+        assert b[i] == a[i] + s * (c[i] - a[i])
+    lift = lambda p, w: p[0] * p[0] + p[1] * p[1] - w
+    interpolated = lift(a, wa) + s * (lift(c, wc) - lift(a, wa))
+    return sign(interpolated - lift(b, wb))
+
+
+def plane_weights(points, coefficients):
+    """持ち上げ |p|² - w が座標の 1 次式 coefficients·(p, 1) に等しくなる重み（Fraction）です。"""
+    result = []
+    for point in points:
+        fs = [Fraction(v) for v in point]
+        height = sum(Fraction(coefficients[i]) * fs[i] for i in range(len(fs))) + Fraction(coefficients[-1])
+        result.append(sum(x * x for x in fs) - height)
+    return result
+
+
+def rounded(values):
+    return [float(v) for v in values]
+
+
+def exact_power_case(rng, dim, count):
+    points = [tuple(float(rng.randint(-9, 9)) for _ in range(dim)) for _ in range(count)]
+    coefficients = [rng.randint(-5, 5) for _ in range(dim + 1)]
+    return points, rounded(plane_weights(points, coefficients))
+
+
+def near_power_case(rng, dim, count, offset=0.0):
+    # 二進小数の座標と係数から重みを有理数で求め、double へ丸めます（丸めにより、ほぼ同一平面上になります）。
+    points = [tuple(offset + rng.randint(-4096, 4096) / 1024.0 for _ in range(dim)) for _ in range(count)]
+    coefficients = [rng.uniform(-3.0, 3.0) for _ in range(dim + 1)]
+    weights = rounded(plane_weights(points, coefficients))
+    weights[-1] = ulp_perturb(rng, weights[-1])
+    return points, weights
+
+
+def scaled_power_case(case, exponent):
+    points, weights = case
+    return [tuple(math.ldexp(v, exponent) for v in p) for p in points], [math.ldexp(w, 2 * exponent) for w in weights]
+
+
+def random_power_case(rng, dim, count):
+    return [random_point(rng, dim) for _ in range(count)], [rng.uniform(-1.0, 1.0) for _ in range(count)]
+
+
+def equal_weight_case(rng, dim, count):
+    points = near_circle(rng) if dim == 2 else near_sphere(rng)
+    weight = rng.uniform(-1.0, 1.0)
+    return points, [weight] * count
+
+
+def mixed_weight_case(rng, dim, count):
+    points = [random_point(rng, dim) for _ in range(count)]
+    weights = [math.ldexp(rng.choice([-1.0, 1.0]) * rng.uniform(0.5, 1.0), rng.choice([-1074, -600, -1, 0, 300, 600])) for _ in range(count)]
+    return points, weights
+
+
+def coincident_case(rng, dim, count):
+    point = random_point(rng, dim)
+    return [point] * count, [rng.uniform(-1.0, 1.0) for _ in range(count)]
+
+
+def collinear_power_points(rng):
+    a = (rng.randint(-9, 9), rng.randint(-9, 9))
+    while True:
+        v = (rng.randint(-5, 5), rng.randint(-5, 5))
+        if v != (0, 0):
+            break
+    ks = [0, rng.choice([k for k in range(-4, 5) if k != 0]), rng.randint(-4, 4)]
+    return [tuple(float(a[i] + k * v[i]) for i in range(2)) for k in ks], ks
+
+
+def exact_power1d_case(rng):
+    points, ks = collinear_power_points(rng)
+    alpha, gamma = rng.randint(-5, 5), rng.randint(-5, 5)
+    weights = [p[0] * p[0] + p[1] * p[1] - (alpha * k + gamma) for p, k in zip(points, ks)]
+    return points, [float(w) for w in weights]
+
+
+def near_power1d_case(rng):
+    points, ks = collinear_power_points(rng)
+    alpha, gamma = rng.uniform(-3.0, 3.0), rng.uniform(-3.0, 3.0)
+    weights = [float(Fraction(p[0]) ** 2 + Fraction(p[1]) ** 2 - (Fraction(alpha) * k + Fraction(gamma))) for p, k in zip(points, ks)]
+    weights[-1] = ulp_perturb(rng, weights[-1])
+    return points, weights
+
+
+def random_power1d_case(rng):
+    points, _ = collinear_power_points(rng)
+    return points, [rng.uniform(-50.0, 50.0) for _ in range(3)]
+
+
+def build_power_cases(rng, dim, count, evaluate):
+    categories = [
+        ("random", lambda: random_power_case(rng, dim, count)),
+        ("equal weights near-degenerate", lambda: equal_weight_case(rng, dim, count)),
+        ("exact degenerate", lambda: exact_power_case(rng, dim, count)),
+        ("exact degenerate scaled by 2^-520", lambda: scaled_power_case(exact_power_case(rng, dim, count), -520)),
+        ("exact degenerate scaled by 2^250", lambda: scaled_power_case(exact_power_case(rng, dim, count), 250)),
+        ("near-degenerate", lambda: near_power_case(rng, dim, count)),
+        ("near-degenerate translated by 2^20", lambda: near_power_case(rng, dim, count, 1048576.0)),
+        ("near-degenerate scaled by 2^-300", lambda: scaled_power_case(near_power_case(rng, dim, count), -300)),
+        ("near-degenerate scaled by 2^200", lambda: scaled_power_case(near_power_case(rng, dim, count), 200)),
+        ("mixed magnitude weights", lambda: mixed_weight_case(rng, dim, count)),
+        ("coincident points", lambda: coincident_case(rng, dim, count)),
+    ]
+    return collect_power_cases(categories, evaluate)
+
+
+def build_power1d_cases(rng):
+    categories = [
+        ("random", lambda: random_power1d_case(rng)),
+        ("exact degenerate", lambda: exact_power1d_case(rng)),
+        ("exact degenerate scaled by 2^-520", lambda: scaled_power_case(exact_power1d_case(rng), -520)),
+        ("exact degenerate scaled by 2^250", lambda: scaled_power_case(exact_power1d_case(rng), 250)),
+        ("near-degenerate", lambda: near_power1d_case(rng)),
+        ("near-degenerate scaled by 2^-300", lambda: scaled_power_case(near_power1d_case(rng), -300)),
+        ("near-degenerate scaled by 2^200", lambda: scaled_power_case(near_power1d_case(rng), 200)),
+    ]
+    return collect_power_cases(categories, power1d)
+
+
+def collect_power_cases(categories, evaluate):
+    cases = []
+    for name, make in categories:
+        for _ in range(CASES_PER_CATEGORY):
+            points, weights = make()
+            values = [v for p in points for v in p] + list(weights)
+            if any(math.isfinite(v) is False for v in values):
+                continue
+            cases.append((name, points, weights, evaluate(points, weights)))
+    return cases
+
+
+def emit_power(name, dim, count, cases):
+    lines = [f"constexpr PowerReferenceCase<{dim}, {count}> {name}[] = {{"]
+    for _, points, weights, expected in cases:
+        pts = ", ".join("{" + ", ".join(format_double(v) for v in p) + "}" for p in points)
+        ws = ", ".join(format_double(w) for w in weights)
+        lines.append(f"    {{{{{{{pts}}}}}, {{{{{ws}}}}}, {expected}}},")
+    lines.append("};")
+    return lines
+
+
+def generate_power_section():
+    rng = random.Random(POWER_SEED)
+    sections = [
+        ("PowerTest1DReference", 2, 3, build_power1d_cases(rng)),
+        ("PowerTest2DReference", 2, 4, build_power_cases(rng, 2, 4, power2d)),
+        ("PowerTest3DReference", 3, 5, build_power_cases(rng, 3, 5, power3d)),
+    ]
+    generated = [POWER_BEGIN_MARKER, f"// scripts/generate-predicate-reference.py（seed {POWER_SEED}）が Python fractions で計算した厳密な期待符号です。手で編集しないでください。"]
+    for name, dim, count, cases in sections:
+        zeros = sum(1 for case in cases if case[3] == 0)
+        generated.append(f"// {name}: {len(cases)} 件（うち期待符号 0 は {zeros} 件）")
+        generated.extend(emit_power(name, dim, count, cases))
+    generated.append(POWER_END_MARKER)
+    return generated
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
     path = sys.argv[1]
-    rng = random.Random(SEED)
-    sections = [
-        ("Orient2DReference", 2, 3, build_cases(rng, near_line, exact_line, 2, 3, orient2d)),
-        ("Orient3DReference", 3, 4, build_cases(rng, near_plane, exact_plane, 3, 4, orient3d)),
-        ("InCircleReference", 2, 4, build_cases(rng, near_circle, exact_circle, 2, 4, incircle)),
-        ("InSphereReference", 3, 5, build_cases(rng, near_sphere, exact_sphere, 3, 5, insphere)),
-    ]
-    generated = [BEGIN_MARKER, f"// scripts/generate-predicate-reference.py（seed {SEED}）が Python fractions で計算した厳密な期待符号です。手で編集しないでください。"]
-    for name, dim, count, cases in sections:
-        zeros = sum(1 for case in cases if case[2] == 0)
-        generated.append(f"// {name}: {len(cases)} 件（うち期待符号 0 は {zeros} 件）")
-        generated.extend(emit(name, dim, count, cases))
-    generated.append(END_MARKER)
-
     with open(path, encoding="utf-8") as f:
         text = f.read()
-    begin = text.index(BEGIN_MARKER)
-    end = text.index(END_MARKER) + len(END_MARKER)
-    text = text[:begin] + "\n".join(generated) + text[end:]
+    if BEGIN_MARKER in text:
+        rng = random.Random(SEED)
+        sections = [
+            ("Orient2DReference", 2, 3, build_cases(rng, near_line, exact_line, 2, 3, orient2d)),
+            ("Orient3DReference", 3, 4, build_cases(rng, near_plane, exact_plane, 3, 4, orient3d)),
+            ("InCircleReference", 2, 4, build_cases(rng, near_circle, exact_circle, 2, 4, incircle)),
+            ("InSphereReference", 3, 5, build_cases(rng, near_sphere, exact_sphere, 3, 5, insphere)),
+        ]
+        generated = [BEGIN_MARKER, f"// scripts/generate-predicate-reference.py（seed {SEED}）が Python fractions で計算した厳密な期待符号です。手で編集しないでください。"]
+        for name, dim, count, cases in sections:
+            zeros = sum(1 for case in cases if case[2] == 0)
+            generated.append(f"// {name}: {len(cases)} 件（うち期待符号 0 は {zeros} 件）")
+            generated.extend(emit(name, dim, count, cases))
+        generated.append(END_MARKER)
+        begin = text.index(BEGIN_MARKER)
+        end = text.index(END_MARKER) + len(END_MARKER)
+        text = text[:begin] + "\n".join(generated) + text[end:]
+    if POWER_BEGIN_MARKER in text:
+        begin = text.index(POWER_BEGIN_MARKER)
+        end = text.index(POWER_END_MARKER) + len(POWER_END_MARKER)
+        text = text[:begin] + "\n".join(generate_power_section()) + text[end:]
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     return 0

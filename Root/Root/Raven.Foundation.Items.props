@@ -36,6 +36,7 @@
     <RavenFoundationSource Include="Raven\Geometry\Voronoi\FortuneVoronoi2D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Voronoi\VoronoiPolygon2D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Voronoi\VoronoiQueries2D.cpp" />
+    <RavenFoundationSource Include="Raven\Geometry\Weighted\PowerDiagram2D.cpp" />
     <RavenFoundationHeader Include="Raven\Core\Base.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\Array.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\BitSet.h" />
@@ -350,6 +351,10 @@
     <RavenFoundationHeader Include="Raven\Geometry\Voronoi\FortuneVoronoi2D.inl" />
     <RavenFoundationHeader Include="Raven\Geometry\Voronoi\VoronoiQueries2D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Voronoi\VoronoiQueries2D.inl" />
+    <RavenFoundationHeader Include="Raven\Geometry\Weighted\RegularTriangulation2D.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\Weighted\RegularTriangulation2D.inl" />
+    <RavenFoundationHeader Include="Raven\Geometry\Weighted\PowerDiagram2D.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\Weighted\PowerDiagram2D.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\Array.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\BitSet.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\FixedVector.inl" />
