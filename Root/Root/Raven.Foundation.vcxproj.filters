@@ -15,6 +15,7 @@
     <Filter Include="Raven\Geometry\Voronoi" />
     <Filter Include="Raven\Geometry\Weighted" />
     <Filter Include="Raven\Geometry\Meshing" />
+    <Filter Include="Raven\Geometry\Sampling" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Core\Base.cpp"><Filter>Raven\Core</Filter></ClCompile>
@@ -53,6 +54,7 @@
     <ClCompile Include="Raven\Geometry\Voronoi\VoronoiQueries2D.cpp"><Filter>Raven\Geometry\Voronoi</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Weighted\PowerDiagram2D.cpp"><Filter>Raven\Geometry\Weighted</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Meshing\Meshing2D.cpp"><Filter>Raven\Geometry\Meshing</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Sampling\Sampling.cpp"><Filter>Raven\Geometry\Sampling</Filter></ClCompile>
     <ClInclude Include="Raven\Core\Base.h"><Filter>Raven\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\Array.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\BitSet.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
@@ -371,6 +373,7 @@
     <ClInclude Include="Raven\Geometry\Weighted\RegularTriangulation2D.inl"><Filter>Raven\Geometry\Weighted</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Weighted\PowerDiagram2D.h"><Filter>Raven\Geometry\Weighted</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Meshing\Meshing2D.h"><Filter>Raven\Geometry\Meshing</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Sampling\Sampling.h"><Filter>Raven\Geometry\Sampling</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Weighted\PowerDiagram2D.inl"><Filter>Raven\Geometry\Weighted</Filter></ClInclude>
     <None Include="Raven\Core\Containers\Array.inl"><Filter>Raven\Core\Containers</Filter></None>
     <None Include="Raven\Core\Containers\BitSet.inl"><Filter>Raven\Core\Containers</Filter></None>

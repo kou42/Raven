@@ -646,6 +646,10 @@ D:.
     |   |   |   |       Meshing2D.cpp
     |   |   |   |       Meshing2D.h
     |   |   |   |
+    |   |   |   +---Sampling
+    |   |   |   |       Sampling.cpp
+    |   |   |   |       Sampling.h
+    |   |   |   |
     |   |   |   +---Topology
     |   |   |   |       HalfEdgeMesh.cpp
     |   |   |   |       HalfEdgeMesh.h
