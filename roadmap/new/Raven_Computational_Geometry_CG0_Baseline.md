@@ -50,6 +50,7 @@
 | Spatial Hash が 3 系統（Particle、SoftBody 粒子、SoftBody 三角形） | Physics 内に独立実装 | CG31 で共通化の可否を調べる。Stage 0 では変更しない |
 | 多角形三角形分割（UI の Ear Clipping） | UI 内の非公開関数 | CG20 完了後に置き換えるかを別途判断（候補） |
 | メッシュ接続（`DifferentialTriangleMesh` の内部隣接） | Math 内の非公開データ | Stage 0 では変更しない |
+| 凸多角形の平面クリッピング（`Physics/Collision/BoxCollision.cpp` の無名名前空間内 `ClipPolygonAgainstPlane`、float、`ClipEpsilon = 1e-5f`） | Physics 内の非公開関数（Stage 1 着手時に確認） | Geometry から Physics は参照できないため流用せず、CG06 は厳密述語で別実装。置き換えは別途判断（候補） |
 
 ## CG00-C. 依存図と配置（方針）
 
@@ -90,3 +91,15 @@ Linux（g++ 13.3.0、`-std=c++23 -O1 -IRoot/Root`、各テストは `scripts/tes
 | 100,000 | 2.1 ms | 19.4 ms | 4.7 ms | 60.1 ms | 30.9 ms | 260.1 ms |
 
 自己交差候補は x 軸の掃引だけなので、x 区間が重なる組が多い入力では面数の 2 乗に近づく（トーラスでは 10 倍の面数で約 28 倍）。CG29（BVH）完了後に加速構造へ置き換えるかを判断する（候補）。メモリは確保量を計測しておらず、sizeof と配列長からの目安のみ。
+
+### Stage 1（参考値）
+
+`Root/Tests/GeometryConvexHullBenchmarks.cpp`、同じ環境・条件（g++ 13.3 `-O2 -DNDEBUG`、5 回の中央値、固定 seed）。
+
+| 点数 | 2D 一様（正方形） | 2D 円周上 | 3D 一様（立方体） | 3D 球面上 |
+|---|---|---|---|---|
+| 1,000 | 0.13 ms | 0.08 ms | 0.46 ms | 1.9 ms |
+| 10,000 | 1.5 ms | 1.3 ms | 3.9 ms | 22.8 ms |
+| 100,000 | 19.3 ms | 16.4 ms | 68.4 ms | 417.2 ms |
+
+凸多面体の平面切断: 面数 1,996 で 0.44 ms、19,996 で 5.0 ms。

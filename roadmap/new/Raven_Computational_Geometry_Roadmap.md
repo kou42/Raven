@@ -2,7 +2,7 @@
 
 作成日: 2026-12-12  
 対象: kou42/Raven / C++23  
-状態: Stage 0（CG00–03）実装済み・MSVC 未検証、Stage 1 以降は未着手  
+状態: Stage 0–1（CG00–06）実装済み・MSVC 未検証、Stage 2 以降は未着手  
 配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
 
 ## 1. 目的
@@ -88,21 +88,29 @@ master の `Raven_Math_Geometry_Tensor_Roadmap.md` を再取得した。G1 の�
 
 #### CG04 — 2D Convex Hull
 
-- [ ] 実装: Andrew Monotone Chainを既定、Graham Scan/Chanは比較候補。
+- [x] 実装: Andrew Monotone Chainを既定、Graham Scan/Chanは比較候補。
 - [ ] テスト・完了条件: 全点が内部または境界、凸性、共線・重複・順序変更を検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG05 — 3D Convex Hull
 
-- [ ] 実装: QuickHull、可視面・horizon・conflict list、低次元入力の分類。
+- [x] 実装: QuickHull、可視面・horizon・conflict list、低次元入力の分類。
 - [ ] テスト・完了条件: 全点の内包、閉多様体、外向き面、Euler標数、共面入力を検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG06 — Convex Clipping
 
-- [ ] 実装: 半平面・半空間、Sutherland–Hodgman、凸多面体の切断とcap生成。
+- [x] 実装: 半平面・半空間、Sutherland–Hodgman、凸多面体の切断とcap生成。
 - [ ] テスト・完了条件: 切断後の閉性・向き・体積保存、接線・頂点通過を検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### Stage 1 実装記録
+
+- 成果物: `Raven/Geometry/ConvexHull/{ConvexHull2D,ConvexHull3D,ConvexClipping}.h/.inl`、`Raven/Geometry/Core/ExactPredicates.h/.inl`（`Vector<T, N>` から既存の厳密述語への変換のみ）。
+- CG04 は Andrew Monotone Chain のみ。Graham Scan / Chan は比較候補のまま未実装で、テストの参照は総当たり。
+- CG05 は QuickHull（面の併合なし、同一平面上の三角形はそのまま）。可視は Orient3D > 0 の厳密判定、最遠点の選択だけ近似。低次元は `HullDimension` で分類し、共面入力は平面内の 2D 凸包を返す。
+- CG06 の半平面・平面は点で定義し、表裏は厳密判定、交点座標だけ近似（固定 epsilon なし）。3D 切断は cap を 1 つの輪として組み立て、出力面の出所（元の面番号または cap）と頂点の出所を返す。凸性は検査しない。
+- テスト: `Root/Tests/GeometryConvexHullTests.cpp`、計測: `Root/Tests/GeometryConvexHullBenchmarks.cpp`。Linux の g++ 13 / clang++ 18 / g++ ASan+UBSan で成功、MSVC は未実行のため「テスト・完了条件」は未チェック。
 
 ### Stage 2 — 2D Delaunay
 
@@ -578,3 +586,5 @@ Fractureではセル分割のみで物理的破壊が成立するとは扱わな
 作成時の成果物はロードマップのみ。既存数学拡張ロードマップをGitHubから再取得したが、全ソース・最新HEADの完全な棚卸し、ビルド、性能比較は未実施。Phase区分、優先度、API・配置、アルゴリズム選定は提案であり、CG00で確定する。GitHubへのコミット・プッシュは未実施。
 
 2026-12-12: Stage 0（CG00–03）を実装。内容は 5 章の「Stage 0 実装記録」と CG0 Baseline を参照。MSVC でのビルド・テストは未実施。
+
+2026-12-12: Stage 1（CG04–06）を実装。内容は 5 章の「Stage 1 実装記録」を参照。MSVC でのビルド・テストは未実施。

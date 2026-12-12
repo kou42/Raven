@@ -10,6 +10,7 @@
     <Filter Include="Raven\Geometry" />
     <Filter Include="Raven\Geometry\Core" />
     <Filter Include="Raven\Geometry\Topology" />
+    <Filter Include="Raven\Geometry\ConvexHull" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Core\Base.cpp"><Filter>Raven\Core</Filter></ClCompile>
@@ -333,6 +334,14 @@
     <ClInclude Include="Raven\Geometry\Topology\TopologyValidation.h"><Filter>Raven\Geometry\Topology</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Topology\SelfIntersectionCandidates.h"><Filter>Raven\Geometry\Topology</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Topology\SelfIntersectionCandidates.inl"><Filter>Raven\Geometry\Topology</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Core\ExactPredicates.h"><Filter>Raven\Geometry\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Core\ExactPredicates.inl"><Filter>Raven\Geometry\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\ConvexHull\ConvexHull2D.h"><Filter>Raven\Geometry\ConvexHull</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\ConvexHull\ConvexHull2D.inl"><Filter>Raven\Geometry\ConvexHull</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\ConvexHull\ConvexHull3D.h"><Filter>Raven\Geometry\ConvexHull</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\ConvexHull\ConvexHull3D.inl"><Filter>Raven\Geometry\ConvexHull</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\ConvexHull\ConvexClipping.h"><Filter>Raven\Geometry\ConvexHull</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\ConvexHull\ConvexClipping.inl"><Filter>Raven\Geometry\ConvexHull</Filter></ClInclude>
     <None Include="Raven\Core\Containers\Array.inl"><Filter>Raven\Core\Containers</Filter></None>
     <None Include="Raven\Core\Containers\BitSet.inl"><Filter>Raven\Core\Containers</Filter></None>
     <None Include="Raven\Core\Containers\FixedVector.inl"><Filter>Raven\Core\Containers</Filter></None>

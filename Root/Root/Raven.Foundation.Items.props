@@ -323,6 +323,14 @@
     <RavenFoundationHeader Include="Raven\Geometry\Topology\TopologyValidation.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Topology\SelfIntersectionCandidates.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Topology\SelfIntersectionCandidates.inl" />
+    <RavenFoundationHeader Include="Raven\Geometry\Core\ExactPredicates.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\Core\ExactPredicates.inl" />
+    <RavenFoundationHeader Include="Raven\Geometry\ConvexHull\ConvexHull2D.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\ConvexHull\ConvexHull2D.inl" />
+    <RavenFoundationHeader Include="Raven\Geometry\ConvexHull\ConvexHull3D.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\ConvexHull\ConvexHull3D.inl" />
+    <RavenFoundationHeader Include="Raven\Geometry\ConvexHull\ConvexClipping.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\ConvexHull\ConvexClipping.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\Array.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\BitSet.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\FixedVector.inl" />
