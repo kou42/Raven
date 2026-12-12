@@ -654,6 +654,10 @@ D:.
     |   |   |   |       Spatial3D.cpp
     |   |   |   |       Spatial3D.h
     |   |   |   |
+    |   |   |   +---Tetrahedral
+    |   |   |   |       Tetrahedral3D.cpp
+    |   |   |   |       Tetrahedral3D.h
+    |   |   |   |
     |   |   |   +---Topology
     |   |   |   |       HalfEdgeMesh.cpp
     |   |   |   |       HalfEdgeMesh.h
