@@ -11,6 +11,7 @@
     <Filter Include="Raven\Geometry\Core" />
     <Filter Include="Raven\Geometry\Topology" />
     <Filter Include="Raven\Geometry\ConvexHull" />
+    <Filter Include="Raven\Geometry\Delaunay" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Core\Base.cpp"><Filter>Raven\Core</Filter></ClCompile>
@@ -42,6 +43,7 @@
     <ClCompile Include="Raven\Geometry\Topology\QuadEdgeMesh.cpp"><Filter>Raven\Geometry\Topology</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Topology\TopologyConversion.cpp"><Filter>Raven\Geometry\Topology</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Topology\TopologyValidation.cpp"><Filter>Raven\Geometry\Topology</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Delaunay\TriangleConnectivity2D.cpp"><Filter>Raven\Geometry\Delaunay</Filter></ClCompile>
     <ClInclude Include="Raven\Core\Base.h"><Filter>Raven\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\Array.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\BitSet.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
@@ -342,6 +344,11 @@
     <ClInclude Include="Raven\Geometry\ConvexHull\ConvexHull3D.inl"><Filter>Raven\Geometry\ConvexHull</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\ConvexHull\ConvexClipping.h"><Filter>Raven\Geometry\ConvexHull</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\ConvexHull\ConvexClipping.inl"><Filter>Raven\Geometry\ConvexHull</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Delaunay\TriangleConnectivity2D.h"><Filter>Raven\Geometry\Delaunay</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Delaunay\DelaunayTriangulation2D.h"><Filter>Raven\Geometry\Delaunay</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Delaunay\DelaunayTriangulation2D.inl"><Filter>Raven\Geometry\Delaunay</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Delaunay\DelaunayDivideConquer2D.h"><Filter>Raven\Geometry\Delaunay</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Delaunay\DelaunayDivideConquer2D.inl"><Filter>Raven\Geometry\Delaunay</Filter></ClInclude>
     <None Include="Raven\Core\Containers\Array.inl"><Filter>Raven\Core\Containers</Filter></None>
     <None Include="Raven\Core\Containers\BitSet.inl"><Filter>Raven\Core\Containers</Filter></None>
     <None Include="Raven\Core\Containers\FixedVector.inl"><Filter>Raven\Core\Containers</Filter></None>

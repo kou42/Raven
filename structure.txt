@@ -634,6 +634,14 @@ D:.
     |   |   |   |       PolygonList.cpp
     |   |   |   |       PolygonList.h
     |   |   |   |
+    |   |   |   +---Delaunay
+    |   |   |   |       DelaunayDivideConquer2D.h
+    |   |   |   |       DelaunayDivideConquer2D.inl
+    |   |   |   |       DelaunayTriangulation2D.h
+    |   |   |   |       DelaunayTriangulation2D.inl
+    |   |   |   |       TriangleConnectivity2D.cpp
+    |   |   |   |       TriangleConnectivity2D.h
+    |   |   |   |
     |   |   |   \---Topology
     |   |   |           HalfEdgeMesh.cpp
     |   |   |           HalfEdgeMesh.h

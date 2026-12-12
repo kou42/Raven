@@ -2,7 +2,7 @@
 
 作成日: 2026-12-12  
 対象: kou42/Raven / C++23  
-状態: Stage 0–1（CG00–06）実装済み・MSVC 未検証、Stage 2 以降は未着手  
+状態: Stage 0–2（CG00–11）実装済み・MSVC 未検証、Stage 3 以降は未着手  
 配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
 
 ## 1. 目的
@@ -116,33 +116,43 @@ master の `Raven_Math_Geometry_Tensor_Roadmap.md` を再取得した。G1 の�
 
 #### CG07 — Triangle Connectivity
 
-- [ ] 実装: 三角形隣接、境界、点位置探索、cavity API、Quad-Edgeとの変換。
+- [x] 実装: 三角形隣接、境界、点位置探索、cavity API、Quad-Edgeとの変換。
 - [ ] テスト・完了条件: 相互隣接・境界・局所編集の整合性。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG08 — Bowyer–Watson 2D
 
-- [ ] 実装: 厳密InCircle、cavity境界、挿入、外部点処理、super triangleの安全性。
+- [x] 実装: 厳密InCircle、cavity境界、挿入、外部点処理、super triangleの安全性。
 - [ ] テスト・完了条件: 全点保持、交差なし、空円条件、共円・極端座標で検証。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG09 — Lawson Flip
 
-- [ ] 実装: 凸四辺形の合法性、局所反転、挿入後legalization、削除は別契約。
+- [x] 実装: 凸四辺形の合法性、局所反転、挿入後legalization、削除は別契約。
 - [ ] テスト・完了条件: 制約辺を壊さず局所Delaunay条件を回復、停止性を確認。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG10 — Divide and Conquer
 
-- [ ] 実装: Guibas–Stolfi、Quad-Edge、下側共通接線、merge。
+- [x] 実装: Guibas–Stolfi、Quad-Edge、下側共通接線、merge。
 - [ ] テスト・完了条件: CG08と同じ不変条件、退化時は辺集合の一致を強制しない。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG11 — Dynamic Delaunay / Benchmark
 
-- [ ] 実装: 点追加・削除・移動、局所再構築、walking探索、ランダム化・空間順序比較。
+- [x] 実装: 点追加・削除・移動、局所再構築、walking探索、ランダム化・空間順序比較。
 - [ ] テスト・完了条件: 全再構築との比較、時間・メモリ・述語fallback率を記録。
 - [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### Stage 2 実装記録
+
+- 成果物: `Raven/Geometry/Delaunay/TriangleConnectivity2D.h/.cpp`、`DelaunayTriangulation2D.h/.inl`、`DelaunayDivideConquer2D.h/.inl`。
+- CG07 は三角形と隣接三角形の配列。凸包の外は無限遠頂点を持つゴースト三角形で覆い、構造を閉じた球面にする。キャビティ置換・flip・頂点の星の巡回・三角形列からの構築・Quad-Edge への変換（逆方向は未実装）を持つ。
+- CG08 は数値的な super triangle を使わず、ゴースト三角形で凸包外の点を扱う。衝突判定は厳密 InCircle > 0、点位置探索は可視性歩行（上限超過時のみ全走査）。全点が一致・共線の間は三角形を作らない。
+- CG09 は挿入後の Lawson flip と反転禁止の印（既存の辺にのみ付けられる）。印がある間の挿入は常に Lawson。制約辺の挿入（CDT）は Stage 4 の範囲で未実装。
+- CG10 は Guibas–Stolfi の縦分割のみ（Dwyer の交互分割は未実装）。共円配置では CG08 と辺集合が一致するとは限らない。
+- CG11 の削除は「星を取り除く → 耳の切り取りで穴を三角形分割 → Lawson flip で回復」。凸包上の頂点は、リンクの鎖を Graham 走査して新しい凸包の辺とポケットを作る。計画時の「Devillers の耳」は優先度の計算に構成値（冪）が必要なため採用せず、厳密述語だけで済むこの方式にした。耳が見つからない場合は全再構築に fallback（統計で回数を記録、テスト・計測では 0 回）。移動は削除＋同じ頂点番号での再挿入。挿入順序は入力順・ランダム・BRIO（Morton 順）。
+- テスト: `Root/Tests/GeometryDelaunayTests.cpp`、計測: `Root/Tests/GeometryDelaunayBenchmarks.cpp`。Linux の g++ 13 / clang++ 18 / g++ ASan+UBSan で成功、MSVC は未実行のため「テスト・完了条件」は未チェック。
 
 ### Stage 3 — 2D Voronoi
 
@@ -588,3 +598,5 @@ Fractureではセル分割のみで物理的破壊が成立するとは扱わな
 2026-12-12: Stage 0（CG00–03）を実装。内容は 5 章の「Stage 0 実装記録」と CG0 Baseline を参照。MSVC でのビルド・テストは未実施。
 
 2026-12-12: Stage 1（CG04–06）を実装。内容は 5 章の「Stage 1 実装記録」を参照。MSVC でのビルド・テストは未実施。
+
+2026-12-12: Stage 2（CG07–11）を実装。内容は 5 章の「Stage 2 実装記録」と CG0 Baseline の計測表を参照。MSVC でのビルド・テストは未実施。

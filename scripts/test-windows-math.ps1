@@ -21,6 +21,8 @@ $integrationSources = "`"$repo\Root\Tests\MathTensorIntegrationSecondUnit.cpp`" 
 $geometrySources = (@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topology\HalfEdgeMesh.cpp', 'Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\Geometry\$_`"" }) -join ' '
 # Computational Geometry Stage 1（CG04–CG06）: 凸包・クリッピングは厳密述語（RobustPredicate.cpp）も使います。
 $convexHullSources = "$geometrySources $robustPredicateSource"
+# Computational Geometry Stage 2（CG07–CG11）: 2D Delaunay は Geometry/Delaunay の .cpp も使います。
+$delaunaySources = "$convexHullSources `"$repo\Root\Root\Raven\Geometry\Delaunay\TriangleConnectivity2D.cpp`""
 $strictLines = @()
 if ($Strict) {
     $strictFlags = "$flags /WX /fp:strict"
@@ -147,6 +149,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryConvexHullTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryDelaunayTests.cpp`" $delaunaySources /Fe:GeometryDelaunayTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryDelaunayTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     $strictLines
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
@@ -163,6 +169,10 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryConvexHullBenchmarks.cpp`" $convexHullSources /Fe:GeometryConvexHullBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryConvexHullBenchmarks.exe >> benchmarks.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryDelaunayBenchmarks.cpp`" $delaunaySources /Fe:GeometryDelaunayBenchmarks.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryDelaunayBenchmarks.exe >> benchmarks.log 2>&1'
     'exit /b %errorlevel%'
 )
 $batchPath = Join-Path $output 'math-tests.cmd'
