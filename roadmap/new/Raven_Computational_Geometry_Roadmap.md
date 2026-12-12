@@ -2,7 +2,7 @@
 
 作成日: 2026-12-12  
 対象: kou42/Raven / C++23  
-状態: Stage 0–6（CG00–27）実装済み、Stage 7 以降は未着手
+状態: Stage 0–7（CG00–31）実装済み、Stage 8 以降は未着手
 配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
 
 ## 1. 目的
@@ -335,27 +335,63 @@ master の `Raven_Math_Geometry_Tensor_Roadmap.md` を再取得した。G1 の�
 
 #### CG28 — KD-Tree
 
-- [ ] 実装: median split、kNN、radius query、静的点群。
-- [ ] テスト・完了条件: 全探索と一致、同距離tie、偏った分布。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: median split、kNN、radius query、静的点群。
+- [x] テスト・完了条件: 全探索と一致、同距離tie、偏った分布。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG29 — BVH
 
-- [ ] 実装: 既存実装棚卸し、SAH/LBVH、AABB query、ray、refit。
-- [ ] テスト・完了条件: 全探索と一致、更新後の包含、build/query計測。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: 既存実装棚卸し、SAH/LBVH、AABB query、ray、refit。
+- [x] テスト・完了条件: 全探索と一致、更新後の包含、build/query計測。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG30 — Octree / Morton
 
-- [ ] 実装: 疎Octree、Morton code、範囲・近傍探索。
-- [ ] テスト・完了条件: 境界・最大深度・座標範囲、全探索比較。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: 疎Octree、Morton code、範囲・近傍探索。
+- [x] テスト・完了条件: 境界・最大深度・座標範囲、全探索比較。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG31 — Spatial Hash Integration
 
-- [ ] 実装: 既存SPH/SoftBodyとの共通化可否、Uniform Grid、用途別adapter。
-- [ ] テスト・完了条件: 候補取りこぼしゼロ、重複管理、既存性能回帰。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: 既存SPH/SoftBodyとの共通化可否、Uniform Grid、用途別adapter。
+- [x] テスト・完了条件: 候補取りこぼしゼロ、重複管理、既存性能回帰。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### Stage 7 実装記録
+
+公開 API は `Root/Root/Raven/Geometry/Spatial/Spatial3D.h`、実装は同名の .cpp（Raven.Foundation、Raven::geometry）。3D の静的索引で、入力の点または箱をコピーして所有する。結果の添字は構築時の入力順で、同じ位置の別要素を区別する。空入力は空の索引になる。全軸が閉区間で接触も含む。距離は座標と同じ単位。範囲・Ray・Grid は入力番号昇順、点の近傍はユークリッド距離、同距離なら入力番号の昇順で返す。
+
+- **CG28**　`PointTree3D::Build` の既定は KDTree。最長軸の中央値で二分し、葉は最大 8 点。`Nearest(center,k)` は最大ヒープで上位 k 件を保持する。k = 0 なら空、点数を超えれば全点。`Radius` は半径以下、`Range` は箱内の点を返す。枝の距離下限と現在の最遠距離が等しいときは同距離の順位が変わるため探索を続ける。
+- **CG29**　`BoxBvh3D::Build` は AABB を 1 葉 1 要素で格納する。既定の LBVH は重心の Morton 順を最上位の異なるビットで二分し、同符号なら中央で分ける。SAH は各軸の重心順で表面積と要素数の積の和を最小化し、深度 64 以降は偏りを避けるため中央で二分する。`Query` は AABB 同士、`Ray` は origin + t × direction（0 ≤ t ≤ maxT、方向は非正規化）と AABB の交差。三角形との交差は利用側が判定する。`Refit` は同じ個数・順序の箱を事前検証し、逆順に境界を更新する。失敗時は元の木を保つ。`Validate` は子の配置と境界の結合結果を確認する。大きな移動を繰り返す場合、再構築との比較が必要。
+- **CG30**　`PointTreeMethod::SparseOctree` は点群の外接箱で軸ごとに正規化し、既存の MathBit の MortonEncode3D を使う。深度は 1～21（既定 21）。最大端は最終セル、幅 0 の軸はセル 0 に対応する。空の子と分岐しない上位桁を省略し、同じ符号しかない葉では 8 点を超えても全点を保持する。検索は元の座標で行う。
+- **CG31**　`UniformGrid3D::BuildPoints` は粒子向けの Vec3 を double に昇格し、`BuildBoxes` は三角形などの外接箱を登録する。セルは原点基準の floor、負座標も許容する。複数セルから得た同一番号は統合する。`Query` は箱の重なり、`Radius` は点と箱の最短距離で絞る。4096 セルを超える要素やセル番号範囲外の要素は別リストに保持し、同条件の検索は全探索に切り替える。
+
+**失敗契約**　GeometryResult の InvalidArgument は非有限値、座標・方向の絶対値が 1e140 を超える入力、逆転した箱、零方向、負の半径・maxT、不正な Octree 深度、非正のセル幅、Refit の個数不一致。座標上限は SAH の面積と件数の積に余裕を持たせるため。要素数が UINT32_MAX / 2 を超える場合は CapacityExceeded とし、子番号の桁あふれを防ぐ。
+
+**既存機能との境界**　Physics の DynamicAABBTree は動的な衝突候補用、StaticMeshTriangleBVH はローカル空間で三角形を最長軸で分け、静的メッシュのキャッシュを持つ。LongRangeOctree 等は長距離相互作用用。Fluid と SoftBody の粒子グリッドは既に ParticleSpatialHashGrid を共有し、バケットの再利用と近傍の事前計算がある。SoftBodyTriangleSpatialHashGrid はトポロジーと作業領域をキャッシュする。これらの更新経路は維持し、比較用のテストと計測だけが Physics を参照する。Geometry から Physics・Renderer への依存は追加していない。
+
+**検証**　MSVC Release x64 の Foundation と Geometry 8 系統が成功。`Root/Tests/GeometrySpatialTests.cpp` と `GeometrySpatialBenchmarks.cpp` を `scripts/test-windows-math.ps1` に登録した。Stage 7 のテストは /WX /fp:strict でも成功。全探索と比較し、偏った分布、重複、同距離、最大深度、閉境界、平行 Ray、Refit 前後の包含と失敗時の保持、巨大な箱を確認した。516 粒子の全点を中心に調べ、Physics の候補に取りこぼし・重複はなかった。
+
+**計測**　Windows x64、MSVC /O2 /DNDEBUG、mt19937 seed 31、各軸 −10～10 の一様分布。初回を除く 11 回の中央値（µs）、検索は先頭 256 点を中心とした合計。点は k = 8 と半径 0.5、箱は半幅 0.1、検索箱は半幅 0.5、Ray は +X 方向で maxT = 20。Grid のセル幅は 0.5。メモリは 10 万件の保持配列の容量（Grid は要素と登録番号、ハッシュ管理領域を除く）で、構築中のピークは未測定。
+
+| 索引 | 構築 1千 / 1万 / 10万 | 10万 kNN / 半径 | 10万 AABB / Ray | 10万 Refit | 保持 bytes |
+|---|---:|---:|---:|---:|---:|
+| KD-Tree | 180.3 / 2687.7 / 33441.4 | 1017.8 / 855.8 | — | — | 6732640 |
+| 疎 Octree | 180.2 / 1841.4 / 21522.6 | 1243.1 / 1106.3 | — | — | 6732640 |
+| SAH | 1627.5 / 25640.8 / 400157.6 | — | 810.8 / 867.5 | 2642.2 | 12799936 |
+| LBVH | 164.7 / 1688.5 / 20198.5 | — | 842.8 / 799.1 | 2120.5 | 12799936 |
+| Uniform Grid | 159.6 / 1850.9 / 20426.8 | — / 696.5 | — | — | 7231980 |
+
+10 万件の構築 p10～p90 は SAH 392283.4～401927.6 µs、LBVH 19835.9～21066.7 µs。今回の分布では検索時間の差に比べ構築時間の差が大きく、LBVH を既定とした。点群で検索を繰り返す場合は KD-Tree が有利だった。
+
+**Physics の比較**　同じ計測コードで基準コミット 59e49715 の Physics ソースを別途ビルド。下表は基準 / 今回の中央値（µs）。Physics 本体に差分はなく、両ビルドで候補数が一致した。1 万粒子では事前準備に 3989.2 / 3975.1 µs を費やす。10 万粒子では占有セル 50684 × 27 が既存の上限 1048576 を超えるため通常検索に戻る。Physics の検索はバッファ再利用やコールバックで、Geometry の戻り値生成・ソートとはコストが異なる。シミュレーション全体のフレーム時間は未検証。
+
+| ケース | 1 万件 | 10 万件 |
+|---|---:|---:|
+| StaticMeshTriangleBVH 構築 | 2580.3 / 2563.8 | 34149.3 / 33595.9 |
+| StaticMeshTriangleBVH AABB | 130.2 / 129.8 | 405.8 / 400.5 |
+| ParticleSpatialHashGrid 再構築 | 199.4 / 196.9 | 3168.0 / 3019.4 |
+| ParticleSpatialHashGrid 距離判定込み検索 | 29.7 / 30.5 | 461.1 / 453.4 |
 
 ### Stage 8 — 3D Delaunay
 
@@ -681,3 +717,5 @@ Fractureではセル分割のみで物理的破壊が成立するとは扱わな
 2026-12-12: Stage 5（CG19–23）を実装。MSVC での検証と計測は 5 章の「Stage 5 実装記録」を参照。
 
 2026-12-12: Stage 6（CG24–27）を実装。MSVC での検証と計測は 5 章の「Stage 6 実装記録」を参照。
+
+2026-12-12: Stage 7（CG28–31）を実装。MSVC の検証、既存 Physics との比較、計測結果は 5 章の「Stage 7 実装記録」を参照。
