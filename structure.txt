@@ -485,7 +485,9 @@ D:.
     |   |   |   |   BrowserDebugServer.cpp
     |   |   |   |   BrowserDebugServer.h
     |   |   |   |   BrowserDebugViewer.cpp
+    |   |   |   |   GeometryIntegration.cpp
     |   |   |   |   BrowserDebugViewer.h
+    |   |   |   |   GeometryIntegration.h
     |   |   |   |
     |   |   |
     |   |   +---Diagnostics
@@ -614,6 +616,10 @@ D:.
     |   |   |           InspectorSnapshotSelfTests.h
     |   |   |
     |   |   +---Geometry
+    |   |   |   +---Advanced
+    |   |   |   |       AdvancedGeometry.cpp
+    |   |   |   |       AdvancedGeometry.h
+    |   |   |   |
     |   |   |   +---ConvexHull
     |   |   |   |       ConvexClipping.h
     |   |   |   |       ConvexClipping.inl

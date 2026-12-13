@@ -2,7 +2,7 @@
 
 作成日: 2026-12-12  
 対象: kou42/Raven / C++23  
-状態: Stage 0–9（CG00–41）実装済み、CG53 は閉曲面判定を先行実装、Stage 10 は CG42–46 の限定実装と CG54 の先行分を検証済み、Stage 11–12（CG47–59）実装済み。適用範囲は各実装記録を参照
+状態: Stage 0–9（CG00–41）実装済み、CG53 は閉曲面判定を先行実装、Stage 10 は CG42–46 の限定実装と CG54 の先行分を検証済み、Stage 11–13（CG47–63）実装済み。適用範囲・未検証事項は各実装記録と Stage 13 の全体まとめを参照
 配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
 
 ## 1. 目的
@@ -727,27 +727,62 @@ Stage 10 の実装記録に CPU 版の適用条件・検証結果を記載。
 
 #### CG60 — Alpha Complex / Shape
 
-- [ ] 実装: Delaunay filtration、alpha半径規約、境界抽出。
-- [ ] テスト・完了条件: alpha増加でcomplex包含、既知形状・退化検証。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: Delaunay filtration、alpha半径規約、境界抽出。
+- [x] テスト・完了条件: alpha増加でcomplex包含、既知形状・退化検証。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG61 — Computational Topology
 
-- [ ] 実装: simplicial complex、boundary matrix、Betti数、persistent homology（研究拡張）。
-- [ ] テスト・完了条件: 境界の境界ゼロ、球・トーラス・連結成分の既知解。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: simplicial complex、boundary matrix、Betti数、persistent homology（研究拡張）。
+- [x] テスト・完了条件: 境界の境界ゼロ、球・トーラス・連結成分の既知解。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG62 — Semi-discrete Optimal Transport
 
-- [ ] 実装: Power Diagram、目標質量、重み最適化、gauge固定。
-- [ ] テスト・完了条件: 質量残差、総質量保存、勾配・収束・空セル検証。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: Power Diagram、目標質量、重み最適化、gauge固定。
+- [x] テスト・完了条件: 質量残差、総質量保存、勾配・収束・空セル検証。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG63 — Integration / Benchmark
 
-- [ ] 実装: Cloth/Flesh/Fracture/SPH/SVG接続、共通Debug表示、回帰・性能比較。
-- [ ] テスト・完了条件: 用途別受入条件、既存機能回帰、再現可能なログ。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: Cloth/Flesh/Fracture/SPH/SVG接続、共通Debug表示、回帰・性能比較。
+- [x] テスト・完了条件: 用途別受入条件、既存機能回帰、再現可能なログ。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### Stage 13 実装記録
+
+**CG60–62**　公開 API は `Raven/Geometry/Advanced/AdvancedGeometry.h`。倍精度の CPU 処理で入力は変更しない。
+
+- `BuildAlphaShape` は 3D Delaunay 四面体から頂点・辺・三角形・四面体を列挙する。alpha は入力と同じ長さの半径。最小外接球が空ならその半径を候補とし、上位単体の出現時刻との最小を採る。空球の確認は辺・面ごとに全点を走査する近似計算。共球付近は丸めの影響を受ける。重複は Partial、統合数と入力対応を返す。四面体化できない低次元入力は失敗。`AlphaBoundary` は指定半径以下の四面体で一度だけ使う面を外向きにし、孤立三角形は番号順で残す。孤立辺・頂点は m_Filtration を参照する。
+- `ComputeHomology` は頂点番号・非負の出現時刻を持つ 0～3 次元単体を受け、指定半径以下を時刻、次元、頂点列の順に整列する。重複、面の欠落、頂点の反復は拒否する。F₂ 上で疎な境界行列を列簡約し、通常の Betti 数と半開区間 [birth, death) を返す。長さゼロの区間は省略し、対象範囲内で消滅しない区間は無限大とする。研究用で、大きな複体では簡約列の密化に注意。
+- `SolveTransport2D` は凸領域・単位面密度でサイトごとの正の目標面積を指定する。面積総和との不一致は失敗。既存の Power Diagram 面積微分、Jacobi 前処理付き PCG、減衰 Newton 法を使用。先頭の重みを 0 に固定し、全セル正で最大絶対残差の減る候補を採用する。初期空セルは EmptyCell、求解・更新失敗は Stalled、上限到達は IterationLimit。いずれも最後の図と残差を返すので、成功判定には m_Stop == Converged を使う。非一様密度と 3D 輸送は対象外。
+
+**CG63**　`Raven/Debug/GeometryIntegration.h` は Runtime 側から Geometry を呼ぶ。入力を参照するのは変換中のみ。共通の DebugGeometry が頂点、三角形、線を所有する。GeometryDebugSvg は斜投影で三角形、頂点、制約辺・近傍線を色分けする。無効な添字を拒否し、GPU と描画コンテキストは不要。既存の実行ループは変更せず、各 API をテストとベンチマークから呼び出す。
+
+| 用途 | 接続・受入条件 |
+|---|---|
+| Cloth | InspectCloth は SoftBodyCloth の粒子番号から位置を複製。1×1 区画で BL–TR 対角線の 2 面を確認し、不正な粒子番号を拒否 |
+| Flesh | PrepareFlesh は VolumeAsset を SI 静止データと外殻に変換。辺長 2 m、密度 2 kg/m³ の箱で 16 kg、内部バインド 1 点 |
+| Fracture | PrepareFracture は凸領域を有限 Voronoi セルに分割。空セルと体積和の不一致を拒否。単位立方体を 2 等分して各体積 0.5。材質、接着、破壊判定は含まない |
+| SPH | InspectFluid は FluidParticle の位置と半径から無向近傍を一度ずつ出力。格子上の近傍ペア数を全探索・理論値と比較 |
+| SVG | InspectSvg は PathElement の明示的な閉輪郭を制約付き三角形に変換。EvenOdd で面積 16 の外周から面積 4 の穴を除外し、開いた線を除いて面積 12、制約辺 8 本 |
+
+**検証と計測**　`scripts/test-windows-math.ps1` に GeometryAdvancedTests、GeometryAdvancedBenchmarks を登録。Foundation と Runtime の MSVC Debug / Release x64 ビルドに成功。既存 Geometry 13 系統は Release で成功。追加テストは MSVC Debug / Release x64、Release /WX /fp:strict、clang-cl AddressSanitizer で成功。正四面体の頂点、辺、球面、充填後の包含関係、重複・共面・共球、境界の境界がゼロであることを確認。球面の Betti 数は (1,0,1,0)、周期格子トーラスは (1,2,1,0)。輸送は単位正方形、目標 (0.1,0.3,0.6) で 4 更新、最大残差 5.80e-11。総面積、中心差分による面積微分、空セル、反復上限も検証した。
+
+固定入力・MSVC Release x64 で 7 回実行。単位 ms、各欄は第 1 四分位 / 中央値 / 第 3 四分位。実行時の benchmarks.log と GeometryAdvancedFracture.svg を出力先で確認できる。
+
+| 処理 | 結果 | 時間 |
+|---|---|---|
+| Alpha | 単位立方体 8 点、51 単体 | 0.14370 / 0.14390 / 0.14435 |
+| Homology | 同じ複体、14 区間 | 0.05790 / 0.05840 / 0.05885 |
+| Transport | 3 サイト | 0.03040 / 0.03060 / 0.03075 |
+| Fracture と SVG | 4 セル、48 三角形、32 頂点 | 0.39210 / 0.39350 / 0.39525 |
+| SPH 512 粒子 | 1344 組 | 木 0.62645 / 0.62900 / 0.63480、全探索 0.24130 / 0.24200 / 0.24260 |
+| SPH 1728 粒子 | 4752 組 | 木 2.69320 / 2.69780 / 2.70830、全探索 2.75000 / 2.75790 / 2.92435 |
+
+木の時間は構築とペア配列生成を含み、全探索は件数のみ集計する。小規模では全探索の方が速かった。実行環境や出力量に依存するため一律の切替閾値は設けていない。
+
+**全体の残課題**　Stage 0～13 の実装記録を作成済み。CG00～18 のテスト・文書に関する未チェック 38 項目は過去の記録との照合が必要で、今回の回帰成功だけでは完了扱いにしない。CG44～45 の入力制約、CG50 の辺長未達、CG56 の許容幅、CG58 の異解像度接合、CG59 の欠損耐性は各節を参照。Stage 13 は CPU での用途別変換と診断まで。GPU 実機、実際の時間発展・破壊、エディタ上の表示、100k 規模の性能・ピークメモリ、g++ は未検証。
 
 ## 6. 数学的契約・アルゴリズム選定
 
@@ -881,3 +916,5 @@ Fractureではセル分割のみで物理的破壊が成立するとは扱わな
 2026-12-13: Stage 11（CG47–52）を実装。適用範囲・計測結果は「Stage 11 実装記録」を参照。
 
 2026-12-13: Stage 12（CG53–59）を実装。適用範囲・計測結果は「Stage 12 実装記録」を参照。
+
+2026-12-13: Stage 13（CG60–63）を実装。用途別の受入条件、性能比較と全体の残課題を「Stage 13 実装記録」に記載。
