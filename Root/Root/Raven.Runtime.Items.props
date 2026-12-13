@@ -38,6 +38,7 @@
     <RavenRuntimeSource Include="Raven\Core\ApplicationState.cpp" />
     <RavenRuntimeSource Include="Raven\Debug\BrowserDebugServer.cpp" />
     <RavenRuntimeSource Include="Raven\Debug\BrowserDebugViewer.cpp" />
+    <RavenRuntimeSource Include="Raven\Debug\GeometryIntegration.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\AccessorReader.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\AccessorReaderSkin.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\AnimationImporter.cpp" />
@@ -310,6 +311,7 @@
     <RavenRuntimeHeader Include="Raven\Debug\BrowserDebugConfig.h" />
     <RavenRuntimeHeader Include="Raven\Debug\BrowserDebugServer.h" />
     <RavenRuntimeHeader Include="Raven\Debug\BrowserDebugViewer.h" />
+    <RavenRuntimeHeader Include="Raven\Debug\GeometryIntegration.h" />
     <RavenRuntimeHeader Include="Raven\Gltf\AccessorReader.h" />
     <RavenRuntimeHeader Include="Raven\Gltf\AnimationImporter.h" />
     <RavenRuntimeHeader Include="Raven\Gltf\Debug\HumanSkinningDebugController.h" />

@@ -156,7 +156,9 @@
     <ClCompile Include="Raven\Debug\BrowserDebugServer.cpp"><Filter>Raven\Debug</Filter></ClCompile>
     <ClInclude Include="Raven\Debug\BrowserDebugServer.h"><Filter>Raven\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Debug\BrowserDebugViewer.cpp"><Filter>Raven\Debug</Filter></ClCompile>
+    <ClCompile Include="Raven\Debug\GeometryIntegration.cpp"><Filter>Raven\Debug</Filter></ClCompile>
     <ClInclude Include="Raven\Debug\BrowserDebugViewer.h"><Filter>Raven\Debug</Filter></ClInclude>
+    <ClInclude Include="Raven\Debug\GeometryIntegration.h"><Filter>Raven\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Gltf\AccessorReader.cpp"><Filter>Raven\Gltf</Filter></ClCompile>
     <ClInclude Include="Raven\Gltf\AccessorReader.h"><Filter>Raven\Gltf</Filter></ClInclude>
     <ClCompile Include="Raven\Gltf\AccessorReaderSkin.cpp"><Filter>Raven\Gltf</Filter></ClCompile>

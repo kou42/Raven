@@ -17,6 +17,7 @@
     <Filter Include="Raven\Geometry\Weighted" />
     <Filter Include="Raven\Geometry\Meshing" />
     <Filter Include="Raven\Geometry\Processing" />
+    <Filter Include="Raven\Geometry\Advanced" />
     <Filter Include="Raven\Geometry\Implicit" />
     <Filter Include="Raven\Geometry\Sampling" />
     <Filter Include="Raven\Geometry\Spatial" />
@@ -61,6 +62,7 @@
     <ClCompile Include="Raven\Geometry\Weighted\RegularTriangulation3D.cpp"><Filter>Raven\Geometry\Weighted</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Meshing\Meshing2D.cpp"><Filter>Raven\Geometry\Meshing</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Processing\SurfaceProcessing.cpp"><Filter>Raven\Geometry\Processing</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\Advanced\AdvancedGeometry.cpp"><Filter>Raven\Geometry\Advanced</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Implicit\ImplicitGeometry.cpp"><Filter>Raven\Geometry\Implicit</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Sampling\Sampling.cpp"><Filter>Raven\Geometry\Sampling</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Spatial\Spatial3D.cpp"><Filter>Raven\Geometry\Spatial</Filter></ClCompile>
@@ -388,6 +390,7 @@
     <ClInclude Include="Raven\Geometry\Weighted\RegularTriangulation3D.h"><Filter>Raven\Geometry\Weighted</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Meshing\Meshing2D.h"><Filter>Raven\Geometry\Meshing</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Processing\SurfaceProcessing.h"><Filter>Raven\Geometry\Processing</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\Advanced\AdvancedGeometry.h"><Filter>Raven\Geometry\Advanced</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Implicit\ImplicitGeometry.h"><Filter>Raven\Geometry\Implicit</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Sampling\Sampling.h"><Filter>Raven\Geometry\Sampling</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Spatial\Spatial3D.h"><Filter>Raven\Geometry\Spatial</Filter></ClInclude>
