@@ -642,6 +642,10 @@ D:.
     |   |   |   |       TriangleConnectivity2D.cpp
     |   |   |   |       TriangleConnectivity2D.h
     |   |   |   |
+    |   |   |   +---Implicit
+    |   |   |   |       ImplicitGeometry.cpp
+    |   |   |   |       ImplicitGeometry.h
+    |   |   |   |
     |   |   |   +---Meshing
     |   |   |   |       Meshing2D.cpp
     |   |   |   |       Meshing2D.h
