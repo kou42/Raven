@@ -34,6 +34,7 @@ $tetrahedralSources = "$convexHullSources `"$repo\Root\Root\Raven\Geometry\Spati
 $voronoi3DSources = "$tetrahedralSources `"$repo\Root\Root\Raven\Geometry\Voronoi\Voronoi3D.cpp`" `"$repo\Root\Root\Raven\Geometry\Weighted\RegularTriangulation3D.cpp`""
 $processingSources = "$tetrahedralSources `"$repo\Root\Root\Raven\Geometry\Processing\SurfaceProcessing.cpp`""
 $volumetricSources = "$tetrahedralSources `"$repo\Root\Root\Raven\Geometry\Volumetric\Volumetric.cpp`" `"$repo\Root\Root\Raven\Geometry\Volumetric\VolumeAsset.cpp`""
+$implicitSources = "$volumetricSources `"$repo\Root\Root\Raven\Geometry\Implicit\ImplicitGeometry.cpp`""
 $strictLines = @()
 if ($Strict) {
     $strictFlags = "$flags /WX /fp:strict"
@@ -45,6 +46,7 @@ if ($Strict) {
         'MathFourthOrderTensorTests' = ''
         'MathTensorIntegrationTests' = $integrationSources
         'GeometryProcessingTests' = $processingSources
+        'GeometryImplicitTests' = $implicitSources
         'GeometryVolumetricTests' = $volumetricSources
     }
     foreach ($name in $strictTests.Keys) {
@@ -198,6 +200,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryProcessingTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryImplicitTests.cpp`" $implicitSources /Fe:GeometryImplicitTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryImplicitTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVolumetricTests.cpp`" $volumetricSources /Fe:GeometryVolumetricTests.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryVolumetricTests.exe >> tests.log 2>&1'
@@ -254,6 +260,10 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryProcessingBenchmarks.cpp`" $processingSources /Fe:GeometryProcessingBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryProcessingBenchmarks.exe >> benchmarks.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryImplicitBenchmarks.cpp`" $implicitSources /Fe:GeometryImplicitBenchmarks.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryImplicitBenchmarks.exe >> benchmarks.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVolumetricBenchmarks.cpp`" $volumetricSources /Fe:GeometryVolumetricBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'

@@ -40,6 +40,7 @@
     <RavenFoundationSource Include="Raven\Geometry\Weighted\RegularTriangulation3D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Meshing\Meshing2D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Processing\SurfaceProcessing.cpp" />
+    <RavenFoundationSource Include="Raven\Geometry\Implicit\ImplicitGeometry.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Sampling\Sampling.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Spatial\Spatial3D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Tetrahedral\Tetrahedral3D.cpp" />
@@ -366,6 +367,7 @@
     <RavenFoundationHeader Include="Raven\Geometry\Weighted\RegularTriangulation3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Meshing\Meshing2D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Processing\SurfaceProcessing.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\Implicit\ImplicitGeometry.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Sampling\Sampling.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Spatial\Spatial3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Tetrahedral\Tetrahedral3D.h" />
