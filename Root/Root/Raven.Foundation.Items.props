@@ -42,6 +42,8 @@
     <RavenFoundationSource Include="Raven\Geometry\Sampling\Sampling.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Spatial\Spatial3D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Tetrahedral\Tetrahedral3D.cpp" />
+    <RavenFoundationSource Include="Raven\Geometry\Volumetric\VolumeAsset.cpp" />
+    <RavenFoundationSource Include="Raven\Geometry\Volumetric\Volumetric.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Voronoi\Voronoi3D.cpp" />
     <RavenFoundationHeader Include="Raven\Core\Base.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\Array.h" />
@@ -365,6 +367,7 @@
     <RavenFoundationHeader Include="Raven\Geometry\Sampling\Sampling.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Spatial\Spatial3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Tetrahedral\Tetrahedral3D.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\Volumetric\Volumetric.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Voronoi\Voronoi3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Weighted\PowerDiagram2D.inl" />
     <RavenFoundationInline Include="Raven\Core\Containers\Array.inl" />

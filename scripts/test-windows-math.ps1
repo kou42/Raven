@@ -32,6 +32,7 @@ $samplingSources = "$voronoiSources `"$repo\Root\Root\Raven\Geometry\Sampling\Sa
 $spatialSources = "`"$repo\Root\Root\Raven\Geometry\Core\GeometryResult.cpp`" `"$repo\Root\Root\Raven\Geometry\Spatial\Spatial3D.cpp`" `"$repo\Root\Root\Raven\Physics\Particle\ParticleSpatialHashGrid.cpp`""
 $tetrahedralSources = "$convexHullSources `"$repo\Root\Root\Raven\Geometry\Spatial\Spatial3D.cpp`" `"$repo\Root\Root\Raven\Geometry\Tetrahedral\Tetrahedral3D.cpp`""
 $voronoi3DSources = "$tetrahedralSources `"$repo\Root\Root\Raven\Geometry\Voronoi\Voronoi3D.cpp`" `"$repo\Root\Root\Raven\Geometry\Weighted\RegularTriangulation3D.cpp`""
+$volumetricSources = "$tetrahedralSources `"$repo\Root\Root\Raven\Geometry\Volumetric\Volumetric.cpp`" `"$repo\Root\Root\Raven\Geometry\Volumetric\VolumeAsset.cpp`""
 $strictLines = @()
 if ($Strict) {
     $strictFlags = "$flags /WX /fp:strict"
@@ -42,6 +43,7 @@ if ($Strict) {
         'MathSecondOrderTensorTests' = ''
         'MathFourthOrderTensorTests' = ''
         'MathTensorIntegrationTests' = $integrationSources
+        'GeometryVolumetricTests' = $volumetricSources
     }
     foreach ($name in $strictTests.Keys) {
         $strictLines += "cl $strictFlags /I`"$repo\Root\Root`" `"$repo\Root\Tests\$name.cpp`" $($strictTests[$name]) /Fe:${name}Strict.exe >> build.log 2>&1"
@@ -190,6 +192,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryVoronoi3DTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVolumetricTests.cpp`" $volumetricSources /Fe:GeometryVolumetricTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryVolumetricTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     $strictLines
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
@@ -238,6 +244,10 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVoronoi3DBenchmarks.cpp`" $voronoi3DSources /Fe:GeometryVoronoi3DBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryVoronoi3DBenchmarks.exe >> benchmarks.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVolumetricBenchmarks.cpp`" $volumetricSources /Fe:GeometryVolumetricBenchmarks.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryVolumetricBenchmarks.exe >> benchmarks.log 2>&1'
     'exit /b %errorlevel%'
 )
 $batchPath = Join-Path $output 'math-tests.cmd'
