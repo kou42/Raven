@@ -670,6 +670,11 @@ D:.
     |   |   |   |       TopologyValidation.cpp
     |   |   |   |       TopologyValidation.h
     |   |   |   |
+    |   |   |   +---Volumetric
+    |   |   |   |       VolumeAsset.cpp
+    |   |   |   |       Volumetric.cpp
+    |   |   |   |       Volumetric.h
+    |   |   |   |
     |   |   |   +---Voronoi
     |   |   |   |       BoundedVoronoi2D.cpp
     |   |   |   |       BoundedVoronoi2D.h
