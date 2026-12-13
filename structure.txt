@@ -646,6 +646,10 @@ D:.
     |   |   |   |       Meshing2D.cpp
     |   |   |   |       Meshing2D.h
     |   |   |   |
+    |   |   |   +---Processing
+    |   |   |   |       SurfaceProcessing.cpp
+    |   |   |   |       SurfaceProcessing.h
+    |   |   |   |
     |   |   |   +---Sampling
     |   |   |   |       Sampling.cpp
     |   |   |   |       Sampling.h

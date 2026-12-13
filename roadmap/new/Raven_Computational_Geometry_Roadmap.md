@@ -2,7 +2,7 @@
 
 作成日: 2026-12-12  
 対象: kou42/Raven / C++23  
-状態: Stage 0–9（CG00–41）実装済み、CG53 は閉曲面判定を先行実装、Stage 10 は CG42–46 の限定実装と CG54 の先行分を検証済み
+状態: Stage 0–9（CG00–41）実装済み、CG53 は閉曲面判定を先行実装、Stage 10 は CG42–46 の限定実装と CG54 の先行分を検証済み、Stage 11（CG47–52）実装済み
 配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
 
 ## 1. 目的
@@ -591,39 +591,63 @@ Raven.Foundation の `Raven::geometry` に追加した。公開 API は `Root/Ro
 
 #### CG47 — Mesh Local Operations
 
-- [ ] 実装: edge split/collapse/flip、属性転送、link condition。
-- [ ] テスト・完了条件: manifold・境界・向き・属性維持、失敗時ロールバック。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: edge split/collapse/flip、属性転送、link condition。
+- [x] テスト・完了条件: manifold・境界・向き・属性維持、失敗時ロールバック。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG48 — Smoothing
 
-- [ ] 実装: Laplacian/Taubin、cotangent、固定境界、反転防止。
-- [ ] テスト・完了条件: ノイズ低減、体積変化・反転数・境界誤差を測定。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: Laplacian/Taubin、cotangent、固定境界、反転防止。
+- [x] テスト・完了条件: ノイズ低減、体積変化・反転数・境界誤差を測定。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG49 — QEM Simplification
 
-- [ ] 実装: Garland–Heckbert、priority queue、境界・属性制約。
-- [ ] テスト・完了条件: 目標面数、Hausdorff近似誤差、位相・属性検証。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: Garland–Heckbert、priority queue、境界・属性制約。
+- [x] テスト・完了条件: 目標面数、Hausdorff近似誤差、位相・属性検証。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG50 — Remeshing
 
-- [ ] 実装: isotropic split/collapse/flip/relax/project、anisotropicは拡張。
-- [ ] テスト・完了条件: 辺長・角度分布、表面誤差、境界・特徴維持。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: isotropic split/collapse/flip/relax/project、anisotropicは拡張。
+- [x] テスト・完了条件: 辺長・角度分布、表面誤差、境界・特徴維持。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG51 — ARAP Deformation
 
-- [ ] 実装: local rotation / global sparse solve、拘束、既存Polar/PCG利用。
-- [ ] テスト・完了条件: 剛体変換再現、エネルギー、拘束誤差、反転診断。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: local rotation / global sparse solve、拘束、既存Polar/PCG利用。
+- [x] テスト・完了条件: 剛体変換再現、エネルギー、拘束誤差、反転診断。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
 
 #### CG52 — Generalized Coordinates
 
-- [ ] 実装: Mean Value/Harmonic Coordinates、cage binding。
-- [ ] テスト・完了条件: partition of unity、線形再現、境界・特異入力。
-- [ ] API文書、失敗契約、回帰テスト、計測結果を登録。
+- [x] 実装: Mean Value/Harmonic Coordinates、cage binding。
+- [x] テスト・完了条件: partition of unity、線形再現、境界・特異入力。
+- [x] API文書、失敗契約、回帰テスト、計測結果を登録。
+
+#### Stage 11 実装記録
+
+公開 API は `Raven/Geometry/Processing/SurfaceProcessing.h`。三角形の頂点番号は 0 始まり、位置は倍精度、長さは入力座標の単位。各操作は入力を変更せず、結果の配列は独立して所有する。向きが一貫した多様体を対象にし、範囲外の添字、孤立頂点、重複面、面積ゼロ、非有限値、不整合な属性を拒否する。失敗時は GeometryResult のエラーを返す。自己交差の全組合せ検査は行わない。
+
+- **CG47**　`EditSurface` は辺の中点分割・中点縮約・内部辺反転に対応。縮約時は指定した第 2 頂点を取り除き、後続の添字を詰める。共通隣接頂点と対頂点を照合し、編集後に重複面、面法線、成分数、境界ループ数、Euler 標数を検査する。境界・指定特徴線の端点は縮約しない。特徴線の分割時は子辺を登録。頂点スカラーは線形補間し、離散ラベルの異なる両端は結合しない。面ごとの UV シームなどは対象外。
+- **CG48**　`SmoothSurface` は一様 Laplacian、Taubin（0.5、−0.53）、余接重みを選択可能。境界・特徴頂点を固定し、異なるラベル間では平均しない。余接重み総和が非正なら移動しない。法線反転時は変位を半減し、12 回試しても失敗した更新は破棄する。体積保存は保証しない。
+- **CG49**　`SimplifySurface` は元の面の平面二次形式を頂点に累積する Garland–Heckbert QEM。辺上で誤差を最小化し、同じ比率でスカラーを補間。縮約後は添字に合わせて優先キューを再構築する。目標を下回る縮約を避け、制約で停止した際は m_Reached を確認する。
+- **CG50**　`RemeshSurface` は目標長の 4/3 を超える辺を分割し、0.8 未満の辺の縮約と次数改善の反転を試す。更新回数の上限は位相操作のみに適用する。最後に緩和と元の三角形への最近点投影を行う。全辺が範囲内なら m_Reached が真。鋭い稜線は m_Features に明示する。投影は全三角形探索で近接した別シートに移る可能性がある。異方性は未実装。
+- **CG51**　`DeformArap` は一様辺重み。各成分に少なくとも 1 点の位置拘束が必要。重複拘束は拒否。局所回転は ClosestRotation、大域位置は固定行・列を消去した SparseMatrix と Jacobi 前処理付き SolveMatrixFreePCG で解く。外側は指定回数、内側は相対許容値 1e-10。PCG の未収束は BrokenConnectivity と外側反復番号を返す。m_Energy は各反復のエネルギー。m_NormalReversals は元の法線との内積が非正の面数で、大きな剛体回転でも増え得る。
+- **CG52**　`MeanValueBinding` は閉三角形ケージの球面積分、境界上は最近接面の重心座標を使う。`HarmonicBinding` は正の四面体メッシュの一次有限要素剛性行列から随伴問題を 1 回解く。内部節点の出力係数はゼロ。外部点や特異入力は拒否する。`ApplyBinding` には元と同じ頂点順の変形後位置を渡す。
+
+**検証**　`scripts/test-windows-math.ps1` に GeometryProcessingTests と GeometryProcessingBenchmarks を登録。MSVC Release x64 の Foundation ビルド、既存 Geometry 11 系統、新規テスト（通常と /WX /fp:strict）が成功。局所操作の失敗時の入力保持、ラベル制約、非多様体拒否、対角線の特徴指定、境界座標、剛体変換、ケージ外・縮退入力を含む。以下は小規模合成例での単回計測。
+
+| 項目 | 結果 |
+|---|---|
+| CG47 | 単位正八面体の同一辺を元入力から 100 回分割して 2.1059 ms |
+| CG48 | 高さ 0.25 の正方形中央点は 1 回で Laplacian 0.125、Taubin 0.19125、余接 0.125。境界誤差 0。正八面体の体積比は順に 0.125、0.447697、0.125、法線反転はいずれも 0 |
+| CG49 | 正八面体 8 → 6 面、近似 Hausdorff 距離 0.6324555。2 面を指定した場合は 4 面で停止 |
+| CG50 | 特徴指定した正方形は目標長 1.6 の範囲に到達。特徴指定なしの正八面体は目標長 0.95、上限 32、24 更新で未達。辺長の最小・中央値・最大 0.51971 / 0.76017 / 1.16321、角度 39.8710 / 56.7385 / 89.7050 度、近似距離 0.6997928 |
+| CG51 | 正八面体の 5 頂点に並進を指定。20 反復でエネルギー 0.04801983 → 3.38e-14、拘束誤差 0、法線反転 0 |
+| CG52 | 正八面体内 (0.1, 0.2, 0.3) で平均値座標の総和誤差 2.22e-16、線形再現誤差 7.97e-17。中心節点を含む 8 四面体の調和座標ではともに 0 |
+
+近似距離は両方向で各頂点・面重心から相手側三角形集合までの距離の最大値。連続面の厳密な上界ではない。大規模メッシュの速度・誤差は未検証。
 
 ### Stage 12 — Implicit Geometry
 
@@ -827,3 +851,5 @@ Fractureではセル分割のみで物理的破壊が成立するとは扱わな
 2026-12-13: Stage 9（CG38–41）を実装。適用条件と計測結果は 5 章の「Stage 9 実装記録」を参照。
 
 2026-12-13: Stage 10（CG42–46）と CG54 の先行分を実装。比較・研究の制約と計測結果は「Stage 10 実装記録」を参照。
+
+2026-12-13: Stage 11（CG47–52）を実装。適用範囲・計測結果は「Stage 11 実装記録」を参照。

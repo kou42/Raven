@@ -32,6 +32,7 @@ $samplingSources = "$voronoiSources `"$repo\Root\Root\Raven\Geometry\Sampling\Sa
 $spatialSources = "`"$repo\Root\Root\Raven\Geometry\Core\GeometryResult.cpp`" `"$repo\Root\Root\Raven\Geometry\Spatial\Spatial3D.cpp`" `"$repo\Root\Root\Raven\Physics\Particle\ParticleSpatialHashGrid.cpp`""
 $tetrahedralSources = "$convexHullSources `"$repo\Root\Root\Raven\Geometry\Spatial\Spatial3D.cpp`" `"$repo\Root\Root\Raven\Geometry\Tetrahedral\Tetrahedral3D.cpp`""
 $voronoi3DSources = "$tetrahedralSources `"$repo\Root\Root\Raven\Geometry\Voronoi\Voronoi3D.cpp`" `"$repo\Root\Root\Raven\Geometry\Weighted\RegularTriangulation3D.cpp`""
+$processingSources = "$tetrahedralSources `"$repo\Root\Root\Raven\Geometry\Processing\SurfaceProcessing.cpp`""
 $volumetricSources = "$tetrahedralSources `"$repo\Root\Root\Raven\Geometry\Volumetric\Volumetric.cpp`" `"$repo\Root\Root\Raven\Geometry\Volumetric\VolumeAsset.cpp`""
 $strictLines = @()
 if ($Strict) {
@@ -43,6 +44,7 @@ if ($Strict) {
         'MathSecondOrderTensorTests' = ''
         'MathFourthOrderTensorTests' = ''
         'MathTensorIntegrationTests' = $integrationSources
+        'GeometryProcessingTests' = $processingSources
         'GeometryVolumetricTests' = $volumetricSources
     }
     foreach ($name in $strictTests.Keys) {
@@ -192,6 +194,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryVoronoi3DTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryProcessingTests.cpp`" $processingSources /Fe:GeometryProcessingTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryProcessingTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVolumetricTests.cpp`" $volumetricSources /Fe:GeometryVolumetricTests.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryVolumetricTests.exe >> tests.log 2>&1'
@@ -244,6 +250,10 @@ $batch = @(
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVoronoi3DBenchmarks.cpp`" $voronoi3DSources /Fe:GeometryVoronoi3DBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'GeometryVoronoi3DBenchmarks.exe >> benchmarks.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryProcessingBenchmarks.cpp`" $processingSources /Fe:GeometryProcessingBenchmarks.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'GeometryProcessingBenchmarks.exe >> benchmarks.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVolumetricBenchmarks.cpp`" $volumetricSources /Fe:GeometryVolumetricBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
