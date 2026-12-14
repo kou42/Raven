@@ -17,6 +17,8 @@ $stage8Sources = @('SIMD\CpuFeatures.cpp', 'SIMD\SimdDispatch.cpp', 'SIMD\SimdLa
 # もう一度ビルド・実行します。既定の動作は変えません。厳密述語は FMA 縮約などの影響を受けないことを、この設定でも確認するためです。
 $robustPredicateSource = "`"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`""
 $integrationSources = "`"$repo\Root\Tests\MathTensorIntegrationSecondUnit.cpp`" $robustPredicateSource"
+# CSV01 は Physics のシリアル求解を実行するため、実装と CPU 実行経路のリンク依存を含めます。
+$linearSolverSources = (@('Physics\Numerical\Linear\LinearSolver.cpp', 'Physics\Numerical\Execution\CPU\CpuDotProduct.cpp', 'Core\Jobs\JobSystem.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' '
 # Computational Geometry Stage 0（CG01–CG03）: Geometry/Core と Geometry/Topology の .cpp を一緒にコンパイルします。
 $geometrySources = (@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topology\HalfEdgeMesh.cpp', 'Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\Geometry\$_`"" }) -join ' '
 # Computational Geometry Stage 1（CG04–CG06）: 凸包・クリッピングは厳密述語（RobustPredicate.cpp）も使います。
@@ -78,7 +80,7 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'MathExpansionPhase3Tests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\LinearSolverCrossValidationTests.cpp`" /Fe:LinearSolverCrossValidationTests.exe >> build.log 2>&1"
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\LinearSolverCrossValidationTests.cpp`" $linearSolverSources /Fe:LinearSolverCrossValidationTests.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'LinearSolverCrossValidationTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
