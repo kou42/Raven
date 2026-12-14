@@ -1,5 +1,9 @@
 [CmdletBinding()]
-param([ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug', [switch]$Strict)
+param(
+    [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug',
+    [switch]$Strict,
+    [switch]$LinearSolverBenchmark
+)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
@@ -7,6 +11,9 @@ $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudi
 if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found.' }
 $vcvars = Join-Path ($installation | Select-Object -First 1) 'VC\Auxiliary\Build\vcvars64.bat'
 $output = Join-Path $repo "artifacts\math\$Configuration"
+if ($LinearSolverBenchmark) {
+    $output = Join-Path $repo "artifacts\math\linear-solver\$Configuration"
+}
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $flags = '/nologo /std:c++latest /utf-8 /EHsc /W4 /permissive- /DNOMINMAX'
 if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
@@ -286,6 +293,18 @@ $batch = @(
     'GeometryVolumetricBenchmarks.exe >> benchmarks.log 2>&1'
     'exit /b %errorlevel%'
 )
+if ($LinearSolverBenchmark) {
+    $benchmarkArguments = if ($Configuration -eq 'Debug') { ' --check-counts' } else { '' }
+    $batch = @(
+        '@echo off'
+        "call `"$vcvars`" >nul"
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\LinearSolverCrossValidationBenchmarks.cpp`" $linearSolverSources /Fe:LinearSolverCrossValidationBenchmarks.exe > build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        "LinearSolverCrossValidationBenchmarks.exe$benchmarkArguments > tests.log 2>&1"
+        'exit /b %errorlevel%'
+    )
+}
 $batchPath = Join-Path $output 'math-tests.cmd'
 Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem
 Push-Location $output
