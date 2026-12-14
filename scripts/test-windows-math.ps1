@@ -78,6 +78,10 @@ $batch = @(
     'if errorlevel 1 exit /b %errorlevel%'
     'MathExpansionPhase3Tests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\LinearSolverCrossValidationTests.cpp`" /Fe:LinearSolverCrossValidationTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'LinearSolverCrossValidationTests.exe >> tests.log 2>&1'
+    'if errorlevel 1 exit /b %errorlevel%'
     "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathExpansionPhase4Tests.cpp`" /Fe:MathExpansionPhase4Tests.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'MathExpansionPhase4Tests.exe >> tests.log 2>&1'
