@@ -101,3 +101,52 @@ Raven の実行時作業ディレクトリは `Root/Root`。Debug 起動検証�
 - Physics の `Root.exe --test-linear-solver` は CSV00 と同一の製品ソースでビルド済みの Debug / Release を再利用し、両構成で終了コード0。CSV01 の比較実行ファイルには Physics のソルバー実装をリンクした。
 - 詳細ログは `artifacts/csv01/{Debug,Release}/{build,tests}.log`。
 - 次の CSV02 で失敗時の終了状態、残差、解の更新契約を確認する。
+
+## CSV02 — 残差・停止・失敗契約
+
+基準 `d98bfd6bf61df889c426a3b644ba3f381a396d20`（CSV01 マージ後の `master`）。以下は期待値と MSVC x64 Debug／Release の観測結果。すべての試行で RHS の保持と、状況に応じた解の保持または更新を終了状態・残差と別に照合した。
+
+### 終了状態と残差の読み方
+
+| Math | Physics | 条件と残差 |
+|---|---|---|
+| `Converged` | `Converged` | 停止条件を満たした。Math は非ゼロ RHS で相対、ゼロ RHS で絶対 L2。Physics は絶対 L2 |
+| `IterationLimit` | `IterationLimit` | 反復予算を使い切った。残差は返した解について有効 |
+| `InvalidInput` | `InvalidInput` | 初期検証で拒否。Math の `+Inf` と Physics の既定値 `0` はどちらも残差未計測。Physics の `0` は収束の根拠に使えない |
+| `Breakdown` | `Breakdown` | 曲率などの数値異常。Physics は検証済み残差があれば保持する。初回計測に失敗した場合などは NaN／Inf |
+| `OperatorFailure` | `Breakdown` | `Apply` 失敗。Math の残差は `+Inf`。Physics は失敗箇所に応じ未計測の NaN または直前の検証済み残差 |
+| `PreconditionerFailure` | `Breakdown` | Math は callable の失敗を通知する。Physics PCG は外部 callable を受け取らず、対角取得・内蔵前処理の異常を `Breakdown` で返す |
+| 該当なし | `RequiresPositiveDefinite` | Physics の SPD 宣言による事前拒否。残差は NaN。Math CG の SPD は呼び出し側の前提 |
+
+### 入力と停止
+
+| ケース | Math の期待・実測 | Physics の期待・実測 |
+|---|---|---|
+| 空系 | 空の入力で `Converged`、0反復、残差0 | `InvalidInput`、0反復、残差未計測 |
+| RHS／解の次元不一致、完全・部分 alias、RHS／初期解の NaN／Inf | `InvalidInput`、`Apply` なし、入力保持 | 同じ。残差値は既定の0 |
+| 負／非有限 tolerance | `InvalidInput`、入力保持 | 同じ |
+| tolerance 0／相対 tolerance 1 | 0 は拒否。1 は受理し、初期相対残差1で0反復収束 | 両 tolerance 0 は受理して厳密残差0で1反復収束。相対1は拒否 |
+| ゼロ RHS（非ゼロ初期解）／初期収束 | 解をゼロに更新して1反復／既知解保持で0反復 | 同じ。絶対許容値を設定 |
+| 反復予算0 | `IterationLimit`、0反復、相対残差1（終了時再測定あり） | `IterationLimit`、0反復、絶対残差2 |
+| SPD 宣言なし、実際に負曲率 | `Breakdown`、初期解保持、相対残差1 | `RequiresPositiveDefinite`、`Apply` なし。宣言を true にした負曲率ケースは `Breakdown`、絶対残差1 |
+| 対角が 0／負／NaN／Inf | `MatrixFreeJacobi::FromDiagonal` が構築を拒否 | PCG が `Breakdown`、0反復、NaN。対角取得が false を返すケースも同じ |
+
+### 呼び出し番号で注入した失敗
+
+| 注入箇所 | Math の期待・実測 | Physics の期待・実測 |
+|---|---|---|
+| `Apply` 初回で false | `OperatorFailure`、初期解、残差 `+Inf` | `Breakdown`、初期解、残差 NaN |
+| `Apply` 2回目（探索方向）で false／NaN | `OperatorFailure`、初期解、残差 `+Inf` | `Breakdown`、初期解、検証済み絶対残差1 |
+| `Apply` 3回目（Math の収束候補確認、Physics の候補解計測）で false | `OperatorFailure`、有限解を公開済み、1反復、残差 `+Inf` | `Breakdown`、失敗した候補解を公開せず0反復、絶対残差1 |
+| 予算1で `Apply` 3回目に false（Math の上限到達時再測定、Physics の候補解計測） | `IterationLimit` 候補が `OperatorFailure` に更新、1反復、残差 `+Inf` | `Breakdown`、0反復、初期解と絶対残差 √2 |
+| 第2探索方向で false（Math 3回目、Physics 4回目） | `OperatorFailure`、最初の有限解を保持、1反復、残差 `+Inf` | `Breakdown`、最初の検証済み解と絶対残差を保持、1反復 |
+| 前処理 callable 1回目で false／NaN | `PreconditionerFailure`、0反復、再測定した相対残差1。続く `Apply` 2回目も失敗すると `OperatorFailure` と `+Inf` | 対応する外部 callable なし |
+| 前処理 callable 2回目で false | `PreconditionerFailure`、最初の有限解を保持、1反復、再測定した相対残差1/3 | 対応する外部 callable なし |
+
+有限解と検証済み解を公開する時点の違い、空系・許容値の受理範囲、終了状態の粒度は API ごとの観測された契約差。Math の二重失敗では先行する前処理失敗の情報が失われることを再現した。診断情報の優先順位を変更するかは保留。Physics の `InvalidInput` で既定値0が返る事実も再現した。終了状態と残差の有効性を併せて扱う必要があり、既存 API の数値挙動は今回変更していない。
+
+### 検証
+
+- `scripts/test-windows-math.ps1` の Debug／Release 登録コマンドを Phase 3 と比較テストまで実行。CSV02 はソルバー実行60件と Jacobi 構築拒否4件、CSV01 は117件、CSV00 は fixture 7件。既存 Math Expansion Phase 1–3（float 回帰を含む）も両構成で通過。終了コード0、コンパイラ警告0件。
+- 実行ログは `artifacts/csv02/{Debug,Release}/{build,tests}.log`。製品ターゲットと後続のベンチマークは今回の検証範囲外。
+- 次の CSV03 では、現行の残差評価契約のまま `Apply` と前処理等の呼び出し回数を計測する。
