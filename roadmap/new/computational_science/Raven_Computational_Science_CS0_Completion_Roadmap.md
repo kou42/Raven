@@ -26,6 +26,23 @@ CSV00〜05 の実行結果は [Solver Results](Raven_Computational_Science_CS0_S
 
 CSV は本資料内の仮 ID。既存 CS03–08 や NA1–6 を置換しない。
 
+## 実績区分（2026-12-15 追補）
+
+以下の CSV00〜06 のチェックリストは当初計画の履歴として保持する。未チェックは未着手を意味しない。実績の判定は次表とリンク先の実行記録を優先する。個別 assertion や全構成の実行を確認していない項目を一律に完了へ変更しない。
+
+| Phase | 実施済み | 保留・対象外・検証限界 |
+|---|---|---|
+| CSV00 | 基準記録、共通 SPD fixture、参照解と既存回帰 | 純 Neumann 系は対象外 |
+| CSV01 | CG/PCG の通常112件と悪条件系の比較 | 全問題・全精度の保証ではない |
+| CSV02 | 入力・停止・失敗注入と契約差の記録 | Math の失敗診断優先順位変更、Physics の無効残差 API 変更は保留 |
+| CSV03 | Apply 計数、Release 時間計測 | 残差頻度を揃えるための製品変更は対象外。現行契約で比較 |
+| CSV04 | cold/warm/resize 実割当、独立 workspace 並行検証 | 同一 workspace 共有は対象外。Math workspace 拡張は保留 |
+| CSV05 | A〜D の ADR、現状維持採用、関連回帰再実行 | adapter、workspace、共通核の製品実装は保留 |
+| CSV06 | 残存領域の本文・テスト照合、固定 SHA include 解析、関連回帰 | 未確認機能、全 assertion、全構成再ビルド、GPU 実機、単体リンクは後続候補または未検証 |
+| CSV07 | 完了判定、Master 採用 | 各 Phase の実装は別途承認 |
+
+詳細な条件・数値・例外は [Solver Results](Raven_Computational_Science_CS0_Solver_Results.md)、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Include Analysis](Raven_Computational_Science_CS0_Include_Analysis.md) を参照。保留の再評価条件は [Master Roadmap](Raven_Computational_Science_Roadmap.md) にも記載する。CS0 の完了判定は変更しない。
+
 ## 3. CSV00 — 共通 SPD fixture
 
 - [ ] 実装対象 commit SHA、作業ツリー、MSVC バージョン、CPU、構成、既存テスト入口を記録。
