@@ -1,0 +1,88 @@
+# Raven Graph Theory Roadmap — Phase 1
+
+2026-12-15 / Proposed（設計案、製品実装未着手）
+根拠: [Master](Raven_Computational_Science_Roadmap.md)、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Include Analysis](Raven_Computational_Science_CS0_Include_Analysis.md)。
+
+## 1. Existing Assets
+
+master の以下の公開ヘッダーを確認した。全実装の再監査ではない。
+
+| 既存型 | 接続方針 |
+|---|---|
+| Scene/SceneGraph.h | RelationshipComponent が正規データ。EntityHandle は Scene 内限定、GetChildren は snapshot、兄弟順非保証。初期 adapter は保留。必要時に一括 snapshot と生存 handle 対応表を作る。頂点ごとの GetChildren 呼出による全体再走査を避ける |
+| Gltf/NodeHierarchy.h | GetNodes、Node::Children、ParentIndex。dense index、検証済み forest。最初の Application 候補。親→子の有向辺、全 nodes を対象とし Scene root からの部分集合とは区別 |
+| Geometry/Topology/HalfEdgeMesh.h | 構築後不変、孤立頂点あり、境界にも twin。頂点→頂点の無向 graph。GetVertexHalfEdge と RotateAroundOrigin で出辺を巡回。無向 EdgeId は min(h,twin(h))、dense edge index とは別。面双対は別 view |
+| Geometry/Topology/QuadEdgeMesh.h | 主辺 r=0,2、双対 r=1,3。削除・再利用、世代付き QuadEdgeHandle。初期対象外。必要時に全頂点集合を外部から供給し snapshot 化、未設定端点を拒否。record 番号を永続 ID としない |
+| Math/DifferentialGeometry/TriangleMesh.h | 隣接と辺長は private。既存 EdgeDistances を維持。汎用 Dijkstra 導入のためだけに内部配列を公開しない |
+| Core/Jobs/JobSystem.h | FIFO worker pool と future。Graph は同期解析のみ。Task Graph の実行・取消・所有は JobSystem Roadmap の責務 |
+| Physics / Animation / RHI | CS0 の調査結果を参照。island、状態遷移、render pass の adapter は具体的需要が確定してから本文を再確認。状態機械の循環は正常であり DAG と同一視しない |
+
+## 2. Foundation — 識別規約
+
+Graph core は Raven::graph、配置候補 Raven/Graph/Core、Traversal、Connectivity、Dependency。Foundation.Items.props への登録を検討。Core/標準ライブラリのみ依存し、Scene、Geometry、Physics、Jobs、RHI を include しない。adapter は利用側に配置。所有型の統一はしない。
+
+- VertexId は view 内の論理識別子、VertexIndex は [0,V) の密な作業領域添字。ID の型は adapter が定義し、整数への暗黙変換や handle の切り詰めをしない。
+- EdgeId は論理辺の識別子。端点対ではない（並行辺を区別）。EdgeIndex は必要なアルゴリズムだけに提供する。初期 BFS/DFS には不要。
+- Arc は始点から見た隣接 incidence。無向辺は同じ EdgeId を持つ2 incidence、自己ループも2 incidence とし次数2。論理辺列挙では1回。有向辺は出辺1回。並行辺は保存する。
+- ID の有効範囲は同一 view の同一構造世代。異なる view の ID 比較に意味を持たせない。永続 ID、世代管理は元データの責務。
+- dense mapping は全頂点を重複なく列挙し、孤立頂点を含む。GetVertexIndex(GetVertexId(i)) == i。疎 handle の場合は adapter が変換表を持つ。無効 ID は optional 等で拒否し、max 値を全型に強制しない。
+- directed/undirected は view の固定属性。無向連結成分と有向弱連結成分・SCC を区別する。初期 ConnectedComponents は無向のみ。TopologicalSort は有向のみ。
+
+## 3. Graph View 契約案
+
+以下は C++23 の概念的 API。実装済みコードではない。命名と型は GT00 で確定する。
+
+```cpp
+// DenseVertexView: read-only, stable during synchronous call
+// VertexId is adapter-defined, equality comparable.
+// VertexIndex = std::size_t (view-local).
+GetVertexCount() const -> std::size_t;
+GetVertexId(std::size_t index) const -> VertexId;
+TryGetVertexIndex(VertexId id) const -> std::optional<std::size_t>;
+
+// AdjacencyView additionally supplies:
+// GetOutNeighbors(index): input_range of dense target indices.
+// GetDirection(): Directed or Undirected.
+// Optional IncidenceView: GetOutArcs(index), each with target and EdgeId.
+// Optional EdgeListView: logical edges once.
+// Optional WeightedView: explicit weight accessor; no implicit unit conversion.
+```
+
+初期アルゴリズムは dense index と隣接列だけを必要とする。ID mapping は外部との対応用であり、内部反復で毎回 hash lookup しない。Concept は構文だけを検査し、意味的整合性は adapter の検証とテストで保証する。range の寿命は列挙中有効、同時に複数 range を保持できるかを明記。初期実装は各頂点の隣接を一度に消費する反復型探索とし、再帰深さに依存しない。隣接順を保存する DFS が必要なら明示 stack/frame または逆順 push の契約を選ぶ。
+
+### 所有・寿命・変更
+
+View は元データを所有しない。同期処理終了まで元データと借用範囲が有効で、構造変更・破棄・並行書込は禁止。世代検出がない型では呼出側の前提条件であり、検出できると主張しない。Snapshot は別の所有型で、view は snapshot を借用する。結果は dense index または ID の値を所有するが、元構造変更後の意味は保証しない。rvalue 元データからの借用を拒否する。Scene の main-thread 制約を維持する。
+
+### 入力・結果・決定性
+
+構築/検証境界で範囲外端点、重複頂点 ID、無向 incidence の非対称、overflow を検査する。信頼済み view の高速経路は前提を明記し、外部入力は検証済み snapshot に変換する。空 graph は正常、孤立頂点は独立成分、無効 start は失敗。BFS/DFS は到達頂点のみ、全体探索は別 API。TopologicalSort は Kahn 法候補、並行辺の入次数を個別に加減し自己ループは cycle。循環時の部分順序は成功結果としない。残余頂点集合は cycle witness ではない。witness が必要なら別途実際の閉路を復元する。
+
+決定性は同一頂点順・隣接順・設定に対して保証。入力順を変えても同じ順序が必要なら adapter の正規化または tie-break を明示し、その費用を計測する。成分番号は最小 dense index の探索順を候補とする。workspace は呼出側再利用を検討、同時共有禁止。失敗時の結果有効性を明記し、共通 Result 型を他分野に強制しない。
+
+## 4. Application
+
+第一候補は glTF NodeHierarchy の読み取り adapter と親先行順の独立照合。既存 ValidateAcyclic や BuildGlobalTransforms は変更しない。既存 forest の制約を Graph の一般 DAG 制約と混同しない。全 nodes、複数 root、孤立 node、親が後方 index の場合を比較する。次点は HalfEdgeMesh の頂点連結成分を既存 AnalyzeTopology と比較（面連結成分と頂点連結成分の違いを考慮）。最初の製品利用先は GT00 で承認する。
+
+## 5. 実装順序
+
+| ID | 成果物 | 完了条件 |
+|---|---|---|
+| GT00 | API/依存/利用先の確定、固定 SHA と既存テスト入口 | ID、方向、寿命、失敗、計算量、対象 adapter 承認 |
+| GT01 | DenseVertexView/AdjacencyView と検証用小規模 adjacency snapshot | mapping round-trip、空、孤立、疎 ID、範囲外、並行辺、自己ループ |
+| GT02 | BFS/DFS、無向 ConnectedComponents | 到達集合、親/距離、成分、深い鎖、O(V+E)（到達探索は初期化費用を含む） |
+| GT03 | TopologicalSort/Cycle detection | 全辺の順序制約、DAG、cycle、自己ループ、並行辺、複数 root |
+| GT04 | 承認済み domain adapter | 既存結果との独立照合、元データ非変更、依存逆転なし |
+| GT05 | 回帰・計測・文書 | Debug/Release 再ビルド、関連回帰、include 解析、時間/割当/メモリ、未検証範囲記録 |
+
+全 GT は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
+
+## 6. Advanced Candidates
+
+Union Find（Geometry 内部実装との照合）、SCC/弱連結、Dijkstra/A*/MST、coloring、partitioning、flow/matching、spectral graph。重みの符号・有限性・加算 overflow、辺 ID と incidence の区別を必要な段階で追加。Graph spectral は Math/Numerical に依存可能な別層とする。DEC の向き付き incidence/boundary は Geometry/DEC の責務で、Graph の隣接だけから面や体積を復元しない。
+
+## 7. Verification / Completion Criteria
+
+独立参照（小規模全探索）、BFS 距離、DFS 到達集合、連結成分 partition、DAG の全辺制約、実閉路 witness を採用した場合の閉路検証。入力順 permutation では集合・成分同値性を比較し順序の完全一致は要求しない。深い鎖、星、密 graph、非連結、孤立、並行辺、自己ループ、疎 ID、無効入力を含む。固定 seed のランダム graph も利用する。計測は V/E、変換構築時間、探索時間、workspace、割当を分離する。既存 Scene/Geometry/glTF 回帰を対象に応じて実行する。
+
+GT00〜05 の承認済み範囲と一つの Application が検証されれば Phase 1 完了。Advanced Candidates 全実装は不要。Master の Numerical Quality Policy と Verification Framework に従う。今回の文書作成は GT00 の設計提案であり、実装・ビルド・テストは未実施。
