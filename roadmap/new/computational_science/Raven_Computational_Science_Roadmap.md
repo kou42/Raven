@@ -21,6 +21,8 @@
 | Phase 7 | Stochastic（中） | CS0、Math の RNG／統計／ODE。適応的な確率積分は必要になった時点で Phase 2 と照合 | PCG32／Xoshiro、分布、MC／QMC、統計・回帰 | 最初の確率過程または SDE の評価系と参照分布。MCMC は別の需要候補 | 固定 seed の再現、理論平均・分散、刻みを変えた誤差、信頼区間または試行数を明記。乱数の完全一致は RNG の既存契約に限定 |
 | Phase 8 | Advanced Signal（中） | CS0、Math/Signal。新規線形解法が必要になった時点で Phase 2 と照合 | FFT／ND、STFT、基本フィルタ、Haar／DCT | 用途を限定した FIR／IIR 設計または resampling・streaming の計画。最初に入力形式と境界・遅延契約を決める | インパルス・DC・周波数応答・alias 抑制、ブロック境界、オフライン参照と逐次処理の一致、遅延／計算量を検証 |
 
+| Phase 9 | Engine Integration（中） | Phase 1–8 の採用済み成果。保留候補の実装は不要 | 各 Phase の Application と既存回帰 | 横断的な利用・依存・性能・サンプル・文書の確認 | 採用済み機能の統合回帰、依存解析、対象構成の再ビルド、未検証範囲の明示 |
+
 ## 順序と重複の扱い
 
 - **Phase 1 と Phase 2 を先に評価する。** Graph の隣接・向き・寿命を先に定義すると、Phase 4 の topology 接続や連結性検証に同じ表現を使える。Phase 2 は Phase 3／Phase 4／Phase 5 が既存 CG の適用範囲を超える場合の共通基盤となる。SCC／coloring／partitioning は実利用の根拠が得られてから追加する。
@@ -36,3 +38,108 @@
 - Grid、境界、Multigrid、AMR、流体、GPU 実行経路は [Physics Numerical Architecture Roadmap](../../../docs/Physics/Roadmap/PhysicsNumericalArchitectureRoadmap.md) と [Physics 実装進捗](../../../docs/Physics/Roadmap/ImplementationProgress.md) に従う。GPU 専用の検証と最適化は [GPU Compute Foundation](../Raven_GPU_Compute_Foundation_Roadmap.md) と [GPU Physics Optimization](../Raven_GPU_Physics_Optimization_Roadmap.md) の範囲。Math／Foundation から Physics／Runtime への依存を作らない。
 
 各 Phase の着手前に対象ワークロード、公開 API、ファイル、検証計画と完了条件をレビューする。未確認の機能は先にソースとテストを照合し、既存機能との重複が判明した場合は対象範囲を更新する。性能判断は固定コミットと再現可能な条件で行う。
+
+
+## 共通設計・検証方針（CS-S01〜S10、2026-12-15 追補）
+
+CS0 の完了と CSV05 の現状維持 ADR は変更しない。以下は Master の発展範囲と品質基準であり、個別実装の着手承認ではない。Phase 番号と既存優先度は維持する。
+
+### CS-S01 — 各 Phase の構成
+
+各詳細ロードマップに Existing Assets、Foundation（最小基盤）、Application（具体的な利用先）、Advanced Candidates（需要に応じた発展候補）、Verification、Completion Criteria を設ける。Foundation と Application の承認済み範囲を完了ゲートとし、Advanced Candidates の全実装は要求しない。既存機能は再利用し、候補は着手時に再照合する。
+
+### CS-S02 — Numerical Quality Policy
+
+| 項目 | 共通確認事項 |
+|---|---|
+| 精度 | float/double の適用範囲、スケール、絶対・相対許容誤差、ゼロ基準 |
+| 入力 | 次元、退化、非有限、alias、空入力、前提条件 |
+| 停止・失敗 | 収束、反復上限、破綻、残差単位と有効性、最後の有限解と検証済み解の区別 |
+| 所有・実行 | 借用寿命、workspace、再入性、並行利用、割当、例外契約 |
+| 再現性 | seed、入力順、浮動小数点精度、backend ごとの保証範囲 |
+| 計測 | 独立参照解、誤差、反復数、時間、メモリ、割当、問題規模 |
+
+共通の Result/Status/Tolerance 型を強制しない。新規大規模アルゴリズムでは workspace の必要性を設計時に評価する。既存 API の変更は別途承認する。
+
+### CS-S06 — Verification Framework
+
+解析解・製造解、独立実装との比較、不変量、property-based/metamorphic test、刻み・メッシュ収束、failure injection、統計検定、性能回帰を対象に応じて選ぶ。CSV00〜04 の fixture と計測手法を再利用する。閾値は事前固定し、失敗を隠すために緩めない。固定 SHA、compiler、構成、実行コマンド、seed、測定条件、結果を記録する。各 Phase 完了時に変更対象と依存先を MSVC x64 Debug/Release で再ビルドし、関連回帰と include 解析を実行する。未実行構成・GPU 実機等は明示する。
+
+## 各 Phase の発展範囲
+
+### Phase 1 — Graph（CS-S03）
+- Foundation: 非所有 Graph View、頂点 ID と dense index、辺 ID と端点、有向/無向、並行辺・自己ループ、寿命・構造変更時の無効化、決定的な探索順、workspace、BFS/DFS、連結成分、DAG 整列・循環検出。循環 witness は利用要件に応じる。
+- Application: Scene/glTF 階層、Geometry topology、Physics island のうち具体的な一件を選び、薄い adapter で検証する。既存所有型や Job 実行器を置換しない。
+- Advanced Candidates: VertexRange/Incidence/Adjacency/EdgeList/Bidirectional/Weighted の必要最小 concept、Union Find、最短路、SCC、MST、coloring、partitioning、flow、matching、spectral graph。全 concept を初期必須にしない。
+- Verification: 元表に加え ID の非連続性、無効化契約、自己ループ、入力順と計算量、adapter の結果一致。
+
+### Phase 2 — Advanced Numerical（CS-S04）
+- Foundation: 非対称系の実需要と停止契約を固定し、GMRES を第一候補として評価。restart、Modified Gram-Schmidt、再直交化、Givens rotation、左右前処理と真残差、happy breakdown、Krylov workspace を検討。
+- Application: Geometry/Physics/Optimization の具体的な非対称系を選択。既存 SPD 経路は維持。
+- Advanced Candidates: 下表を選択指針とし、必要性と検証根拠を得てから追加する。
+
+| 問題の性質 | 解法候補 |
+|---|---|
+| SPD | CG/PCG（既存） |
+| 対称不定値 | MINRES（前処理は適切な SPD 契約） |
+| 非対称 | GMRES |
+| 非対称・メモリ制約 | BiCGSTAB |
+| 長方形最小二乗 | LSQR/LSMR（転置作用の契約が必要） |
+| 疎固有値 | Lanczos（対称）/Arnoldi（一般） |
+
+- Verification: 独立真残差、直交性、restart 境界、破綻、前処理失敗、メモリ上限、直接解との比較。
+
+### Phase 3 — Large Scale Optimization
+- Foundation: 動的次元、疎 Jacobian、既存 HVP の評価回数・メモリ・精度を計測。Newton-CG では負曲率、正則化、truncated CG、globalization を定義する。
+- Application: IK、Geometry Processing、FEM の参照問題から一件選ぶ。
+- Advanced Candidates: matrix-free HVP、trust region、変数・制約 scaling、疎 KKT/QP、augmented Lagrangian、SQP、ADMM/proximal。対称不定値 KKT では Phase 2 MINRES 等を需要に応じて評価。
+- Verification: 目的値、勾配、KKT 残差、制約違反、rank deficiency、非凸負曲率、評価回数とピークメモリ。
+
+### Phase 4 — DEC（CS-S05）
+- Foundation: 向き付き simplicial complex、chain/cochain、boundary/coboundary、exterior derivative、Hodge star。既存 F2 homology と符号付き作用素を区別する。
+- Application: 境界条件付き幾何 PDE 一件を選び既存 DDG と比較。
+- Advanced Candidates: circumcentric（符号付き双対体積とメッシュ条件）、barycentric（双対構成と離散化の整合性）、Whitney/Galerkin（質量行列）を比較。codifferential、Hodge Laplacian、Hodge decomposition、体積 PDE は後続候補。
+- Verification: d²=0、離散 Stokes、向き反転、Hodge star の正定値性が成立する条件、境界条件・調和形式・零空間、退化要素、解析解と収束。
+
+### Phase 5 — Continuum（CS-S07）
+- Foundation: kinematics、stress/strain、constitutive model、material tangent を shape function、quadrature、element、assembly、境界条件から分離する。最初の候補は線形弾性四面体の静的 FEM。
+- Application: 小規模弾性変形。既存 XPBD と同一の物理モデルとはみなさない。
+- Advanced Candidates: Neo-Hookean 等の有限変形、非線形 FEM、動的時間積分、matrix-free、粘弾性・塑性、MPM、fracture。材料モデルの再利用は応力尺度・状態変数・接線契約を照合する。
+- Verification: patch test、剛体運動（線形微小ひずみでは微小回転、有限変形では有限回転）、内力釣合い、接線有限差分、メッシュ/時間収束。
+
+### Phase 6 — Control
+- Foundation: 一つの制御対象の状態・入力・観測・刻み・飽和を固定。P/PI/PD/PID または状態空間から必要なものを選ぶ。
+- Application: Camera、Character、Joint/Ragdoll の一件。
+- Advanced Candidates: anti-windup、安定性、Kalman、LQR、iLQR/DDP、MPC、SO(3)/Quaternion 誤差による回転制御。
+- Verification: ステップ応答、飽和、外乱、欠測、刻み変更、安定性、既存挙動。
+
+### Phase 7 — Stochastic
+- Foundation: Markov chain または Brownian/Ornstein-Uhlenbeck 等の参照過程と seed 契約。
+- Application: 具体的な procedural generation、Rendering、物理確率モデルの一件。
+- Advanced Candidates: Euler-Maruyama、Milstein（適用条件を明記）、MCMC、Gaussian Process。
+- Verification: 理論平均・分散、信頼区間、試行数、SDE では strong/weak convergence を区別し、strong 比較では同じ Brownian path を使用する。
+
+### Phase 8 — Advanced Signal
+- Foundation: 入力形式、境界、遅延を固定し、FIR/IIR 設計または resampling/streaming の一件を選ぶ。
+- Application: Audio、Animation、Ocean、画像または計測信号の一件。
+- Advanced Candidates: windowed sinc、Butterworth/Chebyshev、biquad/SOS、polyphase/Lanczos、PSD/Welch、Daubechies、overlap-add/save、batched GPU FFT。
+- Verification: impulse/DC/周波数応答、IIR 安定性、alias、ブロック境界、状態保持、遅延、ブロックサイズ変更時の許容誤差内一致。
+
+### Phase 9 — Engine Integration（CS-S09）
+
+各 Phase の Application で統合を先行し、最後に採用済み機能のみ横断確認する。Graph→Scene/Job/Render、Numerical→Physics/Geometry、Optimization→IK/FEM/Geometry、DEC→Surface/Field、Continuum→FEM、Control→Character/Ragdoll、Stochastic→Rendering/Procedural、Signal→Audio/Animation/Ocean は候補であり全接続を要求しない。既存ロードマップの所有責務を維持する。完了条件は採用済み利用点の回帰、依存・API・性能の整合、サンプルと文書、保留事項の明示。Phase 9 の開始も個別承認を要する。
+
+## 保留事項と再評価条件（CS-S08、CS-S10）
+
+| 項目 | 状態・再評価条件 |
+|---|---|
+| Solver adapter | CSV05 保留。製品の相互運用呼出と SPD 保証元が明確になった時 |
+| Math workspace | CSV05 保留。実ワークロードで割当が制約となった時 |
+| 共通演算核 | CSV05 保留。同条件で効果を実測し既存失敗契約を維持できる時 |
+| Solver 失敗契約 | CSV02 の再現事項は Solver Results の扱いを維持。新規 solver の契約設計時に参照し、既存 API 修正は別途承認 |
+| HandlePool/WeakHandle | Core/Containers の保守候補。独立ヘッダーのコンパイルと include 順を確認 |
+| AllocationMeasurement | Core/Diagnostics と UI/Editor の保守候補。所有プロジェクトと単体リンクを確認 |
+| 依存解析 | 各 Phase 完了時に固定 SHA で再実行。静的 include と ProjectReference/リンクを区別 |
+| CSV 完了記録 | Completion Roadmap の実績区分を参照。完了は全候補実装や全構成検証を意味しない |
+
+次の着手候補は Phase 1 の詳細ロードマップ作成と対象 Application の選定。製品コードの実装は個別承認後に開始する。
