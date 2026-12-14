@@ -1,6 +1,6 @@
 # Raven Graph Theory Roadmap — Phase 1
 
-2026-12-15 / Proposed（設計案、製品実装未着手）
+2026-12-15 / GT00 設計承認済み（製品実装未着手）
 根拠: [Master](Raven_Computational_Science_Roadmap.md)、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Include Analysis](Raven_Computational_Science_CS0_Include_Analysis.md)。
 
 ## 1. Existing Assets
@@ -75,7 +75,7 @@ View は元データを所有しない。同期処理終了まで元データと
 | GT04 | 承認済み domain adapter | 既存結果との独立照合、元データ非変更、依存逆転なし |
 | GT05 | 回帰・計測・文書 | Debug/Release 再ビルド、関連回帰、include 解析、時間/割当/メモリ、未検証範囲記録 |
 
-全 GT は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
+GT00 は設計完了（PR レビュー待ち）。GT01〜05 は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
 
 ## 6. Advanced Candidates
 
@@ -85,4 +85,8 @@ Union Find（Geometry 内部実装との照合）、SCC/弱連結、Dijkstra/A*/
 
 独立参照（小規模全探索）、BFS 距離、DFS 到達集合、連結成分 partition、DAG の全辺制約、実閉路 witness を採用した場合の閉路検証。入力順 permutation では集合・成分同値性を比較し順序の完全一致は要求しない。深い鎖、星、密 graph、非連結、孤立、並行辺、自己ループ、疎 ID、無効入力を含む。固定 seed のランダム graph も利用する。計測は V/E、変換構築時間、探索時間、workspace、割当を分離する。既存 Scene/Geometry/glTF 回帰を対象に応じて実行する。
 
-GT00〜05 の承認済み範囲と一つの Application が検証されれば Phase 1 完了。Advanced Candidates 全実装は不要。Master の Numerical Quality Policy と Verification Framework に従う。今回の文書作成は GT00 の設計提案であり、実装・ビルド・テストは未実施。
+GT00〜05 の承認済み範囲と一つの Application が検証されれば Phase 1 完了。Advanced Candidates 全実装は不要。Master の Numerical Quality Policy と Verification Framework に従う。GT00 の確定設計は [GT00 Baseline](Raven_Graph_Theory_GT00_Baseline.md) を正とする。実装・ビルド・テストは未実施。
+
+## 8. GT00 Decision Record
+
+2026-12-15 ユーザー承認。詳細契約は [GT00 Baseline](Raven_Graph_Theory_GT00_Baseline.md) を参照。上記の提案と相違する場合は Baseline を優先する。DenseVertexView は頂点数のみ、VertexIdentityView は任意の独立機能、AdjacencyView は input_range。最初の適用先は glTF NodeHierarchy。GT01 は別途開始承認を要する。
