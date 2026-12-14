@@ -1,7 +1,7 @@
 #include "Support/LinearSolverFixture.h"
 
 #include "Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h"
-#include "Raven/Physics/Numerical/Linear/LinearOperatorConcept.h"
+#include "Raven/Physics/Numerical/Linear/LinearSolver.h"
 
 #include <algorithm>
 #include <array>
@@ -227,6 +227,158 @@ bool CheckDenseReference(const LinearSolverFixture& fixture)
         return std::abs(actual - expected) <= referenceTolerance;
     }), fixture, "Cholesky solution matches known solution");
 }
+namespace math = Raven::math;
+namespace physics = Raven::ph::numerical;
+
+constexpr double Tolerance = 1e-8;
+constexpr double ResidualMargin = 1.01;
+constexpr std::size_t MaxIterations = 1000;
+
+struct ComparisonCase
+{
+    const char* m_pName;
+    std::span<const double> m_Rhs;
+    std::span<const double> m_Initial;
+    std::span<const double> m_Exact;
+    double m_SolutionTolerance;
+    std::size_t m_MaxIterations = MaxIterations;
+    bool m_ShouldLimitCG = false;
+};
+
+bool CheckComparison(const LinearSolverFixture& fixture, const ComparisonCase& test,
+    const char* pSolver, const char* pStatus, bool isExpectedStatus, std::size_t iterations,
+    std::span<const double> solution, bool shouldConverge, double reportedResidual)
+{
+    double rhsNorm = 0.0;
+    double residual = 0.0;
+    double exactNorm = 0.0;
+    double error = 0.0;
+    const std::size_t size = solution.size();
+    for (std::size_t row = 0; row < size; ++row)
+    {
+        // Solver の Apply や残差報告を使わず、逆順の積和で元の係数から真残差を再計算します。
+        long double difference = test.m_Rhs[row];
+        for (std::size_t column = size; column > 0; --column)
+        {
+            const std::size_t index = column - 1;
+            difference -= static_cast<long double>(fixture.m_Matrix[row * size + index]) * solution[index];
+        }
+        residual = std::hypot(residual, static_cast<double>(difference));
+        rhsNorm = std::hypot(rhsNorm, test.m_Rhs[row]);
+        exactNorm = std::hypot(exactNorm, test.m_Exact[row]);
+        error = std::hypot(error, solution[row] - test.m_Exact[row]);
+    }
+    const double scaledError = exactNorm == 0.0 ? error : error / exactNorm;
+    const double threshold = Tolerance * (rhsNorm == 0.0 ? 1.0 : rhsNorm);
+    const bool isFinite = std::ranges::all_of(solution, [](double value) { return std::isfinite(value); }) &&
+        std::isfinite(residual) && std::isfinite(scaledError) && std::isfinite(reportedResidual);
+    std::printf("%s | %s | %s | %s | %zu | %.12e | ", fixture.m_pName, test.m_pName, pSolver, pStatus,
+        iterations, residual);
+    if (rhsNorm == 0.0)
+    {
+        std::printf("N/A");
+    }
+    else
+    {
+        std::printf("%.12e", residual / rhsNorm);
+    }
+    std::printf(" | %.12e (%s) | %s\n", scaledError, exactNorm == 0.0 ? "abs" : "rel",
+        isFinite ? "finite" : "nonfinite");
+    const bool isResidualValid = shouldConverge ? residual <= ResidualMargin * threshold : residual > threshold;
+    const bool isErrorValid = shouldConverge == false || scaledError <= test.m_SolutionTolerance;
+    const bool isCountValid = shouldConverge ? iterations <= test.m_MaxIterations : iterations == test.m_MaxIterations;
+    return Check(isExpectedStatus && isFinite && isResidualValid && isErrorValid && isCountValid, fixture, pSolver);
+}
+
+bool CompareSolvers(const LinearSolverFixture& fixture, const ComparisonCase& test, bool shouldCompareJacobi = false)
+{
+    const LinearSolverFixtureOperator op(fixture);
+    std::vector<double> diagonal(op.GetSize());
+    if (op.GetDiagonal(diagonal) == false)
+    {
+        return Check(false, fixture, "Jacobi diagonal");
+    }
+    const auto jacobi = math::MatrixFreeJacobi<double>::FromDiagonal(diagonal);
+    if (jacobi.has_value() == false)
+    {
+        return Check(false, fixture, "Math Jacobi construction");
+    }
+
+    std::vector<double> solution(test.m_Initial.begin(), test.m_Initial.end());
+    const math::IterativeSolveOptions<double> mathOptions{Tolerance, test.m_MaxIterations};
+    auto checkMath = [&](const char* pName, const math::MatrixFreeResult<double>& result, bool shouldConverge)
+    {
+        using Status = math::MatrixFreeStatus;
+        const Status expected = shouldConverge ? Status::Converged : Status::IterationLimit;
+        const char* pStatus = result.m_Status == Status::Converged ? "Converged" :
+            result.m_Status == Status::IterationLimit ? "IterationLimit" : "Unexpected";
+        return CheckComparison(fixture, test, pName, pStatus, result.m_Status == expected, result.m_Iterations,
+            solution, shouldConverge, result.m_RelativeResidual);
+    };
+    const bool shouldConvergeCG = test.m_ShouldLimitCG == false;
+    bool isValid = checkMath("Math CG", math::SolveMatrixFreeCG<double>(op, test.m_Rhs, solution, mathOptions),
+        shouldConvergeCG);
+    solution.assign(test.m_Initial.begin(), test.m_Initial.end());
+    isValid &= checkMath("Math PCG", math::SolveMatrixFreePCG<double>(op, test.m_Rhs, solution, *jacobi, mathOptions),
+        true);
+
+    const bool isZeroRhs = std::ranges::all_of(test.m_Rhs, [](double value) { return value == 0.0; });
+    const physics::LinearSolveOptions physicsOptions{test.m_MaxIterations, isZeroRhs ? 0.0 : Tolerance,
+        isZeroRhs ? Tolerance : 0.0};
+    physics::LinearWorkspace workspace;
+    auto checkPhysics = [&](const char* pName, const physics::LinearSolveResult& result, bool shouldConverge)
+    {
+        using Status = physics::LinearStatus;
+        const Status expected = shouldConverge ? Status::Converged : Status::IterationLimit;
+        const char* pStatus = result.m_Status == Status::Converged ? "Converged" :
+            result.m_Status == Status::IterationLimit ? "IterationLimit" : "Unexpected";
+        return CheckComparison(fixture, test, pName, pStatus, result.m_Status == expected, result.m_Iterations,
+            solution, shouldConverge, result.m_ResidualNorm);
+    };
+    using Method = physics::LinearMethod;
+    solution.assign(test.m_Initial.begin(), test.m_Initial.end());
+    isValid &= checkPhysics("Physics CG", physics::SolveStatic<Method::ConjugateGradient>(
+        op, test.m_Rhs, solution, physicsOptions, workspace), shouldConvergeCG);
+    solution.assign(test.m_Initial.begin(), test.m_Initial.end());
+    isValid &= checkPhysics("Physics PCG", physics::SolveStatic<Method::JacobiPreconditionedCG>(
+        op, test.m_Rhs, solution, physicsOptions, workspace), true);
+    if (shouldCompareJacobi)
+    {
+        solution.assign(test.m_Initial.begin(), test.m_Initial.end());
+        isValid &= checkPhysics("Physics Jacobi (reference)", physics::SolveStatic<Method::Jacobi>(
+            op, test.m_Rhs, solution, physicsOptions, workspace), true);
+    }
+    return isValid;
+}
+
+bool RunComparisons(std::span<const LinearSolverFixture> fixtures)
+{
+    // 条件数に対する保守的な上界。Poisson は各軸の固有値、Gram は ||B||_F² と shift から見積もります。
+    constexpr std::array conditionBounds{1.0, 4.0, 3.0, 33.0, 10.0, 11.0, 300.0};
+    std::puts("fixture | initial | solver | status | iterations | true L2 | relative residual | solution error | finite");
+    bool isValid = true;
+    for (std::size_t index = 0; index < fixtures.size(); ++index)
+    {
+        const auto& fixture = fixtures[index];
+        const double errorTolerance = ResidualMargin * conditionBounds[index] * Tolerance;
+        isValid &= CompareSolvers(fixture, {"zero", fixture.m_Rhs, fixture.m_ZeroInitial, fixture.m_Exact,
+            errorTolerance}, index == 1);
+        isValid &= CompareSolvers(fixture, {"nonzero", fixture.m_Rhs, fixture.m_NonzeroInitial, fixture.m_Exact,
+            errorTolerance});
+        isValid &= CompareSolvers(fixture, {"exact", fixture.m_Rhs, fixture.m_Exact, fixture.m_Exact,
+            errorTolerance});
+        // 最小固有値は全7ケースで 0.1 より大きいので、零解の誤差を絶対ノルムで評価できます。
+        isValid &= CompareSolvers(fixture, {"nonzero / zero RHS", fixture.m_ZeroInitial,
+            fixture.m_NonzeroInitial, fixture.m_ZeroInitial, ResidualMargin * 10.0 * Tolerance});
+    }
+
+    // 条件数 1e8 の対角系。予算1回では CG の残差は閾値を超え、同じ対角を使う PCG は収束します。
+    const LinearSolverFixture illConditioned{"ill-conditioned diagonal", {1, 0, 0, 0, 1e4, 0, 0, 0, 1e8},
+        {1, 1e4, 1e8}, {1, 1, 1}, {0, 0, 0}, {}};
+    isValid &= CompareSolvers(illConditioned, {"zero / one iteration", illConditioned.m_Rhs,
+        illConditioned.m_ZeroInitial, illConditioned.m_Exact, 1e-12, 1, true});
+    return isValid;
+}
 } // namespace
 
 int main()
@@ -283,5 +435,5 @@ int main()
         return 1;
     }
     std::printf("Linear solver CSV00: %zu SPD fixtures verified.\n", fixtures.size());
-    return 0;
+    return RunComparisons(fixtures) ? 0 : 1;
 }

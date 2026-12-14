@@ -49,3 +49,55 @@ Raven の実行時作業ディレクトリは `Root/Root`。Debug 起動検証�
 ローカルログは `artifacts/math/{Debug,Release}/{build,tests,benchmarks}.log`、`artifacts/logs/windows-application-*-x64.log`、`artifacts/csv00-{fixture,linear}-*.log`、`artifacts/csv00-field-debug.log`。
 
 次は CSV01 で Math / Physics の CG・PCG に同じ fixture を与え、独立真残差・解誤差・反復数を比較する。
+
+## CSV01 — CG / PCG 数値比較
+
+基準 `5ddfae0536049e8f7144ed9348df608cc2c6334c`（CSV00 マージ後の `master`）。同じ行優先行列を Math の MatrixFree API と Physics のシリアル `SolveStatic` に渡し、PCG は同じ対角を使用した。製品コードの差分はない。
+
+右辺が非ゼロの場合は Math tolerance に `t = 1e-8`、Physics に `relTol = t, absTol = 0` を設定した。ゼロ右辺では Math は絶対残差に切り替わり、Physics には `relTol = 0, absTol = t` を指定した。独立再計算した真残差は対応する閾値の 1.01 倍以内を要求した。解誤差の閾値は非ゼロ解で `1.01 × t × 条件数上界`、ゼロ解で `1.01 × 10 × t`。条件数上界は表の fixture 順に 1、4、3、33、10、11、300 とした。反復数は観測値として記録した。
+
+### MSVC x64 Debug / Release の実測
+
+正常系112件はすべて `Converged`。全117件で解と計測値は有限だった。以下は両構成で同じ表示値を得た結果。反復数はゼロ初期値、非ゼロ初期値、既知解での初期化、ゼロ右辺の順。非ゼロ右辺の各誤差は最初の3ケースの最大値。ゼロ右辺の相対残差は N/A。
+
+| Fixture | 解法 | 反復数（4ケース） | 真残差 L2 最大 | 相対残差 最大 | 相対解誤差 最大 | ゼロ右辺 真残差 L2 | ゼロ右辺 絶対解誤差 |
+|---|---|---|---:|---:|---:|---:|---:|
+| scalar | Math CG | 1 / 1 / 0 / 1 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 |
+| scalar | Math PCG | 1 / 1 / 0 / 1 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 |
+| scalar | Physics CG | 1 / 1 / 0 / 1 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 |
+| scalar | Physics PCG | 1 / 1 / 0 / 1 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 |
+| diagonal | Math CG | 4 / 4 / 0 / 4 | 7.105e-15 | 2.194e-16 | 1.622e-16 | 9.309e-17 | 1.949e-17 |
+| diagonal | Math PCG | 1 / 1 / 0 / 1 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 |
+| diagonal | Physics CG | 4 / 4 / 0 / 4 | 1.465e-14 | 4.523e-16 | 3.626e-16 | 1.929e-16 | 2.757e-17 |
+| diagonal | Physics PCG | 1 / 1 / 0 / 1 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 | 0.000e+0 |
+| coupled 3x3 | Math CG | 2 / 3 / 0 / 3 | 3.553e-15 | 1.413e-16 | 1.187e-16 | 5.175e-17 | 8.175e-18 |
+| coupled 3x3 | Math PCG | 3 / 3 / 0 / 3 | 3.582e-15 | 1.425e-16 | 1.223e-16 | 2.683e-16 | 4.850e-17 |
+| coupled 3x3 | Physics CG | 2 / 3 / 0 / 3 | 1.884e-15 | 7.495e-17 | 1.187e-16 | 2.761e-17 | 4.671e-18 |
+| coupled 3x3 | Physics PCG | 3 / 3 / 0 / 3 | 3.553e-15 | 1.413e-16 | 1.187e-16 | 3.300e-17 | 7.270e-18 |
+| Poisson 1D | Math CG | 8 / 8 / 0 / 4 | 5.352e-14 | 1.203e-15 | 1.144e-15 | 9.615e-17 | 3.925e-17 |
+| Poisson 1D | Math PCG | 8 / 8 / 0 / 4 | 5.352e-14 | 1.203e-15 | 1.144e-15 | 9.615e-17 | 3.925e-17 |
+| Poisson 1D | Physics CG | 8 / 8 / 0 / 4 | 3.405e-13 | 7.656e-15 | 7.563e-15 | 6.580e-16 | 1.982e-16 |
+| Poisson 1D | Physics PCG | 8 / 8 / 0 / 4 | 3.405e-13 | 7.656e-15 | 7.563e-15 | 6.580e-16 | 1.982e-16 |
+| Poisson 2D | Math CG | 10 / 10 / 0 / 4 | 1.070e-14 | 1.746e-16 | 1.868e-16 | 1.884e-16 | 5.152e-17 |
+| Poisson 2D | Math PCG | 10 / 10 / 0 / 4 | 1.070e-14 | 1.746e-16 | 1.868e-16 | 1.884e-16 | 5.152e-17 |
+| Poisson 2D | Physics CG | 10 / 10 / 0 / 4 | 6.761e-15 | 1.103e-16 | 1.124e-16 | 1.082e-16 | 4.917e-17 |
+| Poisson 2D | Physics PCG | 10 / 10 / 0 / 4 | 6.761e-15 | 1.103e-16 | 1.124e-16 | 1.082e-16 | 4.917e-17 |
+| Poisson 3D | Math CG | 15 / 15 / 0 / 6 | 9.938e-7 | 6.653e-9 | 5.811e-9 | 1.938e-16 | 3.372e-17 |
+| Poisson 3D | Math PCG | 15 / 15 / 0 / 6 | 9.938e-7 | 6.653e-9 | 5.811e-9 | 5.024e-16 | 1.210e-16 |
+| Poisson 3D | Physics CG | 15 / 15 / 0 / 6 | 9.938e-7 | 6.653e-9 | 5.811e-9 | 1.580e-16 | 9.795e-17 |
+| Poisson 3D | Physics PCG | 15 / 15 / 0 / 6 | 9.938e-7 | 6.653e-9 | 5.811e-9 | 3.229e-17 | 1.080e-17 |
+| seeded Gram + shift | Math CG | 6 / 6 / 0 / 6 | 7.365e-12 | 1.054e-14 | 9.392e-15 | 1.292e-13 | 2.108e-15 |
+| seeded Gram + shift | Math PCG | 6 / 6 / 0 / 6 | 8.581e-12 | 1.228e-14 | 1.449e-14 | 2.679e-13 | 3.570e-15 |
+| seeded Gram + shift | Physics CG | 6 / 6 / 0 / 6 | 9.029e-11 | 1.292e-13 | 1.182e-13 | 9.326e-13 | 1.163e-14 |
+| seeded Gram + shift | Physics PCG | 6 / 6 / 0 / 6 | 3.581e-11 | 5.123e-14 | 4.703e-14 | 3.322e-13 | 4.606e-15 |
+
+- Physics Jacobi 単独の参考結果は対角系・ゼロ初期値で `Converged`、反復 1、真残差 L2 と相対解誤差はともに 0。
+- 条件数 1e8 の対角系に反復予算1を与えた。Math / Physics の CG はともに `IterationLimit`、真残差 L2 は約 9.999e3、相対残差は約 9.999e-5、相対解誤差は約 8.165e-1。両 PCG はともに1反復で `Converged`、各誤差は 0。対角前処理がこの行列の逆作用と一致するケース。
+- 通常ケースでの差には、Physics が反復ごとに真残差を評価し、Math が漸化式で残差を更新して収束候補時・終了時に再評価する違いがある。反復数・残差値の一致は合格条件に含めていない。
+
+### 実行範囲
+
+- `scripts/test-windows-math.ps1 -Configuration Debug/Release` の登録コマンドを Phase 3 と追加比較まで実行した。両構成で終了コード0、コンパイラ警告0件。CSV00 fixture 検証と Math Expansion Phase 1–3 を含み、Math float CG / PCG は既存 Phase 3 で別途通過した。後続の Math / Geometry スイートとベンチマークの再実行は今回の検証範囲外。
+- Physics の `Root.exe --test-linear-solver` は CSV00 と同一の製品ソースでビルド済みの Debug / Release を再利用し、両構成で終了コード0。CSV01 の比較実行ファイルには Physics のソルバー実装をリンクした。
+- 詳細ログは `artifacts/csv01/{Debug,Release}/{build,tests}.log`。
+- 次の CSV02 で失敗時の終了状態、残差、解の更新契約を確認する。
