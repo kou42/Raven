@@ -775,6 +775,16 @@ D:.
     |   |   |           GltfSkinAccessorSelfTests.cpp
     |   |   |           GltfSkinAccessorSelfTests.h
     |   |   |
+    |   |   +---Graph
+    |   |   |   \---Core
+    |   |   |           AdjacencySnapshot.cpp
+    |   |   |           AdjacencySnapshot.h
+    |   |   |           GraphConcept.h
+    |   |   |           GraphResult.cpp
+    |   |   |           GraphResult.h
+    |   |   |           GraphResult.inl
+    |   |   |           GraphTypes.h
+    |   |   |
     |   |   +---Math
     |   |   |       Math.cpp
     |   |   |       Math.h
