@@ -2,7 +2,7 @@
 
 調査日: 2026-12-13  
 参照コミット: f2d864ed7e39149297c576ad96611a6d197599f5  
-状態: CSV06 の残存調査・依存解析を追記。CS0 は Partial。初回調査時の根拠と再検証結果は各節に記録。
+状態: CSV07 完了。CS0 の完了と Master Roadmap の採用はユーザー承認済み。
 
 ## 1. 根拠と判定
 
@@ -188,4 +188,34 @@ Physics: Root/Root/Raven/Physics/Tests/PhysicsFieldSelfTests.cpp
 | CS07 | 追跡 C/C++ とプロジェクト登録から静的依存を再現。禁止依存なし、既存境界候補を記録 | 条件付き・外部依存に対する構成別検証、Root 登録の計測コードの所有と単体リンク |
 | CS08 | Master の決定待ち | CSV07 で上記の保留・検証を扱い、ユーザー承認後に CS0 の最終状態を更新 |
 
-CSV06 の成果は残存調査と依存グラフ。CS0 は Partial とし、CSV07 の完了判定と Master Roadmap 確定を待つ。
+上表は CSV06 の持ち越し時点。CSV07 での判定と検証結果は次節に記録する。
+
+## 8. CSV07 — CS0 最終判定
+
+固定基準 `29cb87a8d787733e7f43c2031cf545e2ef92d881`（CSV06 マージ後の `master`）。**CS0 の完了条件を満たし、ユーザー承認に基づいて CS0 を完了と判定した。[Master Roadmap](Raven_Computational_Science_Roadmap.md) を採用する。** 開発フェーズの未実装候補は、CS0 では既存資産・重複・依存および検証条件を確定する対象とし、個別実装の完了条件は Master の各 Phase に明記する。
+
+| CS0 ゲート | 判定根拠 |
+|---|---|
+| CS03 実装対応 | 第6節で Graph／Control／Continuum と数値系の実装・部分・未確認を照合。未確認項目に調査先と優先度を付け、Master の候補に対応づけた |
+| CS04 責務と契約 | [CSV05 ADR](Raven_Computational_Science_CS0_Solver_Results.md) に既存 Solver の境界、採用しなかった案、再検討条件を記録。Math／Foundation から Physics／Runtime に依存しない |
+| CS05 テストと計測 | 固定基準から下記の Debug／Release 回帰を再実行。CSV00〜04 の結果と、追加 GPU 検証、ベンチマークの実行範囲を区別して記録した |
+| CS06 重複 | 階層探索、既存線形解法・最適化、Topology／DDG、Tensor・XPBD、RNG／FFT を既存資産に位置づけた。Master に残すのは対象を限定した拡張で、既存 roadmap が担当する実装は引き続きそちらに置く |
+| CS07 依存 | 固定 SHA のグラフは CSV06 とコミット識別子以外が一致した。禁止依存と ProjectReference 循環は検出なし。残っていた include 順と provider の検証結果を下記に記録。Root アプリのサポート経路に未解決の依存は確認されなかった |
+
+### 再検証結果
+
+| 検証 | MSVC x64 Debug | MSVC x64 Release |
+|---|---|---|
+| Raven 本体 | 増分ビルド成功、警告0件 | 増分ビルド成功、警告0件 |
+| 登録済み Math／Geometry／cross-solver | 39実行ファイルすべて成功、警告0件 | 39実行ファイルすべて成功。CSV00 と同じ既存の C4723 警告5件 |
+| Runtime の CLI 回帰 | 27件成功。起動時 self-test 完走マーカーも確認 | 14件成功 |
+| CSV03 の演算子計数 | 成功・失敗の計数ケース通過 | 同じ計数ケースと32経路の計測が通過 |
+| CSV04 の workspace／割当 | 計数と別 workspace の並行検証が通過 | 計数・時間測定の20段階と別 workspace の並行検証が通過 |
+| OpenGL GPU | 今回未実行 | NVIDIA GeForce RTX 3080 で GPU SPH と GPU Grid Fluid／SDF の2件が成功 |
+
+- Raven 本体は `scripts/build-windows.ps1 -Configuration <Debug/Release> -Platform x64 -SkipBootstrap` を実行した。既存の MSBuild 出力を再利用するため、固定基準と製品ソース、解決対象のプロジェクト、ビルドスクリプトに差分がない CSV00 checkout を使用した。プロジェクトの既定は MSVC v143。Math／Geometry は CSV07 checkout で MSVC 19.51.36260.0 を使用し、`scripts/test-windows-math.ps1` の登録済みテストコマンドを `GeometryVolumetricTests` まで切り出して実行。標準のテスト群と cross-solver を含む。後続の既存純性能ベンチマークと任意の Strict バリアントは今回再実行せず、CSV03／04 は専用スイッチで再実行した。
+- 共通の Runtime 14件は重心・保存則・質量特性、熱・AMR・Multigrid・CPU 実行、MAC、線形ソルバー、格子微分・数値格子、Yee FDTD、電磁場。Debug は剛体・ラグドールの領域回帰、SoftBody・Explicit Frame、Scene・衝突・SPH・Animation・Character、メモリ・Viewport の13件を追加。起動時は `--diagnostics-trace=.` により self-test 群の終了後の診断マーカーを確認し、意図した終了コード1で止めた。
+- `HandlePool.h` と `WeakHandle.h` をそれぞれ単独の最初の include とした小さな C++ 実行ファイルを Debug／Release でビルド・実行。生成、弱参照、消去後の失効が4件すべて成功した。相互 include は確認済みの構成として記録し、ファイル分割は行わない。
+- 計測 provider は Root が所有する。Release で `AllocationMeasurement.cpp` と小さな利用側をリンクし、通常設定では計測無効、`RAVEN_ENABLE_ALLOCATION_MEASUREMENT=1` では `new/delete` の件数・バイト数と入れ子 scope の復元を確認した。provider を省く負の照合は想定どおり LNK2019 になった。Root アプリの通常 Debug／Release のリンクは成功。独立埋め込み用 Runtime のリンク契約や計測版アプリ全体は別用途の検証とし、今回の Root アプリ基準には含めない。
+- GPU 実行は Release の `--test-gpu-sph`／`--test-gpu-sdf-fluid`。Vulkan／DirectX 12 の GPU 実機経路と全ドライバ構成は未検証。GPU 固有拡張を進める際は該当バックエンドで別途検証する。実行済み CPU／OpenGL 基準から他の GPU バックエンドの可否は推定しない。
+- CSV07 のログは専用作業ツリーの `artifacts/csv07/` と `artifacts/math/linear-solver*/`、本体ビルドログは CSV00 checkout の `artifacts/csv07-build-{Debug,Release}.log` を参照。製品コードの変更はない。
