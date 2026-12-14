@@ -143,3 +143,5 @@ CS0 の完了と CSV05 の現状維持 ADR は変更しない。以下は Master
 | CSV 完了記録 | Completion Roadmap の実績区分を参照。完了は全候補実装や全構成検証を意味しない |
 
 次の着手候補は Phase 1 の詳細ロードマップ作成と対象 Application の選定。製品コードの実装は個別承認後に開始する。
+
+Phase 1 詳細設計・実装計画: [Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md)（GT00〜05、Proposed）。
