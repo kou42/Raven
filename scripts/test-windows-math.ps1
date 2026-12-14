@@ -2,9 +2,13 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug',
     [switch]$Strict,
-    [switch]$LinearSolverBenchmark
+    [switch]$LinearSolverBenchmark,
+    [switch]$LinearSolverAllocationBenchmark
 )
 $ErrorActionPreference = 'Stop'
+if ($LinearSolverBenchmark -and $LinearSolverAllocationBenchmark) {
+    throw 'Select one linear solver benchmark per invocation.'
+}
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
 $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -13,6 +17,9 @@ $vcvars = Join-Path ($installation | Select-Object -First 1) 'VC\Auxiliary\Build
 $output = Join-Path $repo "artifacts\math\$Configuration"
 if ($LinearSolverBenchmark) {
     $output = Join-Path $repo "artifacts\math\linear-solver\$Configuration"
+}
+if ($LinearSolverAllocationBenchmark) {
+    $output = Join-Path $repo "artifacts\math\linear-solver-allocation\$Configuration"
 }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 $flags = '/nologo /std:c++latest /utf-8 /EHsc /W4 /permissive- /DNOMINMAX'
@@ -304,6 +311,26 @@ if ($LinearSolverBenchmark) {
         "LinearSolverCrossValidationBenchmarks.exe$benchmarkArguments > tests.log 2>&1"
         'exit /b %errorlevel%'
     )
+}
+if ($LinearSolverAllocationBenchmark) {
+    $allocationSource = "`"$repo\Root\Tests\LinearSolverAllocationBenchmarks.cpp`" $linearSolverSources"
+    $batch = @(
+        '@echo off'
+        "call `"$vcvars`" >nul"
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /DRAVEN_CSV04_TRACK_ALLOCATIONS /I`"$repo\Root\Root`" $allocationSource /Fe:LinearSolverAllocationAudit.exe > build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'LinearSolverAllocationAudit.exe > tests.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+    )
+    if ($Configuration -eq 'Release') {
+        $batch += @(
+            "cl $flags /I`"$repo\Root\Root`" $allocationSource /Fe:LinearSolverAllocationTiming.exe >> build.log 2>&1"
+            'if errorlevel 1 exit /b %errorlevel%'
+            'LinearSolverAllocationTiming.exe > benchmarks.log 2>&1'
+        )
+    }
+    $batch += 'exit /b %errorlevel%'
 }
 $batchPath = Join-Path $output 'math-tests.cmd'
 Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem
