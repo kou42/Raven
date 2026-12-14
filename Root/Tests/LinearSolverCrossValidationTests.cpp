@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <utility>
 
@@ -379,6 +381,315 @@ bool RunComparisons(std::span<const LinearSolverFixture> fixtures)
         illConditioned.m_ZeroInitial, illConditioned.m_Exact, 1e-12, 1, true});
     return isValid;
 }
+using MathStatus = math::MatrixFreeStatus;
+using PhysicsStatus = physics::LinearStatus;
+constexpr double Unavailable = std::numeric_limits<double>::quiet_NaN();
+constexpr double Infinite = std::numeric_limits<double>::infinity();
+
+struct ContractOperator
+{
+    std::span<const double> m_Diagonal;
+    bool m_IsSPD = true;
+    std::size_t m_FailApplyAt = 0;
+    bool m_ReturnNaN = false;
+    bool m_FailDiagonal = false;
+    mutable std::size_t m_ApplyCalls = 0;
+
+    std::size_t GetSize() const { return m_Diagonal.size(); }
+    bool IsSymmetricPositiveDefinite() const { return m_IsSPD; }
+
+    bool GetDiagonal(std::span<double> output) const
+    {
+        std::ranges::copy(m_Diagonal, output.begin());
+        return m_FailDiagonal == false;
+    }
+
+    bool Apply(std::span<const double> input, std::span<double> output) const
+    {
+        ++m_ApplyCalls;
+        if (m_ApplyCalls == m_FailApplyAt)
+        {
+            // 作業バッファが部分的に更新されても、呼び出し元の解には漏らさないことを確認します。
+            std::ranges::fill(output, Unavailable);
+            return m_ReturnNaN;
+        }
+        for (std::size_t i = 0; i < input.size(); ++i)
+        {
+            output[i] = m_Diagonal[i] * input[i];
+        }
+        return true;
+    }
+};
+
+template<typename TStatus>
+struct ExpectedContract
+{
+    TStatus m_Status;
+    std::size_t m_Iterations;
+    double m_Residual;
+    std::size_t m_ApplyCalls;
+};
+
+bool ContractCheck(bool isValid, const char* pCase, const char* pInvariant)
+{
+    if (isValid == false)
+    {
+        std::fprintf(stderr, "CSV02 %s: %s\n", pCase, pInvariant);
+    }
+    return isValid;
+}
+
+bool SameInput(std::span<const double> actual, std::span<const double> expected)
+{
+    return std::ranges::equal(actual, expected, [](double left, double right)
+    {
+        return std::bit_cast<std::uint64_t>(left) == std::bit_cast<std::uint64_t>(right);
+    });
+}
+
+template<typename TResult, typename TStatus>
+bool CheckContractResult(const char* pCase, const TResult& actual, double residual,
+    const ExpectedContract<TStatus>& expected, const ContractOperator& op)
+{
+    bool isValid = ContractCheck(actual.m_Status == expected.m_Status, pCase, "status");
+    isValid &= ContractCheck(actual.m_Iterations == expected.m_Iterations, pCase, "completed iterations");
+    isValid &= ContractCheck(op.m_ApplyCalls == expected.m_ApplyCalls, pCase, "Apply calls");
+    const bool isResidualExpected = std::isnan(expected.m_Residual) ? std::isnan(residual) :
+        residual == expected.m_Residual || std::abs(residual - expected.m_Residual) <= 1e-14;
+    isValid &= ContractCheck(isResidualExpected, pCase, "residual value / availability");
+    return isValid;
+}
+
+struct CGContractCase
+{
+    const char* m_pName;
+    ContractOperator m_Operator;
+    std::span<const double> m_Rhs;
+    std::span<const double> m_Initial;
+    ExpectedContract<MathStatus> m_Math;
+    ExpectedContract<PhysicsStatus> m_Physics;
+    std::span<const double> m_MathSolution;
+    std::span<const double> m_PhysicsSolution;
+    math::IterativeSolveOptions<double> m_MathOptions{};
+    physics::LinearSolveOptions m_PhysicsOptions{};
+    std::size_t m_PhysicsFailApplyAt = 0;
+};
+
+bool CheckCGContract(const CGContractCase& test)
+{
+    auto rhs = std::vector<double>(test.m_Rhs.begin(), test.m_Rhs.end());
+    auto solution = std::vector<double>(test.m_Initial.begin(), test.m_Initial.end());
+    auto op = test.m_Operator;
+    const auto mathResult = math::SolveMatrixFreeCG<double>(op, rhs, solution, test.m_MathOptions);
+    bool isValid = CheckContractResult(test.m_pName, mathResult, mathResult.m_RelativeResidual, test.m_Math, op);
+    isValid &= ContractCheck(SameInput(rhs, test.m_Rhs), test.m_pName, "Math RHS changed");
+    // NaN 入力も含めてビット列で比較し、失敗時に解を書き換えていないことを検査します。
+    isValid &= ContractCheck(SameInput(solution, test.m_MathSolution), test.m_pName, "Math solution");
+
+    rhs.assign(test.m_Rhs.begin(), test.m_Rhs.end());
+    solution.assign(test.m_Initial.begin(), test.m_Initial.end());
+    op = test.m_Operator;
+    if (test.m_PhysicsFailApplyAt != 0)
+    {
+        op.m_FailApplyAt = test.m_PhysicsFailApplyAt;
+    }
+    physics::LinearWorkspace workspace;
+    const auto physicsResult = physics::SolveStatic<physics::LinearMethod::ConjugateGradient>(
+        op, rhs, solution, test.m_PhysicsOptions, workspace);
+    isValid &= CheckContractResult(test.m_pName, physicsResult, physicsResult.m_ResidualNorm, test.m_Physics, op);
+    isValid &= ContractCheck(SameInput(rhs, test.m_Rhs), test.m_pName, "Physics RHS changed");
+    isValid &= ContractCheck(SameInput(solution, test.m_PhysicsSolution), test.m_pName, "Physics solution");
+    return isValid;
+}
+
+bool RunCGContracts()
+{
+    constexpr std::array<double, 0> empty{};
+    constexpr std::array zero{0.0};
+    constexpr std::array one{1.0};
+    constexpr std::array two{2.0};
+    constexpr std::array negative{-1.0};
+    constexpr std::array nan{Unavailable};
+    constexpr std::array inf{Infinite};
+    constexpr std::array nontrivial{1.0, 2.0};
+    constexpr std::array rhs{1.0, 1.0};
+    constexpr std::array start{0.0, 0.0};
+    constexpr std::array first{2.0 / 3.0, 2.0 / 3.0};
+    constexpr ExpectedContract<MathStatus> mathInvalid{MathStatus::InvalidInput, 0, Infinite, 0};
+    constexpr ExpectedContract<PhysicsStatus> physicsInvalid{PhysicsStatus::InvalidInput, 0, 0.0, 0};
+    const double firstResidual = std::hypot(1.0 - first[0], 1.0 - 2.0 * first[1]);
+    const std::array cases{
+        CGContractCase{"empty", {empty}, empty, empty, {MathStatus::Converged, 0, 0.0, 1}, physicsInvalid,
+            empty, empty},
+        CGContractCase{"RHS size", {one}, empty, zero, mathInvalid, physicsInvalid, zero, zero},
+        CGContractCase{"solution size", {one}, one, empty, mathInvalid, physicsInvalid, empty, empty},
+        CGContractCase{"NaN RHS", {one}, nan, zero, mathInvalid, physicsInvalid, zero, zero},
+        CGContractCase{"Inf RHS", {one}, inf, zero, mathInvalid, physicsInvalid, zero, zero},
+        CGContractCase{"NaN initial", {one}, one, nan, mathInvalid, physicsInvalid, nan, nan},
+        CGContractCase{"Inf initial", {one}, one, inf, mathInvalid, physicsInvalid, inf, inf},
+        CGContractCase{"negative tolerance", {one}, one, zero, mathInvalid, physicsInvalid, zero, zero,
+            {-1.0, 1}, {1, Tolerance, -1.0}},
+        CGContractCase{"nonfinite tolerance", {one}, one, zero, mathInvalid, physicsInvalid, zero, zero,
+            {Unavailable, 1}, {1, Infinite, 0.0}},
+        CGContractCase{"zero tolerance", {one}, one, zero, mathInvalid, {PhysicsStatus::Converged, 1, 0.0, 3},
+            zero, one, {0.0, 1}, {1, 0.0, 0.0}},
+        CGContractCase{"relative tolerance >= 1", {one}, one, zero, {MathStatus::Converged, 0, 1.0, 1},
+            physicsInvalid, zero, zero, {1.0, 1}, {1, 1.0, 0.0}},
+        CGContractCase{"zero RHS", {two}, zero, one, {MathStatus::Converged, 1, 0.0, 3},
+            {PhysicsStatus::Converged, 1, 0.0, 3}, zero, zero, {Tolerance, 1}, {1, 0.0, Tolerance}},
+        CGContractCase{"initial convergence", {two}, two, one, {MathStatus::Converged, 0, 0.0, 1},
+            {PhysicsStatus::Converged, 0, 0.0, 1}, one, one},
+        CGContractCase{"zero iteration budget", {two}, two, zero, {MathStatus::IterationLimit, 0, 1.0, 2},
+            {PhysicsStatus::IterationLimit, 0, 2.0, 1}, zero, zero, {Tolerance, 0}, {0, Tolerance, 0.0}},
+        CGContractCase{"non SPD declared", {negative, false}, one, zero, {MathStatus::Breakdown, 0, 1.0, 3},
+            {PhysicsStatus::RequiresPositiveDefinite, 0, Unavailable, 0}, zero, zero},
+        CGContractCase{"negative curvature despite declaration", {negative}, one, zero,
+            {MathStatus::Breakdown, 0, 1.0, 3}, {PhysicsStatus::Breakdown, 0, 1.0, 2}, zero, zero},
+        CGContractCase{"initial Apply false", {one, true, 1}, one, zero,
+            {MathStatus::OperatorFailure, 0, Infinite, 1}, {PhysicsStatus::Breakdown, 0, Unavailable, 1}, zero, zero},
+        CGContractCase{"direction Apply NaN", {one, true, 2, true}, one, zero,
+            {MathStatus::OperatorFailure, 0, Infinite, 2}, {PhysicsStatus::Breakdown, 0, 1.0, 2}, zero, zero},
+        CGContractCase{"direction Apply false", {one, true, 2}, one, zero,
+            {MathStatus::OperatorFailure, 0, Infinite, 2}, {PhysicsStatus::Breakdown, 0, 1.0, 2}, zero, zero},
+        CGContractCase{"convergence recheck / candidate Apply false", {one, true, 3}, one, zero,
+            {MathStatus::OperatorFailure, 1, Infinite, 3}, {PhysicsStatus::Breakdown, 0, 1.0, 3}, one, zero},
+        CGContractCase{"budget exit recheck / candidate Apply false", {nontrivial, true, 3}, rhs, start,
+            {MathStatus::OperatorFailure, 1, Infinite, 3}, {PhysicsStatus::Breakdown, 0, std::sqrt(2.0), 3},
+            first, start, {Tolerance, 1}, {1, Tolerance, 0.0}},
+        // Physics は候補解の真残差で Apply を1回挟むため、第2探索方向の呼び出しが1回遅れます。
+        CGContractCase{"direction Apply false after published iterate", {nontrivial, true, 3}, rhs, start,
+            {MathStatus::OperatorFailure, 1, Infinite, 3}, {PhysicsStatus::Breakdown, 1, firstResidual, 4},
+            first, first, {}, {}, 4}
+    };
+    bool isValid = true;
+    for (const auto& test : cases)
+    {
+        isValid &= CheckCGContract(test);
+    }
+    std::printf("CSV02 CG paired cases: %zu\n", cases.size());
+    return isValid;
+}
+
+bool RunAliasContracts()
+{
+    constexpr std::array diagonal{1.0, 2.0};
+    constexpr std::array original{1.0, 2.0, 3.0};
+    bool isValid = true;
+    for (const std::size_t offset : {0u, 1u})
+    {
+        for (const bool isRhsFirst : {true, false})
+        {
+            if (offset == 0 && isRhsFirst == false)
+            {
+                continue;
+            }
+            const char* pCase = offset == 0 ? "exact alias" :
+                isRhsFirst ? "partial alias RHS first" : "partial alias solution first";
+            auto values = original;
+            const auto buffer = std::span(values);
+            const auto rhs = buffer.subspan(isRhsFirst ? 0 : offset, 2);
+            const auto solution = buffer.subspan(isRhsFirst ? offset : 0, 2);
+            const ContractOperator op{diagonal};
+            const auto mathResult = math::SolveMatrixFreeCG<double>(op, rhs, solution);
+            isValid &= CheckContractResult(pCase, mathResult, mathResult.m_RelativeResidual,
+                ExpectedContract<MathStatus>{MathStatus::InvalidInput, 0, Infinite, 0}, op);
+            isValid &= ContractCheck(SameInput(values, original), pCase, "Math aliased buffer changed");
+            values = original;
+            physics::LinearWorkspace workspace;
+            const auto physicsResult = physics::SolveStatic<physics::LinearMethod::ConjugateGradient>(
+                op, rhs, solution, {}, workspace);
+            isValid &= CheckContractResult(pCase, physicsResult, physicsResult.m_ResidualNorm,
+                ExpectedContract<PhysicsStatus>{PhysicsStatus::InvalidInput, 0, 0.0, 0}, op);
+            isValid &= ContractCheck(SameInput(values, original), pCase, "Physics aliased buffer changed");
+        }
+    }
+    return isValid;
+}
+
+bool RunPreconditionerContracts()
+{
+    constexpr std::array one{1.0};
+    constexpr std::array zero{0.0};
+    bool isValid = true;
+    for (const double entry : {0.0, -1.0, Unavailable, Infinite})
+    {
+        const std::array diagonal{entry};
+        isValid &= ContractCheck(math::MatrixFreeJacobi<double>::FromDiagonal(diagonal).has_value() == false,
+            "bad diagonal", "Math Jacobi rejects construction");
+        const ContractOperator op{diagonal};
+        physics::LinearWorkspace workspace;
+        auto rhs = one;
+        auto solution = zero;
+        const auto physicsResult = physics::SolveStatic<physics::LinearMethod::JacobiPreconditionedCG>(
+            op, rhs, solution, {}, workspace);
+        isValid &= CheckContractResult("bad diagonal", physicsResult, physicsResult.m_ResidualNorm,
+            ExpectedContract<PhysicsStatus>{PhysicsStatus::Breakdown, 0, Unavailable, 0}, op);
+        isValid &= ContractCheck(SameInput(rhs, one) && SameInput(solution, zero), "bad diagonal", "Physics buffers");
+    }
+
+    const ContractOperator noDiagonal{one, true, 0, false, true};
+    physics::LinearWorkspace workspace;
+    auto rhs = one;
+    auto solution = zero;
+    const auto noDiagonalResult = physics::SolveStatic<physics::LinearMethod::JacobiPreconditionedCG>(
+        noDiagonal, rhs, solution, {}, workspace);
+    isValid &= CheckContractResult("GetDiagonal false", noDiagonalResult, noDiagonalResult.m_ResidualNorm,
+        ExpectedContract<PhysicsStatus>{PhysicsStatus::Breakdown, 0, Unavailable, 0}, noDiagonal);
+    isValid &= ContractCheck(SameInput(rhs, one) && SameInput(solution, zero), "GetDiagonal false", "Physics buffers");
+
+    // 最終の真残差再測定が失敗すると、先に発生した前処理失敗は OperatorFailure で上書きされます。
+    for (const bool shouldFailRemeasurement : {false, true})
+    {
+        for (const bool shouldReturnNaN : {false, true})
+        {
+            const ContractOperator op{one, true, shouldFailRemeasurement ? 2u : 0u};
+            std::size_t calls = 0;
+            const auto preconditioner = [&](std::span<const double>, std::span<double> output)
+            {
+                ++calls;
+                output[0] = Unavailable;
+                return shouldReturnNaN;
+            };
+            rhs = one;
+            solution = zero;
+            const auto result = math::SolveMatrixFreePCG<double>(op, rhs, solution, preconditioner);
+            const char* pCase = shouldFailRemeasurement ? "preconditioner then remeasurement failure" :
+                "preconditioner failure with valid remeasurement";
+            const auto status = shouldFailRemeasurement ? MathStatus::OperatorFailure : MathStatus::PreconditionerFailure;
+            isValid &= CheckContractResult(pCase, result, result.m_RelativeResidual,
+                ExpectedContract<MathStatus>{status, 0, shouldFailRemeasurement ? Infinite : 1.0, 2}, op);
+            isValid &= ContractCheck(calls == 1, pCase, "preconditioner calls");
+            isValid &= ContractCheck(SameInput(rhs, one) && SameInput(solution, zero), pCase, "Math buffers");
+        }
+    }
+
+    constexpr std::array diagonal{1.0, 2.0};
+    constexpr std::array input{1.0, 1.0};
+    constexpr std::array first{2.0 / 3.0, 2.0 / 3.0};
+    constexpr std::size_t failAt = 2;
+    const ContractOperator op{diagonal};
+    std::size_t calls = 0;
+    const auto preconditioner = [&](std::span<const double> residual, std::span<double> output)
+    {
+        ++calls;
+        if (calls == failAt)
+        {
+            output[0] = Unavailable;
+            return false;
+        }
+        std::ranges::copy(residual, output.begin());
+        return true;
+    };
+    auto secondRhs = input;
+    std::array<double, 2> iterate{};
+    const auto secondFailure = math::SolveMatrixFreePCG<double>(op, secondRhs, iterate, preconditioner);
+    isValid &= CheckContractResult("second preconditioner call fails", secondFailure, secondFailure.m_RelativeResidual,
+        ExpectedContract<MathStatus>{MathStatus::PreconditionerFailure, 1, 1.0 / 3.0, 3}, op);
+    isValid &= ContractCheck(calls == failAt, "second preconditioner call fails", "preconditioner calls");
+    isValid &= ContractCheck(SameInput(secondRhs, input) && SameInput(iterate, first),
+        "second preconditioner call fails", "Math keeps first finite iterate");
+    return isValid;
+}
 } // namespace
 
 int main()
@@ -435,5 +746,13 @@ int main()
         return 1;
     }
     std::printf("Linear solver CSV00: %zu SPD fixtures verified.\n", fixtures.size());
-    return RunComparisons(fixtures) ? 0 : 1;
+    isValid = RunComparisons(fixtures);
+    isValid &= RunCGContracts();
+    isValid &= RunAliasContracts();
+    isValid &= RunPreconditionerContracts();
+    if (isValid)
+    {
+        std::puts("CSV02: abnormal input and failure contracts verified.");
+    }
+    return isValid ? 0 : 1;
 }
