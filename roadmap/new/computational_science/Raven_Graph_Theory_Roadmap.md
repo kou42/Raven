@@ -1,6 +1,6 @@
 # Raven Graph Theory Roadmap — Phase 1
 
-2026-12-15 / GT00 設計承認済み（製品実装未着手）
+2026-12-15 / GT00 設計承認済み。2026-12-14 / GT01 実装（g++/clang で検証、MSVC 未実行）
 根拠: [Master](Raven_Computational_Science_Roadmap.md)、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Include Analysis](Raven_Computational_Science_CS0_Include_Analysis.md)。
 
 ## 1. Existing Assets
@@ -75,7 +75,7 @@ View は元データを所有しない。同期処理終了まで元データと
 | GT04 | 承認済み domain adapter | 既存結果との独立照合、元データ非変更、依存逆転なし |
 | GT05 | 回帰・計測・文書 | Debug/Release 再ビルド、関連回帰、include 解析、時間/割当/メモリ、未検証範囲記録 |
 
-GT00 は設計完了（PR レビュー待ち）。GT01〜05 は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
+GT00 は設計完了（PR #527 でマージ済み）。GT01 は実装済み（記録は §9。MSVC x64 は未実行）。GT02〜05 は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
 
 ## 6. Advanced Candidates
 
@@ -90,3 +90,29 @@ GT00〜05 の承認済み範囲と一つの Application が検証されれば Ph
 ## 8. GT00 Decision Record
 
 2026-12-15 ユーザー承認。詳細契約は [GT00 Baseline](Raven_Graph_Theory_GT00_Baseline.md) を参照。上記の提案と相違する場合は Baseline を優先する。DenseVertexView は頂点数のみ、VertexIdentityView は任意の独立機能、AdjacencyView は input_range。最初の適用先は glTF NodeHierarchy。GT01 は別途開始承認を要する。
+
+## 9. GT01 Implementation Record
+
+2026-12-14 ユーザー承認により着手。基準 SHA `428e75a72e8eac433ae2dd1da8e01a8b1efa3cc3`（GT00 マージ後の master）。
+
+- 追加: `Raven/Graph/Core/GraphTypes.h`、`GraphConcept.h`、`GraphResult.h/.inl/.cpp`、`AdjacencySnapshot.h/.cpp`、`Root/Tests/GraphFoundationTests.cpp`、`scripts/test-windows-graph.ps1`。Baseline §6 の計画に対し、テンプレート規約（.h/.inl）と通常関数（.cpp）のため `GraphResult.inl/.cpp` を追加した。
+- 登録: `Raven.Foundation.Items.props`、`Raven.Foundation.vcxproj.filters`、`structure.txt`。Graph の include は標準ライブラリと Graph 自身のみ（Core を含む他モジュールへの依存なし）。
+- 結果型: `GraphResult<T>` は値か `GraphError`（`GraphStatus` と要素位置）の一方を持つ。Geometry の `GeometryResult` と同じ方針の独自型で、他分野の Result 型は置き換えない。
+- `AdjacencySnapshot`: `CreateFromAdjacency`（offset + 終点配列）と `CreateFromEdges`（辺リスト、隣接順 = 入力順）。offset の形、範囲外端点、無向多重度の対称性、自己ループ arc の偶数性、頂点数・arc 数の上限超過を構築時に検証する。rvalue に対する `GetOutNeighbors` は delete。
+- 疎 ID はテスト内 adapter（`SparseIdGraphView`）で確認し、ID 重複を `DuplicateVertexId` で拒否する。製品の疎 ID adapter は追加していない。
+
+検証（Linux コンテナ、g++ 13.3.0 / clang 18.1.3、`-std=c++23 -Wall -Wextra -Wpedantic -Werror`）:
+
+```
+g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -IRoot/Root Root/Tests/GraphFoundationTests.cpp Root/Root/Raven/Graph/Core/GraphResult.cpp Root/Root/Raven/Graph/Core/AdjacencySnapshot.cpp
+```
+
+| 構成 | 結果 |
+|---|---|
+| g++ / clang++（最適化なし） | 全項目通過 |
+| g++ / clang++ `-O2 -DNDEBUG` | 全項目通過 |
+| g++ `-fsanitize=address,undefined` | 全項目通過、診断なし |
+| 各公開ヘッダーの単独コンパイル（g++ `-fsyntax-only`） | 成功 |
+| 対称性検証を無効化した変異ビルド | 47 項目が失敗（テストが検証欠落を検出することを確認） |
+
+未検証: MSVC x64 Debug/Release（`scripts/test-windows-graph.ps1` は作成のみで未実行）、Foundation プロジェクト全体の MSBuild、無向 arc 数（辺数 × 2）の上限超過（入力 span を未定義動作なしに作れないため未実行。頂点数 + 1 の上限超過は実行済み）。性能計測は GT05 の範囲。GT02 以降は別途開始承認を要する。

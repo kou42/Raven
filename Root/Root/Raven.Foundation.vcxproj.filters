@@ -22,6 +22,8 @@
     <Filter Include="Raven\Geometry\Sampling" />
     <Filter Include="Raven\Geometry\Spatial" />
     <Filter Include="Raven\Geometry\Tetrahedral" />
+    <Filter Include="Raven\Graph" />
+    <Filter Include="Raven\Graph\Core" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Core\Base.cpp"><Filter>Raven\Core</Filter></ClCompile>
@@ -67,6 +69,8 @@
     <ClCompile Include="Raven\Geometry\Sampling\Sampling.cpp"><Filter>Raven\Geometry\Sampling</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Spatial\Spatial3D.cpp"><Filter>Raven\Geometry\Spatial</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Tetrahedral\Tetrahedral3D.cpp"><Filter>Raven\Geometry\Tetrahedral</Filter></ClCompile>
+    <ClCompile Include="Raven\Graph\Core\GraphResult.cpp"><Filter>Raven\Graph\Core</Filter></ClCompile>
+    <ClCompile Include="Raven\Graph\Core\AdjacencySnapshot.cpp"><Filter>Raven\Graph\Core</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Volumetric\VolumeAsset.cpp"><Filter>Raven\Geometry\Volumetric</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Volumetric\Volumetric.cpp"><Filter>Raven\Geometry\Volumetric</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Voronoi\Voronoi3D.cpp"><Filter>Raven\Geometry\Voronoi</Filter></ClCompile>
@@ -395,6 +399,11 @@
     <ClInclude Include="Raven\Geometry\Sampling\Sampling.h"><Filter>Raven\Geometry\Sampling</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Spatial\Spatial3D.h"><Filter>Raven\Geometry\Spatial</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Tetrahedral\Tetrahedral3D.h"><Filter>Raven\Geometry\Tetrahedral</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Core\GraphTypes.h"><Filter>Raven\Graph\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Core\GraphResult.h"><Filter>Raven\Graph\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Core\GraphResult.inl"><Filter>Raven\Graph\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Core\GraphConcept.h"><Filter>Raven\Graph\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Core\AdjacencySnapshot.h"><Filter>Raven\Graph\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Volumetric\Volumetric.h"><Filter>Raven\Geometry\Volumetric</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Voronoi\Voronoi3D.h"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Weighted\PowerDiagram2D.inl"><Filter>Raven\Geometry\Weighted</Filter></ClInclude>

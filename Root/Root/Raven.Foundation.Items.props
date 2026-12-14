@@ -45,6 +45,8 @@
     <RavenFoundationSource Include="Raven\Geometry\Sampling\Sampling.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Spatial\Spatial3D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Tetrahedral\Tetrahedral3D.cpp" />
+    <RavenFoundationSource Include="Raven\Graph\Core\GraphResult.cpp" />
+    <RavenFoundationSource Include="Raven\Graph\Core\AdjacencySnapshot.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Volumetric\VolumeAsset.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Volumetric\Volumetric.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Voronoi\Voronoi3D.cpp" />
@@ -373,6 +375,11 @@
     <RavenFoundationHeader Include="Raven\Geometry\Sampling\Sampling.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Spatial\Spatial3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Tetrahedral\Tetrahedral3D.h" />
+    <RavenFoundationHeader Include="Raven\Graph\Core\GraphTypes.h" />
+    <RavenFoundationHeader Include="Raven\Graph\Core\GraphResult.h" />
+    <RavenFoundationHeader Include="Raven\Graph\Core\GraphResult.inl" />
+    <RavenFoundationHeader Include="Raven\Graph\Core\GraphConcept.h" />
+    <RavenFoundationHeader Include="Raven\Graph\Core\AdjacencySnapshot.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Volumetric\Volumetric.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Voronoi\Voronoi3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Weighted\PowerDiagram2D.inl" />
