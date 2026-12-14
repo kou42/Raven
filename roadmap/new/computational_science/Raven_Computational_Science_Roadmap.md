@@ -30,9 +30,9 @@
 
 ## 既存ロードマップと層の責務
 
-- Core の Job Group、ParallelFor、Task Graph スケジューリング、Work Stealing は [JobSystem Roadmap](JobSystem_Roadmap.md) の責務。Phase 1 の Graph core は同期するアルゴリズムと読み取り表現に限り、Job の実行・キャンセル・所有は利用側に置く。
-- Math の基礎、既存 CSR・CG／PCG、AD、ODE、FFT／統計は [Math Roadmap](Raven_Math_Roadmap.md) の範囲。Tensor・接線、DDG、単一要素検証は [Math Geometry/Tensor Roadmap](Raven_Math_Geometry_Tensor_Roadmap.md) を再利用する。
-- メッシュの表現、Delaunay／Voronoi、トポロジー、homology、幾何距離、再構築は [Computational Geometry Roadmap](Raven_Computational_Geometry_Roadmap.md) に従う。Graph や DEC への接続は Geometry 側の薄い利用層に置く。
-- Grid、境界、Multigrid、AMR、流体、GPU 実行経路は [Physics Numerical Architecture Roadmap](../../docs/Physics/Roadmap/PhysicsNumericalArchitectureRoadmap.md) と [Physics 実装進捗](../../docs/Physics/Roadmap/ImplementationProgress.md) に従う。GPU 専用の検証と最適化は [GPU Compute Foundation](Raven_GPU_Compute_Foundation_Roadmap.md) と [GPU Physics Optimization](Raven_GPU_Physics_Optimization_Roadmap.md) の範囲。Math／Foundation から Physics／Runtime への依存を作らない。
+- Core の Job Group、ParallelFor、Task Graph スケジューリング、Work Stealing は [JobSystem Roadmap](../JobSystem_Roadmap.md) の責務。Phase 1 の Graph core は同期するアルゴリズムと読み取り表現に限り、Job の実行・キャンセル・所有は利用側に置く。
+- Math の基礎、既存 CSR・CG／PCG、AD、ODE、FFT／統計は [Math Roadmap](../Raven_Math_Roadmap.md) の範囲。Tensor・接線、DDG、単一要素検証は [Math Geometry/Tensor Roadmap](../Raven_Math_Geometry_Tensor_Roadmap.md) を再利用する。
+- メッシュの表現、Delaunay／Voronoi、トポロジー、homology、幾何距離、再構築は [Computational Geometry Roadmap](../Raven_Computational_Geometry_Roadmap.md) に従う。Graph や DEC への接続は Geometry 側の薄い利用層に置く。
+- Grid、境界、Multigrid、AMR、流体、GPU 実行経路は [Physics Numerical Architecture Roadmap](../../../docs/Physics/Roadmap/PhysicsNumericalArchitectureRoadmap.md) と [Physics 実装進捗](../../../docs/Physics/Roadmap/ImplementationProgress.md) に従う。GPU 専用の検証と最適化は [GPU Compute Foundation](../Raven_GPU_Compute_Foundation_Roadmap.md) と [GPU Physics Optimization](../Raven_GPU_Physics_Optimization_Roadmap.md) の範囲。Math／Foundation から Physics／Runtime への依存を作らない。
 
 各 Phase の着手前に対象ワークロード、公開 API、ファイル、検証計画と完了条件をレビューする。未確認の機能は先にソースとテストを照合し、既存機能との重複が判明した場合は対象範囲を更新する。性能判断は固定コミットと再現可能な条件で行う。
