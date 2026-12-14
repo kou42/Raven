@@ -1,7 +1,7 @@
 # Raven Computational Science — CS0 Completion Roadmap
 
 作成日: 2026-12-13
-状態: CSV00〜06 は master へ反映済み。CSV07 の技術判定と Master Roadmap 案は完了承認待ち。
+状態: CSV00〜07 完了。CS0 の完了と Master Roadmap の採用はユーザー承認済み。
 根拠: [CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)（追加コミット 8d84a62c0f12f09f0ccba9f3712033b2810abb8d）
 
 ## 1. 目的と範囲
@@ -20,7 +20,7 @@ Math / Physics の既存 CG・PCG を同一問題で検証し、相互運用の�
 | CSV04 | Workspace・割当計測 | CSV03 | cold/warm benchmark | 完了 |
 | CSV05 | 相互運用設計・最小実装 | CSV04 | ADR、現状維持を採用 | 完了 |
 | CSV06 | 残存調査・依存解析 | CSV05 | CS0 Baseline 更新 | 完了 |
-| CSV07 | CS0 完了判定・Master 確定 | CSV06 | Master Roadmap | 技術判定済み、承認待ち |
+| CSV07 | CS0 完了判定・Master 確定 | CSV06 | Master Roadmap | 完了 |
 
 CSV00〜05 の実行結果は [Solver Results](Raven_Computational_Science_CS0_Solver_Results.md)、CSV06〜07 の根拠は [CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) を参照。
 
@@ -101,8 +101,8 @@ CSV は本資料内の仮 ID。既存 CS03–08 や NA1–6 を置換しない�
 - [x] CS03 実装対応表、CS04 責務・契約、CS05 テスト/benchmark、CS06 重複、CS07 依存の完了条件を確認。
 - [x] MSVC x64 Debug/Release の既存 Math/Geometry/Physics 回帰と cross-solver テストを実行。構成依存の未検証範囲を CS0 Baseline に記録。
 - [x] 既存ロードマップとの重複を除外し、Graph、Advanced Numerical、Large Scale Optimization、DEC、Continuum、Control、Stochastic、Advanced Signal の順序を再評価。
-- [x] [Master Roadmap 案](Raven_Computational_Science_Roadmap.md) に各 Phase の依存、成果物、検証条件、既存資産、優先度を記載。
-- [ ] ユーザー承認後に CS0 完了を記録。未達なら Partial のままとする。
+- [x] [Master Roadmap](Raven_Computational_Science_Roadmap.md) に各 Phase の依存、成果物、検証条件、既存資産、優先度を記載。
+- [x] ユーザー承認を得て CS0 の完了と Master Roadmap の採用を記録。
 
 ## 11. 成果物・配置候補
 
@@ -119,4 +119,4 @@ CSV は本資料内の仮 ID。既存 CS03–08 や NA1–6 を置換しない�
 
 各 Phase で source commit、変更ファイル、実行コマンド、構成、結果、未検証項目、次の作業を記録する。数値閾値・サイズ・計測回数は初期提案であり CSV00 で承認・固定する。テスト失敗を隠すために閾値を緩めない。既存 API と回帰を維持し、性能改善は同条件で測定する。
 
-CSV05 で既存 Solver の現状維持を採用した。CSV07 の判定を承認後、CS0 の完了状態と Master Roadmap の採用を記録する。
+CSV05 で既存 Solver の現状維持を採用した。CSV07 で CS0 を完了と判定し、ユーザー承認に基づいて Master Roadmap を採用した。

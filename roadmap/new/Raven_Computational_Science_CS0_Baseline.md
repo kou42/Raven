@@ -2,7 +2,7 @@
 
 調査日: 2026-12-13  
 参照コミット: f2d864ed7e39149297c576ad96611a6d197599f5  
-状態: CSV07 の技術判定と Master Roadmap 案を追記。CS0 は完了承認待ちのため Partial。
+状態: CSV07 完了。CS0 の完了と Master Roadmap の採用はユーザー承認済み。
 
 ## 1. 根拠と判定
 
@@ -190,9 +190,9 @@ Physics: Root/Root/Raven/Physics/Tests/PhysicsFieldSelfTests.cpp
 
 上表は CSV06 の持ち越し時点。CSV07 での判定と検証結果は次節に記録する。
 
-## 8. CSV07 — CS0 最終判定案
+## 8. CSV07 — CS0 最終判定
 
-固定基準 `29cb87a8d787733e7f43c2031cf545e2ef92d881`（CSV06 マージ後の `master`）。**CS0 の技術的な完了条件は充足。完了記録と [Master Roadmap](Raven_Computational_Science_Roadmap.md) の採用はユーザー承認待ち。** 承認までは CS0 を Partial とする。開発フェーズの未実装候補は、CS0 では既存資産・重複・依存および検証条件を確定する対象とし、個別実装の完了条件は Master の各 Phase に明記する。
+固定基準 `29cb87a8d787733e7f43c2031cf545e2ef92d881`（CSV06 マージ後の `master`）。**CS0 の完了条件を満たし、ユーザー承認に基づいて CS0 を完了と判定した。[Master Roadmap](Raven_Computational_Science_Roadmap.md) を採用する。** 開発フェーズの未実装候補は、CS0 では既存資産・重複・依存および検証条件を確定する対象とし、個別実装の完了条件は Master の各 Phase に明記する。
 
 | CS0 ゲート | 判定根拠 |
 |---|---|

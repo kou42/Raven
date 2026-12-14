@@ -1,6 +1,6 @@
 # Raven Computational Science — Master Roadmap
 
-状態: CSV07 レビュー待ち。CS0 の完了と本ロードマップの採用はユーザー承認後に記録する。
+状態: CSV07 完了。ユーザー承認済みの Master Roadmap。各 Phase の実装は個別の着手承認後に開始する。
 
 判定基準 `29cb87a8d787733e7f43c2031cf545e2ef92d881`（CSV06 マージ後の `master`）。
 
