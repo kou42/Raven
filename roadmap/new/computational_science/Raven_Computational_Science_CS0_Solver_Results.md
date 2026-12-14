@@ -276,15 +276,15 @@ Math CG／PCG は繰り返し時も solve ごとに4回確保して全て解放�
 
 ### 利用箇所と依存方向
 
-- Math の `SolveMatrixFreePCG` は Geometry の表面処理、`ReconstructPoisson`、最適輸送と、Math の三角メッシュ解析で使われる。これらは CSR を生成して対角を取り出し、Math の Jacobi と結果状態を使う。Geometry の実装は `Raven.Foundation.Items.props` に登録されている。[SurfaceProcessing.cpp](../../Root/Root/Raven/Geometry/Processing/SurfaceProcessing.cpp) [ImplicitGeometry.cpp](../../Root/Root/Raven/Geometry/Implicit/ImplicitGeometry.cpp) [AdvancedGeometry.cpp](../../Root/Root/Raven/Geometry/Advanced/AdvancedGeometry.cpp) [TriangleMeshAnalysis.inl](../../Root/Root/Raven/Math/DifferentialGeometry/TriangleMeshAnalysis.inl)
-- Physics の MAC 流体と電磁場は、Physics の Poisson 演算子、境界条件、RHS 準備、`LinearWorkspace` を経由する。MAC の圧力補正では求解が成功してから圧力を速度更新に渡す。線形ソルバーの実装は `Raven.Runtime.Items.props` に登録されており、Runtime から Foundation への既存参照を維持する。[MacFluidReference.cpp](../../Root/Root/Raven/Physics/Fluid/MacFluidReference.cpp) [GridElectromagnetism.cpp](../../Root/Root/Raven/Physics/Electromagnetism/GridElectromagnetism.cpp) [Raven.Runtime.vcxproj](../../Root/Root/Raven.Runtime.vcxproj)
+- Math の `SolveMatrixFreePCG` は Geometry の表面処理、`ReconstructPoisson`、最適輸送と、Math の三角メッシュ解析で使われる。これらは CSR を生成して対角を取り出し、Math の Jacobi と結果状態を使う。Geometry の実装は `Raven.Foundation.Items.props` に登録されている。[SurfaceProcessing.cpp](../../../Root/Root/Raven/Geometry/Processing/SurfaceProcessing.cpp) [ImplicitGeometry.cpp](../../../Root/Root/Raven/Geometry/Implicit/ImplicitGeometry.cpp) [AdvancedGeometry.cpp](../../../Root/Root/Raven/Geometry/Advanced/AdvancedGeometry.cpp) [TriangleMeshAnalysis.inl](../../../Root/Root/Raven/Math/DifferentialGeometry/TriangleMeshAnalysis.inl)
+- Physics の MAC 流体と電磁場は、Physics の Poisson 演算子、境界条件、RHS 準備、`LinearWorkspace` を経由する。MAC の圧力補正では求解が成功してから圧力を速度更新に渡す。線形ソルバーの実装は `Raven.Runtime.Items.props` に登録されており、Runtime から Foundation への既存参照を維持する。[MacFluidReference.cpp](../../../Root/Root/Raven/Physics/Fluid/MacFluidReference.cpp) [GridElectromagnetism.cpp](../../../Root/Root/Raven/Physics/Electromagnetism/GridElectromagnetism.cpp) [Raven.Runtime.vcxproj](../../../Root/Root/Raven.Runtime.vcxproj)
 - 調査した製品経路に、ソルバー間の変換を必要とする呼び出しは確認されなかった。Math と Foundation に Physics／Runtime への依存を追加しない。Grid、境界条件、Multigrid、Jobs、RHI／GPU は既存の Physics 側の経路で扱う。
 
 ### adapter が必要になった場合の契約
 
-- 最小の演算子契約は `GetSize()` と `Apply(input, output)`。入出力は非重複の同長 span とし、同じ入力には同じ演算を行う。対角の取得と SPD の根拠は追加 capability として保持する。Physics の現行 concept は両方を要求するため、adapter が意味のある実装を供給できる経路だけを変換対象にする。PCG では対角の有効性を既存契約に従って確認する。[MatrixFreeSolver.h](../../Root/Root/Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h) [LinearOperatorConcept.h](../../Root/Root/Raven/Physics/Numerical/Linear/LinearOperatorConcept.h)
+- 最小の演算子契約は `GetSize()` と `Apply(input, output)`。入出力は非重複の同長 span とし、同じ入力には同じ演算を行う。対角の取得と SPD の根拠は追加 capability として保持する。Physics の現行 concept は両方を要求するため、adapter が意味のある実装を供給できる経路だけを変換対象にする。PCG では対角の有効性を既存契約に従って確認する。[MatrixFreeSolver.h](../../../Root/Root/Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h) [LinearOperatorConcept.h](../../../Root/Root/Raven/Physics/Numerical/Linear/LinearOperatorConcept.h)
 - Physics 側の非所有 adapter とし、演算子・対角の供給元・借用範囲は同期 solve の完了まで有効にする。所有権を移さず、span や operator を後続処理へ保存しない。RHS と解の重複、Apply の入出力の重複を許可しない。失敗を返した出力は消費せず、元の API に失敗を返す。例外を捕捉して成功や別の終了状態へ置き換えず、既存の例外／公開済み解の契約に従う。workspace を同時共有しない。
-- CSR の `GetSize()` は行数を返すため、`GetColumnCount()` との一致を先に確認する。正の対角だけから SPD を推定しない。構成方法や境界処理によって SPD を保証できる場合だけ Physics CG／PCG に渡す。任意の長方形 CSR や nullspace を処理していない純 Neumann 系は拒否する。[SparseMatrix.inl](../../Root/Root/Raven/Math/Numerical/LinearAlgebra/SparseMatrix.inl)
+- CSR の `GetSize()` は行数を返すため、`GetColumnCount()` との一致を先に確認する。正の対角だけから SPD を推定しない。構成方法や境界処理によって SPD を保証できる場合だけ Physics CG／PCG に渡す。任意の長方形 CSR や nullspace を処理していない純 Neumann 系は拒否する。[SparseMatrix.inl](../../../Root/Root/Raven/Math/Numerical/LinearAlgebra/SparseMatrix.inl)
 
 ### 結果の互換性
 

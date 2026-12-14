@@ -109,9 +109,9 @@ CSV は本資料内の仮 ID。既存 CS03–08 や NA1–6 を置換しない�
 - Root/Tests/LinearSolverCrossValidationTests.cpp
 - Root/Tests/LinearSolverCrossValidationBenchmarks.cpp
 - Root/Tests/Support/LinearSolverFixture.h
-- roadmap/new/Raven_Computational_Science_CS0_Baseline.md（更新）
-- roadmap/new/Raven_Computational_Science_CS0_Solver_Results.md（環境、表、ログ参照、ADR）
-- roadmap/new/Raven_Computational_Science_Roadmap.md（CSV07）
+- roadmap/new/computational_science/Raven_Computational_Science_CS0_Baseline.md（更新）
+- roadmap/new/computational_science/Raven_Computational_Science_CS0_Solver_Results.md（環境、表、ログ参照、ADR）
+- roadmap/new/computational_science/Raven_Computational_Science_Roadmap.md（CSV07）
 
 テスト配置・リンク方法は CSV00 で確定。Physics Runtime を必要とするテストを Foundation-only テストに無理に登録しない。既存 self-test 経路を利用する選択肢も検討する。
 
