@@ -269,3 +269,43 @@ Math CG／PCG は繰り返し時も solve ごとに4回確保して全て解放�
 - MSVC x64 Debug／Release の計数版、Release の時間版、独立 workspace 検証が成功。Release では評価対象20ステージすべてが収束し、計数版・時間版の反復数が一致した。CSV00〜02、Math Expansion Phase 1〜3 と CSV03 Debug 計数も再実行して成功。CSV04 の計測ビルドは警告0件。
 - Raven 本体と後続 Math／Geometry スイートは再実行していない。ログは `artifacts/math/linear-solver-allocation/{Debug,Release}/`、`artifacts/csv04-regression/{Debug,Release}/`。
 - 次の CSV05 では計測結果と数値契約を根拠に相互運用の選択肢を ADR にまとめる。
+
+## CSV05 — 線形ソルバー相互運用の設計判断（ADR）
+
+**採用は A「現状維持」。** 基準 `88408940a262dcefacb6040125a798af7c68cb7d`（CSV04 マージ後の `master`）。Math と Physics の既存 API と数値契約を維持する。共通 fixture と比較テストを、両者の数値挙動を比較する入口として使う。
+
+### 利用箇所と依存方向
+
+- Math の `SolveMatrixFreePCG` は Geometry の表面処理、`ReconstructPoisson`、最適輸送と、Math の三角メッシュ解析で使われる。これらは CSR を生成して対角を取り出し、Math の Jacobi と結果状態を使う。Geometry の実装は `Raven.Foundation.Items.props` に登録されている。[SurfaceProcessing.cpp](../../Root/Root/Raven/Geometry/Processing/SurfaceProcessing.cpp) [ImplicitGeometry.cpp](../../Root/Root/Raven/Geometry/Implicit/ImplicitGeometry.cpp) [AdvancedGeometry.cpp](../../Root/Root/Raven/Geometry/Advanced/AdvancedGeometry.cpp) [TriangleMeshAnalysis.inl](../../Root/Root/Raven/Math/DifferentialGeometry/TriangleMeshAnalysis.inl)
+- Physics の MAC 流体と電磁場は、Physics の Poisson 演算子、境界条件、RHS 準備、`LinearWorkspace` を経由する。MAC の圧力補正では求解が成功してから圧力を速度更新に渡す。線形ソルバーの実装は `Raven.Runtime.Items.props` に登録されており、Runtime から Foundation への既存参照を維持する。[MacFluidReference.cpp](../../Root/Root/Raven/Physics/Fluid/MacFluidReference.cpp) [GridElectromagnetism.cpp](../../Root/Root/Raven/Physics/Electromagnetism/GridElectromagnetism.cpp) [Raven.Runtime.vcxproj](../../Root/Root/Raven.Runtime.vcxproj)
+- 調査した製品経路に、ソルバー間の変換を必要とする呼び出しは確認されなかった。Math と Foundation に Physics／Runtime への依存を追加しない。Grid、境界条件、Multigrid、Jobs、RHI／GPU は既存の Physics 側の経路で扱う。
+
+### adapter が必要になった場合の契約
+
+- 最小の演算子契約は `GetSize()` と `Apply(input, output)`。入出力は非重複の同長 span とし、同じ入力には同じ演算を行う。対角の取得と SPD の根拠は追加 capability として保持する。Physics の現行 concept は両方を要求するため、adapter が意味のある実装を供給できる経路だけを変換対象にする。PCG では対角の有効性を既存契約に従って確認する。[MatrixFreeSolver.h](../../Root/Root/Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h) [LinearOperatorConcept.h](../../Root/Root/Raven/Physics/Numerical/Linear/LinearOperatorConcept.h)
+- Physics 側の非所有 adapter とし、演算子・対角の供給元・借用範囲は同期 solve の完了まで有効にする。所有権を移さず、span や operator を後続処理へ保存しない。RHS と解の重複、Apply の入出力の重複を許可しない。失敗を返した出力は消費せず、元の API に失敗を返す。例外を捕捉して成功や別の終了状態へ置き換えず、既存の例外／公開済み解の契約に従う。workspace を同時共有しない。
+- CSR の `GetSize()` は行数を返すため、`GetColumnCount()` との一致を先に確認する。正の対角だけから SPD を推定しない。構成方法や境界処理によって SPD を保証できる場合だけ Physics CG／PCG に渡す。任意の長方形 CSR や nullspace を処理していない純 Neumann 系は拒否する。[SparseMatrix.inl](../../Root/Root/Raven/Math/Numerical/LinearAlgebra/SparseMatrix.inl)
+
+### 結果の互換性
+
+| 項目 | 取り扱い |
+|---|---|
+| 停止条件 | 比較可能な倍精度ケースで `0 < t < 1`。非ゼロ RHS は Math tolerance = t、Physics relTol = t／absTol = 0。ゼロ RHS は Math の絶対残差と Physics absTol = t を対応させる。物理側の絶対許容値が支配する設定や精度が異なるケースはこの換算の対象外 |
+| 残差 | Math は通常相対値、ゼロ RHS では絶対値。Physics は常に絶対 L2。非ゼロ RHS で既知の有限ノルムと有効な残差が揃う場合のみ換算可能。Physics の `InvalidInput` の既定値0は未計測で、数値だけから有効性を判断できない |
+| 終了状態 | `OperatorFailure` と `PreconditionerFailure` を Physics の `Breakdown` にまとめると失敗の由来が失われる。`RequiresPositiveDefinite` に対応する Math 状態もない。共通 enum を作らず、必要なら元の状態・残差単位・有効性を保存する |
+| 解の公開 | Math は最後の有限反復値、Physics は候補解の真残差評価に成功した最後の反復値を公開し得る。CSV02 の候補確認失敗では更新済みかどうかが実際に異なった。同じ終了状態や反復数から解の検証済み状態を推定しない |
+
+### 選択肢と再検討条件
+
+| 選択肢 | 結論と根拠 |
+|---|---|
+| A 現状維持 | 採用。CSV01 の通常112件が収束し、悪条件系でも両 API が期待した挙動を示した。製品の呼び出しはそれぞれの演算子と結果契約で完結している |
+| B adapter | 保留。相互運用する製品呼び出しと SPD 保証の供給元が明確になった時点で、Physics 側の非所有 adapter を検討する |
+| C Math workspace 拡張 | 保留。CSV04 の Math は solve ごとに4回確保し、Physics は測定した warm／shrink／regrow の solve で0回だった。容量再利用の効果は確認したが、合成系の別実装間の時間差から Math の短縮量を推定できない。実ワークロードで割当が制約になる場合は、既存 overload を維持し、借用・並行利用・resize 失敗時の解と容量の契約を定義して再評価する |
+| D 純粋演算核の抽出 | 保留。CSV03 の32768未知数格子で CG の Apply は Math 22回／Physics 41回、反復は両方20回。残差評価の頻度が異なり、実行時間と呼び出し回数だけで抽出の効果は判断できない。候補の効果を同条件で実測し、失敗時の契約と回帰を維持できる場合に別途承認を得る |
+
+### 検証
+
+- CSV04 作業ブランチのツリーと基準マージコミットのツリーが一致（`e2529d914ffc674161e2f2daf75fe02b478fc457`）。製品・テストソースの差分はなく、ビルド済みの CSV00〜02 と Math Expansion Phase 3 を x64 Debug／Release で再実行した。
+- 同じツリーで `scripts/test-windows-math.ps1 -Configuration Debug/Release -LinearSolverBenchmark` と `-LinearSolverAllocationBenchmark` を再実行した。Debug の計数、Release の CSV03 全32経路、CSV04 の全20段階の割当・時間測定が通過し、計測ビルドの警告は0件。過去の比較値は各マイルストーンの測定時点の値として保持した。
+- ログは `artifacts/csv05-{regression,counts,allocation}-{Debug,Release}.log`。ADR のみの差分であり、Raven 本体と後続 Math／Geometry スイートは再ビルド・再実行していない。CSV06 は残存調査と固定コミットの依存解析を対象にする。
