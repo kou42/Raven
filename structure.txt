@@ -789,6 +789,10 @@ D:.
     |   |   |   |       GraphResult.inl
     |   |   |   |       GraphTypes.h
     |   |   |   |
+    |   |   |   +---Dependency
+    |   |   |   |       TopologicalSort.h
+    |   |   |   |       TopologicalSort.inl
+    |   |   |   |
     |   |   |   \---Traversal
     |   |   |           BreadthFirstSearch.h
     |   |   |           BreadthFirstSearch.inl

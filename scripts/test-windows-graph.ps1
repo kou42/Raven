@@ -22,6 +22,8 @@ $tests = [ordered]@{
     # GT02: Traversal / Connectivity はテンプレート（.h + .inl）のみで、Graph/Core の .cpp だけをリンクします。
     'GraphTraversalTests' = $graphCoreSources
     'GraphConnectivityTests' = $graphCoreSources
+    # GT03: Dependency（TopologicalSort）もテンプレートのみです。
+    'GraphDependencyTests' = $graphCoreSources
 }
 $batch = @(
     '@echo off'
