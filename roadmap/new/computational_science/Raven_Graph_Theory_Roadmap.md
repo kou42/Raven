@@ -75,7 +75,7 @@ View は元データを所有しない。同期処理終了まで元データと
 | GT04 | 承認済み domain adapter | 既存結果との独立照合、元データ非変更、依存逆転なし |
 | GT05 | 回帰・計測・文書 | Debug/Release 再ビルド、関連回帰、include 解析、時間/割当/メモリ、未検証範囲記録 |
 
-GT00 は設計完了（PR #527 でマージ済み）。GT01 は実装済み（PR #528、記録は §9。MSVC x64 は未実行）。GT02 は実装済み（記録は §10。MSVC x64 は未実行）。GT03 は実装済み（記録は §11。MSVC x64 は未実行）。GT04〜05 は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
+GT00 は設計完了（PR #527 でマージ済み）。GT01 は実装済み（PR #528、記録は §9。MSVC x64 は未実行）。GT02 は実装済み（記録は §10。MSVC x64 は未実行）。GT03 は実装済み（記録は §11。MSVC x64 は未実行）。GT04 は実装済み（記録は §12。MSVC x64 は未実行）。GT05 は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
 
 ## 6. Advanced Candidates
 
@@ -174,3 +174,33 @@ g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -IRoot/Root Root/Tests/GraphDepe
 テスト内容: 手計算の Kahn 順序（複数 root、孤立頂点、初期 root の昇順、FIFO・隣接順）、並行辺（個別計数で順序が変わる例、3 重辺、並行辺を含む 2-cycle）、自己ループ（単独・DAG 内）、root から到達できる閉路・到達できない閉路・入次数 0 の頂点がない閉路、空 graph、孤立頂点のみ、無向 view の拒否、範囲外隣接、列挙が食い違う view、span 以外の input range view、100 万頂点の鎖と長い閉路、星、各辺 2 重の密 DAG、V ≤ 4 の全有向 graph（66,066 個、自己ループ含む）を全順列の参照と照合、固定 seed の乱数 DAG（順序制約・決定性）と乱数一般 graph（推移閉包の参照と DAG 判定を照合）、頂点番号の付け替えと辺順入れ替えでの DAG 判定の対応、結果・作業領域の再利用と失敗時の結果クリア。全テストで順序制約は入力辺リストから独立に検査する。
 
 未検証: MSVC x64 Debug/Release（`scripts/test-windows-graph.ps1` に追加したが未実行）、Foundation プロジェクト全体の MSBuild（Graph テストはどの vcxproj にも含まれず CI では作られない）。性能計測（時間・割当）は GT05 の範囲。GT04 は別途開始承認を要する。
+
+## 12. GT04 Implementation Record
+
+2026-12-15 ユーザー承認により着手。基準 SHA `09038683d2ecc213eccd4eb67e9da01c73a3e8c6`（GT03 マージ後の master）。
+
+- 追加: `Raven/Gltf/NodeHierarchyGraphView.h/.cpp`、`Root/Tests/GraphGltfIntegrationTests.cpp`。Baseline §6 のファイル計画どおりで、追加ファイルはない。
+- 登録: `Raven.Runtime.Items.props`、`Raven.Runtime.vcxproj.filters`（既存 `NodeHierarchy` と同じ Runtime プロジェクト・Filter `Raven\Gltf`）、`structure.txt`、`scripts/test-windows-graph.ps1`。
+- view の形: 頂点は `NodeHierarchy::GetNodes()` の全 Node（孤立 Node、scene 外 Node を含む）、arc は親 → 子の有向辺、隣接順は `Node::Children` の順。`VertexId = VertexIndex = std::size_t`（glTF node 番号そのもの）。`GetOutNeighbors` は `Node::Children` を複製せず `span<const VertexIndex>` で返す。親は `TryGetParent`（root は `std::nullopt`）。範囲外 ID（`InvalidGltfIndex` を含む）は `TryGetVertexIndex` で `std::nullopt`。
+- 借用: `const NodeHierarchy&` を非所有ポインタで保持し、`const NodeHierarchy&&` の構築子は delete（非 const rvalue もこちらに解決されるため拒否される）。view は元データを書き換えない。
+- 検証の分担: 範囲外 child、自己ループ、重複 child、複数 parent、cycle は既存の `NodeHierarchy::BuildFromJson` が拒否済みで、view は再検証しない。既存の `ValidateAcyclic` / `BuildGlobalTransforms` は変更していない。
+- 依存の向き: Gltf（Runtime）→ Graph（Foundation）の一方向。Graph 側は Gltf を include しない。
+
+検証（Linux コンテナ、g++ 13.3.0 / clang 18.1.3、`-std=c++23 -Wall -Wextra -Wpedantic -Werror`）:
+
+```
+g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -IRoot/Root Root/Tests/GraphGltfIntegrationTests.cpp Root/Root/Raven/Graph/Core/GraphResult.cpp Root/Root/Raven/Graph/Core/AdjacencySnapshot.cpp Root/Root/Raven/Gltf/NodeHierarchy.cpp Root/Root/Raven/Gltf/NodeHierarchyGraphView.cpp Root/Root/Raven/Gltf/GlbReader.cpp Root/Root/Raven/Gltf/Tests/GltfNodeHierarchySelfTests.cpp Root/Root/Raven/Core/JsonParser.cpp Root/Root/Raven/Core/JsonLexicalReader.cpp
+```
+
+| 構成 | 結果 |
+|---|---|
+| g++ / clang++（最適化なし、assert 有効） | GraphGltfIntegrationTests 全項目通過、既存 `RunGltfNodeHierarchySelfTests` も実行され通過 |
+| g++ / clang++ `-O2 -DNDEBUG` | 全項目通過（既存 self test は assert 判定のため skip と出力。`GltfNodeHierarchySelfTests.cpp` は NDEBUG で未使用変数の警告が出るため、この構成ではリンクしない） |
+| g++ `-fsanitize=address,undefined` | 全項目通過、診断なし（clang の sanitizer はコンテナに runtime がなくリンク不可のため未実行） |
+| 新規公開ヘッダーの単独コンパイル（g++ / clang++ `-fsyntax-only`） | 成功 |
+| 既存 Graph テスト 4 本（g++ `-O2`） | 全項目通過 |
+| 変異ビルド（view 側） | 子を空にする: 12 項目失敗。子の末尾を 1 つ落とす: 12 項目失敗。親を常に nullopt: 8 項目失敗。ID の範囲判定削除: 5 項目失敗 |
+
+テスト内容: concept 適合と借用規約の static_assert（rvalue・暗黙変換からの構築不可）、空の階層、複数 root・孤立 Node・後方 index の子・scene 外の木・TRS と matrix の混在を含む森（子の順序、親、ID round-trip、手計算の Kahn 順序、scene root からの BFS で scene 外 Node が未到達かつ BFS 親 = glTF 親、手計算の global 平行移動）、2000 段の後方 index の鎖、固定 seed の乱数森 200 個（親子の番号の大小が混在、TRS / matrix をランダム）。global 行列は TopologicalSort の順序で親から 1 回ずつ（再帰なし）独立に計算し、既存 `BuildGlobalTransforms` の全行列とビット単位で一致することを確認する（同じ積 parentGlobal * local を同じ被演算子で計算するため）。view 使用前後で Node 配列（名前、親、子とその格納先、mesh / skin、LocalMatrix）が変わらないことを確認する。
+
+未検証: MSVC x64 Debug/Release（`scripts/test-windows-graph.ps1` に追加したが未実行）、Runtime プロジェクト全体の MSBuild。`NodeHierarchy` は不正な階層を構築時に拒否するため、view 経由の CycleDetected は正規入力では発生せず、その経路は GT03 のテスト範囲とする。性能計測（時間・割当）は GT05 の範囲。GT05 は別途開始承認を要する。
