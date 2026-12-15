@@ -42,18 +42,28 @@ foreach ($name in $tests.Keys) {
     $batch += "$name.exe >> tests.log 2>&1"
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
 }
+# GT05: 計測（GraphBenchmarks）。glTF 森の計測に Runtime/Core の .cpp もリンクします（assert 判定の self test は含めません）。
+# 判定は Check で行うため Debug でも実行しますが、時間を読むのは Release の benchmarks.log です。
+$benchmarkSources = (@('Gltf\NodeHierarchy.cpp', 'Gltf\NodeHierarchyGraphView.cpp', 'Gltf\GlbReader.cpp', 'Core\JsonParser.cpp', 'Core\JsonLexicalReader.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' '
+$batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GraphBenchmarks.cpp`" $graphCoreSources $benchmarkSources /Fe:GraphBenchmarks.exe >> build.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+$batch += 'GraphBenchmarks.exe > benchmarks.log 2>&1'
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += 'exit /b 0'
 $batchPath = Join-Path $output 'graph-tests.cmd'
 Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem
 Push-Location $output
 try {
     Set-Content -LiteralPath 'tests.log' -Value ''
+    # 前回実行の計測結果を今回の結果として表示しないよう消しておきます。
+    Remove-Item -LiteralPath 'benchmarks.log' -ErrorAction SilentlyContinue
     & cmd /c $batchPath
     $result = $LASTEXITCODE
     if ($result -ne 0 -and (Test-Path 'build.log')) {
         Get-Content 'build.log' | Select-String 'error|warning' | Select-Object -First 30
     }
     Get-Content 'tests.log'
+    if (Test-Path 'benchmarks.log') { Get-Content 'benchmarks.log' }
     if ($result -ne 0) { throw "Graph verification failed (exit=$result). Logs: $output" }
     Write-Output "Graph $Configuration passed. Logs: $output"
 }
