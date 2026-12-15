@@ -1,6 +1,6 @@
 # AN00 — Advanced Numerical Design Baseline
 
-2026-12-15 / 設計案（AN00 のみ）。製品実装・コンパイル未実施。
+2026-12-15 / 設計承認済み（AN00 のみ）。製品実装・コンパイル未実施。
 基準 SHA: `42dfc163c97d37f9ff72a25256639a41ee8f08db`。
 関連: [Advanced Numerical Roadmap](Raven_Advanced_Numerical_Roadmap.md)、[Master](Raven_Computational_Science_Roadmap.md)。
 
@@ -108,4 +108,4 @@ Physics/Numerical/Transport に陰的輸送演算子を置く。対象は `I −
 
 ## 9. AN00 完了記録
 
-ユーザー承認待ちの設計範囲を文書化した。AN01 以降は未着手で別途開始承認を要する。文書のみのためビルド・テストは対象外。API のコンパイル適合性、収束性、性能は未検証。
+2026-12-15 ユーザー承認。§6 の Application（陰的上流移流＋拡散演算子）を含む設計範囲を文書化した。AN01 以降は未着手で別途開始承認を要する。文書のみのためビルド・テストは対象外。API のコンパイル適合性、収束性、性能は未検証。

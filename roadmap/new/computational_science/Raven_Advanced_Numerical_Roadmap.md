@@ -1,6 +1,6 @@
 # Raven Advanced Numerical Roadmap — Phase 2
 
-2026-12-15 / AN00 設計（文書のみ、ビルド・テスト未実施）。
+2026-12-15 / AN00 設計承認済み（文書のみ、ビルド・テスト未実施）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 2（CS-S04）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[CS0 Completion Roadmap](Raven_Computational_Science_CS0_Completion_Roadmap.md)（CSV05 ADR）。
 確定設計は [AN00 Baseline](Raven_Advanced_Numerical_AN00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -31,7 +31,7 @@ restart 付き GMRES(m)、Arnoldi は Modified Gram-Schmidt、条件付き再直
 
 ## 4. Application 候補
 
-上流移流＋拡散の後退 Euler（陰的）輸送演算子 `I − dt·L`。L は既存 `ComputeClosedGridTransport` と同じ面・上流重み・不透過外周の離散化。移流項により非対称で、陽的経路が `UnstableStep` を返す dt でも解ける。保存性（閉領域で総量不変）と、小さな dt での陽的経路との一致を独立に検査できる。採否は AN00 承認で確定する。
+上流移流＋拡散の後退 Euler（陰的）輸送演算子 `I − dt·L`。L は既存 `ComputeClosedGridTransport` と同じ面・上流重み・不透過外周の離散化。移流項により非対称で、陽的経路が `UnstableStep` を返す dt でも解ける。保存性（閉領域で総量不変）と、小さな dt での陽的経路との一致を独立に検査できる。2026-12-15 の AN00 承認で採用を確定した。
 
 ## 5. 実装順序
 
@@ -54,4 +54,4 @@ Master の CS-S06 に従う。独立参照は固定次元 LU による直接解�
 
 ## 8. AN00 Record
 
-2026-12-15 作成。文書のみで、ビルド・テストは対象外。API のコンパイル適合性、収束性、性能は未検証。
+2026-12-15 ユーザー承認。AN01 は別途開始承認を要する。文書のみで、ビルド・テストは対象外。API のコンパイル適合性、収束性、性能は未検証。
