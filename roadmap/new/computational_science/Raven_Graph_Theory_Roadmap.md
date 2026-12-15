@@ -75,7 +75,7 @@ View は元データを所有しない。同期処理終了まで元データと
 | GT04 | 承認済み domain adapter | 既存結果との独立照合、元データ非変更、依存逆転なし |
 | GT05 | 回帰・計測・文書 | Debug/Release 再ビルド、関連回帰、include 解析、時間/割当/メモリ、未検証範囲記録 |
 
-GT00 は設計完了（PR #527 でマージ済み）。GT01 は実装済み（PR #528、記録は §9。MSVC x64 は未実行）。GT02 は実装済み（記録は §10。MSVC x64 は未実行）。GT03〜05 は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
+GT00 は設計完了（PR #527 でマージ済み）。GT01 は実装済み（PR #528、記録は §9。MSVC x64 は未実行）。GT02 は実装済み（記録は §10。MSVC x64 は未実行）。GT03 は実装済み（記録は §11。MSVC x64 は未実行）。GT04〜05 は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
 
 ## 6. Advanced Candidates
 
@@ -146,3 +146,31 @@ g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -IRoot/Root Root/Tests/GraphConn
 テスト内容: 手計算の到達順・親・距離、独立参照（Floyd–Warshall の距離、union-find の partition）との照合、親 → 子 arc の存在、深い鎖（100 万頂点、有向/無向）、星（1 万葉）、各辺 3 重の密 graph、非連結、孤立、並行辺、自己ループ、空 graph、無効 start、範囲外隣接を返す view、span 以外の input range view、固定 seed 乱数 graph（全開始頂点）、頂点番号の付け替えと辺順入れ替えでの到達集合・距離・成分同値性、結果・作業領域の再利用、失敗時の結果クリア。
 
 未検証: MSVC x64 Debug/Release（`scripts/test-windows-graph.ps1` に追加したが未実行）、Foundation プロジェクト全体の MSBuild。性能計測（探索時間・割当）は GT05 の範囲で、今回は各到達頂点の隣接を 1 回だけ列挙する構造と stack 最大長の検査のみ。GT03 以降は別途開始承認を要する。
+
+## 11. GT03 Implementation Record
+
+2026-12-15 ユーザー承認により着手。基準 SHA `74c4b8dc649db0afe289bc5e6a41bcac16610bba`（GT02 マージ後の master）。
+
+- 追加: `Raven/Graph/Dependency/TopologicalSort.h/.inl`、`Root/Tests/GraphDependencyTests.cpp`。Baseline §6 のファイル計画どおりで、追加ファイルはない。
+- 登録: `Raven.Foundation.Items.props`、`Raven.Foundation.vcxproj.filters`（Filter `Raven\Graph\Dependency` を追加）、`structure.txt`、`scripts/test-windows-graph.ps1`。
+- 方式: Kahn 法。入次数を arc ごとに数え（並行辺は本数分、自己ループは自分の入次数に 1）、入次数 0 の頂点を添字の昇順に入れ、以後 FIFO・隣接順。結果の順序列をそのまま FIFO キューとして使う。時間 O(V + A)、追加領域は入次数の配列 O(V)、再帰なし。各頂点の `GetOutNeighbors` は高々 2 回呼ぶ（入次数の計数と順序付け）。
+- 結果型（Baseline §4 で「該当実装段階で確定」としていた部分）: `TopologicalSortResult` は順序列 `m_Order` と頂点ごとの位置 `m_Position`。`TopologicalSortWorkspace`（入次数）を呼出側で再利用できる。同時共有は禁止。
+- 失敗: 無向 view は `InvalidDirection`。閉路（自己ループを含む）は `CycleDetected`（要素 = NoElement）で、部分順序・残余頂点は返さない（残余は閉路 witness ではないため。閉路の復元は範囲外）。範囲外の隣接は添字アクセス前に `InvalidVertex`（要素 = その隣接を返した頂点）。2 回の列挙で隣接が食い違い入次数が 0 未満になる場合は `InvalidConnectivity`（符号なし整数の巻き戻り防止で、view の変更検出は保証しない）。結果を再利用する overload は失敗時に結果を空にする。
+
+検証（Linux コンテナ、g++ 13.3.0 / clang 18.1.3、`-std=c++23 -Wall -Wextra -Wpedantic -Werror`）:
+
+```
+g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -IRoot/Root Root/Tests/GraphDependencyTests.cpp Root/Root/Raven/Graph/Core/GraphResult.cpp Root/Root/Raven/Graph/Core/AdjacencySnapshot.cpp
+```
+
+| 構成 | 結果 |
+|---|---|
+| g++ / clang++（最適化なし） | GraphDependencyTests・GraphFoundationTests・GraphTraversalTests・GraphConnectivityTests 全項目通過 |
+| g++ / clang++ `-O2 -DNDEBUG` | 全項目通過 |
+| g++ `-fsanitize=address,undefined` | GraphDependencyTests 全項目通過、診断なし |
+| 新規公開ヘッダーの単独コンパイル（g++ / clang++ `-fsyntax-only`） | 成功 |
+| 変異ビルド | 初期 root を降順: 3 項目失敗。入次数を 0/1 に潰す（並行辺を個別計数しない）: 10 項目失敗。FIFO を崩す（0 になった頂点を直後に挿入）: 2 項目失敗。方向判定削除: 3 項目失敗。巻き戻り判定削除: 1 項目失敗。失敗時の結果クリア削除: 4 項目失敗。閉路判定削除: 異常終了（SIGSEGV）。1 回目の範囲外判定削除: 異常終了（heap 破壊） |
+
+テスト内容: 手計算の Kahn 順序（複数 root、孤立頂点、初期 root の昇順、FIFO・隣接順）、並行辺（個別計数で順序が変わる例、3 重辺、並行辺を含む 2-cycle）、自己ループ（単独・DAG 内）、root から到達できる閉路・到達できない閉路・入次数 0 の頂点がない閉路、空 graph、孤立頂点のみ、無向 view の拒否、範囲外隣接、列挙が食い違う view、span 以外の input range view、100 万頂点の鎖と長い閉路、星、各辺 2 重の密 DAG、V ≤ 4 の全有向 graph（66,066 個、自己ループ含む）を全順列の参照と照合、固定 seed の乱数 DAG（順序制約・決定性）と乱数一般 graph（推移閉包の参照と DAG 判定を照合）、頂点番号の付け替えと辺順入れ替えでの DAG 判定の対応、結果・作業領域の再利用と失敗時の結果クリア。全テストで順序制約は入力辺リストから独立に検査する。
+
+未検証: MSVC x64 Debug/Release（`scripts/test-windows-graph.ps1` に追加したが未実行）、Foundation プロジェクト全体の MSBuild（Graph テストはどの vcxproj にも含まれず CI では作られない）。性能計測（時間・割当）は GT05 の範囲。GT04 は別途開始承認を要する。

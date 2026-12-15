@@ -386,6 +386,8 @@
     <RavenFoundationHeader Include="Raven\Graph\Traversal\DepthFirstSearch.inl" />
     <RavenFoundationHeader Include="Raven\Graph\Connectivity\ConnectedComponents.h" />
     <RavenFoundationHeader Include="Raven\Graph\Connectivity\ConnectedComponents.inl" />
+    <RavenFoundationHeader Include="Raven\Graph\Dependency\TopologicalSort.h" />
+    <RavenFoundationHeader Include="Raven\Graph\Dependency\TopologicalSort.inl" />
     <RavenFoundationHeader Include="Raven\Geometry\Volumetric\Volumetric.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Voronoi\Voronoi3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Weighted\PowerDiagram2D.inl" />
