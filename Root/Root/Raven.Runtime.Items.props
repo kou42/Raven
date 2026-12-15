@@ -50,6 +50,7 @@
     <RavenRuntimeSource Include="Raven\Gltf\HumanoidSceneNormalization.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\MaterialImporter.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\NodeHierarchy.cpp" />
+    <RavenRuntimeSource Include="Raven\Gltf\NodeHierarchyGraphView.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\SkinImporter.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\SkinnedAnimationRuntime.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\SkinnedAnimationRuntimeLocomotion.cpp" />
@@ -325,6 +326,7 @@
     <RavenRuntimeHeader Include="Raven\Gltf\JsonValue.h" />
     <RavenRuntimeHeader Include="Raven\Gltf\MaterialImporter.h" />
     <RavenRuntimeHeader Include="Raven\Gltf\NodeHierarchy.h" />
+    <RavenRuntimeHeader Include="Raven\Gltf\NodeHierarchyGraphView.h" />
     <RavenRuntimeHeader Include="Raven\Gltf\SkinImporter.h" />
     <RavenRuntimeHeader Include="Raven\Gltf\SkinnedAnimationRuntime.h" />
     <RavenRuntimeHeader Include="Raven\Gltf\SkinnedBlendTreeRuntime.h" />

@@ -17,6 +17,10 @@ if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
 else { $flags += ' /Od /Zi /MTd /D_DEBUG' }
 # GT01: Graph/Core の .cpp（失敗契約と検証済み snapshot）を一緒にコンパイルします。
 $graphCoreSources = (@('GraphResult.cpp', 'AdjacencySnapshot.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\Graph\Core\$_`"" }) -join ' '
+# GT04: glTF NodeHierarchyGraphView の統合テストは、Node 階層の構築（JSON 解析を含む）に必要な Runtime/Core の .cpp もリンクします。
+# 既存の GltfNodeHierarchySelfTests は assert で判定するため Debug でのみリンク・実行します（Release ではテスト側が skip を出力します）。
+$gltfSources = (@('Gltf\NodeHierarchy.cpp', 'Gltf\NodeHierarchyGraphView.cpp', 'Gltf\GlbReader.cpp', 'Core\JsonParser.cpp', 'Core\JsonLexicalReader.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' '
+if ($Configuration -eq 'Debug') { $gltfSources += " `"$repo\Root\Root\Raven\Gltf\Tests\GltfNodeHierarchySelfTests.cpp`"" }
 $tests = [ordered]@{
     'GraphFoundationTests' = $graphCoreSources
     # GT02: Traversal / Connectivity はテンプレート（.h + .inl）のみで、Graph/Core の .cpp だけをリンクします。
@@ -24,6 +28,7 @@ $tests = [ordered]@{
     'GraphConnectivityTests' = $graphCoreSources
     # GT03: Dependency（TopologicalSort）もテンプレートのみです。
     'GraphDependencyTests' = $graphCoreSources
+    'GraphGltfIntegrationTests' = "$graphCoreSources $gltfSources"
 }
 $batch = @(
     '@echo off'

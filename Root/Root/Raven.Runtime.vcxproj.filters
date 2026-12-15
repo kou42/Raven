@@ -183,6 +183,8 @@
     <ClInclude Include="Raven\Gltf\MaterialImporter.h"><Filter>Raven\Gltf</Filter></ClInclude>
     <ClCompile Include="Raven\Gltf\NodeHierarchy.cpp"><Filter>Raven\Gltf</Filter></ClCompile>
     <ClInclude Include="Raven\Gltf\NodeHierarchy.h"><Filter>Raven\Gltf</Filter></ClInclude>
+    <ClCompile Include="Raven\Gltf\NodeHierarchyGraphView.cpp"><Filter>Raven\Gltf</Filter></ClCompile>
+    <ClInclude Include="Raven\Gltf\NodeHierarchyGraphView.h"><Filter>Raven\Gltf</Filter></ClInclude>
     <ClCompile Include="Raven\Gltf\SkinImporter.cpp"><Filter>Raven\Gltf</Filter></ClCompile>
     <ClInclude Include="Raven\Gltf\SkinImporter.h"><Filter>Raven\Gltf</Filter></ClInclude>
     <ClCompile Include="Raven\Gltf\SkinnedAnimationRuntime.cpp"><Filter>Raven\Gltf</Filter></ClCompile>

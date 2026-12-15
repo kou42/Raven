@@ -736,6 +736,8 @@ D:.
     |   |   |   |   MaterialImporter.h
     |   |   |   |   NodeHierarchy.cpp
     |   |   |   |   NodeHierarchy.h
+    |   |   |   |   NodeHierarchyGraphView.cpp
+    |   |   |   |   NodeHierarchyGraphView.h
     |   |   |   |   SkinImporter.cpp
     |   |   |   |   SkinImporter.h
     |   |   |   |   SkinnedAnimationRuntime.cpp
