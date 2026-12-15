@@ -31,6 +31,8 @@ NEW_FILES = {
     "Raven/Math/Numerical/LinearAlgebra/GmresSolver.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/IncompleteFactorization.h": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/IncompleteFactorization.inl": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/MinresSolver.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/MinresSolver.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/BiCGStabSolver.h": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/BiCGStabSolver.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Physics/Numerical/Transport/ImplicitGridTransportOperator.h": ("Runtime", (MATH_DIR, "Raven/Physics/Numerical/")),

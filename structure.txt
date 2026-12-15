@@ -896,6 +896,8 @@ D:.
     |   |   |   |   |       IncompleteFactorization.inl
     |   |   |   |   |       MatrixFreeSolver.h
     |   |   |   |   |       MatrixFreeSolver.inl
+    |   |   |   |   |       MinresSolver.h
+    |   |   |   |   |       MinresSolver.inl
     |   |   |   |   |       SparseMatrix.h
     |   |   |   |   |       SparseMatrix.inl
     |   |   |   |   |       DenseMatrix.h

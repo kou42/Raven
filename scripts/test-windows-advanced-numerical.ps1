@@ -31,6 +31,7 @@ $tests = [ordered]@{
     # AC01〜AC03: Advanced Candidates の解法・前処理もテンプレート（.h + .inl）のみです。
     'AdvancedCandidatesBiCGStabTests' = ''
     'AdvancedCandidatesIncompleteFactorizationTests' = ''
+    'AdvancedCandidatesMinresTests' = ''
 }
 $batch = @(
     '@echo off'

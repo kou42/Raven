@@ -20,6 +20,7 @@
 #include "Raven/Math/Numerical/LinearAlgebra/GmresSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/IncompleteFactorization.h"
 #include "Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h"
+#include "Raven/Math/Numerical/LinearAlgebra/MinresSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/SparseMatrix.h"
 #include "Raven/Physics/Numerical/Transport/GridTransport.h"
 #include "Raven/Physics/Numerical/Transport/ImplicitGridTransportOperator.h"
@@ -503,6 +504,25 @@ void MeasureBiCGStab(const char* label, const TOperator& op, std::span<const dou
     });
 }
 
+// MINRES（AC03）と SPD 前処理を計測します。workspace はベクトル 6 本の固定量です。
+template<class TOperator, class TPreconditioner>
+void MeasureMinres(const char* label, const TOperator& op, std::span<const double> rhs,
+    const TPreconditioner& preconditioner, std::size_t preconditionerBytes, const MeasureOptions& measureOptions = {})
+{
+    math::MinresWorkspace<double> workspace;
+    const auto options = MakeBaseOptions();
+    Measure(label, op.GetSize(), measureOptions, [&](std::vector<double>& solution, std::size_t& applyCount)
+    {
+        const CountingOperator<TOperator> counting{ &op };
+        const auto result = math::SolveMatrixFreePreconditionedMINRES<double>(counting, rhs, solution, preconditioner, workspace, options);
+        applyCount = counting.m_ApplyCount;
+        return result;
+    }, [&]()
+    {
+        return workspace.GetStorageBytes() + preconditionerBytes;
+    });
+}
+
 template<class TOperator, class TPreconditioner>
 void MeasurePcg(const char* label, const TOperator& op, std::span<const double> rhs, const TPreconditioner& preconditioner,
     std::size_t preconditionerBytes, MeasureOptions measureOptions = {})
@@ -541,6 +561,32 @@ math::MatrixFreeJacobi<double> MakeJacobi(std::span<const double> diagonal)
     }
     return std::move(*jacobi);
 }
+
+// KKT 用のブロック対角 SPD 前処理: 前半（primal）は L の IC(0)、後半（拘束）は Schur 補体の対角の逆数です。
+// 両ブロックとも SPD なので全体も SPD で、MINRES の前処理契約を満たします。
+struct BlockIncompleteCholesky
+{
+    const math::IncompleteCholesky0<double>* m_pPrimal = nullptr;
+    std::span<const double> m_SchurDiagonal;
+
+    bool operator()(std::span<const double> input, std::span<double> output) const
+    {
+        const std::size_t primal = m_pPrimal->GetSize();
+        if (input.size() != primal + m_SchurDiagonal.size() || output.size() != input.size())
+        {
+            return false;
+        }
+        if ((*m_pPrimal)(input.first(primal), output.first(primal)) == false)
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < m_SchurDiagonal.size(); ++i)
+        {
+            output[primal + i] = input[primal + i] / m_SchurDiagonal[i];
+        }
+        return true;
+    }
+};
 
 void RunTransport(std::uint32_t width)
 {
@@ -640,6 +686,24 @@ void RunKkt(std::uint32_t width)
     // BiCGSTAB は対称性を仮定しないため不定値の系にも適用できますが、収束は保証されません。終了状態を記録します。
     std::snprintf(label, sizeof(label), "BiCGSTAB+block K%u", width);
     MeasureBiCGStab(label, problem.m_Matrix, problem.m_Rhs, blockJacobi, size * sizeof(double), { false, true });
+    // MINRES（AC03）: 前処理なし、ブロック対角 Jacobi（SPD）、ブロック IC(0)（L の IC(0) と Schur 対角、SPD）。
+    std::snprintf(label, sizeof(label), "MINRES K%u", width);
+    MeasureMinres(label, problem.m_Matrix, problem.m_Rhs, Identity{}, 0);
+    std::snprintf(label, sizeof(label), "MINRES+block K%u", width);
+    MeasureMinres(label, problem.m_Matrix, problem.m_Rhs, blockJacobi, size * sizeof(double));
+    const Sparse laplacian = MakePoisson(width, PoissonKind::Uniform);
+    const auto ic = math::IncompleteCholesky0<double>::FromMatrix(laplacian);
+    Check(ic.has_value() == true, "KKT primal IC(0)");
+    if (ic.has_value() == true)
+    {
+        const std::span<const double> schur = std::span<const double>(problem.m_BlockDiagonal).subspan(problem.m_PrimalSize);
+        const BlockIncompleteCholesky blockIc{ &*ic, schur };
+        const std::size_t bytes = ic->GetStorageBytes() + schur.size() * sizeof(double);
+        std::snprintf(label, sizeof(label), "MINRES+blockIC0 K%u", width);
+        MeasureMinres(label, problem.m_Matrix, problem.m_Rhs, blockIc, bytes);
+        std::snprintf(label, sizeof(label), "GMRES(30)+blockIC0 K%u", width);
+        MeasureGmres(label, problem.m_Matrix, problem.m_Rhs, 30, blockIc, bytes);
+    }
 }
 }
 

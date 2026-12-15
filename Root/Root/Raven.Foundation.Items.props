@@ -162,6 +162,8 @@
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\IncompleteFactorization.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\MatrixFreeSolver.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\MatrixFreeSolver.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\MinresSolver.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\MinresSolver.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\SparseMatrix.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\SparseMatrix.inl" />
     <RavenFoundationHeader Include="Raven\Math\DifferentialGeometry\TriangleMesh.h" />
