@@ -24,6 +24,8 @@
     <Filter Include="Raven\Geometry\Tetrahedral" />
     <Filter Include="Raven\Graph" />
     <Filter Include="Raven\Graph\Core" />
+    <Filter Include="Raven\Graph\Traversal" />
+    <Filter Include="Raven\Graph\Connectivity" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Core\Base.cpp"><Filter>Raven\Core</Filter></ClCompile>
@@ -404,6 +406,12 @@
     <ClInclude Include="Raven\Graph\Core\GraphResult.inl"><Filter>Raven\Graph\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Graph\Core\GraphConcept.h"><Filter>Raven\Graph\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Graph\Core\AdjacencySnapshot.h"><Filter>Raven\Graph\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Traversal\BreadthFirstSearch.h"><Filter>Raven\Graph\Traversal</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Traversal\BreadthFirstSearch.inl"><Filter>Raven\Graph\Traversal</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Traversal\DepthFirstSearch.h"><Filter>Raven\Graph\Traversal</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Traversal\DepthFirstSearch.inl"><Filter>Raven\Graph\Traversal</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Connectivity\ConnectedComponents.h"><Filter>Raven\Graph\Connectivity</Filter></ClInclude>
+    <ClInclude Include="Raven\Graph\Connectivity\ConnectedComponents.inl"><Filter>Raven\Graph\Connectivity</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Volumetric\Volumetric.h"><Filter>Raven\Geometry\Volumetric</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Voronoi\Voronoi3D.h"><Filter>Raven\Geometry\Voronoi</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Weighted\PowerDiagram2D.inl"><Filter>Raven\Geometry\Weighted</Filter></ClInclude>

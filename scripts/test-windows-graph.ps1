@@ -19,6 +19,9 @@ else { $flags += ' /Od /Zi /MTd /D_DEBUG' }
 $graphCoreSources = (@('GraphResult.cpp', 'AdjacencySnapshot.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\Graph\Core\$_`"" }) -join ' '
 $tests = [ordered]@{
     'GraphFoundationTests' = $graphCoreSources
+    # GT02: Traversal / Connectivity はテンプレート（.h + .inl）のみで、Graph/Core の .cpp だけをリンクします。
+    'GraphTraversalTests' = $graphCoreSources
+    'GraphConnectivityTests' = $graphCoreSources
 }
 $batch = @(
     '@echo off'
