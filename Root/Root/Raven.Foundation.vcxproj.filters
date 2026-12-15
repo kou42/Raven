@@ -185,6 +185,8 @@
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\BiCGStabSolver.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\GmresSolver.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\GmresSolver.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\IncompleteFactorization.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\IncompleteFactorization.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\MatrixFreeSolver.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\MatrixFreeSolver.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\SparseMatrix.h"><Filter>Raven\Math</Filter></ClInclude>

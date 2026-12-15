@@ -892,6 +892,8 @@ D:.
     |   |   |   |   |       BiCGStabSolver.inl
     |   |   |   |   |       GmresSolver.h
     |   |   |   |   |       GmresSolver.inl
+    |   |   |   |   |       IncompleteFactorization.h
+    |   |   |   |   |       IncompleteFactorization.inl
     |   |   |   |   |       MatrixFreeSolver.h
     |   |   |   |   |       MatrixFreeSolver.inl
     |   |   |   |   |       SparseMatrix.h

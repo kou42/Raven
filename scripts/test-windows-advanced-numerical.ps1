@@ -30,6 +30,7 @@ $tests = [ordered]@{
     'AdvancedNumericalTransportTests' = $transportSources
     # AC01〜AC03: Advanced Candidates の解法・前処理もテンプレート（.h + .inl）のみです。
     'AdvancedCandidatesBiCGStabTests' = ''
+    'AdvancedCandidatesIncompleteFactorizationTests' = ''
 }
 $batch = @(
     '@echo off'

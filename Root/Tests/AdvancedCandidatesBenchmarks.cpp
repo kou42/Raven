@@ -1,5 +1,6 @@
 // Advanced Numerical ロードマップ §6 Advanced Candidates の計測です（AC00〜AC03）。
 // AC00 は解法を追加せず、既存の GMRES（AN01）と MatrixFree CG/PCG だけで、次の 3 種類の問題の基準値を取ります。
+// AC01 以降は同じ問題に BiCGSTAB（AC01）、ILU(0)/IC(0)（AC02）、MINRES（AC03）の行を加えます。
 // - 非対称: 陰的輸送演算子 A = I − T（AN02）。速度の大きさを変えて非対称性（セル Péclet 数）を強めます。
 // - 前処理の効果: 3D Poisson（7 点、Dirichlet 外周、CSR）。係数一様・異方性・高コントラストの 3 種です。
 // - 対称不定値: 疎な KKT 系 [L Aᵀ; A 0]（L は Poisson、A は互いに素な 2×2×2 ブロックの平均拘束）。
@@ -17,6 +18,7 @@
 // CSR への組み立てと元の演算子の一致を Check で確認します（assert ではないため Release でも有効です）。
 #include "Raven/Math/Numerical/LinearAlgebra/BiCGStabSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/GmresSolver.h"
+#include "Raven/Math/Numerical/LinearAlgebra/IncompleteFactorization.h"
 #include "Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/SparseMatrix.h"
 #include "Raven/Physics/Numerical/Transport/GridTransport.h"
@@ -570,6 +572,21 @@ void RunTransport(std::uint32_t width)
         }
         std::snprintf(label, sizeof(label), "BiCGSTAB+Jacobi T%u s%.0f", width, speed);
         MeasureBiCGStab(label, problem.m_Operator, problem.m_Rhs, jacobi, size * sizeof(double));
+        // ILU(0)（AC02）は組み立てた CSR から作ります。分解時間は求解時間に含めず別に出力します。
+        const auto factorStart = std::chrono::steady_clock::now();
+        const auto ilu = math::IncompleteLU0<double>::FromMatrix(*matrix);
+        const auto factorEnd = std::chrono::steady_clock::now();
+        Check(ilu.has_value() == true, "transport ILU(0)");
+        if (ilu.has_value() == false)
+        {
+            continue;
+        }
+        std::printf("transport %u^3 speed=%.0f: ILU(0) factor=%.2fms storage=%zu B\n", width, speed, Milliseconds(factorEnd - factorStart),
+            ilu->GetStorageBytes());
+        std::snprintf(label, sizeof(label), "GMRES(10)+ILU0 T%u s%.0f", width, speed);
+        MeasureGmres(label, problem.m_Operator, problem.m_Rhs, 10, *ilu, ilu->GetStorageBytes());
+        std::snprintf(label, sizeof(label), "BiCGSTAB+ILU0 T%u s%.0f", width, speed);
+        MeasureBiCGStab(label, problem.m_Operator, problem.m_Rhs, *ilu, ilu->GetStorageBytes());
     }
 }
 
@@ -589,6 +606,18 @@ void RunPoisson(std::uint32_t width)
         MeasurePcg(label, matrix, rhs, Identity{}, 0);
         std::snprintf(label, sizeof(label), "PCG(Jacobi) P%u %s", width, PoissonName(kind));
         MeasurePcg(label, matrix, rhs, jacobi, size * sizeof(double));
+        const auto factorStart = std::chrono::steady_clock::now();
+        const auto ic = math::IncompleteCholesky0<double>::FromMatrix(matrix);
+        const auto factorEnd = std::chrono::steady_clock::now();
+        Check(ic.has_value() == true, "Poisson IC(0)");
+        if (ic.has_value() == false)
+        {
+            continue;
+        }
+        std::printf("Poisson %u^3 %s: IC(0) factor=%.2fms storage=%zu B\n", width, PoissonName(kind), Milliseconds(factorEnd - factorStart),
+            ic->GetStorageBytes());
+        std::snprintf(label, sizeof(label), "PCG(IC0) P%u %s", width, PoissonName(kind));
+        MeasurePcg(label, matrix, rhs, *ic, ic->GetStorageBytes());
     }
 }
 
