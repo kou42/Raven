@@ -75,7 +75,7 @@ View は元データを所有しない。同期処理終了まで元データと
 | GT04 | 承認済み domain adapter | 既存結果との独立照合、元データ非変更、依存逆転なし |
 | GT05 | 回帰・計測・文書 | Debug/Release 再ビルド、関連回帰、include 解析、時間/割当/メモリ、未検証範囲記録 |
 
-GT00 は設計完了（PR #527 でマージ済み）。GT01 は実装済み（記録は §9。MSVC x64 は未実行）。GT02〜05 は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
+GT00 は設計完了（PR #527 でマージ済み）。GT01 は実装済み（PR #528、記録は §9。MSVC x64 は未実行）。GT02 は実装済み（記録は §10。MSVC x64 は未実行）。GT03〜05 は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
 
 ## 6. Advanced Candidates
 
@@ -116,3 +116,33 @@ g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -IRoot/Root Root/Tests/GraphFoun
 | 対称性検証を無効化した変異ビルド | 47 項目が失敗（テストが検証欠落を検出することを確認） |
 
 未検証: MSVC x64 Debug/Release（`scripts/test-windows-graph.ps1` は作成のみで未実行）、Foundation プロジェクト全体の MSBuild、無向 arc 数（辺数 × 2）の上限超過（入力 span を未定義動作なしに作れないため未実行。頂点数 + 1 の上限超過は実行済み）。性能計測は GT05 の範囲。GT02 以降は別途開始承認を要する。
+
+## 10. GT02 Implementation Record
+
+2026-12-15 ユーザー承認により着手。基準 SHA `2607edfb46e4b121c59885834c41aed2a4a478c5`（GT01 マージ後の master）。
+
+- 追加: `Raven/Graph/Traversal/BreadthFirstSearch.h/.inl`、`DepthFirstSearch.h/.inl`、`Raven/Graph/Connectivity/ConnectedComponents.h/.inl`、`Root/Tests/GraphTraversalTests.cpp`、`GraphConnectivityTests.cpp`。Baseline §6 のファイル計画どおりで、追加ファイルはない。
+- 登録: `Raven.Foundation.Items.props`、`Raven.Foundation.vcxproj.filters`（Filter `Raven\Graph\Traversal`、`Raven\Graph\Connectivity` を追加）、`structure.txt`、`scripts/test-windows-graph.ps1`。
+- 結果型（Baseline §4 で「該当実装段階で確定」としていた部分）: BFS は到達順・親・距離、DFS は到達順・親・到達順位、ConnectedComponents は頂点ごとの成分番号・成分数・成分別頂点列（offset 付き）。始点は「距離（到達順位）0・親なし」、未到達は「距離（到達順位）・親とも無効値」とし、`IsReached()` で区別する。
+- 失敗: 無効な start は `InvalidVertex`（要素 = start）、ConnectedComponents に有向 view は `InvalidDirection`。信頼済み view が範囲外の隣接を返した場合は、添字アクセス前に `InvalidVertex`（要素 = その隣接を返した頂点）。結果を再利用する overload は失敗時に結果を空にする。
+- DFS: 明示 stack。各頂点の stack 登録は 1 回だけで、未登録の隣接を集めて逆順に積む（隣接順に到達）。stack は V 以下、隣接 range は同時に 1 つだけ保持する。親は最初に登録した頂点で、木は再帰 DFS と一致しない（Baseline §4 で許容）。終了時刻は提供しない。
+- workspace: BFS と ConnectedComponents は結果の頂点列を FIFO キューとして使うため追加の作業領域を持たない。DFS は `DepthFirstSearchWorkspace`（stack、一時列、登録フラグ、stack 最大長）を呼出側で再利用できる。同時共有は禁止。
+
+検証（Linux コンテナ、g++ 13.3.0 / clang 18.1.3、`-std=c++23 -Wall -Wextra -Wpedantic -Werror`）:
+
+```
+g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -IRoot/Root Root/Tests/GraphTraversalTests.cpp Root/Root/Raven/Graph/Core/GraphResult.cpp Root/Root/Raven/Graph/Core/AdjacencySnapshot.cpp
+g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -IRoot/Root Root/Tests/GraphConnectivityTests.cpp Root/Root/Raven/Graph/Core/GraphResult.cpp Root/Root/Raven/Graph/Core/AdjacencySnapshot.cpp
+```
+
+| 構成 | 結果 |
+|---|---|
+| g++ / clang++（最適化なし） | GraphTraversalTests・GraphConnectivityTests・GraphFoundationTests 全項目通過 |
+| g++ / clang++ `-O2 -DNDEBUG` | 全項目通過 |
+| g++ `-fsanitize=address,undefined` | 全項目通過、診断なし |
+| 新規公開ヘッダーの単独コンパイル（g++ / clang++ `-fsyntax-only`） | 成功 |
+| 変異ビルド | DFS 逆順 push 削除: 3 項目失敗。DFS の重複登録（取り出し時に訪問判定する方式）: 4 項目失敗（stack 上限・親）。DFS 登録判定削除: 閉路で stack が際限なく伸び `std::bad_alloc`。BFS 範囲外判定削除: 3 項目失敗。BFS 距離 +1 削除: 15 項目失敗。CC 方向判定削除: 4 項目失敗。CC 成分番号誤り: 5 項目失敗 |
+
+テスト内容: 手計算の到達順・親・距離、独立参照（Floyd–Warshall の距離、union-find の partition）との照合、親 → 子 arc の存在、深い鎖（100 万頂点、有向/無向）、星（1 万葉）、各辺 3 重の密 graph、非連結、孤立、並行辺、自己ループ、空 graph、無効 start、範囲外隣接を返す view、span 以外の input range view、固定 seed 乱数 graph（全開始頂点）、頂点番号の付け替えと辺順入れ替えでの到達集合・距離・成分同値性、結果・作業領域の再利用、失敗時の結果クリア。
+
+未検証: MSVC x64 Debug/Release（`scripts/test-windows-graph.ps1` に追加したが未実行）、Foundation プロジェクト全体の MSBuild。性能計測（探索時間・割当）は GT05 の範囲で、今回は各到達頂点の隣接を 1 回だけ列挙する構造と stack 最大長の検査のみ。GT03 以降は別途開始承認を要する。

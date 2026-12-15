@@ -380,6 +380,12 @@
     <RavenFoundationHeader Include="Raven\Graph\Core\GraphResult.inl" />
     <RavenFoundationHeader Include="Raven\Graph\Core\GraphConcept.h" />
     <RavenFoundationHeader Include="Raven\Graph\Core\AdjacencySnapshot.h" />
+    <RavenFoundationHeader Include="Raven\Graph\Traversal\BreadthFirstSearch.h" />
+    <RavenFoundationHeader Include="Raven\Graph\Traversal\BreadthFirstSearch.inl" />
+    <RavenFoundationHeader Include="Raven\Graph\Traversal\DepthFirstSearch.h" />
+    <RavenFoundationHeader Include="Raven\Graph\Traversal\DepthFirstSearch.inl" />
+    <RavenFoundationHeader Include="Raven\Graph\Connectivity\ConnectedComponents.h" />
+    <RavenFoundationHeader Include="Raven\Graph\Connectivity\ConnectedComponents.inl" />
     <RavenFoundationHeader Include="Raven\Geometry\Volumetric\Volumetric.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Voronoi\Voronoi3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Weighted\PowerDiagram2D.inl" />

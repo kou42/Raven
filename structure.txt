@@ -776,14 +776,24 @@ D:.
     |   |   |           GltfSkinAccessorSelfTests.h
     |   |   |
     |   |   +---Graph
-    |   |   |   \---Core
-    |   |   |           AdjacencySnapshot.cpp
-    |   |   |           AdjacencySnapshot.h
-    |   |   |           GraphConcept.h
-    |   |   |           GraphResult.cpp
-    |   |   |           GraphResult.h
-    |   |   |           GraphResult.inl
-    |   |   |           GraphTypes.h
+    |   |   |   +---Connectivity
+    |   |   |   |       ConnectedComponents.h
+    |   |   |   |       ConnectedComponents.inl
+    |   |   |   |
+    |   |   |   +---Core
+    |   |   |   |       AdjacencySnapshot.cpp
+    |   |   |   |       AdjacencySnapshot.h
+    |   |   |   |       GraphConcept.h
+    |   |   |   |       GraphResult.cpp
+    |   |   |   |       GraphResult.h
+    |   |   |   |       GraphResult.inl
+    |   |   |   |       GraphTypes.h
+    |   |   |   |
+    |   |   |   \---Traversal
+    |   |   |           BreadthFirstSearch.h
+    |   |   |           BreadthFirstSearch.inl
+    |   |   |           DepthFirstSearch.h
+    |   |   |           DepthFirstSearch.inl
     |   |   |
     |   |   +---Math
     |   |   |       Math.cpp
