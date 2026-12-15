@@ -75,7 +75,7 @@ View は元データを所有しない。同期処理終了まで元データと
 | GT04 | 承認済み domain adapter | 既存結果との独立照合、元データ非変更、依存逆転なし |
 | GT05 | 回帰・計測・文書 | Debug/Release 再ビルド、関連回帰、include 解析、時間/割当/メモリ、未検証範囲記録 |
 
-GT00 は設計完了（PR #527 でマージ済み）。GT01 は実装済み（PR #528、記録は §9。MSVC x64 は未実行）。GT02 は実装済み（記録は §10。MSVC x64 は未実行）。GT03 は実装済み（記録は §11。MSVC x64 は未実行）。GT04 は実装済み（記録は §12。MSVC x64 は未実行）。GT05 は Planned。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
+GT00 は設計完了（PR #527 でマージ済み）。GT01 は実装済み（PR #528、記録は §9。MSVC x64 は未実行）。GT02 は実装済み（記録は §10。MSVC x64 は未実行）。GT03 は実装済み（記録は §11。MSVC x64 は未実行）。GT04 は実装済み（記録は §12）。GT05 は実装済み（記録は §13。GT01〜GT04 のテストを含め MSVC x64 Debug/Release で実行済み）。初期所有 graph はテスト/参照用の最小 snapshot とし、汎用 mutable graph や CSR の製品化は需要が出てから判断する。
 
 ## 6. Advanced Candidates
 
@@ -204,3 +204,55 @@ g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -IRoot/Root Root/Tests/GraphGltf
 テスト内容: concept 適合と借用規約の static_assert（rvalue・暗黙変換からの構築不可）、空の階層、複数 root・孤立 Node・後方 index の子・scene 外の木・TRS と matrix の混在を含む森（子の順序、親、ID round-trip、手計算の Kahn 順序、scene root からの BFS で scene 外 Node が未到達かつ BFS 親 = glTF 親、手計算の global 平行移動）、2000 段の後方 index の鎖、固定 seed の乱数森 200 個（親子の番号の大小が混在、TRS / matrix をランダム）。global 行列は TopologicalSort の順序で親から 1 回ずつ（再帰なし）独立に計算し、既存 `BuildGlobalTransforms` の全行列とビット単位で一致することを確認する（同じ積 parentGlobal * local を同じ被演算子で計算するため）。view 使用前後で Node 配列（名前、親、子とその格納先、mesh / skin、LocalMatrix）が変わらないことを確認する。
 
 未検証: MSVC x64 Debug/Release（`scripts/test-windows-graph.ps1` に追加したが未実行）、Runtime プロジェクト全体の MSBuild。`NodeHierarchy` は不正な階層を構築時に拒否するため、view 経由の CycleDetected は正規入力では発生せず、その経路は GT03 のテスト範囲とする。性能計測（時間・割当）は GT05 の範囲。GT05 は別途開始承認を要する。
+
+## 13. GT05 Implementation Record
+
+2026-12-15 ユーザー承認により着手（MSVC は利用者の Windows PC で実行する計画を承認）。基準 SHA `f04c74e`（GT04 マージ後の master）。製品コード（`Raven/Graph`、`Raven/Gltf`）と vcxproj / props / filters / structure.txt は変更していない。
+
+- 追加: `Root/Tests/GraphBenchmarks.cpp`（計測）、`scripts/audit-graph-includes.py`（include と登録の監査）。
+- 変更: `scripts/test-windows-graph.ps1`（GraphBenchmarks のビルド・実行と `benchmarks.log` の出力を追加。テスト exe を `.\名前.exe` で起動するよう変更）。
+- 計測の分け方: V / A、snapshot 構築（辺リスト → `AdjacencySnapshot`、glTF は JSON 解析・`NodeHierarchy` 構築・view 構築）、各アルゴリズムの cold（値を返す overload）と warm（結果・workspace を再利用する overload の 2 回目以降）、計測区間内の `operator new` 回数と要求バイト数（この実行ファイルだけで new/delete を置き換えて計数）、warm 後に保持する容量（capacity × 要素サイズ）。時間は 5 回の中央値（`steady_clock`）。
+- 計測対象: 有向/無向の鎖（V = 100 万）、無向の星（V = 10 万）、固定 seed の疎乱数 DAG と無向 graph（V = 20 万、辺 100 万）、完全 DAG と完全無向 graph（V = 1000）、glTF 森（4 分木を固定 seed で番号付け替え、V = 10 万）。
+- 計測内の判定（`Check`、NDEBUG でも有効）: BFS / DFS の到達数（独立の union-find・辺リスト走査と照合）、成分数、トポロジカル順序の全辺制約（入力辺リストから検査）、arc 数、DFS の stack 最大長 ≤ V、warm 呼出の割当が 0 回、view 構築の割当が 0 回。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| MSVC 19.51.36260 x64 Debug（`test-windows-graph.ps1 -Configuration Debug`、`/W4 /permissive-`） | Graph テスト 5 本と既存 `RunGltfNodeHierarchySelfTests`（assert 有効で実行）、GraphBenchmarks が全項目通過。warning / error 0 行 |
+| MSVC 19.51.36260 x64 Release（`/O2 /DNDEBUG`） | Graph テスト 5 本と GraphBenchmarks が全項目通過（既存 self test は assert 判定のため skip と出力）。warning / error 0 行 |
+| Linux g++ 13.3.0 / clang 18.1.3（最適化なし・`-O2 -DNDEBUG`、`-Wall -Wextra -Wpedantic -Werror`） | Graph テスト 5 本と GraphBenchmarks が全項目通過。最適化なしでは既存 `RunGltfNodeHierarchySelfTests` も実行され通過 |
+| g++ `-fsanitize=address,undefined` | 同上、診断なし |
+| `python3 scripts/audit-graph-includes.py --cxx g++`（clang++ も同じ） | 違反なし。Graph 15 ファイル（ヘッダー 8）は標準ライブラリと Graph 自身だけを include。Graph を include する Graph 外のファイルは `Gltf/NodeHierarchyGraphView.h` のみ（Gltf → Graph の一方向）。props / filters / structure.txt の登録と .h → .inl の include を確認。Graph ヘッダー 8 本と adapter ヘッダーの単独コンパイル 9/9 成功 |
+| 変異確認 | 監査: Graph から Math を include、Scene から Graph を include、structure.txt から 1 行削除、.h から .inl の include 削除をそれぞれ検出。計測: BFS が結果配列を毎回作り直す変異で全 8 ケースの「warm 割当 0 回」が失敗 |
+
+MSVC の実行環境: Intel Core i9-10900K、Visual Studio 18 Community（MSVC 14.51.36231）。リポジトリを一時フォルダに新規 clone し、コミット `6c25375` で実行した。1 回目は実行環境に `NoDefaultCurrentDirectoryInExePath=1` が設定されていたため、cmd がカレントフォルダの exe を起動できず失敗した（コンパイルは成功）。その変数を実行プロセス内でだけ外して同じスクリプトで再実行したのが上記の結果である。その後スクリプトを `.\名前.exe` 起動に変更し（コミット `793b40f`）、`NoDefaultCurrentDirectoryInExePath=1` を設定したままの環境で Debug・Release とも再実行して、終了コード 0、warning / error 0 行、全テストと GraphBenchmarks の通過を確認した。両構成ともコンソールに `'vswhere.exe' is not recognized as an internal or external command` が 1 回出力されるが、ビルドとテストは最後まで通る（出力元は特定していない。スクリプト自身は vswhere をフルパスで呼んでいる）。
+
+### 計測値（MSVC x64 Release、i9-10900K。時間は参考値）
+
+| ケース | V | A | 構築 ms | BFS warm ms | DFS warm ms | CC / Topo warm ms | cold 割当回数（BFS / DFS / CC・Topo） | warm 割当 |
+|---|---|---|---|---|---|---|---|---|
+| 鎖（有向） | 1,000,000 | 999,999 | 8.99 | 8.63 | 10.75 | Topo 10.97 | 3 / 6 / 3 | 0 |
+| 鎖（無向） | 1,000,000 | 1,999,998 | 10.99 | 8.29 | 10.50 | CC 7.77 | 3 / 6 / 4 | 0 |
+| 星（無向） | 100,000 | 199,998 | 0.74 | 0.45 | 0.66 | CC 0.45 | 3 / 64 / 4 | 0 |
+| 疎乱数 DAG | 200,000 | 1,000,000 | 13.36 | 0.22 | 0.29 | Topo 9.96 | 3 / 22 / 3 | 0 |
+| 疎乱数（無向） | 200,000 | 2,000,000 | 27.72 | 15.21 | 13.67 | CC 11.61 | 3 / 43 / 9 | 0 |
+| 完全 DAG | 1,000 | 499,500 | 2.48 | 0.23 | 0.31 | Topo 0.65 | 3 / 40 / 3 | 0 |
+| 完全無向 | 1,000 | 999,000 | 3.71 | 0.47 | 0.55 | CC 0.50 | 3 / 40 / 4 | 0 |
+| glTF 森（view） | 100,000 | 99,999 | view 0.000（割当 0） | 0.025 | 0.027 | Topo 2.74 | 3 / 12 / 3 | 0 |
+
+- 疎乱数 DAG と glTF 森の BFS / DFS は頂点 0 から到達する部分だけを探索する（到達数は独立参照と一致）。Topo / CC は全頂点を処理する。
+- 保持容量（warm 後）: BFS は 3 配列で 24V バイト、Topo は結果 16V + workspace（入次数）8V バイト、CC は 16V バイト程度。DFS の workspace は stack・一時列・登録フラグで、鎖では約 1 MB（V = 100 万、stack 最大長 1）、星では約 2.3 MB（stack 最大長 V − 1 = 99,999）。
+- cold の割当回数は BFS / Topo が 3 回（結果・workspace の各配列 1 回）で V に依存しない。DFS は stack と一時列の伸長で回数が入力に依存する（星で 64 回）。warm（再利用）は全ケースで 0 回。
+- 参考（Graph 外）: 同じ実行で glTF の JSON 解析は 1020 ms・約 972 万回の割当、`NodeHierarchy` 構築は 58 ms・225,004 回だった。Linux g++ `-O2` では JSON 解析 100 ms・600,028 回。JSON 解析は Graph の範囲外で、原因は調べていない。
+- Linux（Xeon 2.30GHz、4 コア、g++ 13.3.0 `-O2 -DNDEBUG`）の値は `GraphBenchmarks` の出力で同じ形式で得られる。cold の割当回数は BFS / Topo で MSVC と同じ 3 回、warm は 0 回。DFS と CC（成分 offset 配列）の cold 回数は配列の伸長回数が標準ライブラリで異なるため一致しない（例: 星の DFS で g++ 40 回、MSVC 64 回。疎乱数無向の CC で g++ 7 回、MSVC 9 回）。
+
+### 未検証・残課題
+
+- Foundation / Runtime プロジェクト全体の MSBuild は今回実行していない（CI の windows-build は Graph のソースを含むプロジェクトをビルドするが、Graph テストはどの vcxproj にも含まれず CI では作られない）。
+- MSVC 実行時の `'vswhere.exe' is not recognized` 出力の出所は未調査。
+- `scripts/audit-graph-includes.py` は作業ツリーを読む。固定 SHA の監査（CS0 の `audit-cs0-includes.py` 方式）にはしていない。
+- 時間は 1 台・5 回中央値の参考値で、反復間のばらつきや他の PC での値は計測していない。メモリは要求バイト数と保持容量で、プロセスのピーク常駐量は計測していない。
+- glTF の JSON 解析の割当回数が MSVC と g++ で約 16 倍異なる点は記録のみで未調査（Graph 範囲外）。
+
+Phase 1 の完了条件（§7「GT00〜05 の承認済み範囲と一つの Application が検証されれば Phase 1 完了」）に対し、GT00〜GT05 と Application（glTF NodeHierarchyGraphView）の実装・検証を上記のとおり記録した。Advanced Candidates（§6）は未着手で、着手には別途承認を要する。
