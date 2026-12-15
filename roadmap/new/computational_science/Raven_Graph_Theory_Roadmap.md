@@ -226,7 +226,7 @@ g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -IRoot/Root Root/Tests/GraphGltf
 | `python3 scripts/audit-graph-includes.py --cxx g++`（clang++ も同じ） | 違反なし。Graph 15 ファイル（ヘッダー 8）は標準ライブラリと Graph 自身だけを include。Graph を include する Graph 外のファイルは `Gltf/NodeHierarchyGraphView.h` のみ（Gltf → Graph の一方向）。props / filters / structure.txt の登録と .h → .inl の include を確認。Graph ヘッダー 8 本と adapter ヘッダーの単独コンパイル 9/9 成功 |
 | 変異確認 | 監査: Graph から Math を include、Scene から Graph を include、structure.txt から 1 行削除、.h から .inl の include 削除をそれぞれ検出。計測: BFS が結果配列を毎回作り直す変異で全 8 ケースの「warm 割当 0 回」が失敗 |
 
-MSVC の実行環境: Intel Core i9-10900K、Visual Studio 18 Community（MSVC 14.51.36231）。リポジトリを一時フォルダに新規 clone し、コミット `6c25375` で実行した。1 回目は実行環境に `NoDefaultCurrentDirectoryInExePath=1` が設定されていたため、cmd がカレントフォルダの exe を起動できず失敗した（コンパイルは成功）。その変数を実行プロセス内でだけ外して同じスクリプトで再実行したのが上記の結果である。その後スクリプトを `.\名前.exe` 起動に変更した。
+MSVC の実行環境: Intel Core i9-10900K、Visual Studio 18 Community（MSVC 14.51.36231）。リポジトリを一時フォルダに新規 clone し、コミット `6c25375` で実行した。1 回目は実行環境に `NoDefaultCurrentDirectoryInExePath=1` が設定されていたため、cmd がカレントフォルダの exe を起動できず失敗した（コンパイルは成功）。その変数を実行プロセス内でだけ外して同じスクリプトで再実行したのが上記の結果である。その後スクリプトを `.\名前.exe` 起動に変更し（コミット `793b40f`）、`NoDefaultCurrentDirectoryInExePath=1` を設定したままの環境で Debug・Release とも再実行して、終了コード 0、warning / error 0 行、全テストと GraphBenchmarks の通過を確認した。両構成ともコンソールに `'vswhere.exe' is not recognized as an internal or external command` が 1 回出力されるが、ビルドとテストは最後まで通る（出力元は特定していない。スクリプト自身は vswhere をフルパスで呼んでいる）。
 
 ### 計測値（MSVC x64 Release、i9-10900K。時間は参考値）
 
@@ -250,7 +250,7 @@ MSVC の実行環境: Intel Core i9-10900K、Visual Studio 18 Community（MSVC 1
 ### 未検証・残課題
 
 - Foundation / Runtime プロジェクト全体の MSBuild は今回実行していない（CI の windows-build は Graph のソースを含むプロジェクトをビルドするが、Graph テストはどの vcxproj にも含まれず CI では作られない）。
-- `.\名前.exe` 起動に変えた後の `test-windows-graph.ps1` は MSVC で再実行していない（変更前のスクリプトを、変数を外した環境で実行した結果のみ）。
+- MSVC 実行時の `'vswhere.exe' is not recognized` 出力の出所は未調査。
 - `scripts/audit-graph-includes.py` は作業ツリーを読む。固定 SHA の監査（CS0 の `audit-cs0-includes.py` 方式）にはしていない。
 - 時間は 1 台・5 回中央値の参考値で、反復間のばらつきや他の PC での値は計測していない。メモリは要求バイト数と保持容量で、プロセスのピーク常駐量は計測していない。
 - glTF の JSON 解析の割当回数が MSVC と g++ で約 16 倍異なる点は記録のみで未調査（Graph 範囲外）。
