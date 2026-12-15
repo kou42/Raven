@@ -39,7 +39,7 @@ $batch = @(
 foreach ($name in $tests.Keys) {
     $batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\$name.cpp`" $($tests[$name]) /Fe:$name.exe >> build.log 2>&1"
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
-    $batch += "$name.exe >> tests.log 2>&1"
+    $batch += ".\$name.exe >> tests.log 2>&1"
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
 }
 # GT05: 計測（GraphBenchmarks）。glTF 森の計測に Runtime/Core の .cpp もリンクします（assert 判定の self test は含めません）。
@@ -47,7 +47,7 @@ foreach ($name in $tests.Keys) {
 $benchmarkSources = (@('Gltf\NodeHierarchy.cpp', 'Gltf\NodeHierarchyGraphView.cpp', 'Gltf\GlbReader.cpp', 'Core\JsonParser.cpp', 'Core\JsonLexicalReader.cpp') | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' '
 $batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GraphBenchmarks.cpp`" $graphCoreSources $benchmarkSources /Fe:GraphBenchmarks.exe >> build.log 2>&1"
 $batch += 'if errorlevel 1 exit /b %errorlevel%'
-$batch += 'GraphBenchmarks.exe > benchmarks.log 2>&1'
+$batch += '.\GraphBenchmarks.exe > benchmarks.log 2>&1'
 $batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += 'exit /b 0'
 $batchPath = Join-Path $output 'graph-tests.cmd'
