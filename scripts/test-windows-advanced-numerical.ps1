@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Advanced Numerical ロードマップ（AN01〜AN03）のテストと計測を MSVC x64 でビルド・実行します。
+# Advanced Numerical ロードマップ（AN01〜AN03、AC00〜AC03）のテストと計測を MSVC x64 でビルド・実行します。
 # テストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -28,6 +28,10 @@ $tests = [ordered]@{
     # AN01: GMRES はテンプレート（.h + .inl）のみです。
     'AdvancedNumericalGmresTests' = ''
     'AdvancedNumericalTransportTests' = $transportSources
+    # AC01〜AC03: Advanced Candidates の解法・前処理もテンプレート（.h + .inl）のみです。
+    'AdvancedCandidatesBiCGStabTests' = ''
+    'AdvancedCandidatesIncompleteFactorizationTests' = ''
+    'AdvancedCandidatesMinresTests' = ''
 }
 $batch = @(
     '@echo off'
@@ -47,6 +51,12 @@ $batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\AdvancedNumericalB
 $batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += '.\AdvancedNumericalBenchmarks.exe > benchmarks.log 2>&1'
 $batch += 'if errorlevel 1 exit /b %errorlevel%'
+# AC00〜AC03: Advanced Candidates の計測。Debug は格子を小さくした --quick で判定だけを確認します。
+$candidatesArguments = if ($Configuration -eq 'Release') { '' } else { ' --quick' }
+$batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\AdvancedCandidatesBenchmarks.cpp`" $transportSources /Fe:AdvancedCandidatesBenchmarks.exe >> build.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+$batch += ".\AdvancedCandidatesBenchmarks.exe$candidatesArguments > candidates.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += 'exit /b 0'
 $batchPath = Join-Path $output 'advanced-numerical-tests.cmd'
 Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem
@@ -55,6 +65,7 @@ try {
     Set-Content -LiteralPath 'tests.log' -Value ''
     # 前回実行の計測結果を今回の結果として表示しないよう消しておきます。
     Remove-Item -LiteralPath 'benchmarks.log' -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath 'candidates.log' -ErrorAction SilentlyContinue
     & cmd /c $batchPath
     $result = $LASTEXITCODE
     if (Test-Path 'build.log') {
@@ -62,6 +73,7 @@ try {
     }
     Get-Content 'tests.log'
     if (Test-Path 'benchmarks.log') { Get-Content 'benchmarks.log' }
+    if (Test-Path 'candidates.log') { Get-Content 'candidates.log' }
     if ($result -ne 0) { throw "Advanced Numerical verification failed (exit=$result). Logs: $output" }
     Write-Output "Advanced Numerical $Configuration passed. Logs: $output"
 }
