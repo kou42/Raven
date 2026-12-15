@@ -321,6 +321,8 @@
     <ClInclude Include="Raven\Physics\Numerical\Operators\GridDifferential.h"><Filter>Raven\Physics\Numerical\Operators</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Transport\GridTransport.cpp"><Filter>Raven\Physics\Numerical\Transport</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Transport\GridTransport.h"><Filter>Raven\Physics\Numerical\Transport</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Numerical\Transport\ImplicitGridTransportOperator.cpp"><Filter>Raven\Physics\Numerical\Transport</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Numerical\Transport\ImplicitGridTransportOperator.h"><Filter>Raven\Physics\Numerical\Transport</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\AMR\AMRFluxRegister.cpp"><Filter>Raven\Physics\Numerical\AMR</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\AMR\AMRHierarchy.cpp"><Filter>Raven\Physics\Numerical\AMR</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\AMR\AMRPatch.cpp"><Filter>Raven\Physics\Numerical\AMR</Filter></ClCompile>

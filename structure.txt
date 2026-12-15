@@ -888,6 +888,8 @@ D:.
     |   |   |   |   |       DenseEigen.inl
     |   |   |   |   |       DenseIterativeSolver.h
     |   |   |   |   |       DenseIterativeSolver.inl
+    |   |   |   |   |       GmresSolver.h
+    |   |   |   |   |       GmresSolver.inl
     |   |   |   |   |       MatrixFreeSolver.h
     |   |   |   |   |       MatrixFreeSolver.inl
     |   |   |   |   |       SparseMatrix.h
@@ -1397,6 +1399,8 @@ D:.
     |   |   |   |           AMRDiffusion3D.h
     |   |   |   |           GridTransport.cpp
     |   |   |   |           GridTransport.h
+    |   |   |   |           ImplicitGridTransportOperator.cpp
+    |   |   |   |           ImplicitGridTransportOperator.h
     |   |   |   |
     |   |   |   |       \---Scheme
     |   |   |   |               TransportSchemes.cpp

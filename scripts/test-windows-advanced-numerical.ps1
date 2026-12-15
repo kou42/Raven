@@ -1,0 +1,68 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
+)
+# Advanced Numerical ロードマップ（AN01〜AN03）のテストと計測を MSVC x64 でビルド・実行します。
+# テストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if ($LASTEXITCODE -ne 0 -or -not $installation) { throw 'MSVC installation not found.' }
+$vcvars = Join-Path ($installation | Select-Object -First 1) 'VC\Auxiliary\Build\vcvars64.bat'
+$output = Join-Path $repo "artifacts\advanced-numerical\$Configuration"
+New-Item -ItemType Directory -Force -Path $output | Out-Null
+$flags = '/nologo /std:c++latest /utf-8 /EHsc /W4 /permissive- /DNOMINMAX'
+if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
+else { $flags += ' /Od /Zi /MTd /D_DEBUG' }
+# AN02: 陰的輸送演算子と、照合に使う既存の陽的輸送（GridTransport.cpp が参照する Grid / Interpolation / HeapAllocator を含む）。
+$transportSources = (@(
+    'Physics\Numerical\Transport\ImplicitGridTransportOperator.cpp',
+    'Physics\Numerical\Transport\GridTransport.cpp',
+    'Physics\Numerical\Transport\Scheme\TransportSchemes.cpp',
+    'Physics\Numerical\Grid\SparseTileGrid.cpp',
+    'Physics\Numerical\Interpolation\Interpolation.cpp',
+    'Core\Memory\HeapAllocator.cpp'
+) | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' '
+$tests = [ordered]@{
+    # AN01: GMRES はテンプレート（.h + .inl）のみです。
+    'AdvancedNumericalGmresTests' = ''
+    'AdvancedNumericalTransportTests' = $transportSources
+}
+$batch = @(
+    '@echo off'
+    "call `"$vcvars`" >nul"
+    'if errorlevel 1 exit /b %errorlevel%'
+    'type nul > build.log'
+)
+foreach ($name in $tests.Keys) {
+    $batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\$name.cpp`" $($tests[$name]) /Fe:$name.exe >> build.log 2>&1"
+    $batch += 'if errorlevel 1 exit /b %errorlevel%'
+    # NoDefaultCurrentDirectoryInExePath が有効な環境でも起動できるよう、.\ を付けます。
+    $batch += ".\$name.exe >> tests.log 2>&1"
+    $batch += 'if errorlevel 1 exit /b %errorlevel%'
+}
+# AN03: 計測。判定は Check で行うため Debug でも実行しますが、時間を読むのは Release の benchmarks.log です。
+$batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\AdvancedNumericalBenchmarks.cpp`" $transportSources /Fe:AdvancedNumericalBenchmarks.exe >> build.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+$batch += '.\AdvancedNumericalBenchmarks.exe > benchmarks.log 2>&1'
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+$batch += 'exit /b 0'
+$batchPath = Join-Path $output 'advanced-numerical-tests.cmd'
+Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem
+Push-Location $output
+try {
+    Set-Content -LiteralPath 'tests.log' -Value ''
+    # 前回実行の計測結果を今回の結果として表示しないよう消しておきます。
+    Remove-Item -LiteralPath 'benchmarks.log' -ErrorAction SilentlyContinue
+    & cmd /c $batchPath
+    $result = $LASTEXITCODE
+    if (Test-Path 'build.log') {
+        Get-Content 'build.log' | Select-String 'error|warning' | Select-Object -First 30
+    }
+    Get-Content 'tests.log'
+    if (Test-Path 'benchmarks.log') { Get-Content 'benchmarks.log' }
+    if ($result -ne 0) { throw "Advanced Numerical verification failed (exit=$result). Logs: $output" }
+    Write-Output "Advanced Numerical $Configuration passed. Logs: $output"
+}
+finally { Pop-Location }
