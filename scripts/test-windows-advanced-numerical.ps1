@@ -28,6 +28,8 @@ $tests = [ordered]@{
     # AN01: GMRES はテンプレート（.h + .inl）のみです。
     'AdvancedNumericalGmresTests' = ''
     'AdvancedNumericalTransportTests' = $transportSources
+    # AC01〜AC03: Advanced Candidates の解法・前処理もテンプレート（.h + .inl）のみです。
+    'AdvancedCandidatesBiCGStabTests' = ''
 }
 $batch = @(
     '@echo off'

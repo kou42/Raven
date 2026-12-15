@@ -1,8 +1,9 @@
-"""Advanced Numerical ロードマップ AN03: GMRES と陰的輸送演算子の include 依存と MSBuild 登録を監査する。
+"""Advanced Numerical ロードマップ AN03 / AC01〜AC03: GMRES・Advanced Candidates と陰的輸送演算子の include 依存と MSBuild 登録を監査する。
 
 確認すること（AN00 Baseline §1・§6・§7）:
 1. Raven/Math 配下のファイルは Raven/Physics を include しない（Math は Physics に依存しない既存方針）。
-2. GmresSolver.h / .inl は、標準ライブラリと Raven/Math だけを include する。
+2. Math に追加した解法・前処理（GmresSolver、BiCGStabSolver など NEW_FILES の Math 側）の .h / .inl は、
+   標準ライブラリと Raven/Math だけを include する。
 3. ImplicitGridTransportOperator.h / .cpp は、標準ライブラリ、Raven/Math、Raven/Physics/Numerical だけを include する
    （Physics -> Math の一方向）。
 4. 新規ファイルが所有プロジェクトの Items.props / vcxproj.filters に登録され、structure.txt に載っている。
@@ -28,6 +29,8 @@ PHYSICS_DIR = "Raven/Physics/"
 NEW_FILES = {
     "Raven/Math/Numerical/LinearAlgebra/GmresSolver.h": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/GmresSolver.inl": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/BiCGStabSolver.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/BiCGStabSolver.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Physics/Numerical/Transport/ImplicitGridTransportOperator.h": ("Runtime", (MATH_DIR, "Raven/Physics/Numerical/")),
     "Raven/Physics/Numerical/Transport/ImplicitGridTransportOperator.cpp": ("Runtime", (MATH_DIR, "Raven/Physics/Numerical/")),
 }

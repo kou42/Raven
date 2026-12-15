@@ -15,6 +15,7 @@
 //
 // 判定: 収束を期待するケースの収束と報告残差、workspace を持つ解法の warm 割当 0 回、反復数の決定性、
 // CSR への組み立てと元の演算子の一致を Check で確認します（assert ではないため Release でも有効です）。
+#include "Raven/Math/Numerical/LinearAlgebra/BiCGStabSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/GmresSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/SparseMatrix.h"
@@ -105,7 +106,7 @@ struct CountingOperator
 using Sparse = math::SparseMatrix<double>;
 
 // 求解 1 種類の計測です。solve(solution, applyCount) は MatrixFreeResult を返し、workspace は呼出側の lambda が保持します。
-// memoryBytes は求解後に読みます（workspace の容量は 1 回目の求解で決まるため）。
+// memoryBytes は求解後に読みます（workspace の容量は 1 回目の求解で決まるため）。workspace と前処理の保持容量の和です。
 struct MeasureOptions
 {
     bool m_ExpectConverged = true;
@@ -465,7 +466,7 @@ math::IterativeSolveOptions<double> MakeBaseOptions()
 // GMRES(m) と右前処理を計測します。workspace は lambda が所有し、計測の全サンプルで再利用します。
 template<class TOperator, class TPreconditioner>
 void MeasureGmres(const char* label, const TOperator& op, std::span<const double> rhs, std::size_t restart,
-    const TPreconditioner& preconditioner, const MeasureOptions& measureOptions = {})
+    const TPreconditioner& preconditioner, std::size_t preconditionerBytes, const MeasureOptions& measureOptions = {})
 {
     math::GmresWorkspace<double> workspace;
     const auto options = MakeGmresOptions(restart);
@@ -477,7 +478,26 @@ void MeasureGmres(const char* label, const TOperator& op, std::span<const double
         return result;
     }, [&]()
     {
-        return workspace.GetStorageBytes();
+        return workspace.GetStorageBytes() + preconditionerBytes;
+    });
+}
+
+// BiCGSTAB（AC01）と右前処理を計測します。workspace はベクトル 6 本の固定量です。
+template<class TOperator, class TPreconditioner>
+void MeasureBiCGStab(const char* label, const TOperator& op, std::span<const double> rhs,
+    const TPreconditioner& preconditioner, std::size_t preconditionerBytes, const MeasureOptions& measureOptions = {})
+{
+    math::BiCGStabWorkspace<double> workspace;
+    const auto options = MakeBaseOptions();
+    Measure(label, op.GetSize(), measureOptions, [&](std::vector<double>& solution, std::size_t& applyCount)
+    {
+        const CountingOperator<TOperator> counting{ &op };
+        const auto result = math::SolveMatrixFreePreconditionedBiCGSTAB<double>(counting, rhs, solution, preconditioner, workspace, options);
+        applyCount = counting.m_ApplyCount;
+        return result;
+    }, [&]()
+    {
+        return workspace.GetStorageBytes() + preconditionerBytes;
     });
 }
 
@@ -546,8 +566,10 @@ void RunTransport(std::uint32_t width)
         for (const std::size_t restart : { std::size_t(10), std::size_t(30) })
         {
             std::snprintf(label, sizeof(label), "GMRES(%zu)+Jacobi T%u s%.0f", restart, width, speed);
-            MeasureGmres(label, problem.m_Operator, problem.m_Rhs, restart, jacobi);
+            MeasureGmres(label, problem.m_Operator, problem.m_Rhs, restart, jacobi, size * sizeof(double));
         }
+        std::snprintf(label, sizeof(label), "BiCGSTAB+Jacobi T%u s%.0f", width, speed);
+        MeasureBiCGStab(label, problem.m_Operator, problem.m_Rhs, jacobi, size * sizeof(double));
     }
 }
 
@@ -584,8 +606,11 @@ void RunKkt(std::uint32_t width)
     for (const std::size_t restart : { std::size_t(10), std::size_t(30) })
     {
         std::snprintf(label, sizeof(label), "GMRES(%zu)+block K%u", restart, width);
-        MeasureGmres(label, problem.m_Matrix, problem.m_Rhs, restart, blockJacobi);
+        MeasureGmres(label, problem.m_Matrix, problem.m_Rhs, restart, blockJacobi, size * sizeof(double));
     }
+    // BiCGSTAB は対称性を仮定しないため不定値の系にも適用できますが、収束は保証されません。終了状態を記録します。
+    std::snprintf(label, sizeof(label), "BiCGSTAB+block K%u", width);
+    MeasureBiCGStab(label, problem.m_Matrix, problem.m_Rhs, blockJacobi, size * sizeof(double), { false, true });
 }
 }
 
