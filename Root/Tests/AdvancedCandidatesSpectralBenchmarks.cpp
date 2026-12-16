@@ -645,15 +645,15 @@ void RunSymmetricEigen(std::size_t width)
             const bool isLargest = target == math::LanczosTarget::Largest;
             char label[64];
             std::snprintf(label, sizeof(label), "Lanczos m=%zu (%s %zu)", basisSize, isLargest == true ? "largest" : "smallest", EigenCount);
-            math::LanczosOptions<double> options;
-            options.m_Target = target;
-            options.m_BasisSize = basisSize;
-            options.m_Tolerance = EigenTolerance;
-            options.m_MaxRestarts = EigenMaxApplications / basisSize;
+            math::LanczosOptions<double> lanczosOptions;
+            lanczosOptions.m_Target = target;
+            lanczosOptions.m_BasisSize = basisSize;
+            lanczosOptions.m_Tolerance = EigenTolerance;
+            lanczosOptions.m_MaxRestarts = EigenMaxApplications / basisSize;
             std::size_t restarts = 0;
             const Row row = Measure(label, size, true, [&]()
             {
-                const auto result = math::SolveLanczosEigen<double>(op, values, vectors, workspace, options);
+                const auto result = math::SolveLanczosEigen<double>(op, values, vectors, workspace, lanczosOptions);
                 restarts = result.m_Restarts;
                 return Row{ result.m_Restarts, result.m_OperatorApplications, workspace.GetStorageBytes(), result.m_Status };
             });
