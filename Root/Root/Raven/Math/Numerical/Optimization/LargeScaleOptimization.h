@@ -26,6 +26,17 @@ concept DynamicObjective = std::floating_point<T> &&
     { objective.Evaluate(x, value, gradient) } -> std::convertible_to<bool>;
 };
 
+// Newton-CG 用の Hessian と方向の積 ∇²f(x)·direction です。
+// - x は直前に Evaluate した点（現在の反復点）です。product は direction と同じ長さで、x・direction と別領域です。
+// - 前進モード AD（AutoHessianVectorProduct）、勾配の差分、解析式など、作り方は呼出側が選びます。
+//   計算できない場合は false を返します。非有限値は true のまま返してもよく、解法側が NonFinite として扱います。
+template<class THessian, class T>
+concept DynamicHessianProduct = std::floating_point<T> &&
+    requires(const THessian& hessian, std::span<const T> x, std::span<const T> direction, std::span<T> product)
+{
+    { hessian.Apply(x, direction, product) } -> std::convertible_to<bool>;
+};
+
 // 終了理由です。既存 IterativeStatus には評価関数の失敗を表す値がないため、別の列挙にしています。
 enum class LargeScaleOptimizationStatus
 {
@@ -35,9 +46,9 @@ enum class LargeScaleOptimizationStatus
     IterationLimit,
     // 寸法不一致、空の問題、非有限の初期値、非有限または負の許容値、履歴数 0 などの引数違反です。解は変更しません。
     InvalidInput,
-    // Evaluate が false を返しました。解には最後に受理した点が入っています。
+    // Evaluate（Newton-CG では Hessian 作用の Apply も）が false を返しました。解には最後に受理した点が入っています。
     EvaluationFailure,
-    // 受理した点の目的値または勾配が非有限です（初期点を含みます）。
+    // 受理した点の目的値または勾配が非有限です（初期点を含みます）。Newton-CG では Hessian 作用の結果が非有限の場合も含みます。
     NonFinite,
     // 直線探索が上限内に条件を満たす刻みを見つけられませんでした（降下方向でない場合を含みます）。
     LineSearchFailed,
@@ -67,5 +78,9 @@ struct LargeScaleOptimizationResult
     std::size_t m_Evaluations = 0;
     // Hessian 作用の呼出回数です（Newton-CG 用。L-BFGS では常に 0）。
     std::size_t m_HessianProducts = 0;
+    // 内側の CG で負または零の曲率 dᵀ∇²f·d <= 0 を検出して打ち切った外側反復の数です（Newton-CG 用。L-BFGS では常に 0）。
+    std::size_t m_NegativeCurvatureSteps = 0;
 };
 }
+
+#include "Raven/Math/Numerical/Optimization/LargeScaleOptimization.inl"

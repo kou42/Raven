@@ -54,9 +54,9 @@ concept DynamicHessianProduct = std::floating_point<T> &&
 | 項目 | L-BFGS（LO02） | Newton-CG（LO03） |
 |---|---|---|
 | 方向 | 二重ループ再帰、H₀ = (sᵀy / yᵀy)·I。History は実行時値 | Hessian 作用による truncated CG で (∇²f)·p = −∇f を近似的に解く |
-| 曲率 | sᵀy ≤ ε·‖s‖₂·‖y‖₂ なら更新を捨てる（既存の固定次元 `LBFGS` と同じ。LO02 で §8 の固定次元版との一致を優先して確定。当初案は `OptimizeCvt2D` と同じ「最小正規化数以下」） | CG 中に dᵀHd ≤ ε·‖d‖² を検出したら停止。1 反復目なら −∇f、それ以降はそれまでの近似解を方向とする（Nocedal & Wright, Algorithm 7.1） |
-| 正則化 | なし | Hessian の修正は行わない（負曲率は上記で処理）。dᵀHd の閾値 ε は LO03 で確定 |
-| 内部停止 | — | 強制項 ηₖ = min(0.5, √‖∇f‖)、‖r‖ ≤ ηₖ‖∇f‖ で打ち切り。内部反復上限は次元 n |
+| 曲率 | sᵀy ≤ ε·‖s‖₂·‖y‖₂ なら更新を捨てる（既存の固定次元 `LBFGS` と同じ。LO02 で §8 の固定次元版との一致を優先して確定。当初案は `OptimizeCvt2D` と同じ「最小正規化数以下」） | CG 中に dᵀHd ≤ 0 を検出したら停止（LO03 で ε = 0 に確定。当初案は dᵀHd ≤ ε·‖d‖²）。1 反復目なら −∇f、それ以降はそれまでの近似解を方向とする（Nocedal & Wright, Algorithm 7.1） |
+| 正則化 | なし | Hessian の修正は行わない（負曲率は上記で処理） |
+| 内部停止 | — | 強制項 ηₖ = min(η_max, √‖∇f‖)（η_max は `NewtonCgOptions::m_MaxForcing`、既定 0.5、[0, 1)）、‖r‖ ≤ ηₖ‖∇f‖ で打ち切り。内部反復上限は次元 n |
 | globalization | 強 Wolfe 直線探索（既存 `WolfeLineSearch` と同じ c₁ = 1e−4、c₂ = 0.9、上限 60） | Armijo 後退直線探索（既存 `ArmijoLineSearch` と同じ c₁ = 1e−4、縮小 0.5、上限 60）。初期刻み 1 |
 | 評価回数 | 直線探索の試行ごとに Evaluate 1 回 | 同上。Hessian 作用は CG 1 反復ごとに 1 回 |
 

@@ -941,12 +941,15 @@ D:.
     |   |   |   |           GradientOptimizer.h
     |   |   |   |           GradientOptimizer.inl
     |   |   |   |           LargeScaleOptimization.h
+    |   |   |   |           LargeScaleOptimization.inl
     |   |   |   |           LeastSquaresOptimizer.h
     |   |   |   |           LeastSquaresOptimizer.inl
     |   |   |   |           LineSearch.h
     |   |   |   |           LineSearch.inl
     |   |   |   |           NelderMead.h
     |   |   |   |           NelderMead.inl
+    |   |   |   |           NewtonCG.h
+    |   |   |   |           NewtonCG.inl
     |   |   |   |           OptimizationResult.h
     |   |   |   |           ScalarMinimization.h
     |   |   |   |           ScalarMinimization.inl
