@@ -1,6 +1,6 @@
 # Raven Large Scale Optimization Roadmap — Phase 3
 
-2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO00〜LO04 実施済み（Phase 3 完了）。LO01〜LO04 は Linux g++/clang と MSVC x64 Debug/Release で実行（§12）。
+2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO00〜LO04 実施済み（Phase 3 完了）。LO01〜LO04 は Linux g++/clang と MSVC x64 Debug/Release で実行（§12）。2026-12-16 / Advanced Candidates の LA00（無拘束系の計測のみ）実施（§13）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 3（L17、L92〜96）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Advanced Numerical Roadmap](Raven_Advanced_Numerical_Roadmap.md)（Phase 2）。
 確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -81,6 +81,13 @@ CVT を採用するかは本書の PR レビューでユーザーが確定する
 ## 6. Advanced Candidates
 
 Master L95 の matrix-free HVP（逆モード上の HVP）、trust region（Steihaug-CG）、変数・制約 scaling、疎 KKT/QP、augmented Lagrangian、SQP、ADMM/proximal、対称不定値 KKT への MINRES は、LO01 以降の計測と需要を根拠に別途承認する。大規模 Gauss–Newton（LSQR/LSMR 内部反復）、`SolveTransport2D` の目的値追加と置換、box 制約付き L-BFGS-B も初期対象外。
+
+2026-12-16 の確認（master `50659a8`）: trust region、augmented Lagrangian、SQP、ADMM、proximal、QP のコードは Root/Root/Raven にない（名前の grep）。拘束付き最適化は Math の固定次元 dense KKT（Constraint.h:37、:43）だけで、Math の外からの呼出は見つからなかった（§1 L36 と grep）。逆モード AD の `Tape`・`Variable` は `std::floating_point` の型だけを受け付ける（Tape.h:35、:59）。このためユーザーの承認（2026-12-16）により、Advanced Candidates は無拘束系の計測 LA00 から始める（§13）。拘束系（疎 KKT/QP、AL、SQP、ADMM/proximal、MINRES）は呼出元が見つかるまで対象外とする。
+
+| マイルストーン | 内容 | 状態 |
+|---|---|---|
+| LA00 | 解法を追加しない計測（HVP の費用、Newton-CG の Hessian 作用の作り方、変数 scaling、非凸問題の負曲率・後退回数） | 実施（§13） |
+| LA01 以降 | §13 の計測を根拠に別途承認する | 未承認 |
 
 ## 7. Verification / Completion Criteria
 
@@ -328,3 +335,91 @@ Baseline §4 からの変更: 曲率条件（履歴に加えない組）は当�
 ### Phase 3 完了
 
 §7 の完了条件（LO00〜LO04 の承認済み範囲と Application 1 件の検証）を満たしたため、Phase 3 を完了とする。Advanced Candidates（§6）の実装は要求しない。
+
+## 13. LA00 Record（Advanced Candidates の計測、解法の追加なし）
+
+2026-12-16 ユーザーが着手を承認（無拘束系の計測のみ）。基準は master `50659a8`（PR 540 マージ後）、検証した head は `25392ca`。
+
+### 追加したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Tests/LargeScaleOptimizationAdvancedBenchmarks.cpp | A. 拡張 Rosenbrock（N = 32、128、512）で f、解析勾配、逆モード勾配（`ReverseGradient`）、解析 H·v、勾配の前進差分 H·v、前進 AD の H·v（`AutoHessianVectorProduct`）の 1 回あたり時間と誤差。B. `MinimizeNewtonCG` を解析・勾配差分・前進 AD の 3 通りの Hessian 作用で解いた反復・評価・作用回数と時間。C. 対角二次関数（条件数 κ = 1〜1e6）と偶数番目の変数を σ 倍した拡張 Rosenbrock で `MinimizeLBFGS` / `MinimizeNewtonCG` の反復・評価回数。D. 連鎖 Rosenbrock、二重井戸の連鎖（μ = 0.1、原点近傍の初期点）、拡張 Rosenbrock で、Newton-CG（強制項上限 0.5 と 1e−6）の負曲率・後退回数と L-BFGS の結果。`--quick` は C・D を n = 100 にし、A の N = 512 と B の n = 128 を省く |
+| scripts/test-windows-large-scale-optimization.ps1 | 上記をビルド・実行する手順を追加（Debug は `--quick`、出力は advanced-benchmarks.log） |
+
+Math の製品コードは変更していない。判定（`Check`）は、AD・差分の H·v と解析値の一致（相対 1e−12 / 1e−5）、逆モード勾配と解析勾配の一致（相対 1e−12）、解析 Hessian 作用と勾配の中心差分の一致（相対 1e−6）、B の 3 通りの収束（max|x − 1| ≤ 1e−6）と前進 AD の反復数が解析と同じこと、C の基準構成（κ = 1、σ = 1）の収束、D の全実行の `Converged`、評価回数の決定性。C の他の構成は記録のみで判定しない。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O2 -DNDEBUG -Wall -Wextra` | all checks passed、警告なし |
+| Linux clang 18.1.3 `-O2 -DNDEBUG -Wall -Wextra` | all checks passed、警告なし。時間を除き g++ と全行同じ |
+| Linux g++ ASan/UBSan `-O0`（`--quick`） | all checks passed、報告なし |
+| MSVC 19.51.36260 x64 Debug（ps1、i9-10900K、fresh clone） | 終了コード 0、error / warning なし、LO02〜LO04 と LO01 `--quick`、LA00 `--quick` all checks passed |
+| MSVC 19.51.36260 x64 Release（同上） | 終了コード 0、error / warning なし、全計測 all checks passed |
+
+反復・評価・作用回数、終了状態、目的値は MSVC Release・g++・clang で全行同じだった。
+
+### A. HVP の費用（MSVC x64 Release、i9-10900K。ns/回、括弧内は解析勾配に対する比。中央値 5 回）
+
+| N | f | 解析勾配 | 逆モード勾配 | 解析 H·v | 差分 H·v | 前進 AD H·v |
+|---|---|---|---|---|---|---|
+| 32 | 20.9（1.29） | 16.2（1.00） | 2069.1（128.04） | 26.2（1.62） | 72.5（4.49） | 3065.5（189.70） |
+| 128 | 64.8（1.00） | 64.8（1.00） | 8305.5（128.10） | 90.1（1.39） | 330.8（5.10） | 45995.6（709.42） |
+| 512 | 245.0（1.02） | 240.0（1.00） | 33210.0（138.38） | 350.0（1.46） | 1365.0（5.69） | 724540.0（3018.92） |
+
+解析値に対する相対誤差: 前進 AD 1.1e−16〜3.5e−16（compiler・N による）、差分 2.8e−8〜3.7e−8。前進 AD の H·v は f の HyperDual 評価を N 回行う（Check で確認）。g++・clang の比も同じ桁だった（g++ 逆モード 122〜139、前進 AD 221〜3556）。clang では入力が不変のまま繰り返すと計算がループ外へ出ることを確認したため、各回で入力を設定し直している。
+
+### B. Newton-CG の Hessian 作用の作り方（拡張 Rosenbrock、許容値 1e−8、MSVC x64 Release）
+
+| n | 作り方 | 反復 | 評価 | 作用 | 作用のための追加評価 | 負曲率 | 時間 ms |
+|---|---|---|---|---|---|---|---|
+| 32 | 解析 | 65 | 93 | 112 | 0 | 34 | 0.034 |
+| 32 | 勾配差分 | 67 | 94 | 115 | 勾配 115 | 36 | 0.044 |
+| 32 | 前進 AD | 65 | 93 | 112 | f（HyperDual）3584 | 34 | 0.406 |
+| 128 | 解析 | 65 | 93 | 112 | 0 | 34 | 0.128 |
+| 128 | 勾配差分 | 67 | 94 | 115 | 勾配 115 | 36 | 0.171 |
+| 128 | 前進 AD | 65 | 93 | 112 | f（HyperDual）14336 | 34 | 5.283 |
+
+前進 AD と解析の解は max|差| = 0 で一致した。
+
+### C. 変数 scaling（n = 1000、許容値は初期勾配ノルムの 1e−8 倍、MSVC x64 Release）
+
+| 問題 | L-BFGS 反復 / 評価 / 状態 | Newton-CG 反復 / 評価 / 作用 / 負曲率 / 状態 |
+|---|---|---|
+| 二次 κ = 1 | 1 / 2 / Converged | 1 / 2 / 1 / 0 / Converged |
+| 二次 κ = 1e2 | 89 / 98 / Converged | 15 / 16 / 118 / 0 / Converged |
+| 二次 κ = 1e4 | 717 / 749 / Converged | 20 / 21 / 803 / 0 / Converged |
+| 二次 κ = 1e6 | 5203 / 5354 / Converged（誤差 1.79e−3） | 24 / 25 / 5242 / 0 / Converged（誤差 7.35e−4） |
+| Rosenbrock σ = 1e−2 | 45 / 68 / Converged | 20000 / 20001 / 37217 / 17217 / **IterationLimit**（誤差 1.98） |
+| Rosenbrock σ = 1 | 33 / 61 / Converged | 64 / 92 / 110 / 34 / Converged |
+| Rosenbrock σ = 1e2 | 34 / 75 / Converged | 27 / 56 / 40 / 0 / Converged |
+
+誤差は既知解との相対誤差の最大値。κ = 1e6 の誤差は許容値（初期勾配ノルムの 1e−8 倍）の範囲での値。
+
+### D. 非凸（n = 1000、許容値 ‖∇f‖ ≤ 1e−6、MSVC x64 Release）
+
+| 問題 | 方法 | 反復 | 評価 | 作用 | 負曲率 | 後退 | 終了 f |
+|---|---|---|---|---|---|---|---|
+| 連鎖 Rosenbrock | Newton-CG 強制項 ≤ 0.5 | 2404 | 6057 | 17155 | 289 | 3652 | 1.3e−20 |
+| 連鎖 Rosenbrock | Newton-CG 強制項 ≤ 1e−6 | 1487 | 1700 | 40343 | 11 | 212 | 3.9866（x = 1 でない停留点） |
+| 連鎖 Rosenbrock | L-BFGS | 5014 | 5867 | — | — | — | 3.9e−16 |
+| 二重井戸の連鎖 | Newton-CG 強制項 ≤ 0.5 | 28 | 44 | 46 | 18 | 15 | −217.024 |
+| 二重井戸の連鎖 | Newton-CG 強制項 ≤ 1e−6 | 22 | 39 | 83 | 17 | 16 | −217.024 |
+| 二重井戸の連鎖 | L-BFGS | 32 | 72 | — | — | — | −188.050 |
+| 拡張 Rosenbrock | Newton-CG 強制項 ≤ 0.5 | 64 | 92 | 110 | 34 | 27 | 2.0e−14 |
+| 拡張 Rosenbrock | Newton-CG 強制項 ≤ 1e−6 | 21 | 29 | 42 | 0 | 7 | 1.9e−18 |
+| 拡張 Rosenbrock | L-BFGS | 33 | 61 | — | — | — | 8.1e−16 |
+
+後退は Newton-CG の直線探索で刻みを縮めた回数（評価 − 1 − 反復）。二重井戸の連鎖の全体最小値は −n/4 = −250 で、どの方法も到達していない（判定対象外）。
+
+### 計測から読める事実と未検証・残課題
+
+- 前進 AD の H·v の費用は解析勾配の 190 倍（N = 32）から 3019 倍（N = 512）まで N とともに増えた。勾配差分の H·v は 4.5〜5.7 倍、逆モード勾配は 128〜138 倍だった。Newton-CG の反復数は解析と前進 AD で同じで、勾配差分では 2 反復多かった。
+- 現在の `Tape` は `std::floating_point` 型だけを受け付けるため、逆モード上の HVP は AD 側の変更なしには計測できない。この計測では未実施。
+- 偶数番目の変数を σ = 1e−2 倍した拡張 Rosenbrock では、Newton-CG が 20000 反復で IterationLimit になり、そのうち 17217 反復で負曲率による打ち切りが起きた。同じ問題で L-BFGS は 45 反復で収束した。σ = 1e2 では Newton-CG の反復は σ = 1 より少なかった。
+- 二次関数では κ を 1e2 → 1e6 にすると、L-BFGS の反復は 89 → 5203、Newton-CG の Hessian 作用は 118 → 5242 に増えた。
+- 連鎖 Rosenbrock では、Newton-CG（強制項 ≤ 0.5）は 6057 回評価し、そのうち後退が 3652 回だった。強制項 ≤ 1e−6 では x = 1 と異なる停留点（f = 3.9866）で止まった。
+- LA01 の候補（提案。別途承認が必要）: 負曲率の打ち切りが多かった σ = 1e−2・連鎖 Rosenbrock・二重井戸を同じ条件で比べる trust region（Steihaug-CG）。trust region でこれらの反復・評価回数が減るかは未検証。
+- 拡張 Rosenbrock 以外の HVP 費用、CVT など Application 上の scaling・非凸の挙動、時間の繰り返し誤差（5 回の中央値のみ）は未計測。拘束系の候補は呼出元がないため計測していない。
