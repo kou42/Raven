@@ -1,6 +1,6 @@
 # Raven Large Scale Optimization Roadmap — Phase 3
 
-2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO00〜LO04 実施済み（Phase 3 完了）。LO01〜LO04 は Linux g++/clang と MSVC x64 Debug/Release で実行（§12）。2026-12-16 / Advanced Candidates の LA00（無拘束系の計測のみ）実施（§13）。
+2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO00〜LO04 実施済み（Phase 3 完了）。LO01〜LO04 は Linux g++/clang と MSVC x64 Debug/Release で実行（§12）。2026-12-16 / Advanced Candidates の LA00（無拘束系の計測のみ）実施（§13）、LA01（trust region 型 Newton-CG）実施（§14）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 3（L17、L92〜96）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Advanced Numerical Roadmap](Raven_Advanced_Numerical_Roadmap.md)（Phase 2）。
 確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -87,7 +87,8 @@ Master L95 の matrix-free HVP（逆モード上の HVP）、trust region（Stei
 | マイルストーン | 内容 | 状態 |
 |---|---|---|
 | LA00 | 解法を追加しない計測（HVP の費用、Newton-CG の Hessian 作用の作り方、変数 scaling、非凸問題の負曲率・後退回数） | 実施（§13） |
-| LA01 以降 | §13 の計測を根拠に別途承認する | 未承認 |
+| LA01 | Math の trust region 型 Newton-CG（Steihaug-CG） | 実施（§14） |
+| LA02 以降 | 別途承認する | 未承認 |
 
 ## 7. Verification / Completion Criteria
 
@@ -423,3 +424,51 @@ Math の製品コードは変更していない。判定（`Check`）は、AD・
 - 連鎖 Rosenbrock では、Newton-CG（強制項 ≤ 0.5）は 6057 回評価し、そのうち後退が 3652 回だった。強制項 ≤ 1e−6 では x = 1 と異なる停留点（f = 3.9866）で止まった。
 - LA01 の候補（提案。別途承認が必要）: 負曲率の打ち切りが多かった σ = 1e−2・連鎖 Rosenbrock・二重井戸を同じ条件で比べる trust region（Steihaug-CG）。trust region でこれらの反復・評価回数が減るかは未検証。
 - 拡張 Rosenbrock 以外の HVP 費用、CVT など Application 上の scaling・非凸の挙動、時間の繰り返し誤差（5 回の中央値のみ）は未計測。拘束系の候補は呼出元がないため計測していない。
+
+## 14. LA01 Record（trust region 型 Newton-CG）
+
+2026-12-16 ユーザーが着手を承認。基準は master `e992abd`（PR 541 マージ後）、検証した head は `fd20d3e`。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Math/Numerical/Optimization/TrustRegionNewtonCG.h/.inl（新規） | `TrustRegionOptions`（Δ₀ = 1、Δ̂ = 1e10、η = 1e−4、強制項上限 0.5）、`TrustRegionWorkspace`（7n）、`MinimizeTrustRegionNewtonCG`。内側は Steihaug-CG（Nocedal & Wright, Algorithm 7.2）、外側は Algorithm 4.1（ρ < ¼ で Δ ← ¼‖p‖、ρ > ¾ かつ境界上で Δ ← min(2Δ, Δ̂)、ρ > η で受理）。予測減少は内側 CG の量から更新し、Hessian 作用を追加しない。半径が ε·max(1, ‖x‖) を下回ったら `LineSearchFailed` |
+| Math/Numerical/Optimization/LargeScaleOptimization.h | コメントのみ（`LineSearchFailed`・Hessian 作用回数・負曲率回数の trust region 型での意味）。型・値は変更なし |
+| Root/Tests/LargeScaleOptimizationTrustRegionTests.cpp（新規） | 二次関数 1 反復、境界上の刻み（‖p‖ = Δ₀）、負曲率の境界刻み（手計算解）、棄却と半径縮小（目的値 +∞ の試行を含む）、拡張 Rosenbrock n = 1000、float、引数違反 7 種、評価・作用の失敗注入、半径の下限による終了、warm 割当 0 回 |
+| Root/Tests/LargeScaleOptimizationAdvancedBenchmarks.cpp | LA00 の C・D に trust region の行を追加（判定は決定性のみ） |
+| scripts/test-windows-large-scale-optimization.ps1、scripts/audit-large-scale-optimization-includes.py、props、filters、structure.txt | 新規テストと新規ヘッダーの登録 |
+
+テストの閾値のうち 2 つは初回実行後に変更した。二次関数の Hessian 作用回数 = 異なる対角値の数（5）は、丸めで CG の残差が 0 にならず 60 回になったため、LO03 と同じ構成（異なる値 3、強制項上限 1e−12）にして作用回数を判定から外した。鞍点問題の許容値 1e−12 は、f の丸め（|f*|ε ≈ 5.6e−17）で減少を判定できず半径の下限で `LineSearchFailed` になったため、LO03 と同じ 1e−10 にした。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O2 -DNDEBUG -Wall -Wextra -Wshadow` | LA01 テスト・LA00 計測とも all checks passed。テストの警告は operator new 置換由来の `-Wmismatched-new-delete` のみ（LO01〜LO03 と同じ） |
+| Linux clang 18.1.3 同上 | all checks passed。出力は時間を除き g++ と全行同じ |
+| Linux g++ ASan/UBSan `-O0` | LA01 テスト、LA00 `--quick` とも all checks passed、報告なし |
+| include 監査（`--cxx g++` / `--cxx clang++`） | passed。Math 277 ファイル、新規 8 ファイル、ヘッダー単独 4/4 |
+| MSVC 19.51.36260 x64 Debug / Release（ps1、i9-10900K、fresh clone） | 終了コード 0、error / warning なし。LO02・LO03・LA01・LO04 テストと LO01・LA00 計測が all checks passed。反復・評価・作用回数は Linux と同じ |
+
+### LA00 の問題での比較（n = 1000、MSVC x64 Release。Newton-CG は §13 と同じ値）
+
+| 問題 | line search 型 Newton-CG 反復 / 評価 / 作用 / 負曲率 / 状態 | trust region 型 反復 / 評価 / 作用 / 負曲率 / 状態 |
+|---|---|---|
+| Rosenbrock σ = 1e−2 | 20000 / 20001 / 37217 / 17217 / IterationLimit | 61 / 65 / 89 / 10 / Converged（誤差 1.67e−6） |
+| Rosenbrock σ = 1 | 64 / 92 / 110 / 34 / Converged | 46 / 52 / 65 / 2 / Converged |
+| Rosenbrock σ = 1e2 | 27 / 56 / 40 / 0 / Converged | 53 / 55 / 60 / 0 / Converged |
+| 二次 κ = 1 | 1 / 2 / 1 / 0 | 6 / 7 / 6 / 0（Δ₀ = 1 で初期点から解まで距離 31.6） |
+| 二次 κ = 1e6 | 24 / 25 / 5242 / 0 | 25 / 26 / 4963 / 0 |
+| 連鎖 Rosenbrock 強制項 ≤ 0.5 | 2404 / 6057 / 17155 / 289、f = 1.3e−20 | 3918 / 4904 / 23070 / 11、棄却 985、f = 1.2e−15 |
+| 連鎖 Rosenbrock 強制項 ≤ 1e−6 | 1487 / 1700 / 40343 / 11、f = 3.9866 | 3392 / 3997 / 22672 / 25、棄却 604、f = 7.7e−16 |
+| 二重井戸の連鎖 強制項 ≤ 0.5 | 28 / 44 / 46 / 18、f = −217.024 | 22 / 27 / 35 / 7、棄却 4、f = −204.779 |
+| 拡張 Rosenbrock 強制項 ≤ 0.5 | 64 / 92 / 110 / 34 | 47 / 53 / 66 / 2、棄却 5 |
+
+### 計測から読める事実と未検証・残課題
+
+- σ = 1e−2 の拡張 Rosenbrock は、trust region 型では 61 反復で収束した（line search 型は 20000 反復で IterationLimit）。
+- σ = 1e2、二次関数（κ = 1〜1e4）では trust region 型の反復は line search 型と同じか多かった。二次 κ = 1 で 6 反復なのは Δ₀ = 1 から半径を 2 倍ずつ広げたためで、Δ₀ は利用側のスケールに依存する。
+- 連鎖 Rosenbrock では、trust region 型は評価回数が少なく（4904 対 6057）、Hessian 作用が多かった（23070 対 17155）。強制項 ≤ 1e−6 では line search 型と違い f ≈ 0 の点に着いた。
+- 二重井戸の連鎖では、trust region 型は line search 型と別の局所最小点（f = −204.779）に着いた。どちらも全体最小値 −250 には着いていない。
+- 変数 scaling（前処理・対角スケーリング）、前処理付き Steihaug-CG、CVT など Application での比較は未実施。棄却時に内側 CG を最初から解き直しており、前回の CG を再利用する最適化はしていない。
