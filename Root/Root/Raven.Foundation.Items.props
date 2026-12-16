@@ -197,12 +197,15 @@
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\GradientOptimizer.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\GradientOptimizer.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\LargeScaleOptimization.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\LargeScaleOptimization.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\LeastSquaresOptimizer.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\LeastSquaresOptimizer.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\LineSearch.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\LineSearch.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\NelderMead.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\NelderMead.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\NewtonCG.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\NewtonCG.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\OptimizationResult.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\ScalarMinimization.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\ScalarMinimization.inl" />

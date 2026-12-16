@@ -1,6 +1,6 @@
 # Raven Large Scale Optimization Roadmap — Phase 3
 
-2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO01 計測、LO02 動的次元 L-BFGS（いずれも Linux g++/clang で実行、MSVC 未実行）。
+2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO01 計測、LO02 動的次元 L-BFGS、LO03 Newton-CG（いずれも Linux g++/clang で実行、MSVC 未実行）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 3（L17、L92〜96）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Advanced Numerical Roadmap](Raven_Advanced_Numerical_Roadmap.md)（Phase 2）。
 確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -76,7 +76,7 @@ CVT を採用するかは本書の PR レビューでユーザーが確定する
 | LO03 | Math の line search 型 Newton-CG（truncated CG、負曲率処理、HVP callable） | 二次関数で 1 Newton 反復、非凸での負曲率検出、強制項、HVP 失敗注入、固定次元 `NewtonMinimize` との比較、warm 割当 0 回 |
 | LO04 | 承認済み Application（CVT）と回帰・計測・文書 | `OptimizeCvt2D` LBFGS との目的値・勾配ノルム比較、既存 Geometry 回帰の非変更、MSVC x64 Debug/Release、include 解析、未検証範囲 |
 
-各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。LO01・LO02 は実施済み（記録は §9・§10）。
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。LO01〜LO03 は実施済み（記録は §9〜§11）。
 
 ## 6. Advanced Candidates
 
@@ -212,3 +212,58 @@ Baseline §4 からの変更: 曲率条件（履歴に加えない組）は当�
 - 3D Poisson（n = 4096）で許容値を 1e−8 にすると、`MinimizeLBFGS` は ‖∇f‖ = 3.58e−6 の点で LineSearchFailed になった（72 反復、141 評価）。f* = −4053.70 で |f*|·ε = 9.0e−13 であり、強 Wolfe の十分減少条件は f の値の比較で判定するため、この規模の減少量を判定できない。既存の固定次元 `LBFGS` は同じ判定式を使う。結合のある強凸問題 N = 32 でも、許容値 1e−10 では固定次元版・動的次元版とも ‖∇f‖ ≈ 1.1e−9 で LineSearchFailed になり、反復列は一致した。許容値は問題の |f| に対して設定する必要がある。
 - 評価失敗（`Evaluate` が false）は直ちに EvaluationFailure で終了する。直線探索中の非有限値は既存と同じく「減少しなかった」として刻みを縮める。
 - MSVC x64 Debug/Release は未実行。LO01 の計測ファイルには LO02 の行をまだ加えていない（CVT への適用は LO04）。
+
+## 11. LO03 Record（line search 型 Newton-CG）
+
+2026-12-16 ユーザーが着手を承認。基準は master `8e4b72e`（PR 538 マージ後）。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Math/Numerical/Optimization/NewtonCG.h/.inl | `NewtonCgOptions`（強制項の上限 `m_MaxForcing`、既定 0.5、[0, 1)）、`NewtonCgWorkspace`（7·n 要素）、`MinimizeNewtonCG`（Nocedal & Wright, Algorithm 7.1） |
+| Math/Numerical/Optimization/LargeScaleOptimization.h | `DynamicHessianProduct` concept（`Apply(x, direction, product) -> bool`）を追加。結果型に `m_NegativeCurvatureSteps` を追加（追加のみ、L-BFGS では 0） |
+| Math/Numerical/Optimization/LargeScaleOptimization.inl（新規） | LO02 で DynamicLbfgs.inl に置いた内積・ノルム・有限判定の補助関数を移動（L-BFGS と Newton-CG で共有するため。処理は同一） |
+| Root/Tests/LargeScaleOptimizationNewtonCgTests.cpp | Baseline §8 の検証（下表） |
+| Raven.Foundation.Items.props、Raven.Foundation.vcxproj.filters、structure.txt | 新規ヘッダー 3 個の登録 |
+| LO00 Baseline §4 | 曲率の閾値（ε = 0）と強制項の上限の設定を実装に合わせて更新 |
+
+アルゴリズム: 内側 CG は z = 0 から ∇²f·p = −∇f を解き、‖r‖₂ ≤ ηₖ‖∇f‖₂（ηₖ = min(m_MaxForcing, √‖∇f‖₂)）で打ち切る（反復上限 n）。dᵀ∇²f·d ≤ 0 を検出した場合、1 反復目なら −∇f、それ以降は直前の z を方向とする。Hessian の修正は行わない。globalization は既存 `ArmijoLineSearch` と同じ定数（c₁ = 1e−4、縮小 0.5、初期刻み 1、評価上限 60）の Armijo 後退探索。既存の固定次元 API は変更していない。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| g++ 13.3.0 `-std=c++23 -O2 -DNDEBUG -Wall -Wextra -Wshadow` | all checks passed。警告は `-Wmismatched-new-delete` のみ（テストの operator new 置換。LO01 §9 と同じ） |
+| g++ 13.3.0 `-O0 -g`（NDEBUG なし） | all checks passed |
+| g++ 13.3.0 `-O0 -g -fsanitize=address,undefined` | all checks passed、ASan/UBSan の報告なし |
+| clang 18.1.3 `-std=c++23 -O2 -DNDEBUG -Wall -Wextra -Wshadow` | all checks passed、警告なし。出力は g++ と全行同じ |
+| LO02 の L-BFGS テスト（補助関数の移動後、g++ / clang `-O2`） | all checks passed |
+| 新規・変更ヘッダー単独の `-fsyntax-only`（g++ / clang） | LargeScaleOptimization.h、DynamicLbfgs.h、NewtonCG.h とも成功 |
+| MSVC x64 Debug/Release | 未実行（LO04 で実行する計画） |
+
+事前に固定した閾値と結果（g++ `-O2`）:
+
+| 検証 | 閾値 | 結果 |
+|---|---|---|
+| 強凸二次関数 n = 1000（固有値 3 種、強制項上限 1e−12） | 外側 1 反復、‖x − c‖∞ ≤ 1e−10 | 1 反復、Hessian 作用 3 回、誤差 2.59e−14 |
+| 拡張 Rosenbrock n = 1000（許容値 1e−8） | max\|x − 1\| ≤ 1e−6 | 強制項上限 0.5: 65 反復、93 評価、Hessian 作用 112 回、負曲率 34 回、誤差 1.11e−16。上限 1e−6: 22 反復、30 評価、作用 44 回、負曲率 0 回、誤差 0 |
+| 固定次元 `NewtonMinimize` との比較（結合のある強凸問題 N = 8, 32、許容値 1e−10） | 両者 Converged、解の差 ≤ 2e−10 | N = 8: 差 3.66e−15（固定 7 反復 / Newton-CG 9 反復）。N = 32: 差 9.59e−12（7 / 10 反復） |
+| Hessian 作用に `AutoHessianVectorProduct`（前進モード AD、N = 8）を使用 | Converged、max\|x − 1\| ≤ 1e−6 | 解析 Hessian と同じ 64 反復・作用 111 回、解の差 0 |
+| 3D Poisson n = 4096（許容値 1e−5） | ‖x − x*‖₂ ≤ ‖∇f‖₂ / 0.1022、強制項上限 1e−12 で外側 1 反復かつ既定より少ない外側反復 | 上限 0.5: 12 反復、作用 71 回。上限 1e−12: 1 反復、作用 81 回、‖∇f‖ 2.10e−10。参考: 既存 CG は相対残差 1e−10 まで 71 反復 |
+| 非凸 f = ½x₀² − ½x₁² + ¼x₁⁴ | 最小点 (0, ±1) に \|x₀\| ≤ 1e−10、\|\|x₁\| − 1\| ≤ 1e−10、\|f + ¼\| ≤ 1e−14 で到達、負曲率 ≥ 1 回 | 初期 (0, 0.5): 5 反復、負曲率 1 回（内側 1 反復目、−∇f を使用）。初期 (1, 1e−3): 15 反復、負曲率 9 回 |
+| 内側 2 反復目の負曲率（初期 (1, 1e−3)、強制項上限 1e−12、外側 1 反復） | 作用 2 回、負曲率 1 回、解が 1 反復目の z（x₀ = 1 − α）と 1e−15 以内で一致 | 一致（x = (−2.000e−6, 2.000001e−3)） |
+| 鞍点 (0, 0) から開始 | 0 反復で Converged（1 次の停留条件） | 一致 |
+| float 二次関数 n = 100（許容値 1e−4） | 誤差 ≤ 1e−4 | 6 反復、誤差 0 |
+| InvalidInput（寸法不一致、空、負の許容値、強制項上限 1・負・NaN、NaN の初期値） | Evaluate・Apply を呼ばず解を変更しない | 一致 |
+| Hessian 作用の失敗・NaN の注入（5 回目） | EvaluationFailure / NonFinite、最後に受理した点を保持 | 一致 |
+| 直線探索の失敗（2 回目以降の評価が NaN） | LineSearchFailed、評価 61 回、解を変更しない | 一致 |
+| 反復上限 2 | IterationLimit、2 反復 | 一致 |
+| workspace（n = 200） | warm 割当 0 回、決定性、保持容量 ≥ 7n·8 B、小さな n への再利用で新規と同じ結果・割当 0 回 | cold 7 回 / warm 0 回、保持 11,200 B、一致 |
+
+### 確認した事実と未検証・残課題
+
+- 拡張 Rosenbrock（n = 1000）では、強制項上限 0.5 で負曲率による打ち切りが 34 回起きた。上限 1e−6 では 0 回で、外側反復は 65 → 22、Hessian 作用は 112 → 44 だった。
+- 3D Poisson では、内側 CG をほぼ厳密に解くと外側 1 反復（作用 81 回）、既定の強制項では外側 12 反復（作用 71 回）だった。
+- 鞍点では勾配が 0 なので Converged になる（Hessian の固有値は調べない）。2 次の停留条件の確認は対象外。
+- trust region（Steihaug-CG）、前処理付き内側 CG は Advanced Candidates のまま。MSVC x64 Debug/Release は未実行（LO04）。
