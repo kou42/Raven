@@ -147,3 +147,5 @@ CS0 の完了と CSV05 の現状維持 ADR は変更しない。以下は Master
 Phase 1 詳細設計・実装計画: [Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md)（GT00〜05 実装済み。GT05 の回帰・計測・未検証範囲は同 §13）。
 
 Phase 2 詳細設計・実装計画: [Advanced Numerical Roadmap](Raven_Advanced_Numerical_Roadmap.md)（AN00〜AN03 実装済み。確定設計は [AN00 Baseline](Raven_Advanced_Numerical_AN00_Baseline.md)、回帰・計測・未検証範囲は同 §11）。
+
+Phase 3 詳細設計・実装計画: [Large Scale Optimization Roadmap](Raven_Large_Scale_Optimization_Roadmap.md)（LO00 設計。確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md)。LO01 以降は未着手）。

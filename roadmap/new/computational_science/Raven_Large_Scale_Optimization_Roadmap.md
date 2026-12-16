@@ -1,0 +1,91 @@
+# Raven Large Scale Optimization Roadmap — Phase 3
+
+2026-12-16 / LO00 設計（文書のみ、ビルド・テスト未実施）。
+根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 3（L17、L92〜96）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Advanced Numerical Roadmap](Raven_Advanced_Numerical_Roadmap.md)（Phase 2）。
+確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
+
+## 0. 開始条件
+
+| Master の依存（L17） | 確認した事実 |
+|---|---|
+| CS0 | Master L3「CSV07 完了」 |
+| 既存 AD／HVP | `AutoHessianVectorProduct`（Math/AutomaticDifferentiation/AutoDifferentiation.h:62）、`ReverseGradient`（同 Reverse/ReverseGradient.h:19） |
+| 反復線形解法（必要な場合 Phase 2） | AN00〜AN03（PR 533）、AC00〜AC07（PR 534、PR 535）がマージ済み。Advanced Numerical Roadmap §7 の完了条件（AN00〜AN03 と Application 1 件） |
+
+Master L29 は Phase 3 と Phase 4 を「先に必要となる利用点を持つ側から進める」とする。2026-12-16 にユーザーが Phase 3 の LO00 を承認した。
+
+## 1. Existing Assets
+
+基準 SHA `4a39057403f413a5902f27534252b08a69e5d70b` の公開ヘッダーと呼出箇所を確認した。全実装の再監査ではない。
+
+| 既存資産 | 確認した内容 | Phase 3 での扱い |
+|---|---|---|
+| Math/Numerical/Optimization/GradientOptimizer.h | `GradientDescent`、`NewtonMinimize`（修正 Cholesky、Armijo）、`BFGS`、`LBFGS<History>`、`ProjectedGradient`。すべて `DenseVector<T, N>`（コンパイル時固定次元 N）（L13〜39） | 変更しない。小規模 N の独立参照に使う |
+| Math/Numerical/Optimization/OptimizationResult.h | `OptimizationResult<T, N>`（値、目的値、勾配ノルム、反復・関数・勾配評価回数、`IterativeStatus`） | 評価回数の数え方を新規結果型でも揃える。既存型は変更しない |
+| Math/Numerical/Optimization/LineSearch.h | `ArmijoLineSearch`（L24）、`WolfeLineSearch`（強 Wolfe、L31）。固定次元 N | 判定式と既定定数を新規の動的次元版で踏襲する。既存関数は変更しない |
+| Math/Numerical/Optimization/LeastSquaresOptimizer.h | `GaussNewton`（Householder QR）、`LevenbergMarquardt`（Cholesky）。固定次元 N、M | Phase 3 の初期範囲外。Phase 2 の LSQR/LSMR（KrylovLeastSquares.h）による大規模 Gauss–Newton は Advanced Candidates |
+| Math/Numerical/IterativeStatus.h | Converged / MaxIterations / SingularMatrix / LineSearchFailed / NonFinite / InvalidArgument / StepSizeUnderflow | 既存列挙は変更しない（CS-S02）。新規状態型の要否は Baseline §3 |
+| Math/AutomaticDifferentiation/AutoDifferentiation.h | 前進モード `AutoGradient`（N 回評価）、`AutoHessian`（N(N+1)/2 回）、`AutoHessianVectorProduct`（N 回評価、H を格納しない）。すべて固定次元 N | HVP の評価回数・精度を LO01 で計測する独立参照 |
+| Math/AutomaticDifferentiation/Reverse/ReverseGradient.h | 逆モード勾配（1 回評価 + 1 回逆伝播）、`Tape<T>` 再利用可。固定次元 N | 勾配評価の参照として LO01 で計測する |
+| Math/Numerical/Nonlinear/Constraint.h | dense `BuildKKTMatrix`（L37）、`SolveKKTSystem`（部分ピボット LU、L43）、`SolveLagrangeMultiplier`（L68）。固定次元 N、M | 変更しない。疎 KKT は Advanced Candidates |
+| Math/Numerical/LinearAlgebra/MatrixFreeSolver.h/.inl | `MatrixFreeOperator`、`SolveMatrixFreeCG/PCG`、`MatrixFreeJacobi`。PCG は曲率 pᵀAp ≤ 0 で `Breakdown` を返して終了する（MatrixFreeSolver.inl:163〜166）。負曲率方向は結果に含まれない | Newton-CG の truncated CG は既存 PCG を流用せず新規に実装する（負曲率方向を返す必要があるため）。既存 CG/PCG は変更しない |
+| Math/Numerical/LinearAlgebra/{Gmres,BiCGStab,Minres}Solver.h、KrylovLeastSquares.h | Phase 2 の Krylov 解法 | 対称不定値 KKT（MINRES）等で需要が出た時点で使う（Master L95） |
+
+### 動的次元の最適化を行う既存呼出箇所
+
+`GradientDescent`、`NewtonMinimize`、`BFGS`、`LBFGS`、`ProjectedGradient`、`GaussNewton`、`LevenbergMarquardt`、`SolveKKTSystem` を Root/Root/Raven 全体で検索した結果、Math の外からの呼出はなかった。Math を使わずに動的次元の最適化を自前で行う箇所として次の 3 件を確認した。
+
+| 箇所 | 内容 |
+|---|---|
+| Geometry/Sampling/Sampling.cpp:333 `OptimizeCvt2D` | CVT エネルギー最小化。`CvtMethod::LBFGS` は履歴 8 組の自前 L-BFGS（L286 の注記「Math::LBFGS の固定長 DenseVector に対し、ここでは実行時の site 数で二重ループ再帰を行う」）と Armijo 後退探索（32 回、c₁ = 1e−4）。目的値と勾配は `EvaluateCvt2D`（L170）が同じ評価で返す。テスト Root/Tests/GeometrySamplingTests.cpp:122、計測 GeometrySamplingBenchmarks.cpp:59 |
+| Geometry/Advanced/AdvancedGeometry.cpp:255 `SolveTransport2D` | 半離散最適輸送の重み。疎な面積微分行列を CSR に組み、Jacobi 前処理 PCG（許容値 1e−10）で Newton 方向を求め、最大面積残差が減るまで刻みを半分にする（L304〜365）。目的値（Kantorovich 汎関数）は計算していない |
+| Geometry/Processing/SurfaceProcessing.cpp:642 `DeformArap` | local-global ARAP。global 段は一様グラフ Laplacian を Jacobi 前処理 PCG で解く（L625〜639） |
+
+IK（`IKSolver`、`TwoBone`、`InverseKinematics` 等の語）と FEM の全体組立（`FiniteElement`、`NeoHook`、`Constitutive` 等の語）は、検索した語の範囲では製品コードに見つからなかった。Animation の `TwoBone` は Animation/Tests/SkeletalDeformationSelfTests.cpp:165 のスキニング混合テスト名である。Math/Tensor/TangentOperator.h と TensorAutoDiff.h は単一要素の接線作用・エネルギー微分で、利用はテスト（Root/Tests/MathTensor*）に限られる。
+
+## 2. 層と依存
+
+- 新規の動的次元最適化は Raven::math、Math/Numerical/Optimization に置く。依存は Math と標準ライブラリのみ。Math は Physics・Geometry に依存しない（既存方針）。
+- Application の評価関数の接続は利用側（Geometry）またはテストに置き、Geometry → Math の既存依存方向を守る。
+- 既存の固定次元 API、`IterativeStatus`、`OptimizeCvt2D`・`SolveTransport2D`・`DeformArap` の挙動は変更しない。既存呼出箇所の置換は別途承認とする。
+
+## 3. 方針（詳細は Baseline）
+
+Master の Foundation（L93）に従い、動的次元の参照問題と計測を先に行い（LO01）、次に動的次元の L-BFGS（LO02）と line search 型 Newton-CG（LO03）を追加する。Newton-CG では負曲率、正則化、truncated CG、globalization を Baseline §4 で定義する。疎 Jacobian は LO01 の計測対象に含め、解法の追加は需要が出てから判断する。
+
+## 4. Application 候補
+
+Master L94 は IK、Geometry Processing、FEM の参照問題から 1 件を選ぶとする。§1 の検索結果では、製品コードに存在するのは Geometry Processing 側の 3 件だけである。
+
+| 候補 | 確認した事実 | 評価 |
+|---|---|---|
+| CVT（`OptimizeCvt2D` / `EvaluateCvt2D`） | 目的値と勾配を返す公開関数があり、動的次元の自前 L-BFGS が Math の固定次元制約を理由に重複実装されている（Sampling.cpp:286） | **LO00 の提案**。同じ `EvaluateCvt2D` を Math の動的次元 L-BFGS / Newton-CG に渡し、既存 `OptimizeCvt2D` の LBFGS と目的値・勾配ノルム・評価回数を比較できる |
+| 半離散最適輸送（`SolveTransport2D`） | 疎 Hessian（面積微分）と Newton+PCG があるが、目的値を計算しておらず刻み判定は残差 | 目的値の追加が必要なため初期対象外 |
+| ARAP（`DeformArap`） | local-global 法。global 段は線形 | Newton 型最適化の需要が確認できないため初期対象外 |
+| IK、FEM | 製品コードに該当なし（§1） | 対象の実装がないため初期対象外 |
+
+CVT を採用するかは本書の PR レビューでユーザーが確定する。
+
+## 5. 実装順序
+
+| ID | 成果物 | 完了条件 |
+|---|---|---|
+| LO00 | 既存資産、依存、契約、Application、検証計画 | 本書と Baseline の承認 |
+| LO01 | 解法を追加しない計測（拡張 Rosenbrock、3D Poisson 二次エネルギー、CVT） | 既存固定次元 L-BFGS/BFGS/Newton と `OptimizeCvt2D` の反復・評価回数・時間・保持容量、前進 AD HVP と勾配差分 HVP の評価回数・誤差の記録 |
+| LO02 | Math の動的次元 L-BFGS と workspace、動的次元の強 Wolfe 直線探索 | 固定次元 `LBFGS` と同一問題で一致、二次関数の既知解、拡張 Rosenbrock、失敗注入、反復上限、float、warm 割当 0 回 |
+| LO03 | Math の line search 型 Newton-CG（truncated CG、負曲率処理、HVP callable） | 二次関数で 1 Newton 反復、非凸での負曲率検出、強制項、HVP 失敗注入、固定次元 `NewtonMinimize` との比較、warm 割当 0 回 |
+| LO04 | 承認済み Application（CVT）と回帰・計測・文書 | `OptimizeCvt2D` LBFGS との目的値・勾配ノルム比較、既存 Geometry 回帰の非変更、MSVC x64 Debug/Release、include 解析、未検証範囲 |
+
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。
+
+## 6. Advanced Candidates
+
+Master L95 の matrix-free HVP（逆モード上の HVP）、trust region（Steihaug-CG）、変数・制約 scaling、疎 KKT/QP、augmented Lagrangian、SQP、ADMM/proximal、対称不定値 KKT への MINRES は、LO01 以降の計測と需要を根拠に別途承認する。大規模 Gauss–Newton（LSQR/LSMR 内部反復）、`SolveTransport2D` の目的値追加と置換、box 制約付き L-BFGS-B も初期対象外。
+
+## 7. Verification / Completion Criteria
+
+Master の CS-S06 と Phase 3 の Verification（L96）に従う。独立参照は小規模 N の既存固定次元ソルバーと既知解・有限差分。目的値、勾配ノルム、評価回数（関数・勾配・HVP）、ピークメモリ（workspace 保持容量と割当回数）を記録する。閾値は事前に固定し、失敗を隠すために緩めない。固定 seed、compiler、構成、コマンドを記録する。LO00〜LO04 の承認済み範囲と Application 1 件が検証されれば Phase 3 完了とする。Advanced Candidates の全実装は不要。拘束付き（KKT 残差、制約違反、rank deficiency）の検証は Advanced Candidates で拘束系を追加する時に適用する。
+
+## 8. LO00 Record
+
+2026-12-16 ユーザーが LO00（文書のみ）の着手を承認。LO01 は別途開始承認を要する。文書のみで、ビルド・テストは対象外。API のコンパイル適合性、収束性、性能は未検証。
