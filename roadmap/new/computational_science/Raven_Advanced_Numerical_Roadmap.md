@@ -48,7 +48,7 @@ restart 付き GMRES(m)、Arnoldi は Modified Gram-Schmidt、条件付き再直
 
 Master Phase 2 の選択指針表（MINRES、BiCGSTAB、LSQR/LSMR、Lanczos/Arnoldi）と ILU/IC は、需要と検証根拠を得てから別途承認する。flexible GMRES（反復ごとに変わる前処理）、左前処理、block GMRES、混合精度は初期対象外。
 
-2026-12-15 にユーザーが「先に計測を用意して実装する」順序で AC00〜AC03 の一括実施を承認した（記録は §12）。LSQR/LSMR、Lanczos/Arnoldi は対象外のまま。
+2026-12-15 にユーザーが「先に計測を用意して実装する」順序で AC00〜AC03 の一括実施を承認した（記録は §12）。2026-12-16 にユーザーが LSQR/LSMR と Lanczos/Arnoldi の実施を承認し、同じ順序（計測先行）で AC04〜AC07 として実施した（記録は §13）。
 
 | ID | 成果物 | 完了条件 |
 |---|---|---|
@@ -56,6 +56,10 @@ Master Phase 2 の選択指針表（MINRES、BiCGSTAB、LSQR/LSMR、Lanczos/Arno
 | AC01 | Math の matrix-free BiCGSTAB と workspace | LU・Thomas 参照、SPD で CG と一致、破綻 3 種、失敗注入、反復上限、Jacobi、float、warm 割当 0 回 |
 | AC02 | ILU(0) / IC(0) 前処理 | パターン上で (L·U)_ij = a_ij・(L·Lᵀ)_ij = a_ij、三重対角・密パターンで完全分解、零・非正ピボット等の失敗、前処理効果、適用の割当 0 回 |
 | AC03 | Math の matrix-free MINRES（SPD 前処理） | 不定値の LU 参照、残差の単調性、既存 `SolveKKTSystem` との一致、SPD 前処理・IC(0)、非正前処理・特異の Breakdown、失敗注入、float、warm 割当 0 回 |
+| AC04 | 解法を追加しない計測（勾配作用素の長方形最小二乗、3D Poisson と 3D 上流移流＋拡散の固有値） | 既存 CG（正規方程式・逆反復）と冪乗法の反復数・適用回数・時間・割当回数、解析解との一致 |
+| AC05 | 転置作用の契約と Math の matrix-free LSQR / LSMR | 擬似逆行列（過決定・劣決定・ランク落ち）・正規方程式 LU（減衰）参照、適合系、残差の単調性、零 RHS・初期値、無効入力、A/Aᵀ の失敗注入、反復上限、float、warm 割当 0 回、疎な勾配作用素で CG と一致 |
+| AC06 | Math の Lanczos（対称の疎固有値、thick restart） | 指定した固有値・固有ベクトル、再始動、重複固有値、不変部分空間、全空間と既存 `JacobiEigenvalue`、無効入力、失敗注入、再始動上限、float、warm 割当 0 回 |
+| AC07 | Math の Arnoldi（一般の疎固有値、implicit restart） | 複素固有値（3 種の並び）、共役対の境界、非正規 Toeplitz の解析解、対称で Lanczos と一致、全空間、無効入力、失敗注入、再始動上限、float、warm 割当 0 回 |
 
 ## 7. Verification / Completion Criteria
 
@@ -206,3 +210,70 @@ Linux（Xeon 2.30GHz、g++ `-O2 -DNDEBUG`）の全規模計測では、54 行中
 - 新規テスト・計測はどの vcxproj にも含まれず CI では実行されない。Foundation プロジェクト全体の MSBuild はローカルで実行していない。
 - 時間は 1 台・5 回中央値で、ばらつきは計測していない。ILU(0)/IC(0) の三角解法は逐次処理で、並列化は行っていない。
 - IC(0) は一般の SPD 行列では失敗し得る（対角シフトなどの対策は未実装）。ILU(0) はピボット選択を行わない。
+
+## 13. AC04〜AC07 Implementation Record（LSQR/LSMR、Lanczos/Arnoldi）
+
+2026-12-16 実装。基準 SHA `d6d5e87`。実装コミット: AC04 `759dbb9`、AC05 `5ed3b2e`、AC06 `82cdc59`、AC07 `65dd60c`。
+
+### 追加・変更したもの
+
+- AC04: `Root/Tests/AdvancedCandidatesSpectralBenchmarks.cpp`（Math のみ）。長方形最小二乗は 3D 格子の前進差分の勾配作用素 G（行 3·w²·(w − 1)、列 w³、列ランク落ち 1）と雑音入りの b、減衰 λ = 0 と 0.1。基準は正規方程式 (GᵀG + λ²I)·x = Gᵀb への既存 MatrixFree CG。固有値は 3D Poisson（対称）と 3D の定数係数上流移流＋拡散（非対称、1 次元三重対角 Toeplitz の Kronecker 和）で、いずれも解析解があります。基準は冪乗法（計測ファイル内の実装）と、既存 CG による逆反復です。問題の乱数は mt19937 の出力から直接作り、標準ライブラリの分布の実装差を避けました。
+- AC05: `SparseMatrix::ApplyTranspose`（既存の `Apply`・`GetDiagonal` は変更なし）、`Math/Numerical/LinearAlgebra/KrylovLeastSquares.h/.inl`（`MatrixFreeTransposeOperator`、`LeastSquaresOptions`、`LeastSquaresSolveResult`、`LsqrWorkspace`・`LsmrWorkspace`、`SolveMatrixFreeLSQR`、`SolveMatrixFreeLSMR`）。停止条件は SOL の atol・btol と同じ式で、漸化式の推定が満たしたら x から ‖b − A·x‖ と ‖Aᵀ(b − A·x) − λ²Δx‖ を直接計算し、満たさなければ反復を続けます（再始動しない。λ > 0 では x からの再始動が元の問題と一致しないため）。λ は初期値からの補正量 Δx に掛かります（SciPy の x0 と同じ）。条件数上限（conlim）と前処理は実装していません。
+- AC06: `KrylovEigenSupport.h/.inl`（`KrylovEigenResult`、決定的な開始ベクトル、修正 Gram-Schmidt 2 回、基底の行ブロック変換）、`LanczosEigenSolver.h/.inl`（`LanczosTarget`、`LanczosOptions`、`LanczosWorkspace`、`SolveLanczosEigen`）。完全再直交化、thick restart（保持 k + (m − k)/2 本）、射影行列は巡回 Jacobi 法。不変部分空間では新しい方向を補います。
+- AC07: `ArnoldiEigenSolver.h/.inl`（`ArnoldiTarget`、`ArnoldiOptions`、`ArnoldiWorkspace`、`SolveArnoldiEigen`）。完全再直交化、implicit restart（不要な Ritz 値を実の単シフト / 共役対の Francis 二重シフトとして適用）、Hessenberg 行列の固有値は Francis の二重シフト QR 法、Ritz ベクトルは複素の逆反復。共役対は保持側・シフト側で分けません。
+- 判定はすべて終了時に A を直接適用した真の残差です（Lanczos / Arnoldi は ‖A·y − θ·y‖ / scale、scale は反復中に得た ‖A·v‖ と |Ritz 値| の最大）。
+- テスト: `Root/Tests/AdvancedCandidatesLeastSquaresTests.cpp`、`Root/Tests/AdvancedCandidatesEigenTests.cpp`。登録: `Raven.Foundation.Items.props`、`Raven.Foundation.vcxproj.filters`、`structure.txt`、`scripts/audit-advanced-numerical-includes.py`、`scripts/test-windows-advanced-numerical.ps1`（計測は Debug で `--quick`）。
+- 既存の `MatrixFreeSolver`、`GmresSolver`、`BiCGStabSolver`、`MinresSolver`、`IncompleteFactorization`、Physics の線形ソルバーは変更していません。
+
+### 契約上の制限（実装して確認した事実）
+
+- 1 本の開始ベクトルの Krylov 空間は、重複した固有空間のうち開始ベクトルの成分の方向しか含みません（厳密算術）。6³ の 3D Poisson で最小 4 個を求めると、最初の実装・テストでは三重固有値 λ(1,1,2) が 1 回だけ現れ、重複を除いた小さい方から 4 個が返りました。8³ で基底 40 本の場合は、丸め誤差で重複の 2 回目以降も現れました。このためテスト・計測は「i 番目の値が重複を除いた i 番目と重複を数えた i 番目の間にある」ことを判定し、ヘッダーにこの制限を記載しました。重複を数えた k 個を保証するには block 版が必要で、対象外です。
+- Arnoldi の非正規な演算子（上流移流＋拡散）では、残差 1e−8 に対し 32³ の固有値と解析解の差が 1e−6 程度でした（下表）。残差の判定は固有値の精度を保証しません。
+
+### 検証結果
+
+| 環境 | 構成 | 結果 |
+|---|---|---|
+| Linux g++ 13.3.0 | `-O0`、`-O2 -DNDEBUG`、`-O1 -fsanitize=address,undefined` | AC05〜AC07 テストと既存の AN01・AC01〜AC03 テストに合格。計測（`--quick` と全規模）の判定に合格 |
+| Linux clang 18.1.3 | `-O0`、`-O2 -DNDEBUG` | 同上（計測は `--quick`） |
+| Windows MSVC 19.51.36260 x64（i9-10900K） | Debug（`/Od /MTd`）、Release（`/O2 /DNDEBUG`）、`/W4` | commit `65dd60c` の新規 clone で、全テストと 3 種の計測（Debug は `--quick`）の判定に合格、終了コード 0（Debug 367 秒、Release 588 秒）。build.log のエラー 0、警告は既存 `Core/Containers/FlatHashMap.h(36)` の C4324（3 件）と、`AdvancedCandidatesSpectralBenchmarks.cpp(648)` の C4456（ローカル変数 `options` の隠蔽、1 件） |
+| include 監査 | `--cxx g++` / `clang++` | 合格。新規ヘッダー 4 件（KrylovLeastSquares、KrylovEigenSupport、LanczosEigenSolver、ArnoldiEigenSolver）を含む 9 件が単独コンパイル可、Math に Physics の include なし、登録漏れなし |
+
+- C4456 は変数名の変更（`lanczosOptions`）で解消する修正を後続コミットに入れた。この修正後の MSVC での再実行はしていない（Linux g++ `-Wshadow=local`・clang `-Wshadow` で警告がなく、計測の判定に合格することを確認した）。
+- MSVC Release の 32³ 計測では、反復数・適用回数・解析解との差・状態は Linux と全行同じだった。workspace の保持容量は Lanczos m = 40（Linux 11,393,488 B / MSVC 11,131,336 B）と Arnoldi m = 40（12,231,800 / 11,969,648 B）で異なった（`capacity` から計算しており、差の原因は調べていない）。MSVC の時間（i9-10900K）は、例えば LSQR λ = 0 が 193.65 ms、Lanczos m = 20 最大が 1123.18 ms、Arnoldi m = 20 最大が 1025.87 ms、冪乗法（Poisson）が 4242.06 ms だった。
+- MSVC の検証スクリプト実行時に「'vswhere.exe' is not recognized」という表示が出た（AC03 と同じ）。ビルドとテストは完了し終了コードは 0 だった。
+
+- 検出力の確認（一時的な改変で、コミットしていない）: LSQR の ρ̄ の符号反転で 21 項目、θ の 1e−6 相対誤差で 19 項目、λ の回転の省略で 4 項目が失敗。LSMR の h̄ 係数の符号反転で 21 項目、ζ̄ を 0.999 倍で 20 項目、λ の省略で 4 項目が失敗。LSQR の ψ（減衰付き残差推定の項）の省略では失敗しなかった（推定にしか使わず、終了判定は真の値で行うため）。Lanczos の直交化を 1 回にすると 6 項目、残差推定の行の取り違えで 1 項目、再始動時の残差ベクトルの複写の省略で 13 項目、Jacobi 回転の符号反転で 17 項目が失敗。β を 0.5 倍（推定のみ）では失敗しなかった。Arnoldi の Hessenberg 回転の 1e−6 相対誤差で 20 項目、再始動の f⁺ の第 2 項の省略で 20 項目、2 × 2 判別式の符号反転で 13 項目、部分対角の分離閾値を 1e−4 に緩めると 3 項目、Francis の第 1 列の 1e−3 相対誤差で 2 項目、シフトの符号反転（単・二重）で各 3 項目が失敗。再始動後の再直交化係数の H への加算の省略、逆反復の行交換の省略、特例シフトの変更では失敗しなかった（特例シフトを通る問題をテストに含めていない）。
+
+### 計測値（Linux、Xeon 2.30GHz、g++ 13.3.0 `-O2 -DNDEBUG`。時間は 5 回中央値の参考値）
+
+iter は CG・LSQR・LSMR が反復数、冪乗法・逆反復が反復数、Lanczos・Arnoldi が再始動回数です。apply は演算子の適用回数（最小二乗は A と Aᵀ の合計、終了時の真の値の計算を含む）。memory は workspace の保持容量（既存 CG と冪乗法は 0）。
+
+長方形最小二乗（勾配作用素 32³、行 95,232、列 32,768、許容値 1e−10）
+
+| 解法 | λ = 0 iter / apply / ms | λ = 0.1 iter / apply / ms | memory B | CG 解との相対差（λ = 0 / 0.1） |
+|---|---|---|---|---|
+| CG（正規方程式） | 191 / 386 / 287.83 | 177 / 358 / 273.58 | 0 | − |
+| LSQR | 187 / 378 / 208.33 | 153 / 310 / 234.38 | 2,572,288 | 1.71e−11 / 1.25e−9 |
+| LSMR | 185 / 374 / 190.76 | 148 / 300 / 231.19 | 2,834,432 | 7.63e−11 / 6.30e−9 |
+
+固有値（32³、n = 32,768、6 個、残差の許容値 1e−8）
+
+| 問題・解法 | iter / apply / ms | memory B | 解析解との差 / scale |
+|---|---|---|---|
+| Poisson 最大: 冪乗法（1 個） | 5603 / 5603 / 3462.60 | 0 | 4.29e−14 |
+| Poisson 最小: 逆反復 + CG（1 個） | 20 / 1784 / 2307.54 | 0 | 1.14e−14 |
+| Poisson 最大: Lanczos m = 20 / 40 | 38 / 292 / 1434.25、11 / 233 / 1843.40 | 5,818,216、11,393,488 | 2.67e−15、2.37e−15 |
+| Poisson 最小: Lanczos m = 20 / 40 | 37 / 285 / 1412.22、11 / 233 / 1785.47 | 同上 | 5.47e−16、3.80e−16 |
+| 移流拡散 最大絶対値: 冪乗法（1 個） | 5633 / 5633 / 3511.52 | 0 | 5.48e−8 |
+| 移流拡散 最大絶対値: Arnoldi m = 20 / 40 | 36 / 261 / 1303.07、12 / 242 / 1937.12 | 6,617,788、12,231,800 | 1.05e−6、8.70e−7 |
+| 移流拡散 最小実部: Arnoldi m = 20 / 40 | 33 / 246 / 1268.88、12 / 244 / 1937.69 | 同上 | 1.18e−6、1.82e−6 |
+
+warm 求解の割当は workspace を持つ解法（LSQR、LSMR、Lanczos、Arnoldi）ですべて 0 回です。16³ の行と Debug の値は `AdvancedCandidatesSpectralBenchmarks` の出力で得られます。
+
+### 計測から読める事実と未検証・残課題
+
+- 勾配作用素の最小二乗では、LSQR / LSMR は CG（正規方程式）と同程度の適用回数で、時間は短く（32³ で 0.66〜0.86 倍）、解の相対差は 1e−8 以下でした。CG も正規方程式の行列は作らず G と Gᵀ を毎回適用しています。時間差の原因はプロファイルしておらず、確認していません。
+- Lanczos / Arnoldi は冪乗法より適用回数が 1/19〜1/24 で、時間は 0.4〜0.55 倍でした。基底 40 本は 20 本より適用回数が少ない一方で時間は長くなりました。完全再直交化の費用は O(n·m²) ですが、時間の内訳はプロファイルしておらず確認していません。
+- 新規の解法には Raven 内の呼出元がありません（需要の確認は本範囲外）。新規テスト・計測はどの vcxproj にも含まれず CI では実行されません。Foundation プロジェクト全体の MSBuild はローカルで実行していません。
+- 前処理付き LSQR / LSMR、conlim、block Lanczos、shift-invert、一般化固有値問題、Krylov-Schur は未実装です。

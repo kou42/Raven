@@ -1,4 +1,4 @@
-"""Advanced Numerical ロードマップ AN03 / AC01〜AC03: GMRES・Advanced Candidates と陰的輸送演算子の include 依存と MSBuild 登録を監査する。
+"""Advanced Numerical ロードマップ AN03 / AC01〜AC07: GMRES・Advanced Candidates と陰的輸送演算子の include 依存と MSBuild 登録を監査する。
 
 確認すること（AN00 Baseline §1・§6・§7）:
 1. Raven/Math 配下のファイルは Raven/Physics を include しない（Math は Physics に依存しない既存方針）。
@@ -27,10 +27,18 @@ MATH_DIR = "Raven/Math/"
 PHYSICS_DIR = "Raven/Physics/"
 # 新規ファイル、所有プロジェクト、include を許す接頭辞です。
 NEW_FILES = {
+    "Raven/Math/Numerical/LinearAlgebra/ArnoldiEigenSolver.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/ArnoldiEigenSolver.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/GmresSolver.h": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/GmresSolver.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/IncompleteFactorization.h": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/IncompleteFactorization.inl": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/KrylovEigenSupport.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/KrylovEigenSupport.inl": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/KrylovLeastSquares.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/KrylovLeastSquares.inl": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/LanczosEigenSolver.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/LanczosEigenSolver.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/MinresSolver.h": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/MinresSolver.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/BiCGStabSolver.h": ("Foundation", (MATH_DIR,)),
