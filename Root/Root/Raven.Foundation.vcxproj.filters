@@ -181,6 +181,8 @@
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\PolarDecomposition.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\DenseIterativeSolver.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\DenseIterativeSolver.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\ArnoldiEigenSolver.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\ArnoldiEigenSolver.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\BiCGStabSolver.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\BiCGStabSolver.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\LinearAlgebra\GmresSolver.h"><Filter>Raven\Math</Filter></ClInclude>

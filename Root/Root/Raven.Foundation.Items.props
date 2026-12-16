@@ -154,6 +154,8 @@
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\PolarDecomposition.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\DenseIterativeSolver.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\DenseIterativeSolver.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\ArnoldiEigenSolver.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\ArnoldiEigenSolver.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\BiCGStabSolver.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\BiCGStabSolver.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\GmresSolver.h" />

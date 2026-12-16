@@ -888,6 +888,8 @@ D:.
     |   |   |   |   |       DenseEigen.inl
     |   |   |   |   |       DenseIterativeSolver.h
     |   |   |   |   |       DenseIterativeSolver.inl
+    |   |   |   |   |       ArnoldiEigenSolver.h
+    |   |   |   |   |       ArnoldiEigenSolver.inl
     |   |   |   |   |       BiCGStabSolver.h
     |   |   |   |   |       BiCGStabSolver.inl
     |   |   |   |   |       GmresSolver.h

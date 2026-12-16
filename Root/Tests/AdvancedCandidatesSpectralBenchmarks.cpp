@@ -18,12 +18,14 @@
 //
 // 判定: 収束を期待するケースの収束、解析解・既存解法との一致、反復数の決定性を Check で確認します
 // （assert ではないため Release でも有効です）。
+#include "Raven/Math/Numerical/LinearAlgebra/ArnoldiEigenSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/KrylovLeastSquares.h"
 #include "Raven/Math/Numerical/LinearAlgebra/LanczosEigenSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/SparseMatrix.h"
 #include <algorithm>
 #include <chrono>
+#include <complex>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -516,7 +518,42 @@ Row PowerIteration(const TOperator& op, double tolerance, double scale, std::siz
 constexpr double EigenTolerance = 1e-8;
 // Lanczos / Arnoldi で求める固有値の個数です。
 constexpr std::size_t EigenCount = 6;
+// 非正規な演算子（非対称の移流＋拡散）で、固有値と解析解の差に許す相対値です（残差は EigenTolerance で判定）。
+constexpr double NonnormalAllowance = 1e-5;
 constexpr std::size_t EigenMaxApplications = 20000;
+
+// 解析解（降順 analytic と、その重複を除いた distinct）との照合です。
+// (1) 各値と最も近い解析解の差 / scale の最大を error に返します。
+// (2) 端からの順位 i の値が「重複を除いた i 番目」と「重複を数えた i 番目」の間（± allowance·scale）にあるかを返します。
+//     単一ベクトルの Krylov 法では重複固有値の現れ方（1 回か複数回か）が丸め誤差に依存するため、どちらでも成り立つ判定にします。
+bool IsSpectrumBracketed(std::span<const double> values, const std::vector<double>& analytic, const std::vector<double>& distinct,
+    bool isLargest, double allowance, double scale, double& error)
+{
+    error = 0.0;
+    bool isBracketed = true;
+    for (std::size_t i = 0; i < values.size(); ++i)
+    {
+        double nearest = std::numeric_limits<double>::infinity();
+        for (const double expected : distinct)
+        {
+            nearest = std::min(nearest, std::abs(values[i] - expected) / scale);
+        }
+        error = std::max(error, nearest);
+        const double withMultiplicity = isLargest == true ? analytic[i] : analytic[analytic.size() - 1 - i];
+        const double withoutMultiplicity = isLargest == true ? distinct[i] : distinct[distinct.size() - 1 - i];
+        const double low = std::min(withMultiplicity, withoutMultiplicity) - allowance * scale;
+        const double high = std::max(withMultiplicity, withoutMultiplicity) + allowance * scale;
+        isBracketed = isBracketed && values[i] >= low && values[i] <= high;
+    }
+    return isBracketed;
+}
+
+std::vector<double> RemoveDuplicates(std::vector<double> values)
+{
+    values.erase(std::unique(values.begin(), values.end(), [](double left, double right) { return std::abs(left - right) <= 1e-12; }),
+        values.end());
+    return values;
+}
 
 void RunSymmetricEigen(std::size_t width)
 {
@@ -597,9 +634,7 @@ void RunSymmetricEigen(std::size_t width)
     // AC06: Lanczos（thick restart）で両端の EigenCount 個。基底 m = 20（既定）と 40。
     // 単一ベクトルの Krylov 法のため重複固有値は原則 1 回だけ現れ、丸め誤差で 2 回目以降が現れることもあります（LanczosEigenSolver.h）。
     // 対称なので |θ − λ| ≤ ‖A·y − θ·y‖ ≤ tolerance·scale（Bauer–Fike）。analytic は降順、distinct はその重複を除いたものです。
-    auto distinct = analytic;
-    distinct.erase(std::unique(distinct.begin(), distinct.end(), [](double left, double right) { return std::abs(left - right) <= 1e-12; }),
-        distinct.end());
+    const auto distinct = RemoveDuplicates(analytic);
     std::vector<double> values(EigenCount);
     std::vector<double> vectors(size * EigenCount);
     math::LanczosWorkspace<double> workspace;
@@ -622,24 +657,8 @@ void RunSymmetricEigen(std::size_t width)
                 restarts = result.m_Restarts;
                 return Row{ result.m_Restarts, result.m_OperatorApplications, workspace.GetStorageBytes(), result.m_Status };
             });
-            // 判定: (1) 各 θ_i が解析解のいずれかと tolerance·scale 以内（error）。(2) 端からの順位について
-            // 「重複を除いた i 番目」と「重複を数えた i 番目」の間にある（Krylov 空間に現れた重複の数によらず成り立つ）。
             double error = 0.0;
-            bool isBracketed = true;
-            for (std::size_t i = 0; i < EigenCount; ++i)
-            {
-                double nearest = std::numeric_limits<double>::infinity();
-                for (const double expected : distinct)
-                {
-                    nearest = std::min(nearest, std::abs(values[i] - expected) / scale);
-                }
-                error = std::max(error, nearest);
-                const double withMultiplicity = isLargest == true ? analytic[i] : analytic[analytic.size() - 1 - i];
-                const double withoutMultiplicity = isLargest == true ? distinct[i] : distinct[distinct.size() - 1 - i];
-                const double low = std::min(withMultiplicity, withoutMultiplicity) - EigenTolerance * scale;
-                const double high = std::max(withMultiplicity, withoutMultiplicity) + EigenTolerance * scale;
-                isBracketed = isBracketed && values[i] >= low && values[i] <= high;
-            }
+            const bool isBracketed = IsSpectrumBracketed(values, analytic, distinct, isLargest, EigenTolerance, scale, error);
             std::printf("  %-28s restarts=%zu error=%.2e\n", label, restarts, error);
             Check(row.m_Status == math::MatrixFreeStatus::Converged && error <= EigenTolerance && isBracketed == true, label);
         }
@@ -665,6 +684,48 @@ void RunNonsymmetricEigen(std::size_t width)
     std::snprintf(extra, sizeof(extra), "error=%.2e", std::abs(value - analytic.front()) / scale);
     std::printf("%-30s %s\n", "  power (largest magnitude)", extra);
     (void)power;
+
+    // AC07: Arnoldi（implicit restart）で両端の EigenCount 個（最大絶対値 = 最大実部、最小実部）。基底 m = 20 と 40。
+    // 固有値は実数で、Lanczos と同じく重複固有値の現れ方に依存しない判定を使います。この演算子は非正規
+    // （1 次元の固有ベクトルの条件数がおよそ 1.5^(w/2)）なので、残差 EigenTolerance に対し固有値の差は
+    // NonnormalAllowance·scale まで許します（解析解との差 error は出力して記録します）。
+    const auto distinct = RemoveDuplicates(analytic);
+    std::vector<std::complex<double>> values(EigenCount);
+    std::vector<std::complex<double>> vectors(size * EigenCount);
+    std::vector<double> realParts(EigenCount);
+    math::ArnoldiWorkspace<double> workspace;
+    for (const math::ArnoldiTarget target : { math::ArnoldiTarget::LargestMagnitude, math::ArnoldiTarget::SmallestReal })
+    {
+        for (const std::size_t basisSize : { std::size_t(20), std::size_t(40) })
+        {
+            const bool isLargest = target == math::ArnoldiTarget::LargestMagnitude;
+            char label[64];
+            std::snprintf(label, sizeof(label), "Arnoldi m=%zu (%s %zu)", basisSize, isLargest == true ? "largest" : "smallest", EigenCount);
+            math::ArnoldiOptions<double> options;
+            options.m_Target = target;
+            options.m_BasisSize = basisSize;
+            options.m_Tolerance = EigenTolerance;
+            options.m_MaxRestarts = EigenMaxApplications / basisSize;
+            std::size_t restarts = 0;
+            const Row row = Measure(label, size, true, [&]()
+            {
+                const auto result = math::SolveArnoldiEigen<double>(op, values, vectors, workspace, options);
+                restarts = result.m_Restarts;
+                return Row{ result.m_Restarts, result.m_OperatorApplications, workspace.GetStorageBytes(), result.m_Status };
+            });
+            double maxImaginary = 0.0;
+            for (std::size_t i = 0; i < EigenCount; ++i)
+            {
+                realParts[i] = values[i].real();
+                maxImaginary = std::max(maxImaginary, std::abs(values[i].imag()));
+            }
+            double error = 0.0;
+            const bool isBracketed = IsSpectrumBracketed(realParts, analytic, distinct, isLargest, NonnormalAllowance, scale, error);
+            std::printf("  %-28s restarts=%zu error=%.2e max |imag|=%.2e\n", label, restarts, error, maxImaginary / scale);
+            Check(row.m_Status == math::MatrixFreeStatus::Converged && error <= NonnormalAllowance && maxImaginary <= NonnormalAllowance * scale &&
+                isBracketed == true, label);
+        }
+    }
 }
 }
 

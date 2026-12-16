@@ -27,6 +27,8 @@ MATH_DIR = "Raven/Math/"
 PHYSICS_DIR = "Raven/Physics/"
 # 新規ファイル、所有プロジェクト、include を許す接頭辞です。
 NEW_FILES = {
+    "Raven/Math/Numerical/LinearAlgebra/ArnoldiEigenSolver.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/LinearAlgebra/ArnoldiEigenSolver.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/GmresSolver.h": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/GmresSolver.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/LinearAlgebra/IncompleteFactorization.h": ("Foundation", (MATH_DIR,)),
