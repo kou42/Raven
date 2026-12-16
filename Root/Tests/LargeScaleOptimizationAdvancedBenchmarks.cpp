@@ -1,4 +1,5 @@
 // Large Scale Optimization ロードマップ LA00 の計測です（Phase 3 Advanced Candidates、Roadmap §6・§13）。
+// LA01 で C・D に trust region 型 Newton-CG（MinimizeTrustRegionNewtonCG）の行を追加しました（Roadmap §14）。
 // 解法を追加せず、既存の公開 API（LO02 の MinimizeLBFGS、LO03 の MinimizeNewtonCG、前進・逆モード AD）だけで、
 // 無拘束系の Advanced Candidates（matrix-free HVP、変数 scaling、trust region）の判断材料を取ります。
 // - A. HVP の費用: 拡張 Rosenbrock（固定次元 N）で、f・解析勾配・逆モード勾配（ReverseGradient）・解析 H·v・
@@ -20,6 +21,7 @@
 #include "Raven/Math/AutomaticDifferentiation/Reverse/ReverseGradient.h"
 #include "Raven/Math/Numerical/Optimization/DynamicLbfgs.h"
 #include "Raven/Math/Numerical/Optimization/NewtonCG.h"
+#include "Raven/Math/Numerical/Optimization/TrustRegionNewtonCG.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -677,6 +679,20 @@ void SolveBoth(const char* label, const TProblem& problem, std::vector<double> s
         const auto repeated = math::MinimizeNewtonCG(problem, problem, std::span<double>(again), newtonWorkspace, newtonOptions);
         Check(repeated.m_Iterations == newton.m_Iterations && repeated.m_HessianProducts == newton.m_HessianProducts, "scaling Newton deterministic");
     });
+    // LA01: trust region 型 Newton-CG（既定の Δ₀ = 1、強制項上限 0.5 は line search 型と同じ）。基準構成でも判定せず記録のみです。
+    math::TrustRegionOptions<double> trustOptions;
+    trustOptions.m_Base.m_Tolerance = tolerance;
+    trustOptions.m_Base.m_MaxIterations = 20000;
+    math::TrustRegionWorkspace<double> trustWorkspace;
+    trustWorkspace.Reserve(start.size());
+    std::vector<double> trustSolution = start;
+    const auto trust = math::MinimizeTrustRegionNewtonCG(problem, problem, std::span<double>(trustSolution), trustWorkspace, trustOptions);
+    const double trustTime = MeasureMilliseconds([&]()
+    {
+        std::vector<double> again = start;
+        const auto repeated = math::MinimizeTrustRegionNewtonCG(problem, problem, std::span<double>(again), trustWorkspace, trustOptions);
+        Check(repeated.m_Iterations == trust.m_Iterations && repeated.m_HessianProducts == trust.m_HessianProducts, "scaling trust region deterministic");
+    });
     const double lbfgsError = error(lbfgsSolution);
     const double newtonError = error(newtonSolution);
     // 基準の構成（κ = 1、σ = 1）では両方が収束し、相対誤差 1e−6 以下であることを確認します。他の構成は記録のみです。
@@ -690,6 +706,9 @@ void SolveBoth(const char* label, const TProblem& problem, std::vector<double> s
     std::printf("%-32s NewtonCG iter=%-6zu evals=%-6zu Hv=%-6zu neg=%-3zu time=%9.3f ms error=%.2e status=%s\n",
         label, newton.m_Iterations, newton.m_Evaluations, newton.m_HessianProducts, newton.m_NegativeCurvatureSteps,
         newtonTime, newtonError, StatusName(newton.m_Status));
+    std::printf("%-32s TrustCG  iter=%-6zu evals=%-6zu Hv=%-6zu neg=%-3zu time=%9.3f ms error=%.2e status=%s\n",
+        label, trust.m_Iterations, trust.m_Evaluations, trust.m_HessianProducts, trust.m_NegativeCurvatureSteps,
+        trustTime, error(trustSolution), StatusName(trust.m_Status));
 }
 
 void MeasureScaling(std::size_t size)
@@ -857,6 +876,25 @@ void MeasureNonconvex(const char* label, const TProblem& problem, const std::vec
         std::printf("%-28s NewtonCG forcing<=%.0e iter=%-5zu evals=%-5zu Hv=%-6zu neg=%-4zu back=%-5zu f=%.10g |grad|=%.2e status=%s\n",
             label, maxForcing, result.m_Iterations, result.m_Evaluations, result.m_HessianProducts, result.m_NegativeCurvatureSteps,
             backtracks, result.m_Objective, result.m_GradientNorm, StatusName(result.m_Status));
+    }
+    // LA01: trust region 型 Newton-CG（強制項上限 0.5 と 1e−6、Δ₀ = 1）。受理しなかった試行は rejected（= evals − 1 − iter）に数えます。
+    for (const double maxForcing : {0.5, 1e-6})
+    {
+        math::TrustRegionOptions<double> options;
+        options.m_Base.m_Tolerance = 1e-6;
+        options.m_Base.m_MaxIterations = 20000;
+        options.m_MaxForcing = maxForcing;
+        math::TrustRegionWorkspace<double> workspace;
+        workspace.Reserve(size);
+        std::vector<double> solution = start;
+        const auto result = math::MinimizeTrustRegionNewtonCG(problem, problem, std::span<double>(solution), workspace, options);
+        std::vector<double> again = start;
+        const auto repeated = math::MinimizeTrustRegionNewtonCG(problem, problem, std::span<double>(again), workspace, options);
+        Check(repeated.m_Evaluations == result.m_Evaluations && repeated.m_HessianProducts == result.m_HessianProducts, "nonconvex trust region deterministic");
+        const std::size_t rejected = result.m_Evaluations - 1 - result.m_Iterations;
+        std::printf("%-28s TrustCG  forcing<=%.0e iter=%-5zu evals=%-5zu Hv=%-6zu neg=%-4zu rej=%-5zu  f=%.10g |grad|=%.2e status=%s\n",
+            label, maxForcing, result.m_Iterations, result.m_Evaluations, result.m_HessianProducts, result.m_NegativeCurvatureSteps,
+            rejected, result.m_Objective, result.m_GradientNorm, StatusName(result.m_Status));
     }
     math::LbfgsOptions<double> options;
     options.m_Base.m_Tolerance = 1e-6;

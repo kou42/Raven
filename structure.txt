@@ -953,6 +953,8 @@ D:.
     |   |   |   |           OptimizationResult.h
     |   |   |   |           ScalarMinimization.h
     |   |   |   |           ScalarMinimization.inl
+    |   |   |   |           TrustRegionNewtonCG.h
+    |   |   |   |           TrustRegionNewtonCG.inl
     |   |   |   |
     |   |   |   +---Noise
     |   |   |   |       CellularNoise.h

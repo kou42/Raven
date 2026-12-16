@@ -9,6 +9,7 @@
 4. （--cxx を指定した場合）新規の公開ヘッダーが単独でコンパイルできる（-fsyntax-only）。
 
 audit-advanced-numerical-includes.py と同じ手順で、対象ファイルだけを Phase 3 のものにしています。
+LA01（Advanced Candidates）で TrustRegionNewtonCG.h/.inl を対象に加えました。
 作業ツリーのファイルを読みます。終了コードは違反があれば 1、なければ 0 です。
 """
 
@@ -32,6 +33,8 @@ NEW_FILES = {
     "Raven/Math/Numerical/Optimization/LargeScaleOptimization.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/Optimization/NewtonCG.h": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/Optimization/NewtonCG.inl": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/Optimization/TrustRegionNewtonCG.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/Optimization/TrustRegionNewtonCG.inl": ("Foundation", (MATH_DIR,)),
 }
 SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".h", ".hpp", ".inl", ".ixx"}
 INCLUDE = re.compile(r'^\s*#\s*include\s*(?:"([^"]+)"|<([^>]+)>)')

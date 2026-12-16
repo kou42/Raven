@@ -209,6 +209,8 @@
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\OptimizationResult.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\ScalarMinimization.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\ScalarMinimization.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\TrustRegionNewtonCG.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\TrustRegionNewtonCG.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathGraphics.h" />
     <RavenFoundationHeader Include="Raven\Math\MathGraphics.inl" />
     <RavenFoundationHeader Include="Raven\Math\Random\RandomDistribution.h" />
