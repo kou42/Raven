@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Large Scale Optimization ロードマップ（Phase 3、LO01〜LO04）のテストと計測を MSVC x64 でビルド・実行します。
+# Large Scale Optimization ロードマップ（Phase 3、LO01〜LO04 と Advanced Candidates の LA00）のテストと計測を MSVC x64 でビルド・実行します。
 # テストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -57,6 +57,11 @@ $batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\LargeScaleOptimiza
 $batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += ".\LargeScaleOptimizationBenchmarks.exe$benchmarkArguments > benchmarks.log 2>&1"
 $batch += 'if errorlevel 1 exit /b %errorlevel%'
+# LA00: Advanced Candidates の計測（Math ヘッダーのみ）。Debug は --quick。
+$batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\LargeScaleOptimizationAdvancedBenchmarks.cpp`" /Fe:LargeScaleOptimizationAdvancedBenchmarks.exe >> build.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+$batch += ".\LargeScaleOptimizationAdvancedBenchmarks.exe$benchmarkArguments > advanced-benchmarks.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += 'exit /b 0'
 $batchPath = Join-Path $output 'large-scale-optimization-tests.cmd'
 Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem
@@ -65,6 +70,7 @@ try {
     Set-Content -LiteralPath 'tests.log' -Value ''
     # 前回実行の計測結果を今回の結果として表示しないよう消しておきます。
     Remove-Item -LiteralPath 'benchmarks.log' -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath 'advanced-benchmarks.log' -ErrorAction SilentlyContinue
     & cmd /c $batchPath
     $result = $LASTEXITCODE
     if (Test-Path 'build.log') {
@@ -72,6 +78,7 @@ try {
     }
     Get-Content 'tests.log'
     if (Test-Path 'benchmarks.log') { Get-Content 'benchmarks.log' }
+    if (Test-Path 'advanced-benchmarks.log') { Get-Content 'advanced-benchmarks.log' }
     if ($result -ne 0) { throw "Large Scale Optimization verification failed (exit=$result). Logs: $output" }
     Write-Output "Large Scale Optimization $Configuration passed. Logs: $output"
 }
