@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Advanced Numerical ロードマップ（AN01〜AN03、AC00〜AC03）のテストと計測を MSVC x64 でビルド・実行します。
+# Advanced Numerical ロードマップ（AN01〜AN03、AC00〜AC07）のテストと計測を MSVC x64 でビルド・実行します。
 # テストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -32,6 +32,8 @@ $tests = [ordered]@{
     'AdvancedCandidatesBiCGStabTests' = ''
     'AdvancedCandidatesIncompleteFactorizationTests' = ''
     'AdvancedCandidatesMinresTests' = ''
+    # AC05〜AC07: LSQR / LSMR と疎固有値（Lanczos / Arnoldi）もテンプレート（.h + .inl）のみです。
+    'AdvancedCandidatesLeastSquaresTests' = ''
 }
 $batch = @(
     '@echo off'
@@ -57,6 +59,11 @@ $batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\AdvancedCandidates
 $batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += ".\AdvancedCandidatesBenchmarks.exe$candidatesArguments > candidates.log 2>&1"
 $batch += 'if errorlevel 1 exit /b %errorlevel%'
+# AC04〜AC07: 長方形最小二乗と疎固有値の計測（Math のみ）。Debug は --quick です。
+$batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\AdvancedCandidatesSpectralBenchmarks.cpp`" /Fe:AdvancedCandidatesSpectralBenchmarks.exe >> build.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+$batch += ".\AdvancedCandidatesSpectralBenchmarks.exe$candidatesArguments > spectral.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += 'exit /b 0'
 $batchPath = Join-Path $output 'advanced-numerical-tests.cmd'
 Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem
@@ -66,6 +73,7 @@ try {
     # 前回実行の計測結果を今回の結果として表示しないよう消しておきます。
     Remove-Item -LiteralPath 'benchmarks.log' -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath 'candidates.log' -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath 'spectral.log' -ErrorAction SilentlyContinue
     & cmd /c $batchPath
     $result = $LASTEXITCODE
     if (Test-Path 'build.log') {
@@ -74,6 +82,7 @@ try {
     Get-Content 'tests.log'
     if (Test-Path 'benchmarks.log') { Get-Content 'benchmarks.log' }
     if (Test-Path 'candidates.log') { Get-Content 'candidates.log' }
+    if (Test-Path 'spectral.log') { Get-Content 'spectral.log' }
     if ($result -ne 0) { throw "Advanced Numerical verification failed (exit=$result). Logs: $output" }
     Write-Output "Advanced Numerical $Configuration passed. Logs: $output"
 }

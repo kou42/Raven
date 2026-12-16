@@ -188,6 +188,49 @@ bool SparseMatrix<T, BlockSize>::Apply(std::span<const T> input, std::span<T> ou
 
 template<std::floating_point T, std::size_t BlockSize>
     requires (BlockSize > 0)
+bool SparseMatrix<T, BlockSize>::ApplyTranspose(std::span<const T> input, std::span<T> output) const
+{
+    if (input.size() != GetSize() || output.size() != GetColumnCount())
+    {
+        return false;
+    }
+    const std::less<const T*> isBefore;
+    if (input.empty() == false && output.empty() == false &&
+        isBefore(input.data(), output.data() + output.size()) &&
+        isBefore(output.data(), input.data() + input.size()))
+    {
+        return false;
+    }
+    std::ranges::fill(output, T{});
+    // 行 row の非零 a(row, column) を output[column] += a·input[row] として散布します。
+    // ブロック版はブロックの転置 (B)ᵀ を掛けます（output[column·B + j] += B[i][j]·input[row·B + i]）。
+    for (std::size_t row = 0; row < GetSize() / BlockSize; ++row)
+    {
+        for (std::size_t index = m_RowOffsets[row]; index < m_RowOffsets[row + 1]; ++index)
+        {
+            const std::size_t column = m_ColumnIndices[index];
+            if constexpr (BlockSize == 1)
+            {
+                output[column] += m_Values[index] * input[row];
+            }
+            else
+            {
+                for (std::size_t i = 0; i < BlockSize; ++i)
+                {
+                    for (std::size_t j = 0; j < BlockSize; ++j)
+                    {
+                        output[column * BlockSize + j] += m_Values[index][i][j] * input[row * BlockSize + i];
+                    }
+                }
+            }
+        }
+    }
+    return std::ranges::all_of(input, [](T value) { return std::isfinite(value); }) &&
+        std::ranges::all_of(output, [](T value) { return std::isfinite(value); });
+}
+
+template<std::floating_point T, std::size_t BlockSize>
+    requires (BlockSize > 0)
 bool SparseMatrix<T, BlockSize>::GetDiagonal(std::span<T> output) const
 {
     if (GetSize() != GetColumnCount() || output.size() != GetSize())

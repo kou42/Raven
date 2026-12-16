@@ -894,6 +894,8 @@ D:.
     |   |   |   |   |       GmresSolver.inl
     |   |   |   |   |       IncompleteFactorization.h
     |   |   |   |   |       IncompleteFactorization.inl
+    |   |   |   |   |       KrylovLeastSquares.h
+    |   |   |   |   |       KrylovLeastSquares.inl
     |   |   |   |   |       MatrixFreeSolver.h
     |   |   |   |   |       MatrixFreeSolver.inl
     |   |   |   |   |       MinresSolver.h

@@ -18,6 +18,7 @@
 //
 // 判定: 収束を期待するケースの収束、解析解・既存解法との一致、反復数の決定性を Check で確認します
 // （assert ではないため Release でも有効です）。
+#include "Raven/Math/Numerical/LinearAlgebra/KrylovLeastSquares.h"
 #include "Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/SparseMatrix.h"
 #include <algorithm>
@@ -294,6 +295,47 @@ LeastSquaresQuality MeasureQuality(const GradientProblem& problem, double dampin
     return { Norm(residual), Norm(normal) / Norm(reference) };
 }
 
+double RelativeDifference(const std::vector<double>& left, const std::vector<double>& right)
+{
+    double difference = 0.0;
+    double norm = 0.0;
+    for (std::size_t i = 0; i < left.size(); ++i)
+    {
+        difference += (left[i] - right[i]) * (left[i] - right[i]);
+        norm += right[i] * right[i];
+    }
+    return std::sqrt(difference / norm);
+}
+
+// A と Aᵀ の適用回数を合計する包装です（MatrixFreeTransposeOperator を満たします）。
+struct CountingTransposeOperator
+{
+    const Sparse* m_pMatrix = nullptr;
+    std::size_t* m_pApplyCount = nullptr;
+
+    std::size_t GetSize() const
+    {
+        return m_pMatrix->GetSize();
+    }
+
+    std::size_t GetColumnCount() const
+    {
+        return m_pMatrix->GetColumnCount();
+    }
+
+    bool Apply(std::span<const double> input, std::span<double> output) const
+    {
+        ++*m_pApplyCount;
+        return m_pMatrix->Apply(input, output);
+    }
+
+    bool ApplyTranspose(std::span<const double> input, std::span<double> output) const
+    {
+        ++*m_pApplyCount;
+        return m_pMatrix->ApplyTranspose(input, output);
+    }
+};
+
 constexpr double LeastSquaresTolerance = 1e-10;
 
 void RunLeastSquares(std::size_t width, double damping)
@@ -326,6 +368,38 @@ void RunLeastSquares(std::size_t width, double damping)
     const auto cgQuality = MeasureQuality(problem, damping, cgSolution);
     std::printf("%-30s ||r||=%.6e normal residual=%.2e\n", "  CG normal equations", cgQuality.m_ResidualNorm, cgQuality.m_NormalResidual);
     Check(cgRow.m_Status == math::MatrixFreeStatus::Converged && cgQuality.m_NormalResidual <= 1e-9, "CG normal equations: converged");
+
+    // AC05: LSQR / LSMR を G に直接使います（GᵀG を作らない）。atol = btol = LeastSquaresTolerance。
+    // 停止条件は ‖Gᵀr̄‖ ≤ atol·‖Ḡ‖·‖r̄‖ で CG の基準（‖Gᵀr‖ ≤ tol·‖Gᵀb‖）と異なるため、解の相対差（1e-6 以下）と
+    // 共通の正規方程式残差で比べます。apply は A と Aᵀ の合計で、終了時の真の値の計算（各 1 回）を含みます。
+    const CountingTransposeOperator counted{ &matrix, &applyCount };
+    math::LeastSquaresOptions<double> leastSquaresOptions;
+    leastSquaresOptions.m_OperatorTolerance = LeastSquaresTolerance;
+    leastSquaresOptions.m_RhsTolerance = LeastSquaresTolerance;
+    leastSquaresOptions.m_Damping = damping;
+    leastSquaresOptions.m_MaxIterations = 20000;
+    std::vector<double> solution(columns);
+    math::LsqrWorkspace<double> lsqrWorkspace;
+    math::LsmrWorkspace<double> lsmrWorkspace;
+    for (const bool isLsmr : { false, true })
+    {
+        const char* label = isLsmr == true ? "LSMR" : "LSQR";
+        const Row row = Measure(label, columns, true, [&]()
+        {
+            std::ranges::fill(solution, 0.0);
+            applyCount = 0;
+            const auto result = isLsmr == true ?
+                math::SolveMatrixFreeLSMR<double>(counted, problem.m_Rhs, solution, lsmrWorkspace, leastSquaresOptions) :
+                math::SolveMatrixFreeLSQR<double>(counted, problem.m_Rhs, solution, lsqrWorkspace, leastSquaresOptions);
+            const std::size_t bytes = isLsmr == true ? lsmrWorkspace.GetStorageBytes() : lsqrWorkspace.GetStorageBytes();
+            return Row{ result.m_Iterations, applyCount, bytes, result.m_Status };
+        });
+        const auto quality = MeasureQuality(problem, damping, solution);
+        const double difference = RelativeDifference(solution, cgSolution);
+        std::printf("  %-28s ||r||=%.6e normal residual=%.2e difference from CG=%.2e\n", label, quality.m_ResidualNorm,
+            quality.m_NormalResidual, difference);
+        Check(row.m_Status == math::MatrixFreeStatus::Converged && difference <= 1e-6, label);
+    }
 }
 
 // ---- 固有値の共通部品 ----

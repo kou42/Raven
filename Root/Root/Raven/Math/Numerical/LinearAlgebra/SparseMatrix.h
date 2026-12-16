@@ -36,6 +36,9 @@ public:
 
     // 入出力は別領域です。演算中に失敗した場合の出力は未規定です。
     [[nodiscard]] bool Apply(std::span<const T> input, std::span<T> output) const;
+    // Aᵀ·input を output に書きます（input は行数、output は列数の寸法）。CSR を転置せずに列方向へ散布加算します。
+    // LSQR / LSMR の転置作用の契約（MatrixFreeTransposeOperator）を満たすために使います。入出力は別領域です。
+    [[nodiscard]] bool ApplyTranspose(std::span<const T> input, std::span<T> output) const;
     [[nodiscard]] bool GetDiagonal(std::span<T> output) const;
 
 private:
