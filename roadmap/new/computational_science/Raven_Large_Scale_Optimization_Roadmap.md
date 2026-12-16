@@ -1,6 +1,6 @@
 # Raven Large Scale Optimization Roadmap — Phase 3
 
-2026-12-16 / LO00 設計（文書のみ、ビルド・テスト未実施）。
+2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO01 計測（Linux g++/clang で実行、MSVC 未実行）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 3（L17、L92〜96）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Advanced Numerical Roadmap](Raven_Advanced_Numerical_Roadmap.md)（Phase 2）。
 確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -64,7 +64,7 @@ Master L94 は IK、Geometry Processing、FEM の参照問題から 1 件を選�
 | ARAP（`DeformArap`） | local-global 法。global 段は線形 | Newton 型最適化の需要が確認できないため初期対象外 |
 | IK、FEM | 製品コードに該当なし（§1） | 対象の実装がないため初期対象外 |
 
-CVT を採用するかは本書の PR レビューでユーザーが確定する。
+CVT を採用するかは本書の PR レビューでユーザーが確定する。2026-12-16 にユーザーが LO00（PR 536）について「問題なさそうです。続きの対応お願いします」と回答し、LO01 の着手を承認した。
 
 ## 5. 実装順序
 
@@ -76,7 +76,7 @@ CVT を採用するかは本書の PR レビューでユーザーが確定する
 | LO03 | Math の line search 型 Newton-CG（truncated CG、負曲率処理、HVP callable） | 二次関数で 1 Newton 反復、非凸での負曲率検出、強制項、HVP 失敗注入、固定次元 `NewtonMinimize` との比較、warm 割当 0 回 |
 | LO04 | 承認済み Application（CVT）と回帰・計測・文書 | `OptimizeCvt2D` LBFGS との目的値・勾配ノルム比較、既存 Geometry 回帰の非変更、MSVC x64 Debug/Release、include 解析、未検証範囲 |
 
-各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。LO01 は実施済み（記録は §9）。
 
 ## 6. Advanced Candidates
 
@@ -89,3 +89,75 @@ Master の CS-S06 と Phase 3 の Verification（L96）に従う。独立参照�
 ## 8. LO00 Record
 
 2026-12-16 ユーザーが LO00（文書のみ）の着手を承認。LO01 は別途開始承認を要する。文書のみで、ビルド・テストは対象外。API のコンパイル適合性、収束性、性能は未検証。
+
+## 9. LO01 Record（計測のみ、解法の追加なし）
+
+2026-12-16 ユーザーが着手を承認。基準 SHA は LO00 の head（`b224102`、master `4a39057` + LO00 文書）。製品コードは変更していない。
+
+### 追加したもの
+
+- Root/Tests/LargeScaleOptimizationBenchmarks.cpp: Baseline §6 の 4 種の計測。既知解・参照との一致、評価回数の決定性、HVP の評価回数、CVT のエネルギー単調減少を `Check` で判定する（NDEBUG でも有効）。`--quick` は Poisson を 8³、CVT を r = 0.2 のみにした確認用。
+- ビルドは test-windows-math.ps1 の `$samplingSources` と同じ Geometry の .cpp 13 個（Core/GeometryResult、Core/PolygonList、Topology 4 個、Math/Precision/RobustPredicate、Delaunay/TriangleConnectivity2D、Voronoi 4 個、Sampling/Sampling）を一緒にリンクする。
+- vcxproj・structure.txt・Windows 用スクリプトは変更していない（MSVC 実行は LO04 で行う計画、Baseline §7）。
+
+### 検証結果
+
+| 構成 | コマンド | 結果 |
+|---|---|---|
+| g++ 13.3.0 `-std=c++23 -O2 -DNDEBUG -Wall -Wextra` | 全計測 | all checks passed。警告は `-Wmismatched-new-delete` 2 件（operator new 置換の `std::free`）。同じ置換を持つ既存 AdvancedCandidatesSpectralBenchmarks.cpp でも同じ警告が 4 件出ることを確認した |
+| clang 18.1.3 `-std=c++23 -O2 -DNDEBUG -Wall -Wextra` | 全計測 | all checks passed、警告なし |
+| g++ 13.3.0 `-O0 -g -fsanitize=address,undefined` | `--quick` | all checks passed、ASan/UBSan の報告なし |
+| MSVC x64 Debug/Release | — | 未実行 |
+
+### 計測値（Linux、Xeon 2.10GHz 4 コア、g++ 13.3.0 `-O2 -DNDEBUG`。時間は 5 回中央値の参考値）
+
+拡張 Rosenbrock（初期値 (−1.2, 1) の繰返し、許容値 ‖∇f‖₂ ≤ 1e−8、解析勾配・解析 Hessian）:
+
+| N | 解法 | 反復 | f 評価 | ∇f 評価 | Hessian 評価 | 時間 ms | 割当 | max\|x − 1\| |
+|---|---|---|---|---|---|---|---|---|
+| 2 | LBFGS<8> | 33 | 61 | 61 | 0 | 0.0099 | 0 | 2.54e−9 |
+| 2 | BFGS | 33 | 65 | 65 | 0 | 0.0049 | 0 | 4.24e−10 |
+| 2 | NewtonMinimize | 21 | 29 | 22 | 21 | 0.0031 | 0 | 1.21e−10 |
+| 8 | LBFGS<8> | 33 | 61 | 61 | 0 | 0.0428 | 0 | 2.54e−9 |
+| 8 | BFGS | 34 | 66 | 66 | 0 | 0.0338 | 0 | 1.17e−11 |
+| 8 | NewtonMinimize | 21 | 29 | 22 | 21 | 0.0266 | 0 | 1.21e−10 |
+| 32 | LBFGS<8> | 33 | 61 | 61 | 0 | 0.1594 | 0 | 2.54e−9 |
+| 32 | BFGS | 34 | 66 | 66 | 0 | 0.3538 | 0 | 6.81e−13 |
+| 32 | NewtonMinimize | 21 | 29 | 22 | 21 | 0.3613 | 0 | 1.21e−10 |
+
+HVP（拡張 Rosenbrock、固定 seed 4242 の点と方向、解析 Hessian·v に対する相対誤差 max|·| / max|Hv|）:
+
+| N | AutoHessianVectorProduct（f の HyperDual 評価 / 誤差 / 時間 ms） | AutoHessian·v（評価 / 誤差） | 勾配の前進差分（∇f 2 回、刻み h / 誤差） |
+|---|---|---|---|
+| 8 | 8 / 1.67e−16 / 0.00038 | 36 / 3.33e−16 | 3.502e−8 / 3.95e−8 |
+| 32 | 32 / 1.72e−16 / 0.00530 | 528 / 1.72e−16 | 3.768e−8 / 3.68e−8 |
+
+3D Poisson 二次エネルギー（7 点、Dirichlet、x* は固定 seed 777、許容値 1e−10）:
+
+| n | 解法 | 反復 | 演算子適用 | 時間 ms | 割当 | 真残差 | max\|x − x*\| |
+|---|---|---|---|---|---|---|---|
+| 4,096 | CG | 71 | 73 | 15.175 | 4 | 9.07e−11 | 8.11e−10 |
+| 4,096 | PCG（Jacobi） | 71 | 73 | 15.263 | 4 | 9.07e−11 | 8.11e−10 |
+| 32,768 | CG | 127 | 129 | 203.689 | 4 | 8.52e−11 | 2.58e−9 |
+| 32,768 | PCG（Jacobi） | 127 | 129 | 190.199 | 4 | 8.52e−11 | 2.58e−9 |
+
+CVT（単位正方形、密度 1 + x、Poisson disk seed 24、‖∇E‖₂ ≤ 1e−6、反復上限 300。|grad| は終了後に `EvaluateCvt2D` を 1 回呼んで求めた値）:
+
+| r | site 数（変数 n） | 方法 | 反復 | エネルギー 初期 → 終了 | \|grad\| | 時間 ms | 割当 | 停止 |
+|---|---|---|---|---|---|---|---|---|
+| 0.2 | 21（42） | Lloyd | 243 | 0.0150434901 → 0.0118319590 | 1.00e−6 | 13.570 | 132,271 | Converged |
+| 0.2 | 21（42） | LBFGS | 75 | 0.0150434901 → 0.0118432609 | 7.61e−7 | 3.241 | 47,248 | Converged |
+| 0.1 | 70（140） | Lloyd | 300 | 0.0042034226 → 0.0034971212 | 4.54e−6 | 40.266 | 531,168 | IterationLimit |
+| 0.1 | 70（140） | LBFGS | 54 | 0.0042034226 → 0.0034952173 | 9.33e−7 | 8.380 | 100,706 | Converged |
+
+clang 18.1.3 では、反復数・評価回数・誤差・割当は BFGS N = 2（34 反復、f/∇f 66 回、誤差 6.01e−12）を除いて g++ と同じだった。
+
+### 計測から読める事実と未検証・残課題
+
+- 拡張 Rosenbrock は 2 変数の独立な組の和で、初期値も全組同じため、LBFGS<8> と NewtonMinimize の反復数・評価回数は N = 2, 8, 32 で変わらなかった。次元に対する反復数の伸びを見る問題としては使えない。LO02 で動的次元の解法を測るときは、結合のある問題（例: 3D Poisson 二次エネルギー）を併用する。
+- 既存の固定次元解法は計測区間で割当 0 回だった（`DenseVector` は `std::array`）。
+- 前進モードの `AutoHessianVectorProduct` は f の評価が N 回で、N に比例する。勾配の前進差分は ∇f 2 回（∇f(x) を再利用すれば 1 回）で、誤差は 4e−8 程度だった。
+- 3D Poisson は対角が定数 6 のため、Jacobi 前処理は一様なスケーリングとなり、CG と PCG の反復数は同じだった。既存 CG/PCG は求解ごとに割当 4 回を行う。終了時のエネルギー差は ±1e−10 程度（負値はエネルギー計算の丸め誤差の範囲）だった。
+- CVT r = 0.2 では、Lloyd と LBFGS は異なる停留点に収束した（終了エネルギーが異なる）。r = 0.1 の Lloyd は反復上限 300 に達した。
+- `OptimizeCvt2D` は `EvaluateCvt2D` の呼出回数を返さないため、CVT の評価回数は記録できていない。LO04 で `EvaluateCvt2D` を包んで数える。
+- MSVC x64 Debug/Release は未実行（LO04 で実行する計画）。時間はコンテナの参考値。
