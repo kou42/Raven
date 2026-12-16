@@ -148,4 +148,4 @@ Phase 1 詳細設計・実装計画: [Graph Theory Roadmap](Raven_Graph_Theory_R
 
 Phase 2 詳細設計・実装計画: [Advanced Numerical Roadmap](Raven_Advanced_Numerical_Roadmap.md)（AN00〜AN03 実装済み。確定設計は [AN00 Baseline](Raven_Advanced_Numerical_AN00_Baseline.md)、回帰・計測・未検証範囲は同 §11）。
 
-Phase 3 詳細設計・実装計画: [Large Scale Optimization Roadmap](Raven_Large_Scale_Optimization_Roadmap.md)（LO00 設計。確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md)。LO01 以降は未着手）。
+Phase 3 詳細設計・実装計画: [Large Scale Optimization Roadmap](Raven_Large_Scale_Optimization_Roadmap.md)（LO00 設計、LO01 計測済み。確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md)、LO01 の計測値は同 Roadmap §9。LO02 以降は未着手）。
