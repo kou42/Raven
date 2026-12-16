@@ -160,8 +160,12 @@
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\GmresSolver.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\IncompleteFactorization.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\IncompleteFactorization.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\KrylovEigenSupport.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\KrylovEigenSupport.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\KrylovLeastSquares.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\KrylovLeastSquares.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\LanczosEigenSolver.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\LanczosEigenSolver.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\MatrixFreeSolver.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\MatrixFreeSolver.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\LinearAlgebra\MinresSolver.h" />

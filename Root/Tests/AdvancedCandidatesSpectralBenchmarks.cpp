@@ -12,13 +12,14 @@
 // ビルド: Math はヘッダー（.h + .inl）のみのため、このファイル単体でコンパイルします。
 // 計測値は最適化を有効にした構成（Release / -O2 -DNDEBUG）で読みます。--quick は格子を小さくした確認用です。
 //
-// 出力: n（未知数）、ms（同じ workspace を再利用した求解時間、TimingSamples 回の中央値）、iter（反復数。定義は解法ごと）、
+// 出力: n（未知数）、ms（同じ workspace を再利用した求解時間、TimingSamples 回の中央値）、iter（反復数。定義は解法ごと。Lanczos / Arnoldi は再始動回数）、
 // apply（演算子の適用回数。最小二乗では A と Aᵀ の適用の合計）、memory（workspace の保持容量）、
 // alloc cold / warm（求解区間内の operator new 回数）。時間は参考値で、反復数・適用回数・割当回数・容量を主な指標にします。
 //
 // 判定: 収束を期待するケースの収束、解析解・既存解法との一致、反復数の決定性を Check で確認します
 // （assert ではないため Release でも有効です）。
 #include "Raven/Math/Numerical/LinearAlgebra/KrylovLeastSquares.h"
+#include "Raven/Math/Numerical/LinearAlgebra/LanczosEigenSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h"
 #include "Raven/Math/Numerical/LinearAlgebra/SparseMatrix.h"
 #include <algorithm>
@@ -513,6 +514,8 @@ Row PowerIteration(const TOperator& op, double tolerance, double scale, std::siz
 }
 
 constexpr double EigenTolerance = 1e-8;
+// Lanczos / Arnoldi で求める固有値の個数です。
+constexpr std::size_t EigenCount = 6;
 constexpr std::size_t EigenMaxApplications = 20000;
 
 void RunSymmetricEigen(std::size_t width)
@@ -590,6 +593,57 @@ void RunSymmetricEigen(std::size_t width)
     std::printf("%-30s %s\n", "  inverse iteration + CG", extra);
     Check(inverse.m_Status == math::MatrixFreeStatus::Converged && std::abs(value - analytic.back()) <= 1e-9 * scale,
         "inverse iteration: smallest eigenvalue");
+
+    // AC06: Lanczos（thick restart）で両端の EigenCount 個。基底 m = 20（既定）と 40。
+    // 単一ベクトルの Krylov 法のため重複固有値は原則 1 回だけ現れ、丸め誤差で 2 回目以降が現れることもあります（LanczosEigenSolver.h）。
+    // 対称なので |θ − λ| ≤ ‖A·y − θ·y‖ ≤ tolerance·scale（Bauer–Fike）。analytic は降順、distinct はその重複を除いたものです。
+    auto distinct = analytic;
+    distinct.erase(std::unique(distinct.begin(), distinct.end(), [](double left, double right) { return std::abs(left - right) <= 1e-12; }),
+        distinct.end());
+    std::vector<double> values(EigenCount);
+    std::vector<double> vectors(size * EigenCount);
+    math::LanczosWorkspace<double> workspace;
+    for (const math::LanczosTarget target : { math::LanczosTarget::Largest, math::LanczosTarget::Smallest })
+    {
+        for (const std::size_t basisSize : { std::size_t(20), std::size_t(40) })
+        {
+            const bool isLargest = target == math::LanczosTarget::Largest;
+            char label[64];
+            std::snprintf(label, sizeof(label), "Lanczos m=%zu (%s %zu)", basisSize, isLargest == true ? "largest" : "smallest", EigenCount);
+            math::LanczosOptions<double> options;
+            options.m_Target = target;
+            options.m_BasisSize = basisSize;
+            options.m_Tolerance = EigenTolerance;
+            options.m_MaxRestarts = EigenMaxApplications / basisSize;
+            std::size_t restarts = 0;
+            const Row row = Measure(label, size, true, [&]()
+            {
+                const auto result = math::SolveLanczosEigen<double>(op, values, vectors, workspace, options);
+                restarts = result.m_Restarts;
+                return Row{ result.m_Restarts, result.m_OperatorApplications, workspace.GetStorageBytes(), result.m_Status };
+            });
+            // 判定: (1) 各 θ_i が解析解のいずれかと tolerance·scale 以内（error）。(2) 端からの順位について
+            // 「重複を除いた i 番目」と「重複を数えた i 番目」の間にある（Krylov 空間に現れた重複の数によらず成り立つ）。
+            double error = 0.0;
+            bool isBracketed = true;
+            for (std::size_t i = 0; i < EigenCount; ++i)
+            {
+                double nearest = std::numeric_limits<double>::infinity();
+                for (const double expected : distinct)
+                {
+                    nearest = std::min(nearest, std::abs(values[i] - expected) / scale);
+                }
+                error = std::max(error, nearest);
+                const double withMultiplicity = isLargest == true ? analytic[i] : analytic[analytic.size() - 1 - i];
+                const double withoutMultiplicity = isLargest == true ? distinct[i] : distinct[distinct.size() - 1 - i];
+                const double low = std::min(withMultiplicity, withoutMultiplicity) - EigenTolerance * scale;
+                const double high = std::max(withMultiplicity, withoutMultiplicity) + EigenTolerance * scale;
+                isBracketed = isBracketed && values[i] >= low && values[i] <= high;
+            }
+            std::printf("  %-28s restarts=%zu error=%.2e\n", label, restarts, error);
+            Check(row.m_Status == math::MatrixFreeStatus::Converged && error <= EigenTolerance && isBracketed == true, label);
+        }
+    }
 }
 
 void RunNonsymmetricEigen(std::size_t width)

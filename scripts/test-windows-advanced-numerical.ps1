@@ -34,6 +34,7 @@ $tests = [ordered]@{
     'AdvancedCandidatesMinresTests' = ''
     # AC05〜AC07: LSQR / LSMR と疎固有値（Lanczos / Arnoldi）もテンプレート（.h + .inl）のみです。
     'AdvancedCandidatesLeastSquaresTests' = ''
+    'AdvancedCandidatesEigenTests' = ''
 }
 $batch = @(
     '@echo off'
