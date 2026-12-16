@@ -1,6 +1,6 @@
 # Raven Large Scale Optimization Roadmap — Phase 3
 
-2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO01 計測、LO02 動的次元 L-BFGS、LO03 Newton-CG（いずれも Linux g++/clang で実行、MSVC 未実行）。
+2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO00〜LO04 実施済み（Phase 3 完了）。LO01〜LO04 は Linux g++/clang と MSVC x64 Debug/Release で実行（§12）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 3（L17、L92〜96）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Advanced Numerical Roadmap](Raven_Advanced_Numerical_Roadmap.md)（Phase 2）。
 確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -76,7 +76,7 @@ CVT を採用するかは本書の PR レビューでユーザーが確定する
 | LO03 | Math の line search 型 Newton-CG（truncated CG、負曲率処理、HVP callable） | 二次関数で 1 Newton 反復、非凸での負曲率検出、強制項、HVP 失敗注入、固定次元 `NewtonMinimize` との比較、warm 割当 0 回 |
 | LO04 | 承認済み Application（CVT）と回帰・計測・文書 | `OptimizeCvt2D` LBFGS との目的値・勾配ノルム比較、既存 Geometry 回帰の非変更、MSVC x64 Debug/Release、include 解析、未検証範囲 |
 
-各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。LO01〜LO03 は実施済み（記録は §9〜§11）。
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。LO01〜LO04 は実施済み（記録は §9〜§12）。§7 の完了条件（LO00〜LO04 と Application 1 件）を満たし、Phase 3 を完了とした（§12）。
 
 ## 6. Advanced Candidates
 
@@ -267,3 +267,64 @@ Baseline §4 からの変更: 曲率条件（履歴に加えない組）は当�
 - 3D Poisson では、内側 CG をほぼ厳密に解くと外側 1 反復（作用 81 回）、既定の強制項では外側 12 反復（作用 71 回）だった。
 - 鞍点では勾配が 0 なので Converged になる（Hessian の固有値は調べない）。2 次の停留条件の確認は対象外。
 - trust region（Steihaug-CG）、前処理付き内側 CG は Advanced Candidates のまま。MSVC x64 Debug/Release は未実行（LO04）。
+
+## 12. LO04 Record（Application: CVT、回帰・計測・MSVC）
+
+2026-12-16 ユーザーが着手を承認。基準は master `c2255f6`（PR 539 マージ後）、検証した head は `81e00ff`。
+
+### 追加したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Tests/LargeScaleOptimizationCvtTests.cpp | `EvaluateCvt2D` を `DynamicObjective` に包み（変数は site 座標の 2n 次元。領域外・重複の点は目的値 +∞、その他の失敗は false）、`MinimizeLBFGS` と `MinimizeNewtonCG`（Hessian 作用は勾配の前進差分、h = √ε(1 + ‖x‖∞)/‖v‖∞、x + hv が評価できない場合は後退差分）で最小化し、既存 `OptimizeCvt2D`（LBFGS）と比較する |
+| scripts/test-windows-large-scale-optimization.ps1 | LO02〜LO04 のテストと LO01 の計測（Debug は `--quick`）を MSVC x64 でビルド・実行する |
+| scripts/audit-large-scale-optimization-includes.py | Phase 3 で Math に追加した 6 ファイルの include（標準ライブラリと Raven/Math のみ）、Math → Physics の include がないこと、props・filters・structure.txt の登録、.inl の include、ヘッダー単独コンパイル（`--cxx`）を確認する |
+
+`OptimizeCvt2D`・`EvaluateCvt2D` と Math の製品コードは変更していない。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O2 -DNDEBUG -Wall -Wextra -Wshadow`（CVT テスト） | all checks passed。テストファイル由来の警告なし |
+| Linux clang 18.1.3 `-O2 -DNDEBUG -Wall -Wextra -Wshadow`（CVT テスト） | all checks passed。出力は時間を除き g++ と全行同じ |
+| Linux g++ ASan/UBSan `-O0`（CVT テスト） | all checks passed、報告なし |
+| Linux g++ `-O2`（既存 GeometrySamplingTests） | passed |
+| include 監査（`--cxx g++` / `--cxx clang++`、`-Wall -Wextra -Wpedantic -Werror -fsyntax-only`） | passed。Math 275 ファイル、新規 6 ファイル、ヘッダー単独 3/3。既存 audit-advanced-numerical-includes.py も passed |
+| MSVC 19.51.36260 x64 Debug（test-windows-large-scale-optimization.ps1、i9-10900K、fresh clone） | 終了コード 0、build.log に error / warning なし、LO02・LO03・LO04 all checks passed、LO01 `--quick` all checks passed |
+| MSVC 19.51.36260 x64 Release（同上） | 終了コード 0、error / warning なし、LO02・LO03・LO04 all checks passed、LO01 all checks passed |
+
+### CVT の結果（MSVC x64 Release、i9-10900K。時間は 1 回の計測の参考値。許容値 ‖∇E‖₂ ≤ 1e−6、反復上限 300、密度 1 + x、Poisson disk seed 24）
+
+| r（変数 n） | 方法 | 反復 | `EvaluateCvt2D` 回数 | Hessian 作用 | 終了エネルギー | ‖∇E‖ | 時間 ms | 既存との差 |
+|---|---|---|---|---|---|---|---|---|
+| 0.2（42） | 既存 `OptimizeCvt2D` LBFGS | 75 | 記録不可 | — | 0.0118432609 | 7.61e−7 | 4.942 | — |
+| 0.2（42） | `MinimizeLBFGS` m = 8 | 70 | 99 | — | 0.0118432609 | 3.31e−7 | 5.529 | −1.50e−11 |
+| 0.2（42） | `MinimizeNewtonCG` | 18 | 137（目的 31 + 差分 106） | 106（負曲率 12 回） | 0.0118432609 | 5.45e−9 | 7.261 | −1.79e−11 |
+| 0.1（140） | 既存 `OptimizeCvt2D` LBFGS | 54 | 記録不可 | — | 0.0034952173 | 9.33e−7 | 11.945 | — |
+| 0.1（140） | `MinimizeLBFGS` m = 8 | 63 | 70 | — | 0.0034952172 | 8.81e−7 | 14.728 | −3.86e−11 |
+| 0.1（140） | `MinimizeNewtonCG` | 12 | 120（目的 28 + 差分 92） | 92（負曲率 9 回） | 0.0034863323 | 6.94e−7 | 23.558 | −8.89e−6 |
+
+判定（事前に固定）: 各解法が Converged、報告した勾配ノルムが許容値以下で再評価と一致（相対 1e−12）、終了エネルギーが初期値より小さい、`MinimizeLBFGS` の `Evaluate` 回数が結果の評価回数と一致。包み方の確認として、`EvaluateCvt2D` との値・勾配の一致、領域外・重複の +∞、勾配差分の Hessian 作用と中心差分（刻み 1e−5）の相対差 ≤ 1e−4（結果 7.25e−8）を確認した。
+
+### MSVC と Linux で値が異なった行（判定はすべて合格）
+
+| 項目 | Linux g++ 13.3.0 | MSVC 19.51 x64 Release |
+|---|---|---|
+| LO02 結合のある強凸問題 N = 32、許容値 1e−10（固定次元版と動的次元版の比較） | 両者 LineSearchFailed、17 反復、81 評価、‖∇f‖ 1.12e−9 | 両者 LineSearchFailed、18 反復、84 評価、‖∇f‖ 6.52e−10。両者の解は差 0 |
+| LO03 結合のある強凸問題 N = 8（`NewtonMinimize` との比較） | Newton-CG 9 反復、作用 19 回、差 3.66e−15 | Newton-CG 10 反復、作用 25 回、差 1.67e−16 |
+| LO04 CVT r = 0.1 Newton-CG の終了勾配ノルム | 4.64e−7 | 6.94e−7（反復・評価回数・エネルギーは同じ） |
+
+差の原因は調べていない。
+
+### 計測から読める事実と未検証・残課題
+
+- r = 0.2 では 3 方法とも同じエネルギー（差 ≤ 1.8e−11）に収束した。r = 0.1 では `MinimizeLBFGS` は既存と同じエネルギー（差 −3.9e−11）、`MinimizeNewtonCG` は既存より 8.9e−6 低い別の停留点に収束した。
+- Newton-CG の外側反復は既存 LBFGS より少ない（r = 0.1 で 12 対 54）が、勾配差分による Hessian 作用のため `EvaluateCvt2D` の回数は多く、この 1 回の計測では時間も長かった（23.6 ms 対 11.9 ms）。後退差分は使われなかった。
+- 既存 `OptimizeCvt2D` は `EvaluateCvt2D` の回数を返さないため、評価回数の直接比較はしていない。
+- `OptimizeCvt2D` の置換、固定 site（`m_Fixed`）の扱い、`SolveTransport2D`・ARAP への適用は対象外（Roadmap §2・§6）。
+- MSVC の時間は 1 回の計測で、反復の中央値は取っていない。GPU・他 compiler（MSVC 以外の Windows 構成）は未実行。
+
+### Phase 3 完了
+
+§7 の完了条件（LO00〜LO04 の承認済み範囲と Application 1 件の検証）を満たしたため、Phase 3 を完了とする。Advanced Candidates（§6）の実装は要求しない。
