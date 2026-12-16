@@ -236,6 +236,8 @@
     <ClInclude Include="Raven\Math\Numerical\Optimization\OptimizationResult.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\Optimization\ScalarMinimization.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\Optimization\ScalarMinimization.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Numerical\Optimization\TrustRegionNewtonCG.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Numerical\Optimization\TrustRegionNewtonCG.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathGraphics.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathGraphics.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Random\RandomDistribution.h"><Filter>Raven\Math</Filter></ClInclude>

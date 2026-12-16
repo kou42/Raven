@@ -46,11 +46,12 @@ enum class LargeScaleOptimizationStatus
     IterationLimit,
     // 寸法不一致、空の問題、非有限の初期値、非有限または負の許容値、履歴数 0 などの引数違反です。解は変更しません。
     InvalidInput,
-    // Evaluate（Newton-CG では Hessian 作用の Apply も）が false を返しました。解には最後に受理した点が入っています。
+    // Evaluate（Newton-CG・trust region 型では Hessian 作用の Apply も）が false を返しました。解には最後に受理した点が入っています。
     EvaluationFailure,
     // 受理した点の目的値または勾配が非有限です（初期点を含みます）。Newton-CG では Hessian 作用の結果が非有限の場合も含みます。
     NonFinite,
     // 直線探索が上限内に条件を満たす刻みを見つけられませんでした（降下方向でない場合を含みます）。
+    // trust region 型（TrustRegionNewtonCG.h）では、信頼半径が下限を下回っても試行点を受理できなかった場合です。
     LineSearchFailed,
 };
 
@@ -76,9 +77,10 @@ struct LargeScaleOptimizationResult
     std::size_t m_Iterations = 0;
     // Evaluate の呼出回数です（初期点と直線探索の全試行を含みます）。
     std::size_t m_Evaluations = 0;
-    // Hessian 作用の呼出回数です（Newton-CG 用。L-BFGS では常に 0）。
+    // Hessian 作用の呼出回数です（Newton-CG・trust region 型用。L-BFGS では常に 0）。
     std::size_t m_HessianProducts = 0;
-    // 内側の CG で負または零の曲率 dᵀ∇²f·d <= 0 を検出して打ち切った外側反復の数です（Newton-CG 用。L-BFGS では常に 0）。
+    // 内側の CG で負または零の曲率 dᵀ∇²f·d <= 0 を検出して打ち切った外側反復の数です（Newton-CG・trust region 型用。L-BFGS では常に 0）。
+    // trust region 型では棄却した試行の内側 CG も数えます。
     std::size_t m_NegativeCurvatureSteps = 0;
 };
 }

@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Large Scale Optimization ロードマップ（Phase 3、LO01〜LO04 と Advanced Candidates の LA00）のテストと計測を MSVC x64 でビルド・実行します。
+# Large Scale Optimization ロードマップ（Phase 3、LO01〜LO04 と Advanced Candidates の LA00・LA01）のテストと計測を MSVC x64 でビルド・実行します。
 # テストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -35,6 +35,8 @@ $tests = [ordered]@{
     # LO02 / LO03: 動的次元 L-BFGS と Newton-CG はテンプレート（.h + .inl）のみです。
     'LargeScaleOptimizationLbfgsTests' = ''
     'LargeScaleOptimizationNewtonCgTests' = ''
+    # LA01: trust region 型 Newton-CG（テンプレートのみ）。
+    'LargeScaleOptimizationTrustRegionTests' = ''
     # LO04: Application（CVT）。
     'LargeScaleOptimizationCvtTests' = $samplingSources
 }
