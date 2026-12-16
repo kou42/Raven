@@ -1,6 +1,6 @@
 # Raven Large Scale Optimization Roadmap — Phase 3
 
-2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO01 計測（Linux g++/clang で実行、MSVC 未実行）。
+2026-12-16 / LO00 設計（文書のみ）。2026-12-16 / LO01 計測、LO02 動的次元 L-BFGS（いずれも Linux g++/clang で実行、MSVC 未実行）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 3（L17、L92〜96）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)、[Advanced Numerical Roadmap](Raven_Advanced_Numerical_Roadmap.md)（Phase 2）。
 確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -76,7 +76,7 @@ CVT を採用するかは本書の PR レビューでユーザーが確定する
 | LO03 | Math の line search 型 Newton-CG（truncated CG、負曲率処理、HVP callable） | 二次関数で 1 Newton 反復、非凸での負曲率検出、強制項、HVP 失敗注入、固定次元 `NewtonMinimize` との比較、warm 割当 0 回 |
 | LO04 | 承認済み Application（CVT）と回帰・計測・文書 | `OptimizeCvt2D` LBFGS との目的値・勾配ノルム比較、既存 Geometry 回帰の非変更、MSVC x64 Debug/Release、include 解析、未検証範囲 |
 
-各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。LO01 は実施済み（記録は §9）。
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。LO01・LO02 は実施済み（記録は §9・§10）。
 
 ## 6. Advanced Candidates
 
@@ -161,3 +161,54 @@ clang 18.1.3 では、反復数・評価回数・誤差・割当は BFGS N = 2�
 - CVT r = 0.2 では、Lloyd と LBFGS は異なる停留点に収束した（終了エネルギーが異なる）。r = 0.1 の Lloyd は反復上限 300 に達した。
 - `OptimizeCvt2D` は `EvaluateCvt2D` の呼出回数を返さないため、CVT の評価回数は記録できていない。LO04 で `EvaluateCvt2D` を包んで数える。
 - MSVC x64 Debug/Release は未実行（LO04 で実行する計画）。時間はコンテナの参考値。
+
+## 10. LO02 Record（動的次元 L-BFGS）
+
+2026-12-16 ユーザーが着手を承認（PR 537 のマージと同時）。基準は master `f02b19c`。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Math/Numerical/Optimization/LargeScaleOptimization.h | `DynamicObjective` concept（`GetSize`、`Evaluate(x, value, gradient) -> bool`）、`LargeScaleOptimizationStatus`（Converged / IterationLimit / InvalidInput / EvaluationFailure / NonFinite / LineSearchFailed）、`LargeScaleOptimizationOptions`（勾配 2 ノルムの絶対許容値、既定 √ε、反復上限 1000）、`LargeScaleOptimizationResult` |
+| Math/Numerical/Optimization/DynamicLbfgs.h/.inl | `LbfgsOptions`（履歴数、既定 8）、`LbfgsWorkspace`（`Reserve`、`GetStorageBytes`）、`MinimizeLBFGS`。直線探索は既存 `WolfeLineSearch` を span 版に移した強 Wolfe（同じ判定式・定数・二分法 zoom）で、受理されるのは常に直前の試行点なので最新の試行点と勾配だけを保持する |
+| Root/Tests/LargeScaleOptimizationLbfgsTests.cpp | Baseline §8 の検証（下表） |
+| Raven.Foundation.Items.props、Raven.Foundation.vcxproj.filters、structure.txt | 新規ヘッダー 3 個の登録 |
+| LO00 Baseline §4 | 曲率条件を実装に合わせて更新（下記） |
+
+既存の固定次元 API、`IterativeStatus`、`OptimizeCvt2D` は変更していない。
+
+Baseline §4 からの変更: 曲率条件（履歴に加えない組）は当初「sᵀy ≤ 最小正規化数（`OptimizeCvt2D` と同じ）」としていたが、§8 の「固定次元 `LBFGS<History>` と反復列が一致」を満たすため、既存の固定次元 `LBFGS` と同じ「sᵀy ≤ ε·‖s‖₂·‖y‖₂」にした。内積・ノルム・更新は既存と同じ fma・スケーリングで計算する。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| g++ 13.3.0 `-std=c++23 -O2 -DNDEBUG -Wall -Wextra -Wshadow` | all checks passed。警告は `-Wmismatched-new-delete` 1 件（テストの operator new 置換。LO01 §9 と同じ） |
+| g++ 13.3.0 `-O0 -g`（NDEBUG なし） | all checks passed |
+| g++ 13.3.0 `-O0 -g -fsanitize=address,undefined` | all checks passed、ASan/UBSan の報告なし |
+| clang 18.1.3 `-std=c++23 -O2 -DNDEBUG -Wall -Wextra -Wshadow` | all checks passed、警告なし |
+| 新規ヘッダー単独の `-fsyntax-only`（g++ / clang） | LargeScaleOptimization.h、DynamicLbfgs.h とも成功 |
+| MSVC x64 Debug/Release | 未実行（LO04 で実行する計画） |
+
+事前に固定した閾値と結果（g++ `-O2`）:
+
+| 検証 | 閾値 | 結果 |
+|---|---|---|
+| 固定次元 `LBFGS<History>` との一致（拡張 Rosenbrock N = 2, 8, 32 × 履歴 8, 3、結合のある強凸問題 N = 8, 32 × 履歴 8, 1） | 反復数・評価回数が一致、解と目的値の差 ≤ 1e−12 | 全 10 件で反復数・評価回数が一致し、g++ では差 0（ビット一致）。clang では Rosenbrock N = 2 だけ差 7.55e−15（履歴 8）/ 2.22e−16（履歴 3）、他は 0 |
+| 対角二次関数 n = 1000（dᵢ ∈ [1, 100]、許容値 1e−10） | ‖x − c‖∞ ≤ 1e−10 | 135 反復、152 評価、誤差 1.14e−11 |
+| 拡張 Rosenbrock n = 1000（許容値 1e−8） | max\|x − 1\| ≤ 1e−6 | 34 反復、62 評価、誤差 1.93e−12 |
+| 3D Poisson 二次エネルギー n = 4096（許容値 1e−5） | ‖x − x*‖₂ ≤ ‖∇f‖₂ / λmin（λmin = 3(2 − 2cos(π/17)) ≈ 0.1022） | Converged、64 反復、71 評価、‖∇f‖ 8.51e−6、誤差 4.48e−5 ≤ 8.32e−5（参考: 既存 CG は相対残差 1e−10 まで 71 反復） |
+| float 対角二次関数 n = 100（許容値 1e−4） | 誤差 ≤ 1e−4 | 36 反復、誤差 1.37e−5 |
+| 零勾配の初期値 | Converged、0 反復、1 評価 | 一致 |
+| InvalidInput（寸法不一致、空、履歴 0、履歴の積のあふれ、負・NaN の許容値、NaN の初期値） | Evaluate を呼ばず、解を変更しない | 一致 |
+| 評価失敗・非有限の注入（初期点の失敗 / 初期点の NaN / 30 回目の失敗 / 直線探索中の NaN） | EvaluationFailure / NonFinite / 最後に受理した点を保持 / 刻みを縮めて継続し収束 | 一致 |
+| 反復上限 3 | IterationLimit、3 反復 | 一致 |
+| 直線探索の失敗（下に有界でない Σxᵢ） | LineSearchFailed、固定次元版と同じ評価回数 | 一致 |
+| workspace（n = 200、履歴 8） | warm 割当 0 回、決定性、保持容量 ≥ (2mn + 2m + 4n)·8 B、大きな n で使った workspace を小さな n に再利用して新規と同じ結果・割当 0 回 | cold 8 回 / warm 0 回、保持 32,128 B、一致 |
+
+### 確認した事実と未検証・残課題
+
+- 3D Poisson（n = 4096）で許容値を 1e−8 にすると、`MinimizeLBFGS` は ‖∇f‖ = 3.58e−6 の点で LineSearchFailed になった（72 反復、141 評価）。f* = −4053.70 で |f*|·ε = 9.0e−13 であり、強 Wolfe の十分減少条件は f の値の比較で判定するため、この規模の減少量を判定できない。既存の固定次元 `LBFGS` は同じ判定式を使う。結合のある強凸問題 N = 32 でも、許容値 1e−10 では固定次元版・動的次元版とも ‖∇f‖ ≈ 1.1e−9 で LineSearchFailed になり、反復列は一致した。許容値は問題の |f| に対して設定する必要がある。
+- 評価失敗（`Evaluate` が false）は直ちに EvaluationFailure で終了する。直線探索中の非有限値は既存と同じく「減少しなかった」として刻みを縮める。
+- MSVC x64 Debug/Release は未実行。LO01 の計測ファイルには LO02 の行をまだ加えていない（CVT への適用は LO04）。
