@@ -936,8 +936,11 @@ D:.
     |   |   |   |   |       SymplecticIntegrator.inl
     |   |   |   |   |
     |   |   |   |   +---Optimization
+    |   |   |   |           DynamicLbfgs.h
+    |   |   |   |           DynamicLbfgs.inl
     |   |   |   |           GradientOptimizer.h
     |   |   |   |           GradientOptimizer.inl
+    |   |   |   |           LargeScaleOptimization.h
     |   |   |   |           LeastSquaresOptimizer.h
     |   |   |   |           LeastSquaresOptimizer.inl
     |   |   |   |           LineSearch.h

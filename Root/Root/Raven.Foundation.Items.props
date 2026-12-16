@@ -192,8 +192,11 @@
     <RavenFoundationHeader Include="Raven\Math\Numerical\ODE\ImplicitODE.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\ODE\SymplecticIntegrator.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\ODE\SymplecticIntegrator.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\DynamicLbfgs.h" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\DynamicLbfgs.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\GradientOptimizer.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\GradientOptimizer.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\LargeScaleOptimization.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\LeastSquaresOptimizer.h" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\LeastSquaresOptimizer.inl" />
     <RavenFoundationHeader Include="Raven\Math\Numerical\Optimization\LineSearch.h" />
