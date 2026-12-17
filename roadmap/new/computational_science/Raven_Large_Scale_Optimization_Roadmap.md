@@ -88,7 +88,10 @@ Master L95 の matrix-free HVP（逆モード上の HVP）、trust region（Stei
 |---|---|---|
 | LA00 | 解法を追加しない計測（HVP の費用、Newton-CG の Hessian 作用の作り方、変数 scaling、非凸問題の負曲率・後退回数） | 実施（§13） |
 | LA01 | Math の trust region 型 Newton-CG（Steihaug-CG） | 実施（§14） |
-| LA02 以降 | 別途承認する | 未承認 |
+| LA02 | Math の前処理付き trust region 型 Newton-CG（前処理付き Steihaug-CG、M ノルムの信頼領域） | 実施（§15） |
+| LA03 | 変数 scaling（`MinimizeLBFGS` の対角初期行列、line search 型 `MinimizeNewtonCG` の対角前処理）（計画のみ） | 未承認 |
+| LA04 | CVT での比較（テストと計測のみ）（計画のみ） | 未承認 |
+| LA05 以降 | 別途承認する | 未承認 |
 
 ## 7. Verification / Completion Criteria
 
@@ -472,3 +475,75 @@ Math の製品コードは変更していない。判定（`Check`）は、AD・
 - 連鎖 Rosenbrock では、trust region 型は評価回数が少なく（4904 対 6057）、Hessian 作用が多かった（23070 対 17155）。強制項 ≤ 1e−6 では line search 型と違い f ≈ 0 の点に着いた。
 - 二重井戸の連鎖では、trust region 型は line search 型と別の局所最小点（f = −204.779）に着いた。どちらも全体最小値 −250 には着いていない。
 - 変数 scaling（前処理・対角スケーリング）、前処理付き Steihaug-CG、CVT など Application での比較は未実施。棄却時に内側 CG を最初から解き直しており、前回の CG を再利用する最適化はしていない。
+
+## 15. LA02 Record（前処理付き trust region 型 Newton-CG）
+
+2026-12-17 ユーザーが LA02〜LA04 の分割と LA02 の着手を承認（LA03・LA04 は開始前に別途承認）。基準は master `436f915`（PR 542 マージ後）、検証した head は `be654c7`。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Math/Numerical/Optimization/PreconditionedTrustRegionNewtonCG.h/.inl（新規） | `PreconditionedTrustRegionWorkspace`（8n）、`MinimizePreconditionedTrustRegionNewtonCG`。設定は LA01 の `TrustRegionOptions` をそのまま使う。内側は前処理付き CG（Gould, Lucidi, Roma, Toint, SIAM J. Optim. 9(2), 1999, Algorithm 4.1）、信頼領域は M ノルムで、‖z‖²_M・zᵀMd・‖d‖²_M を同論文 (5.11)〜(5.13) の漸化式で更新する（M の作用を追加しない）。打ち切りは LA01 と同じく前処理前の残差の 2 ノルム。前処理の失敗・rᵀM⁻¹r ≤ 0 は `EvaluationFailure`、非有限は `NonFinite`。半径の下限は LA01 と同じ式で、加えて棄却した試行点が丸めで現在点と全成分で等しい場合も `LineSearchFailed` |
+| Math/Numerical/Optimization/LargeScaleOptimization.h | `DynamicPreconditioner` concept（`Apply(x, residual, output)`、output = M⁻¹·residual）を追加。終了状態のコメントに前処理付き版の意味を追記（型・値は変更なし） |
+| Root/Tests/LargeScaleOptimizationPreconditionedTrustRegionTests.cpp（新規） | 恒等の前処理と LA01 の比較（5 問題）、M = ∇²f で 1 反復、境界の刻みの M ノルム（1 反復目で越える場合と内側 CG が数反復してから越える場合、M を直接使って計算）、M = diag(1, 4) の負曲率の境界刻み（手計算解）、σ = 1e−2 Rosenbrock に M = S²、float、引数違反 7 種、評価・作用・前処理の失敗注入、半径の下限と刻みの消失による終了、warm 割当 0 回 |
+| Root/Tests/LargeScaleOptimizationAdvancedBenchmarks.cpp | LA00 の C に固定対角前処理（二次関数は dᵢ、σ 倍 Rosenbrock は S²）、D に Jacobi 前処理（現在点の Hessian 対角の絶対値、下限 1e−6·max(1, max|hⱼⱼ|)）の PrecTR 行を追加（判定は決定性のみ） |
+| scripts/test-windows-large-scale-optimization.ps1、scripts/audit-large-scale-optimization-includes.py、props、filters、structure.txt | 新規テストと新規ヘッダーの登録 |
+
+LA01 の `MinimizeTrustRegionNewtonCG` と `TrustRegionWorkspace` は変更していない。テストの閾値は初回実行の前に固定し、変更していない。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O2 -DNDEBUG -Wall -Wextra -Wshadow` | LO02・LO03・LA01・LA02・LO04 テストと LO01・LA00 計測が all checks passed。LA02 テストと LA00 計測の警告なし（既存テストの警告は operator new 置換由来の `-Wmismatched-new-delete` のみ） |
+| Linux clang 18.1.3 同上 | all checks passed、警告なし。LA02 テストの出力と LA00 の TrustCG・PrecTR 行は時間を除き g++ と同じ |
+| Linux g++ ASan/UBSan `-O0` | LA02 テスト、LA00 `--quick` とも all checks passed、報告なし |
+| include 監査（`--cxx g++` / `--cxx clang++`） | passed。ヘッダー単独 5/5 |
+| MSVC 19.51.36260 x64 Debug / Release（ps1、i9-10900K、fresh clone） | 終了コード 0、error / warning なし。LO02・LO03・LA01・LA02・LO04 テストと LO01・LA00 計測が all checks passed |
+
+### 恒等の前処理と LA01 の比較（MSVC Release・g++・clang で同じ）
+
+| 問題 | 反復 / 評価 / 作用 / 負曲率（LA01 = LA02） | 解の最大絶対差 |
+|---|---|---|
+| 拡張 Rosenbrock n = 1000、強制項 ≤ 0.5 | 48 / 54 / 68 / 2 | 0 |
+| 拡張 Rosenbrock n = 1000、強制項 ≤ 1e−6 | 25 / 28 / 52 / 0 | 0 |
+| Rosenbrock σ = 1e−2 n = 1000 | 62 / 66 / 91 / 10 | 1.42e−14 |
+| 鞍点 (0, 0.5) | 6 / 9 / 8 / 2 | 0 |
+| 二次関数 n = 1000 | 11 / 12 / 24 / 0 | 0 |
+
+### LA00 の問題での比較（n = 1000、MSVC x64 Release。TrustCG は §14 と同じ値）
+
+| 問題 | 前処理 M | trust region 型（M = I）反復 / 評価 / 作用 / 負曲率 | 前処理付き 反復 / 評価 / 作用 / 負曲率 | 備考 |
+|---|---|---|---|---|
+| 二次 κ = 1e2 | dᵢ（= ∇²f） | 18 / 19 / 110 / 0 | 8 / 9 / 8 / 0 | |
+| 二次 κ = 1e4 | dᵢ | 22 / 23 / 809 / 0 | 11 / 12 / 11 / 0 | |
+| 二次 κ = 1e6 | dᵢ | 25 / 26 / 4963 / 0（誤差 1.48e−3） | 14 / 15 / 14 / 0（誤差 0） | |
+| Rosenbrock σ = 1e−2 | S² | 61 / 65 / 89 / 10 | 34 / 38 / 53 / 4 | |
+| Rosenbrock σ = 1 | S² = I | 46 / 52 / 65 / 2 | 46 / 52 / 65 / 2 | 同一 |
+| Rosenbrock σ = 1e2 | S² | 53 / 55 / 60 / 0 | 37 / 41 / 55 / 0 | |
+| 連鎖 Rosenbrock 強制項 ≤ 0.5 | Jacobi | 3918 / 4904 / 23070 / 11、f = 1.2e−15 | 1989 / 2011 / 7886 / 10、f = 3.986623854 | 前処理付きは x = 1 でない停留点 |
+| 連鎖 Rosenbrock 強制項 ≤ 1e−6 | Jacobi | 3392 / 3997 / 22672 / 25、f = 7.7e−16 | 1813 / 2020 / 15226 / 1、f = 3.986623854 | 同上 |
+| 二重井戸の連鎖 強制項 ≤ 0.5 | Jacobi | 22 / 27 / 35 / 7、f = −204.779 | 217 / 300 / 302 / 186、f = −208.828 | |
+| 二重井戸の連鎖 強制項 ≤ 1e−6 | Jacobi | 18 / 22 / 66 / 10、f = −204.779 | 217 / 300 / 324 / 186、f = −208.828 | |
+| 拡張 Rosenbrock 強制項 ≤ 0.5 | Jacobi | 47 / 53 / 66 / 2 | 43 / 47 / 63 / 5 | |
+| 拡張 Rosenbrock 強制項 ≤ 1e−6 | Jacobi | 24 / 27 / 50 / 0 | 30 / 32 / 54 / 0 | |
+
+### MSVC と Linux で値が異なった行（判定はすべて合格）
+
+| 項目 | Linux g++ 13.3.0 / clang 18.1.3 | MSVC 19.51 x64 Release |
+|---|---|---|
+| 二重井戸の連鎖 PrecTR 強制項 ≤ 0.5 | 211 / 290 / 292 / 175、f = −208.8250937 | 217 / 300 / 302 / 186、f = −208.8282619 |
+| 二重井戸の連鎖 PrecTR 強制項 ≤ 1e−6 | 210 / 289 / 310 / 175、f = −208.8250937 | 217 / 300 / 324 / 186、f = −208.8282619 |
+| LA02 テスト σ = 1e−2 Rosenbrock M = S² | 35 / 39 / 55 / 4 | 35 / 39 / 55 / 4（同じ） |
+
+差の原因は調べていない。
+
+### 計測から読める事実と未検証・残課題
+
+- 二次関数で M = ∇²f の場合、前処理付きの Hessian 作用は外側反復 1 回あたり 1 回だった（κ = 1e6 で 4963 → 14）。外側反復が 1 にならないのは Δ₀ = 1 から半径を 2 倍ずつ広げるため。
+- σ = 1e−2 の拡張 Rosenbrock では、M = S² で反復が 61 → 34 に減った。σ = 1 では M = I のため LA01 と同じ値だった。
+- 連鎖 Rosenbrock では、Jacobi 前処理付きは評価・作用回数が少なかったが、x = 1 と異なる停留点（f = 3.986623854、§13 の line search 型・強制項 ≤ 1e−6 と同じ値）で止まった。二重井戸の連鎖では反復が 22 → 217 に増え、到達した f は低かった（−208.828 対 −204.779。全体最小値 −250 には未到達）。
+- Jacobi 前処理の下限 1e−6 は計測用に選んだ値で、他の値は試していない。前処理の呼出回数は結果に含めておらず、前処理の費用は時間にのみ含まれる。
+- 半径の下限 ε·max(1, ‖x‖₂) は M ノルムの Δ と比べるため、M のスケールが 1 から大きく離れると意味が変わる（テストでは M = 1e40·I で「刻みの消失」による終了を確認）。
+- 変数 scaling（LA03）と CVT での比較（LA04）は未実施で、それぞれ開始前に別途承認を要する。
