@@ -3,6 +3,7 @@
 // LA02 で C・D に前処理付き trust region 型（MinimizePreconditionedTrustRegionNewtonCG）の行（PrecTR）を追加しました（Roadmap §15）。
 // C の前処理は問題ごとの固定対角（二次関数は Hessian の対角 dᵢ、σ 倍 Rosenbrock は S² = diag(1, σ², …)）、
 // D の前処理は現在点の Hessian 対角の絶対値（下限付き、JacobiPreconditioner）です。判定は決定性のみで、結果は記録だけです。
+// LA03 で C・D に同じ前処理を使う前処理付き L-BFGS（LBFGS-M）と line search 型 Newton-CG（NewtonCG-M）の行を追加しました（Roadmap §16）。
 // 解法を追加せず、既存の公開 API（LO02 の MinimizeLBFGS、LO03 の MinimizeNewtonCG、前進・逆モード AD）だけで、
 // 無拘束系の Advanced Candidates（matrix-free HVP、変数 scaling、trust region）の判断材料を取ります。
 // - A. HVP の費用: 拡張 Rosenbrock（固定次元 N）で、f・解析勾配・逆モード勾配（ReverseGradient）・解析 H·v・
@@ -758,6 +759,28 @@ void SolveBoth(const char* label, const TProblem& problem, std::vector<double> s
         Check(repeated.m_Iterations == preconditioned.m_Iterations && repeated.m_HessianProducts == preconditioned.m_HessianProducts,
             "scaling preconditioned trust region deterministic");
     });
+    // LA03: 同じ固定対角 M を使う前処理付き L-BFGS と line search 型 Newton-CG。判定は決定性のみで、結果は記録のみです。
+    std::vector<double> scaledLbfgsSolution = start;
+    const auto scaledLbfgs = math::MinimizePreconditionedLBFGS(problem, preconditioner, std::span<double>(scaledLbfgsSolution), lbfgsWorkspace,
+        lbfgsOptions);
+    const double scaledLbfgsTime = MeasureMilliseconds([&]()
+    {
+        std::vector<double> again = start;
+        const auto repeated = math::MinimizePreconditionedLBFGS(problem, preconditioner, std::span<double>(again), lbfgsWorkspace, lbfgsOptions);
+        Check(repeated.m_Iterations == scaledLbfgs.m_Iterations && repeated.m_Evaluations == scaledLbfgs.m_Evaluations,
+            "scaling preconditioned LBFGS deterministic");
+    });
+    std::vector<double> scaledNewtonSolution = start;
+    const auto scaledNewton = math::MinimizePreconditionedNewtonCG(problem, problem, preconditioner, std::span<double>(scaledNewtonSolution),
+        newtonWorkspace, newtonOptions);
+    const double scaledNewtonTime = MeasureMilliseconds([&]()
+    {
+        std::vector<double> again = start;
+        const auto repeated = math::MinimizePreconditionedNewtonCG(problem, problem, preconditioner, std::span<double>(again), newtonWorkspace,
+            newtonOptions);
+        Check(repeated.m_Iterations == scaledNewton.m_Iterations && repeated.m_HessianProducts == scaledNewton.m_HessianProducts,
+            "scaling preconditioned Newton deterministic");
+    });
     const double lbfgsError = error(lbfgsSolution);
     const double newtonError = error(newtonSolution);
     // 基準の構成（κ = 1、σ = 1）では両方が収束し、相対誤差 1e−6 以下であることを確認します。他の構成は記録のみです。
@@ -777,6 +800,11 @@ void SolveBoth(const char* label, const TProblem& problem, std::vector<double> s
     std::printf("%-32s PrecTR   iter=%-6zu evals=%-6zu Hv=%-6zu neg=%-3zu time=%9.3f ms error=%.2e status=%s\n",
         label, preconditioned.m_Iterations, preconditioned.m_Evaluations, preconditioned.m_HessianProducts,
         preconditioned.m_NegativeCurvatureSteps, preconditionedTime, error(preconditionedSolution), StatusName(preconditioned.m_Status));
+    std::printf("%-32s LBFGS-M  iter=%-6zu evals=%-6zu time=%9.3f ms error=%.2e status=%s\n",
+        label, scaledLbfgs.m_Iterations, scaledLbfgs.m_Evaluations, scaledLbfgsTime, error(scaledLbfgsSolution), StatusName(scaledLbfgs.m_Status));
+    std::printf("%-32s NewtonCG-M iter=%-6zu evals=%-6zu Hv=%-6zu neg=%-3zu time=%9.3f ms error=%.2e status=%s\n",
+        label, scaledNewton.m_Iterations, scaledNewton.m_Evaluations, scaledNewton.m_HessianProducts, scaledNewton.m_NegativeCurvatureSteps,
+        scaledNewtonTime, error(scaledNewtonSolution), StatusName(scaledNewton.m_Status));
 }
 
 void MeasureScaling(std::size_t size)
@@ -1024,6 +1052,40 @@ void MeasureNonconvex(const char* label, const TProblem& problem, const std::vec
         std::printf("%-28s PrecTR   forcing<=%.0e iter=%-5zu evals=%-5zu Hv=%-6zu neg=%-4zu rej=%-5zu  f=%.10g |grad|=%.2e status=%s\n",
             label, maxForcing, result.m_Iterations, result.m_Evaluations, result.m_HessianProducts, result.m_NegativeCurvatureSteps,
             rejected, result.m_Objective, result.m_GradientNorm, StatusName(result.m_Status));
+    }
+    // LA03: 同じ Jacobi 前処理を使う line search 型 Newton-CG と L-BFGS。判定は決定性のみです（収束も判定しません）。
+    for (const double maxForcing : {0.5, 1e-6})
+    {
+        math::NewtonCgOptions<double> options;
+        options.m_Base.m_Tolerance = 1e-6;
+        options.m_Base.m_MaxIterations = 20000;
+        options.m_MaxForcing = maxForcing;
+        math::NewtonCgWorkspace<double> workspace;
+        workspace.Reserve(size);
+        std::vector<double> solution = start;
+        const auto result = math::MinimizePreconditionedNewtonCG(problem, problem, preconditioner, std::span<double>(solution), workspace, options);
+        std::vector<double> again = start;
+        const auto repeated = math::MinimizePreconditionedNewtonCG(problem, problem, preconditioner, std::span<double>(again), workspace, options);
+        Check(repeated.m_Evaluations == result.m_Evaluations && repeated.m_HessianProducts == result.m_HessianProducts,
+            "nonconvex preconditioned Newton deterministic");
+        const std::size_t backtracks = result.m_Evaluations - 1 - result.m_Iterations;
+        std::printf("%-28s NewtonCG-M forcing<=%.0e iter=%-5zu evals=%-5zu Hv=%-6zu neg=%-4zu back=%-5zu f=%.10g |grad|=%.2e status=%s\n",
+            label, maxForcing, result.m_Iterations, result.m_Evaluations, result.m_HessianProducts, result.m_NegativeCurvatureSteps,
+            backtracks, result.m_Objective, result.m_GradientNorm, StatusName(result.m_Status));
+    }
+    {
+        math::LbfgsOptions<double> options;
+        options.m_Base.m_Tolerance = 1e-6;
+        options.m_Base.m_MaxIterations = 20000;
+        math::LbfgsWorkspace<double> workspace;
+        workspace.Reserve(size, options.m_History);
+        std::vector<double> solution = start;
+        const auto result = math::MinimizePreconditionedLBFGS(problem, preconditioner, std::span<double>(solution), workspace, options);
+        std::vector<double> again = start;
+        const auto repeated = math::MinimizePreconditionedLBFGS(problem, preconditioner, std::span<double>(again), workspace, options);
+        Check(repeated.m_Evaluations == result.m_Evaluations && repeated.m_Iterations == result.m_Iterations, "nonconvex preconditioned LBFGS deterministic");
+        std::printf("%-28s LBFGS-M             iter=%-5zu evals=%-5zu                       f=%.10g |grad|=%.2e status=%s\n",
+            label, result.m_Iterations, result.m_Evaluations, result.m_Objective, result.m_GradientNorm, StatusName(result.m_Status));
     }
     math::LbfgsOptions<double> options;
     options.m_Base.m_Tolerance = 1e-6;

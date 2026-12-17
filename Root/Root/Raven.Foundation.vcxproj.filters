@@ -219,6 +219,8 @@
     <ClInclude Include="Raven\Math\Numerical\ODE\ImplicitODE.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\ODE\SymplecticIntegrator.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\ODE\SymplecticIntegrator.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Numerical\Optimization\DiagonalScaling.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Numerical\Optimization\DiagonalScaling.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\Optimization\DynamicLbfgs.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\Optimization\DynamicLbfgs.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Numerical\Optimization\GradientOptimizer.h"><Filter>Raven\Math</Filter></ClInclude>

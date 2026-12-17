@@ -59,6 +59,20 @@ template<std::floating_point T, DynamicObjective<T> TObjective, DynamicHessianPr
 [[nodiscard]] LargeScaleOptimizationResult<T> MinimizeNewtonCG(
     const TObjective& objective, const THessian& hessian, std::span<T> solution,
     NewtonCgWorkspace<T>& workspace, const NewtonCgOptions<T>& options = {});
+
+// 前処理付き（変数 scaling 付き）line search 型 Newton-CG です（Phase 3 Advanced Candidates、LA03）。
+// MinimizeNewtonCG の内側 CG を前処理付き CG（M は対称正定値、preconditioner.Apply が M⁻¹ の作用）に置き換えます。
+// - 内側: z = 0、r = ∇f、y = M⁻¹r、d = −y から、α = rᵀy / dᵀHd、β = r₊ᵀy₊ / rᵀy、d ← −y₊ + βd。
+//   打ち切りは MinimizeNewtonCG と同じく前処理前の残差の 2 ノルムで ‖r‖₂ <= ηₖ‖∇f‖₂ です。
+// - 負曲率: 1 反復目なら p = −M⁻¹∇f（前処理付きの最急降下方向）、それ以降はそれまでの z を p とします。
+// - 直線探索、停止条件、workspace（7·n、追加の作業領域なし）は MinimizeNewtonCG と同じです。
+//   前処理後の残差は内側 CG の間だけ試行点用の配列に置きます。
+// - 前処理の Apply が false、rᵀM⁻¹r <= 0（M が正定値でない）は EvaluationFailure、結果が非有限なら NonFinite です。
+//   前処理の呼出回数は結果に含みません（呼出側で数えてください）。
+template<std::floating_point T, DynamicObjective<T> TObjective, DynamicHessianProduct<T> THessian, DynamicPreconditioner<T> TPreconditioner>
+[[nodiscard]] LargeScaleOptimizationResult<T> MinimizePreconditionedNewtonCG(
+    const TObjective& objective, const THessian& hessian, const TPreconditioner& preconditioner, std::span<T> solution,
+    NewtonCgWorkspace<T>& workspace, const NewtonCgOptions<T>& options = {});
 }
 
 #include "Raven/Math/Numerical/Optimization/NewtonCG.inl"

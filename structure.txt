@@ -936,6 +936,8 @@ D:.
     |   |   |   |   |       SymplecticIntegrator.inl
     |   |   |   |   |
     |   |   |   |   +---Optimization
+    |   |   |   |           DiagonalScaling.h
+    |   |   |   |           DiagonalScaling.inl
     |   |   |   |           DynamicLbfgs.h
     |   |   |   |           DynamicLbfgs.inl
     |   |   |   |           GradientOptimizer.h
