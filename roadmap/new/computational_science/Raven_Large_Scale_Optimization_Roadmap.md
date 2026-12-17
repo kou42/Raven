@@ -89,7 +89,7 @@ Master L95 の matrix-free HVP（逆モード上の HVP）、trust region（Stei
 | LA00 | 解法を追加しない計測（HVP の費用、Newton-CG の Hessian 作用の作り方、変数 scaling、非凸問題の負曲率・後退回数） | 実施（§13） |
 | LA01 | Math の trust region 型 Newton-CG（Steihaug-CG） | 実施（§14） |
 | LA02 | Math の前処理付き trust region 型 Newton-CG（前処理付き Steihaug-CG、M ノルムの信頼領域） | 実施（§15） |
-| LA03 | 変数 scaling（`MinimizeLBFGS` の対角初期行列、line search 型 `MinimizeNewtonCG` の対角前処理）（計画のみ） | 未承認 |
+| LA03 | 変数 scaling（前処理付き L-BFGS・line search 型 Newton-CG、固定対角の `DiagonalScaling`） | 実施（§16） |
 | LA04 | CVT での比較（テストと計測のみ）（計画のみ） | 未承認 |
 | LA05 以降 | 別途承認する | 未承認 |
 
@@ -546,4 +546,72 @@ LA01 の `MinimizeTrustRegionNewtonCG` と `TrustRegionWorkspace` は変更し�
 - 連鎖 Rosenbrock では、Jacobi 前処理付きは評価・作用回数が少なかったが、x = 1 と異なる停留点（f = 3.986623854、§13 の line search 型・強制項 ≤ 1e−6 と同じ値）で止まった。二重井戸の連鎖では反復が 22 → 217 に増え、到達した f は低かった（−208.828 対 −204.779。全体最小値 −250 には未到達）。
 - Jacobi 前処理の下限 1e−6 は計測用に選んだ値で、他の値は試していない。前処理の呼出回数は結果に含めておらず、前処理の費用は時間にのみ含まれる。
 - 半径の下限 ε·max(1, ‖x‖₂) は M ノルムの Δ と比べるため、M のスケールが 1 から大きく離れると意味が変わる（テストでは M = 1e40·I で「刻みの消失」による終了を確認）。
-- 変数 scaling（LA03）と CVT での比較（LA04）は未実施で、それぞれ開始前に別途承認を要する。
+- 変数 scaling（LA03）と CVT での比較（LA04）は未実施で、それぞれ開始前に別途承認を要する（LA03 は §16 で実施）。
+
+## 16. LA03 Record（変数 scaling: 前処理付き L-BFGS と line search 型 Newton-CG）
+
+2026-12-17 ユーザーが着手を承認。基準は master `06c4d2d`（PR 543 マージ後）、検証した head は `0abaafb`。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Math/Numerical/Optimization/DiagonalScaling.h/.inl（新規） | 固定対角の前処理 `DiagonalScaling`（`FromDiagonal` は空・非正・非有限・逆数があふれる対角を拒否、`Apply` は寸法不一致で false）。`DynamicPreconditioner` を満たす |
+| Math/Numerical/Optimization/DynamicLbfgs.h/.inl | `MinimizePreconditionedLBFGS` を追加。初期行列を γ·M⁻¹（初回 γ = 1、以降 γ = sᵀy / (yᵀM⁻¹y)、M は新しい点で評価）にする。既存の `MinimizeLBFGS` と実装を共有し、前処理なしは `if constexpr` で従来と同じ計算順。M⁻¹ の出力は既存 workspace の未使用配列に受け、容量は変えない |
+| Math/Numerical/Optimization/NewtonCG.h/.inl | `MinimizePreconditionedNewtonCG` を追加。内側を前処理付き CG（打ち切りは前処理前の残差の 2 ノルム）、1 反復目の負曲率では p = −M⁻¹∇f。M⁻¹r は内側 CG の間だけ試行点用の配列に置き、容量は 7n のまま。前処理なしは従来と同じ計算順 |
+| Math/Numerical/Optimization/LargeScaleOptimization.h | 内部用 `detail::NoPreconditioner` と、終了状態・concept のコメントを追記（型・値は変更なし） |
+| Root/Tests/LargeScaleOptimizationScalingTests.cpp（新規） | 恒等の前処理と既存版の完全一致（L-BFGS 3 問題、Newton-CG 4 問題）、σ = 2⁻⁷ の Rosenbrock で M = S² の L-BFGS が変数変換に対して不変、M = ∇²f で 1 反復、M = diag(1, 4) の負曲率の代替方向（手計算解）、σ = 1e−2 Rosenbrock に M = S²、`DiagonalScaling` の検査、float、前処理の失敗注入（開始時の false・NaN・不定値、L-BFGS の γ 更新時、Newton-CG の内側途中）、引数違反、workspace 容量の不変と warm 割当 0 回 |
+| Root/Tests/LargeScaleOptimizationAdvancedBenchmarks.cpp | LA00 の C・D に LA02 と同じ前処理を使う LBFGS-M・NewtonCG-M 行を追加（判定は決定性のみ） |
+| scripts/test-windows-large-scale-optimization.ps1、scripts/audit-large-scale-optimization-includes.py、props、filters、structure.txt | 新規テストと新規ヘッダーの登録 |
+
+テストの閾値は初回実行の前に固定し、変更していない。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O2 -DNDEBUG -Wall -Wextra -Wshadow` | LO02・LO03・LA01・LA02・LA03・LO04 テストと LO01（`--quick`）・LA00 計測が all checks passed。警告は operator new 置換由来の `-Wmismatched-new-delete` のみ（LO01〜LA01 と同じ） |
+| Linux clang 18.1.3 同上 | all checks passed、警告なし。LA03 テストの出力と LA00 の追加行は時間を除き g++ と同じ |
+| Linux g++ ASan/UBSan `-O0` | LA03・LO02・LO03 テストと LA00 `--quick` が all checks passed、報告なし |
+| 既存出力の回帰（g++） | LO02・LO03 テストの出力、LA00 計測の既存行（LBFGS・NewtonCG・TrustCG・PrecTR）は時間を除き LA02 時点と同じ |
+| include 監査（`--cxx g++` / `--cxx clang++`） | passed。ヘッダー単独 6/6 |
+| MSVC 19.51.36260 x64 Debug / Release（ps1、i9-10900K、fresh clone） | 終了コード 0、error / warning なし。全テストと LO01・LA00 計測が all checks passed |
+
+### 確認した一致・不変性（MSVC Release・g++・clang で同じ）
+
+- 恒等の前処理: L-BFGS（拡張 Rosenbrock、σ = 1e−2 Rosenbrock、二次関数）と Newton-CG（拡張 Rosenbrock 強制項 0.5・1e−6、二次関数、鞍点）で、回数・終了状態が既存と同じで、解の差は 0。
+- σ = 2⁻⁷ の拡張 Rosenbrock に M = S²: 前処理付き L-BFGS は σ = 1 の `MinimizeLBFGS` と同じ 34 反復・62 評価で、max|S·y − x| = 0。
+
+### LA00 の問題での比較（n = 1000、MSVC x64 Release。前処理なしの値は §13・§14・§15 と同じ）
+
+| 問題 | 前処理 M | L-BFGS → L-BFGS-M 反復 / 評価 | Newton-CG → Newton-CG-M 反復 / 評価 / 作用 / 負曲率 |
+|---|---|---|---|
+| 二次 κ = 1e2〜1e6 | dᵢ（= ∇²f） | 89〜5203 → 1 / 2 | 15〜24 → 1 / 2 / 1 / 0 |
+| Rosenbrock σ = 1e−2 | S² | 45 / 68 → 33 / 61 | 20000（IterationLimit）→ 93 / 113 / 157 / 53 |
+| Rosenbrock σ = 1 | I | 33 / 61 → 33 / 61 | 64 / 92 / 110 / 34 → 同じ |
+| Rosenbrock σ = 1e2 | S² | 34 / 75 → 33 / 61 | 27 / 56 / 40 / 0 → 64 / 92 / 95 / 19 |
+| 連鎖 Rosenbrock 強制項 ≤ 0.5 | Jacobi | 5014 / 5867 → 3487 / 4592（f = 1.2e−15） | 2404 / 6057、f = 1.3e−20 → 20000 / 20002、IterationLimit（f = 702.6） |
+| 連鎖 Rosenbrock 強制項 ≤ 1e−6 | Jacobi | — | 1487 / 1700、f = 3.9866 → 1483 / 1678、f = 3.986623854 |
+| 二重井戸の連鎖 | Jacobi | 32 / 72、f = −188.050 → 64 / 365、f = −190.339 | 28 / 44、f = −217.024 → 77 / 458、f = −220.073 |
+| 拡張 Rosenbrock 強制項 ≤ 0.5 | Jacobi | 33 / 61 → 39 / 63 | 64 / 92 / 110 / 34 → 32 / 58 / 47 / 3 |
+| 拡張 Rosenbrock 強制項 ≤ 1e−6 | Jacobi | — | 21 / 29 / 42 / 0 → 21 / 29 / 42 / 0 |
+
+Rosenbrock σ = 1e−2・1e2 の L-BFGS-M（M = S²）は 33 / 61 で、σ = 1 の L-BFGS と同じ回数だった（σ が 2 のべき乗でないため丸めは一致しない。不変性の判定はテストの σ = 2⁻⁷ で行った）。
+
+### MSVC と Linux で値が異なった行（判定はすべて合格）
+
+| 項目 | Linux g++ 13.3.0 / clang 18.1.3 | MSVC 19.51 x64 Release |
+|---|---|---|
+| 二重井戸の連鎖 NewtonCG-M 強制項 ≤ 0.5 | 70 / 389 / 101 / 62、f = −220.0729859 | 77 / 458 / 111 / 69、f = −220.072988 |
+| 二重井戸の連鎖 NewtonCG-M 強制項 ≤ 1e−6 | 70 / 389 / 119 / 66、f = −220.0729859 | 77 / 458 / 131 / 72、f = −220.072988 |
+| 二重井戸の連鎖 L-BFGS-M | 68 / 403、f = −190.0212385 | 64 / 365、f = −190.3393584 |
+
+LA02 の PrecTR 行と同じく、二重井戸の連鎖の Jacobi 前処理の行だけが compiler で異なった。差の原因は調べていない。
+
+### 計測から読める事実と未検証・残課題
+
+- 前処理なしの line search 型 Newton-CG が IterationLimit だった σ = 1e−2 の Rosenbrock は、M = S² で 93 反復で収束した。L-BFGS は 45 → 33 反復。
+- 二次関数で M = ∇²f の場合、L-BFGS-M・Newton-CG-M とも 1 反復だった（初回方向 −M⁻¹∇f が Newton 方向になるため）。
+- σ = 1e2 の Rosenbrock では、Newton-CG-M（M = S²）は前処理なしより反復が多かった（27 → 64）。line search 型 Newton-CG の内側の打ち切りが前処理前の残差の 2 ノルムで、変数変換に対して不変でないことが関係するかは調べていない。
+- Jacobi 前処理（現在点の |Hessian 対角|、下限 1e−6·max(1, max|hⱼⱼ|)）の line search 型 Newton-CG は、連鎖 Rosenbrock（強制項 ≤ 0.5）で 20000 反復の IterationLimit になった（負曲率 19989 回）。Jacobi の下限の値は計測用の選択で、他の値は試していない。
+- 現在点に依存する前処理（CVT のセル質量など）を `DynamicPreconditioner` として作る例と、CVT での比較は LA04（別途承認）で行う。
