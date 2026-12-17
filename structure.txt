@@ -643,6 +643,10 @@ D:.
     |   |   |   +---DEC
     |   |   |   |       DecComplex.cpp
     |   |   |   |       DecComplex.h
+    |   |   |   |       DecHodgeStar.cpp
+    |   |   |   |       DecHodgeStar.h
+    |   |   |   |       DecPoisson.cpp
+    |   |   |   |       DecPoisson.h
     |   |   |   |
     |   |   |   +---Delaunay
     |   |   |   |       DelaunayDivideConquer2D.h

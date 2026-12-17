@@ -1,0 +1,145 @@
+#include "Raven/Geometry/DEC/DecHodgeStar.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+
+namespace Raven::geometry
+{
+namespace
+{
+using math::DVec3;
+
+double Length(const DVec3& v)
+{
+    // DifferentialTriangleMesh と同じく hypot で長さを測り、成分が大きい場合の途中のオーバーフローを避けます。
+    return std::hypot(v.x, v.y, v.z);
+}
+}
+
+GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& complex, std::span<const DVec3> positions)
+{
+    if (positions.size() != complex.GetVertexCount())
+    {
+        return MakeGeometryError(GeometryStatus::InvalidArgument);
+    }
+    for (std::size_t vertex = 0; vertex < positions.size(); ++vertex)
+    {
+        const DVec3& p = positions[vertex];
+        if (std::isfinite(p.x) == false || std::isfinite(p.y) == false || std::isfinite(p.z) == false)
+        {
+            return MakeGeometryError(GeometryStatus::NonFiniteInput, vertex);
+        }
+    }
+
+    DecHodgeStar2D star;
+    star.m_Star0.assign(complex.GetVertexCount(), 0.0);
+    star.m_Star1.assign(complex.GetEdgeCount(), 0.0);
+    star.m_Star2.assign(complex.GetFaceCount(), 0.0);
+    const auto offsets = complex.GetD1().GetRowOffsets();
+    const auto columns = complex.GetD1().GetColumnIndices();
+    for (std::uint32_t face = 0; face < complex.GetFaceCount(); ++face)
+    {
+        // d1 の行が面の 3 辺です（列番号順。周回の順序は使わず、各辺とその対頂点の組だけを使います）。
+        if (offsets[face + 1] - offsets[face] != 3)
+        {
+            return MakeGeometryError(GeometryStatus::InvalidArgument, face);
+        }
+        std::array<EdgeIndex, 3> edges;
+        std::array<std::uint32_t, 3> vertices{};
+        std::size_t vertexCount = 0;
+        for (std::size_t local = 0; local < 3; ++local)
+        {
+            edges[local] = EdgeIndex{static_cast<std::uint32_t>(columns[offsets[face] + local])};
+            const DecEdge& edge = complex.GetEdge(edges[local]);
+            for (const std::uint32_t vertex : {edge.m_Origin.m_Value, edge.m_Target.m_Value})
+            {
+                if (std::find(vertices.begin(), vertices.begin() + vertexCount, vertex) == vertices.begin() + vertexCount)
+                {
+                    vertices[vertexCount] = vertex;
+                    ++vertexCount;
+                }
+            }
+        }
+
+        // 面積と cot は DifferentialTriangleMesh::Build と同じく最長辺 scale で正規化してから計算します。
+        // 座標の大きさに依存せず退化を判定し、細い三角形から巨大な cot が生じるのを防ぐためです。
+        const DVec3 a = positions[vertices[1]] - positions[vertices[0]];
+        const DVec3 b = positions[vertices[2]] - positions[vertices[0]];
+        const double scale = std::max({Length(a), Length(b), Length(b - a)});
+        if (std::isfinite(scale) == false || scale == 0.0)
+        {
+            return MakeGeometryError(GeometryStatus::DegenerateElement, face);
+        }
+        const double normalLength = Length(DVec3::Cross(a / scale, b / scale));
+        if (normalLength <= 8.0 * std::numeric_limits<double>::epsilon())
+        {
+            return MakeGeometryError(GeometryStatus::DegenerateElement, face);
+        }
+        const double area = ((normalLength * 0.5) * scale) * scale;
+        if (std::isfinite(area) == false || area / 3.0 <= 0.0)
+        {
+            return MakeGeometryError(GeometryStatus::DegenerateElement, face);
+        }
+        star.m_Star2[face] = 1.0 / area;
+        for (const std::uint32_t vertex : vertices)
+        {
+            star.m_Star0[vertex] += area / 3.0;
+        }
+        for (const EdgeIndex edgeIndex : edges)
+        {
+            const DecEdge& edge = complex.GetEdge(edgeIndex);
+            const auto opposite = *std::find_if(vertices.begin(), vertices.end(), [&](std::uint32_t vertex)
+            {
+                return vertex != edge.m_Origin.m_Value && vertex != edge.m_Target.m_Value;
+            });
+            const DVec3 toOrigin = (positions[edge.m_Origin.m_Value] - positions[opposite]) / scale;
+            const DVec3 toTarget = (positions[edge.m_Target.m_Value] - positions[opposite]) / scale;
+            // cot θ = (u·v) / |u×v|。|u×v| は面内のどの角でも同じ normalLength です。
+            star.m_Star1[edgeIndex.m_Value] += (DVec3::Dot(toOrigin, toTarget) / normalLength) * 0.5;
+        }
+    }
+
+    for (std::uint32_t edge = 0; edge < complex.GetEdgeCount(); ++edge)
+    {
+        if (star.m_Star1[edge] <= 0.0)
+        {
+            if (star.m_NonPositiveStar1Count == 0)
+            {
+                star.m_FirstNonPositiveStar1 = EdgeIndex{edge};
+            }
+            ++star.m_NonPositiveStar1Count;
+        }
+    }
+    return star;
+}
+
+GeometryResult<math::SparseMatrix<double>> BuildDecLaplacian0(const DecComplex2D& complex, const DecHodgeStar2D& star)
+{
+    using Entry = math::SparseMatrix<double>::Entry;
+    if (star.m_Star1.size() != complex.GetEdgeCount())
+    {
+        return MakeGeometryError(GeometryStatus::InvalidArgument);
+    }
+    // d0 の行 e は (origin −1, target +1) なので、d0ᵀ diag(⋆1) d0 の寄与は辺ごとの 2×2 ブロック w·[[1, −1], [−1, 1]] です。
+    // 行列積を作らずにこの形で直接組み立てます。
+    std::vector<Entry> entries;
+    entries.reserve(static_cast<std::size_t>(complex.GetEdgeCount()) * 4);
+    for (std::uint32_t edgeIndex = 0; edgeIndex < complex.GetEdgeCount(); ++edgeIndex)
+    {
+        const DecEdge& edge = complex.GetEdge(EdgeIndex{edgeIndex});
+        const double weight = star.m_Star1[edgeIndex];
+        entries.push_back({edge.m_Origin.m_Value, edge.m_Origin.m_Value, weight});
+        entries.push_back({edge.m_Target.m_Value, edge.m_Target.m_Value, weight});
+        entries.push_back({edge.m_Origin.m_Value, edge.m_Target.m_Value, -weight});
+        entries.push_back({edge.m_Target.m_Value, edge.m_Origin.m_Value, -weight});
+    }
+    auto laplacian = math::SparseMatrix<double>::FromCOO(complex.GetVertexCount(), complex.GetVertexCount(), entries);
+    if (laplacian.has_value() == false)
+    {
+        // 非有限の ⋆1 が渡された場合です（BuildDiagonalHodgeStar の結果では起きません）。
+        return MakeGeometryError(GeometryStatus::NonFiniteInput);
+    }
+    return std::move(*laplacian);
+}
+}

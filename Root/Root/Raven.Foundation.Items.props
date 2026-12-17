@@ -42,6 +42,8 @@
     <RavenFoundationSource Include="Raven\Geometry\Processing\SurfaceProcessing.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Advanced\AdvancedGeometry.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\DEC\DecComplex.cpp" />
+    <RavenFoundationSource Include="Raven\Geometry\DEC\DecHodgeStar.cpp" />
+    <RavenFoundationSource Include="Raven\Geometry\DEC\DecPoisson.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Implicit\ImplicitGeometry.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Sampling\Sampling.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Spatial\Spatial3D.cpp" />
@@ -401,6 +403,8 @@
     <RavenFoundationHeader Include="Raven\Geometry\Processing\SurfaceProcessing.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Advanced\AdvancedGeometry.h" />
     <RavenFoundationHeader Include="Raven\Geometry\DEC\DecComplex.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\DEC\DecHodgeStar.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\DEC\DecPoisson.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Implicit\ImplicitGeometry.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Sampling\Sampling.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Spatial\Spatial3D.h" />
