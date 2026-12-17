@@ -8,16 +8,16 @@ namespace Raven::geometry
 {
 namespace
 {
-using math::DVec3;
+using MathDVec3 = math::DVec3;
 
-double Length(const DVec3& v)
+double Length(const MathDVec3& v)
 {
     // DifferentialTriangleMesh と同じく hypot で長さを測り、成分が大きい場合の途中のオーバーフローを避けます。
     return std::hypot(v.x, v.y, v.z);
 }
 }
 
-GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& complex, std::span<const DVec3> positions)
+GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& complex, std::span<const MathDVec3> positions)
 {
     if (positions.size() != complex.GetVertexCount())
     {
@@ -25,7 +25,7 @@ GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& comple
     }
     for (std::size_t vertex = 0; vertex < positions.size(); ++vertex)
     {
-        const DVec3& p = positions[vertex];
+        const MathDVec3& p = positions[vertex];
         if (std::isfinite(p.x) == false || std::isfinite(p.y) == false || std::isfinite(p.z) == false)
         {
             return MakeGeometryError(GeometryStatus::NonFiniteInput, vertex);
@@ -64,14 +64,14 @@ GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& comple
 
         // 面積と cot は DifferentialTriangleMesh::Build と同じく最長辺 scale で正規化してから計算します。
         // 座標の大きさに依存せず退化を判定し、細い三角形から巨大な cot が生じるのを防ぐためです。
-        const DVec3 a = positions[vertices[1]] - positions[vertices[0]];
-        const DVec3 b = positions[vertices[2]] - positions[vertices[0]];
+        const MathDVec3 a = positions[vertices[1]] - positions[vertices[0]];
+        const MathDVec3 b = positions[vertices[2]] - positions[vertices[0]];
         const double scale = std::max({Length(a), Length(b), Length(b - a)});
         if (std::isfinite(scale) == false || scale == 0.0)
         {
             return MakeGeometryError(GeometryStatus::DegenerateElement, face);
         }
-        const double normalLength = Length(DVec3::Cross(a / scale, b / scale));
+        const double normalLength = Length(MathDVec3::Cross(a / scale, b / scale));
         if (normalLength <= 8.0 * std::numeric_limits<double>::epsilon())
         {
             return MakeGeometryError(GeometryStatus::DegenerateElement, face);
@@ -93,10 +93,10 @@ GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& comple
             {
                 return vertex != edge.m_Origin.m_Value && vertex != edge.m_Target.m_Value;
             });
-            const DVec3 toOrigin = (positions[edge.m_Origin.m_Value] - positions[opposite]) / scale;
-            const DVec3 toTarget = (positions[edge.m_Target.m_Value] - positions[opposite]) / scale;
+            const MathDVec3 toOrigin = (positions[edge.m_Origin.m_Value] - positions[opposite]) / scale;
+            const MathDVec3 toTarget = (positions[edge.m_Target.m_Value] - positions[opposite]) / scale;
             // cot θ = (u·v) / |u×v|。|u×v| は面内のどの角でも同じ normalLength です。
-            star.m_Star1[edgeIndex.m_Value] += (DVec3::Dot(toOrigin, toTarget) / normalLength) * 0.5;
+            star.m_Star1[edgeIndex.m_Value] += (MathDVec3::Dot(toOrigin, toTarget) / normalLength) * 0.5;
         }
     }
 

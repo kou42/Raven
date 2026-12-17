@@ -30,7 +30,7 @@ double MedianMilliseconds(TFunction&& function)
     return times[RepeatCount / 2];
 }
 
-void Measure(const char* name, std::uint32_t resolution, const SurfaceMesh& mesh, const std::function<double(const DVec3&)>& source)
+void Measure(const char* name, std::uint32_t resolution, const SurfaceMesh& mesh, const std::function<double(const MathDVec3&)>& source)
 {
     const auto vertexCount = static_cast<std::uint32_t>(mesh.m_Positions.size());
     const PolygonList polygons = PolygonList::FromTriangles(mesh.m_Triangles);
@@ -124,11 +124,11 @@ int main(int argc, char** argv)
     const std::vector<std::uint32_t> hemispheres = isQuick ? std::vector<std::uint32_t>{8, 16} : std::vector<std::uint32_t>{32, 64, 128};
     for (const std::uint32_t n : squares)
     {
-        Measure("square", n, MakeSquare(n), [](const DVec3&) { return 1.0; });
+        Measure("square", n, MakeSquare(n), [](const MathDVec3&) { return 1.0; });
     }
     for (const std::uint32_t n : hemispheres)
     {
-        Measure("hemisphere", n, MakeHemisphere(n), [](const DVec3& p) { return 2.0 * p.z; });
+        Measure("hemisphere", n, MakeHemisphere(n), [](const MathDVec3& p) { return 2.0 * p.z; });
     }
     if (g_FailureCount != 0)
     {

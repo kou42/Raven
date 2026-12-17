@@ -33,7 +33,7 @@ struct Level
     bool m_IsValid = false;
 };
 
-using ScalarField = std::function<double(const DVec3&)>;
+using ScalarField = std::function<double(const MathDVec3&)>;
 
 Level SolveLevel(const SurfaceMesh& mesh, std::uint32_t resolution, const ScalarField& exact, const ScalarField& source)
 {
@@ -141,11 +141,11 @@ void TestConvergence()
     const double pi = std::numbers::pi;
     // 平面の正方形: u = sin(πx)·sin(πy)、−Δu = 2π²u、境界で u = 0。
     TestFamily("square [0,1]^2, u = sin(pi x) sin(pi y)", {8, 16, 32, 64}, MakeSquare,
-               [=](const DVec3& p) { return std::sin(pi * p.x) * std::sin(pi * p.y); },
-               [=](const DVec3& p) { return 2.0 * pi * pi * std::sin(pi * p.x) * std::sin(pi * p.y); });
+               [=](const MathDVec3& p) { return std::sin(pi * p.x) * std::sin(pi * p.y); },
+               [=](const MathDVec3& p) { return 2.0 * pi * pi * std::sin(pi * p.x) * std::sin(pi * p.y); });
     // 単位半球: u = z は単位球の Laplace–Beltrami の固有関数（−Δu = 2u）。赤道で u = 0。
-    TestFamily("unit hemisphere, u = z", {4, 8, 16, 32}, MakeHemisphere, [](const DVec3& p) { return p.z; },
-               [](const DVec3& p) { return 2.0 * p.z; });
+    TestFamily("unit hemisphere, u = z", {4, 8, 16, 32}, MakeHemisphere, [](const MathDVec3& p) { return p.z; },
+               [](const MathDVec3& p) { return 2.0 * p.z; });
 }
 
 // 平面メッシュの cotangent Laplacian は 1 次関数を厳密に再現する（内部頂点で L u = 0）ため、f = 0、g = 1 + 2x + 3y の
@@ -155,7 +155,7 @@ void TestLinearReproduction()
 {
     SurfaceMesh mesh = MakeSquare(8);
     std::uint32_t moved = 0;
-    for (DVec3& p : mesh.m_Positions)
+    for (MathDVec3& p : mesh.m_Positions)
     {
         if (p.x > 0.0 && p.x < 1.0 && p.y > 0.0 && p.y < 1.0)
         {
@@ -172,7 +172,7 @@ void TestLinearReproduction()
         return;
     }
     auto star = BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
-    auto exact = [](const DVec3& p) { return 1.0 + 2.0 * p.x + 3.0 * p.y; };
+    auto exact = [](const MathDVec3& p) { return 1.0 + 2.0 * p.x + 3.0 * p.y; };
     std::vector<double> g;
     for (const std::uint32_t vertex : mesh.m_Boundary)
     {
@@ -251,7 +251,7 @@ void TestFailures()
     const std::size_t offset = twoComponents.m_Positions.size();
     for (std::size_t vertex = 0; vertex < offset; ++vertex)
     {
-        twoComponents.m_Positions.push_back(twoComponents.m_Positions[vertex] + DVec3{3.0, 0.0, 0.0});
+        twoComponents.m_Positions.push_back(twoComponents.m_Positions[vertex] + MathDVec3{3.0, 0.0, 0.0});
     }
     const std::size_t triangleCount = twoComponents.m_Triangles.size();
     for (std::size_t triangle = 0; triangle < triangleCount; ++triangle)

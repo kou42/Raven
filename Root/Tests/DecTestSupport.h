@@ -13,7 +13,7 @@
 
 namespace DecTest
 {
-using Raven::math::DVec3;
+using MathDVec3 = Raven::math::DVec3;
 
 inline int g_FailureCount = 0;
 
@@ -28,7 +28,7 @@ inline void Check(bool condition, const char* name)
 
 struct SurfaceMesh
 {
-    std::vector<DVec3> m_Positions;
+    std::vector<MathDVec3> m_Positions;
     std::vector<std::array<std::uint32_t, 3>> m_Triangles;
     // 境界頂点（Dirichlet 条件を与える頂点）。
     std::vector<std::uint32_t> m_Boundary;
@@ -84,7 +84,7 @@ inline SurfaceMesh MakeHemisphere(std::uint32_t n)
         const auto [position, inserted] = ids.try_emplace(key, static_cast<std::uint32_t>(mesh.m_Positions.size()));
         if (inserted == true)
         {
-            const DVec3 p{static_cast<double>(key[0]), static_cast<double>(key[1]), static_cast<double>(key[2])};
+            const MathDVec3 p{static_cast<double>(key[0]), static_cast<double>(key[1]), static_cast<double>(key[2])};
             mesh.m_Positions.push_back(p / p.Length());
             if (key[2] == 0)
             {

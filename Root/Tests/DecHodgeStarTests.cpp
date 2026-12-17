@@ -115,7 +115,7 @@ SurfaceMesh Jitter(SurfaceMesh mesh, double amount, std::uint32_t seed)
 {
     std::mt19937 random(seed);
     std::uniform_real_distribution<double> distribution(-amount, amount);
-    for (DVec3& p : mesh.m_Positions)
+    for (MathDVec3& p : mesh.m_Positions)
     {
         if (p.x > 0.0 && p.x < 1.0 && p.y > 0.0 && p.y < 1.0)
         {
@@ -263,7 +263,7 @@ void TestFailures()
     if (quadMesh.HasValue() == true)
     {
         auto quadComplex = DecComplex2D::Build(*quadMesh);
-        const std::vector<DVec3> positions{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
+        const std::vector<MathDVec3> positions{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
         auto quadStar = quadComplex.HasValue() ? BuildDiagonalHodgeStar(*quadComplex, positions)
                                                : GeometryResult<DecHodgeStar2D>(MakeGeometryError(GeometryStatus::EmptyInput));
         Check(quadStar.HasValue() == false && quadStar.GetError().m_Status == GeometryStatus::InvalidArgument &&
