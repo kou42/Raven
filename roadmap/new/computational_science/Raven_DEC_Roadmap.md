@@ -1,6 +1,6 @@
 # Raven DEC Roadmap — Phase 4
 
-2026-12-17 / DE00 設計（文書のみ）。
+2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 4（L18、L98〜102）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L115・L167、[Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md) L82。
 確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -76,7 +76,7 @@ Dirichlet Poisson を採用するかは本書の PR レビューでユーザー�
 | DE03 | Application: 曲面の Dirichlet Poisson | 平面・半球の製造解または解析解に対する誤差と収束次数、`DifferentialTriangleMesh` の K で組んだ系との解の一致、Dirichlet のない成分の失敗、PCG の非収束の伝播 |
 | DE04 | 回帰・計測・文書 | 関連 Geometry/Math 回帰の非変更、MSVC x64 Debug/Release、include 解析、組立と求解の時間・CSR 保持容量、未検証範囲 |
 
-各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。DE00 は PR 546 でマージ済み。DE01〜DE04 は実施済み（記録は §9〜§12、PR 547）。2026-12-17 にユーザーが DE02〜DE04 の一括実施を承認した（「DE04までまとめて実行して問題ありません。」）。§7 の完了条件を満たし、Phase 4 を完了とした（§12）。
 
 ## 6. Advanced Candidates
 
@@ -89,3 +89,154 @@ Master の CS-S06 と Phase 4 の Verification（L102）に従う。独立参照
 ## 8. DE00 Record
 
 2026-12-17 ユーザーが DE00（文書のみ）の着手を承認。DE01 以降は別途開始承認を要する。文書のみで、ビルド・テストは対象外。API のコンパイル適合性、数値結果、性能は未検証。
+
+## 9. DE01 Record（向き付き複体と離散外微分 d0・d1）
+
+2026-12-17 ユーザーが DE01 の着手を承認（「承認します」）。基準 SHA `7e3928bf6712bb9b2d61c5f142759accc6984588`。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Root/Raven/Geometry/DEC/DecComplex.h/.cpp | `DecComplex2D::Build(const HalfEdgeMesh&)`、`DecEdge`（始点・終点・代表半辺・境界辺か）、`DecOrientedEdge`（辺と ±1）、`GetD0()`／`GetD1()`（`math::SparseMatrix<double>`）。番号と向きは Baseline §3 のとおり |
+| Root/Tests/DecExteriorDerivativeTests.cpp | 8 メッシュ（三角形 1 枚、正方形、四角形 + 三角形の多角形メッシュ、正八面体、3×3 格子、中央セルを抜いた 3×3 格子（環状）、4×4 トーラス、孤立頂点と 2 成分）で検査 |
+| scripts/test-windows-dec.ps1 | MSVC x64 Debug/Release のビルドと実行 |
+| Root/Root/Raven.Foundation.Items.props、Raven.Foundation.vcxproj.filters、structure.txt | DecComplex.h/.cpp の登録（filter `Raven\Geometry\DEC` を新設） |
+
+Baseline §4 との差: `Build` の失敗は面 0 個の EmptyInput と、CSR 組立（`FromCOO`）失敗時の CapacityExceeded。後者は HalfEdgeMesh 側で要素数が 32 ビットに制限されるため現状の入力では起きず、テストしていない。cochain・chain の新しい型は作っていない（Baseline §1 のとおり `std::span<double>`）。Raven/Graph には依存しない。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-std=c++23 -O1 -Wall -Wextra` | 全項目合格、DEC のファイルに警告なし |
+| Linux clang 18.1.3 `-O2 -DNDEBUG -Wall -Wextra` | 全項目合格、DEC のファイルに警告なし |
+| Linux g++ 13.3.0 `-fsanitize=address,undefined` | 全項目合格、検出なし |
+| MSVC x64 Debug/Release（`scripts/test-windows-dec.ps1`、cl 19.51.36260、ユーザーの PC で Remote Control、HEAD 487363c） | Debug・Release とも全項目合格、`/W4` で build.log 全体の警告 0 件。実行時に `'vswhere.exe' is not recognized` が 1 行出たがビルド・テストは完了（原因は未調査） |
+
+検査項目（すべてのメッシュで実施。ComputeHomology との照合は三角形のみのメッシュ）:
+
+- 辺番号: 代表半辺が twin より小さく面を持つこと、辺番号が代表の昇順、始点・終点・境界辺の判定、半辺→辺の対応と符号。
+- d1·d0 = 0: CSR の積を計算し全成分が厳密に 0。
+- 接続の形: d0 の各行が (始点 −1, 終点 +1)、d1 の列が境界辺で +1 の 1 個、内部辺で符号が逆の 2 個。
+- 離散 Stokes: 固定 seed（20261217）の整数値 cochain・chain 8 組で ⟨d u, c⟩ = ⟨u, ∂c⟩ が厳密に成立（d0、d1）。∂1∂2σ = 0。
+- 向き反転: 全面を反転したメッシュで、反対称な整数値の 1-cochain の面ごとの周回和が符号反転（少なくとも 1 面で非零であることも確認）、d1·d0 = 0 も成立。
+- F2 homology: 実数上の階数から求めた Betti 数が `ComputeHomology` と一致し、d0・d1 の mod 2 の非零集合が `ComputeHomology` の境界列と一致。
+- 既知の Betti 数: 三角形・正方形・多角形・3×3 格子 (1, 0, 0)、正八面体 (1, 0, 1)、環状 (1, 1, 0)、トーラス (1, 2, 1)、孤立頂点と 2 成分 (3, 0, 0)。
+- 失敗と寿命: 面 0 個で EmptyInput（m_Element は NoElement）。HalfEdgeMesh を破棄した後も `DecComplex2D` を使える。
+
+テストの検出力の確認として、twin の符号を +1 にした変異版（テストのみの一時ファイル、コミットしていない）では 8 メッシュすべてで失敗を検出した（32 件）。
+
+### 確認した事実と未検証・残課題
+
+- d0・d1 の値は ±1 のみで、`FromCOO` の重複加算による打ち消しはない（HalfEdgeMesh が多様体を保証するため）。
+- 未検証: Foundation プロジェクト全体の MSBuild（CI の Windows Build で確認される）、大規模メッシュでの組立時間と保持容量（DE04 の範囲）、HalfEdgeMesh が拒否する非多様体・向き付け不能な入力（DEC 側には到達しない）。
+- DE02〜DE04 はユーザーの一括承認により同じ PR で実施した（§10〜§12）。
+
+## 10. DE02 Record（対角 Hodge star と DEC Laplacian）
+
+基準は DE01 と同じブランチ（PR 547）。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Root/Raven/Geometry/DEC/DecHodgeStar.h/.cpp | `DecHodgeStar2D`（`m_Star0`、`m_Star1`、`m_Star2`、`m_NonPositiveStar1Count`、`m_FirstNonPositiveStar1`）、`BuildDiagonalHodgeStar(complex, positions)`、`BuildDecLaplacian0(complex, star)`（d0ᵀ⋆1d0 を辺ごとの 2×2 ブロックで直接組立） |
+| Root/Tests/DecHodgeStarTests.cpp | DDG との比較、解析値、⋆1 の符号、失敗入力 |
+| Root/Tests/DecTestSupport.h | DE02〜DE04 のテスト共通部品（正方形・半球・正八面体の生成、DEC と DDG の構築） |
+
+面の 3 辺は d1 の行から取り、各辺の対頂点の cot を DifferentialTriangleMesh と同じ正規化（最長辺 scale、`hypot`）で計算する。退化判定も同じ式（正規化した外積の長さ ≤ 8ε）。Baseline §5 との差: `BuildDecLaplacian0` は ⋆1 の長さ不一致で InvalidArgument に加え、非有限の ⋆1 で NonFiniteInput を返す。
+
+### 検証結果（許容値は開始時に固定: 行列の最大成分に対する相対誤差 1e−12）
+
+- d0ᵀ⋆1d0 と ⋆0 が `DifferentialTriangleMesh<double>` の `GetStiffness()`・`GetMassDiagonal()` と一致（正方形 8×8、内部頂点を 3 次元にずらした正方形、正八面体、半球 n = 4・16）。L は厳密に対称、L·1 = 0（許容値内）、⋆0 の総和 = ⋆2 から求めた総面積。
+- 解析値: 直角二等辺三角形 1 枚で ⋆0 = 1/6、⋆2 = 2、脚の ⋆1 = 0.5、斜辺の ⋆1 = 0（誤差 1e−15 以内）。正八面体で全辺 ⋆1 = 1/√3。
+- ⋆1 の符号: 直角二等辺の 4×4 格子で ⋆1 ≤ 0 の辺は 16 本（対角線、⋆1 = 0）。共有辺の両側の対角が約 157.4° の組で共有辺の ⋆1 = −2.4（解析値）と件数 1。
+- 失敗: 座標数の不一致（InvalidArgument）、NaN 座標（NonFiniteInput、頂点番号）、一直線上の面（DegenerateElement、面番号）、四角形面（InvalidArgument、面番号）、⋆1 の長さ不一致・非有限（Laplacian）。孤立頂点の ⋆0 = 0。
+
+## 11. DE03 Record（Application: 曲面の Dirichlet Poisson）
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Root/Raven/Geometry/DEC/DecPoisson.h/.cpp | `SolveDecDirichletPoisson(complex, star, source, dirichletVertices, dirichletValues, options)` → `DecPoissonResult`（`m_Solution`、`m_Solve`、`m_UnknownCount`）。Dirichlet 列を右辺へ移して消去し、既存 `SolveMatrixFreePCG` + `MatrixFreeJacobi` で解く。連結成分の判定は辺の Union-Find（Raven/Graph に依存しない） |
+| Root/Tests/DecPoissonTests.cpp | 収束、DDG 系との整合、1 次関数の再現、失敗入力 |
+
+Baseline §6 との差: 全頂点が Dirichlet の場合は PCG を呼ばず `m_Solve` を Converged・反復 0・残差 0 とする。消去後の対角に正でない値がある場合は InvalidArgument（成分の検査を通った入力では起きない想定で、テストしていない）。
+
+### 検証結果（閾値は開始時に固定: PCG 相対残差 1e−12・上限 10000、L2 誤差比 ≥ 3.0、DDG 残差 ≤ 1e−10）
+
+L2 誤差は ⋆0 重み付き、DDG 残差は DEC の解を `DifferentialTriangleMesh` の K u = M f（Dirichlet でない行）に代入した相対残差。値は Linux g++ 13.3.0 `-O2`。
+
+| メッシュ | n | 未知数 | PCG 反復 | L2 誤差 | 最大誤差 | L2 誤差比 | DDG 残差 |
+|---|---|---|---|---|---|---|---|
+| 正方形 u = sin(πx)sin(πy) | 8 | 49 | 1 | 6.4754e−3 | 1.2951e−2 | — | 2.8e−15 |
+| | 16 | 225 | 1 | 1.6095e−3 | 3.2190e−3 | 4.023 | 2.7e−14 |
+| | 32 | 961 | 1 | 4.0179e−4 | 8.0358e−4 | 4.006 | 2.6e−13 |
+| | 64 | 3969 | 2 | 1.0041e−4 | 2.0082e−4 | 4.001 | 7.8e−13 |
+| 単位半球 u = z | 4 | 25 | 6 | 9.6819e−3 | 1.6521e−2 | — | 1.8e−15 |
+| | 8 | 113 | 20 | 2.3423e−3 | 5.3835e−3 | 4.133 | 9.3e−15 |
+| | 16 | 481 | 43 | 5.8928e−4 | 1.6625e−3 | 3.975 | 4.3e−13 |
+| | 32 | 1985 | 89 | 1.4773e−4 | 4.9205e−4 | 3.989 | 9.6e−13 |
+
+- 正方形の PCG が 1〜2 反復なのは、直角二等辺の格子では対角線の ⋆1 が 0 で作用素が 5 点差分と同じになり、sin(πx)sin(πy) の格子値がその固有ベクトルで、集中質量と Jacobi の対角が内部で一定のため（右辺が固有ベクトル）。計測（DE04）では f = 1 を使う。
+- 1 次関数の再現: 内部頂点を平面内でずらした正方形 8×8 で f = 0、g = 1 + 2x + 3y の解の最大誤差 1.5e−12（閾値 1e−9）。右辺へ移す符号を反転した変異版（コミットなし）では最大誤差 8.2 で失敗を検出した。
+- 失敗: source・g・⋆ の長さ不一致、非有限の source、範囲外の Dirichlet 頂点（IndexOutOfRange、添字）、重複（DuplicateElement、2 回目の添字）、Dirichlet なし（InvalidArgument、頂点 0）、Dirichlet のない第 2 成分（最小頂点 4）、Dirichlet のない孤立頂点（頂点 8）。全成分に Dirichlet があれば解ける。全頂点 Dirichlet は g を返す。反復上限 2 では `m_Solve.m_Status` が IterationLimit で、Dirichlet 頂点は g のまま、解は有限。
+
+## 12. DE04 Record（回帰・計測・include 解析）
+
+### 追加したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Tests/DecBenchmarks.cpp | 組立（HalfEdgeMesh、DecComplex2D、Hodge star、Laplacian）・`DifferentialTriangleMesh::Build`・Poisson 求解の時間（5 回中央値）と CSR 容量。Debug は `--quick` |
+| scripts/audit-dec-includes.py | Math→Geometry の include がないこと、Geometry/DEC の include 範囲（Math、Geometry の Core・Topology・DEC、標準ライブラリ）、登録と structure.txt、Geometry/DEC の外からの利用点、ヘッダー単独コンパイル |
+| scripts/test-windows-dec.ps1 | DE02・DE03 のテスト、関連回帰（GeometryTopologyTests、MathExpansionPhase4Tests）、計測を追加 |
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O1 -Wall -Wextra` | DEC 4 本（DE01〜DE03 のテストと計測 `--quick`）全合格、DEC のファイルに警告なし。GeometryTopologyTests、MathExpansionPhase4Tests 合格 |
+| Linux clang 18.1.3 `-O2 -DNDEBUG -Wall -Wextra` | DEC 4 本全合格、警告なし |
+| Linux g++ `-fsanitize=address,undefined` | DEC 4 本全合格、検出なし |
+| include 解析（`python3 scripts/audit-dec-includes.py --cxx g++`／`--cxx clang++`） | 違反なし。Math 281 ファイルに Geometry の include なし。ヘッダー単独コンパイル 3/3（`-Wpedantic -Werror`）。Geometry/DEC の外からの利用点なし |
+| MSVC x64 Debug/Release（`scripts/test-windows-dec.ps1`） | Debug・Release とも DecExteriorDerivativeTests、DecHodgeStarTests、DecPoissonTests、GeometryTopologyTests、MathExpansionPhase4Tests、DecBenchmarks 全合格、`/W4` で build.log 全体の警告 0 件（HEAD ac63ce3、i9-10900K、cl 19.51.36260、ユーザーの PC で Remote Control）。DecPoissonTests の誤差比・DDG 残差（最大 9.791e−13）・1 次関数の再現誤差（1.538e−12）は Debug と Release で同じ表示 |
+
+### 計測値（Linux、Xeon 2.10GHz 4 コア、g++ 13.3.0 `-O2 -DNDEBUG`。ms、5 回中央値の参考値。Poisson は正方形 f = 1、半球 f = 2z、g = 0、PCG 相対残差 1e−10）
+
+| メッシュ | n | V | E | F | HalfEdge | DecComplex | Hodge star | Laplacian | DDG Build | Poisson | PCG 反復 | d0 bytes | d1 bytes | L bytes | DDG K bytes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 正方形 | 64 | 4225 | 12416 | 8192 | 1.842 | 1.941 | 0.786 | 1.859 | 10.015 | 23.012 | 131 | 623624 | 589832 | 558096 | 558096 |
+| | 128 | 16641 | 49408 | 32768 | 6.594 | 7.899 | 3.412 | 8.104 | 44.867 | 195.641 | 264 | 2492424 | 2359304 | 2230288 | 2230288 |
+| | 256 | 66049 | 197120 | 131072 | 31.977 | 49.541 | 13.378 | 41.131 | 226.170 | 1429.210 | 532 | 9965576 | 9437192 | 8917008 | 8917008 |
+| 半球 | 32 | 2113 | 6208 | 4096 | 1.128 | 0.676 | 0.413 | 0.574 | 4.230 | 7.789 | 81 | 311816 | 294920 | 279056 | 279056 |
+| | 64 | 8321 | 24704 | 16384 | 5.415 | 2.871 | 1.681 | 3.230 | 18.648 | 59.352 | 168 | 1246216 | 1179656 | 1115152 | 1115152 |
+| | 128 | 33025 | 98560 | 65536 | 24.466 | 18.630 | 6.986 | 18.034 | 116.353 | 494.864 | 346 | 4982792 | 4718600 | 4458512 | 4458512 |
+
+### 計測値（MSVC x64 Release、i9-10900K。ms、5 回中央値の参考値。条件は上と同じ）
+
+| メッシュ | n | HalfEdge | DecComplex | Hodge star | Laplacian | DDG Build | Poisson | PCG 反復 | d0 bytes | d1 bytes | L bytes | DDG K bytes |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 正方形 | 64 | 1.558 | 2.216 | 0.585 | 1.818 | 11.911 | 12.152 | 131 | 536296 | 502504 | 470768 | 470768 |
+| | 128 | 6.051 | 9.141 | 2.473 | 6.667 | 49.337 | 88.744 | 264 | 2607352 | 2474232 | 1607856 | 1607856 |
+| | 256 | 25.237 | 37.355 | 9.806 | 35.960 | 231.161 | 739.619 | 532 | 9042712 | 8514328 | 7994144 | 7994144 |
+| 半球 | 32 | 0.840 | 1.043 | 0.346 | 1.083 | 6.201 | 4.308 | 81 | 340984 | 324088 | 308224 | 308224 |
+| | 64 | 3.221 | 3.891 | 1.345 | 3.547 | 23.532 | 31.213 | 168 | 1180792 | 1114232 | 1049728 | 1049728 |
+| | 128 | 12.731 | 16.678 | 5.418 | 16.134 | 111.114 | 248.735 | 346 | 4106600 | 3842408 | 5241376 | 5241376 |
+
+V・E・F と PCG 反復数は Linux と同じ。バイト数は Linux と異なる。`SparseMatrix::GetStorageBytes` は std::vector の capacity から計算する（SparseMatrix.inl:145）ため、標準ライブラリの capacity の増え方の違いを含む値で、格納している非零数そのものではない。
+
+### 計測から読める事実と未検証・残課題
+
+- L（d0ᵀ⋆1d0）の CSR 容量は Linux・MSVC とも全寸法で DDG の K と同じバイト数。
+- この計測では HalfEdgeMesh + DecComplex2D + Hodge star + Laplacian の組立時間の和が `DifferentialTriangleMesh::Build` より短い（例: 正方形 n = 256 で Linux 136.0 ms 対 226.2 ms、MSVC Release 108.4 ms 対 231.2 ms）。DDG は曲率・距離用のデータも作るため、同じ処理量の比較ではない。
+- PCG 反復はメッシュ幅を半分にするとほぼ 2 倍（Jacobi 前処理の CG で、条件数がメッシュ幅の −2 乗に比例する場合の反復数の増え方と同じ）。Phase 2 の前処理（IC(0) など）や Multigrid は使っていない。
+- MSVC の実行時に `'vswhere.exe' is not recognized` が表示されたが、ビルド・テストは完了した（原因は未調査）。
+- 未検証: Foundation プロジェクト全体の MSBuild（CI の Windows Build で確認）、GeometryAdvancedTests（ComputeHomology の既存回帰。Debug/GeometryIntegration と Physics の .cpp を要するため DEC のスクリプトには含めず、Geometry/Advanced は変更していない）、メモリのピーク（CSR の容量のみ記録）、割当回数、float。
+- Advanced Candidates（§6）は未着手で、着手には別途承認を要する。
+
+### Phase 4 完了
+
+§7 の完了条件（DE00〜DE04 の承認済み範囲と Application 1 件）に対し、DE00〜DE04 と Application（曲面の Dirichlet Poisson）の実装・検証を §9〜§12 のとおり記録した。

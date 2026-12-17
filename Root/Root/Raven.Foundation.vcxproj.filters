@@ -19,6 +19,7 @@
     <Filter Include="Raven\Geometry\Processing" />
     <Filter Include="Raven\Geometry\Advanced" />
     <Filter Include="Raven\Geometry\Implicit" />
+    <Filter Include="Raven\Geometry\DEC" />
     <Filter Include="Raven\Geometry\Sampling" />
     <Filter Include="Raven\Geometry\Spatial" />
     <Filter Include="Raven\Geometry\Tetrahedral" />
@@ -68,6 +69,9 @@
     <ClCompile Include="Raven\Geometry\Meshing\Meshing2D.cpp"><Filter>Raven\Geometry\Meshing</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Processing\SurfaceProcessing.cpp"><Filter>Raven\Geometry\Processing</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Advanced\AdvancedGeometry.cpp"><Filter>Raven\Geometry\Advanced</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\DEC\DecComplex.cpp"><Filter>Raven\Geometry\DEC</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\DEC\DecHodgeStar.cpp"><Filter>Raven\Geometry\DEC</Filter></ClCompile>
+    <ClCompile Include="Raven\Geometry\DEC\DecPoisson.cpp"><Filter>Raven\Geometry\DEC</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Implicit\ImplicitGeometry.cpp"><Filter>Raven\Geometry\Implicit</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Sampling\Sampling.cpp"><Filter>Raven\Geometry\Sampling</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Spatial\Spatial3D.cpp"><Filter>Raven\Geometry\Spatial</Filter></ClCompile>
@@ -426,6 +430,9 @@
     <ClInclude Include="Raven\Geometry\Meshing\Meshing2D.h"><Filter>Raven\Geometry\Meshing</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Processing\SurfaceProcessing.h"><Filter>Raven\Geometry\Processing</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Advanced\AdvancedGeometry.h"><Filter>Raven\Geometry\Advanced</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\DEC\DecComplex.h"><Filter>Raven\Geometry\DEC</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\DEC\DecHodgeStar.h"><Filter>Raven\Geometry\DEC</Filter></ClInclude>
+    <ClInclude Include="Raven\Geometry\DEC\DecPoisson.h"><Filter>Raven\Geometry\DEC</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Implicit\ImplicitGeometry.h"><Filter>Raven\Geometry\Implicit</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Sampling\Sampling.h"><Filter>Raven\Geometry\Sampling</Filter></ClInclude>
     <ClInclude Include="Raven\Geometry\Spatial\Spatial3D.h"><Filter>Raven\Geometry\Spatial</Filter></ClInclude>
