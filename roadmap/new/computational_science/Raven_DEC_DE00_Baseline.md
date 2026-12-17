@@ -6,7 +6,7 @@
 
 ## 1. 決定事項
 
-- C++23、namespace Raven::geometry、Root/Root/Raven/Geometry/DEC/。非テンプレートの `.h + .cpp`（AGENTS.md 3 章）で、スカラーは `double` のみとする（Geometry の既存公開 API が `math::DVec3` の倍精度であるため）。float 版は Advanced Candidates。
+- C++23、namespace Raven::geometry、Root/Root/Raven/Geometry/DEC/。非テンプレートの `.h + .cpp`（AGENTS.md 3 章）で、スカラーは `double` のみとする。理由: (1) 隣接する曲面・体積メッシュの公開 API（Processing/SurfaceProcessing.h、Advanced/AdvancedGeometry.h、Tetrahedral、Sampling、Implicit）は `math::DVec3` のみを受け付ける。(2) float を要する呼出元が見つからない（Roadmap §1、製品コードに利用点なし）。(3) 非テンプレートにすると AGENTS.md 3 章の `.h + .cpp` で書ける。なお Geometry の ConvexHull、Delaunay、Voronoi、Core/InputNormalization.h、Topology/SelfIntersectionCandidates.h と、比較対象の `DifferentialTriangleMesh<T>` は `std::floating_point T` のテンプレートで、Geometry 全体が double のみではない。float 版は Advanced Candidates。2026-12-17 にユーザーが double のみを選択した。
 - 対象は 2 次元の向き付き複体（`HalfEdgeMesh` が受け付ける、向き付け可能で境界を持ち得る多様体曲面）に限る。d0、d1 は多角形面を受け付け、Hodge star は三角形面のみを受け付ける。
 - 作用素の行列は既存の `math::SparseMatrix<double>`（CSR）で保持する。cochain・chain は呼出側所有の `std::span<double>` / `std::span<const double>` とし、新しい所有型は作らない。
 - 失敗は既存の `GeometryResult<T>`／`GeometryStatus` で返し、列挙は変更しない。失敗時は値を返さず、入力を変えない。
