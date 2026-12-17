@@ -37,6 +37,18 @@ concept DynamicHessianProduct = std::floating_point<T> &&
     { hessian.Apply(x, direction, product) } -> std::convertible_to<bool>;
 };
 
+// 前処理付き trust region 型 Newton-CG（PreconditionedTrustRegionNewtonCG.h、LA02）用の前処理 M⁻¹·residual です。
+// - M は対称正定値の行列で、Apply は output に M⁻¹·residual を書きます。x は現在の反復点で、M は x に依存してかまいません
+//   （外側反復ごとに対角を作り直す場合など）。同じ x と residual には同じ結果を返してください。
+// - output は residual と同じ長さで、x・residual と別領域です。
+//   計算できない場合は false を返します。非有限値は true のまま返してもよく、解法側が NonFinite として扱います。
+template<class TPreconditioner, class T>
+concept DynamicPreconditioner = std::floating_point<T> &&
+    requires(const TPreconditioner& preconditioner, std::span<const T> x, std::span<const T> residual, std::span<T> output)
+{
+    { preconditioner.Apply(x, residual, output) } -> std::convertible_to<bool>;
+};
+
 // 終了理由です。既存 IterativeStatus には評価関数の失敗を表す値がないため、別の列挙にしています。
 enum class LargeScaleOptimizationStatus
 {
@@ -47,11 +59,14 @@ enum class LargeScaleOptimizationStatus
     // 寸法不一致、空の問題、非有限の初期値、非有限または負の許容値、履歴数 0 などの引数違反です。解は変更しません。
     InvalidInput,
     // Evaluate（Newton-CG・trust region 型では Hessian 作用の Apply も）が false を返しました。解には最後に受理した点が入っています。
+    // 前処理付き trust region 型では、前処理の Apply が false を返した場合と rᵀM⁻¹r <= 0（M が正定値でない）の場合も含みます。
     EvaluationFailure,
     // 受理した点の目的値または勾配が非有限です（初期点を含みます）。Newton-CG では Hessian 作用の結果が非有限の場合も含みます。
+    // 前処理付き trust region 型では前処理の結果が非有限の場合も含みます。
     NonFinite,
     // 直線探索が上限内に条件を満たす刻みを見つけられませんでした（降下方向でない場合を含みます）。
     // trust region 型（TrustRegionNewtonCG.h）では、信頼半径が下限を下回っても試行点を受理できなかった場合です。
+    // 前処理付き trust region 型（PreconditionedTrustRegionNewtonCG.h）では、棄却した試行点が丸めで現在点と等しくなった場合も含みます。
     LineSearchFailed,
 };
 

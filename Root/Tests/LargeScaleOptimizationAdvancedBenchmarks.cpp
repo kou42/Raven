@@ -1,5 +1,8 @@
 // Large Scale Optimization ロードマップ LA00 の計測です（Phase 3 Advanced Candidates、Roadmap §6・§13）。
 // LA01 で C・D に trust region 型 Newton-CG（MinimizeTrustRegionNewtonCG）の行を追加しました（Roadmap §14）。
+// LA02 で C・D に前処理付き trust region 型（MinimizePreconditionedTrustRegionNewtonCG）の行（PrecTR）を追加しました（Roadmap §15）。
+// C の前処理は問題ごとの固定対角（二次関数は Hessian の対角 dᵢ、σ 倍 Rosenbrock は S² = diag(1, σ², …)）、
+// D の前処理は現在点の Hessian 対角の絶対値（下限付き、JacobiPreconditioner）です。判定は決定性のみで、結果は記録だけです。
 // 解法を追加せず、既存の公開 API（LO02 の MinimizeLBFGS、LO03 の MinimizeNewtonCG、前進・逆モード AD）だけで、
 // 無拘束系の Advanced Candidates（matrix-free HVP、変数 scaling、trust region）の判断材料を取ります。
 // - A. HVP の費用: 拡張 Rosenbrock（固定次元 N）で、f・解析勾配・逆モード勾配（ReverseGradient）・解析 H·v・
@@ -21,6 +24,7 @@
 #include "Raven/Math/AutomaticDifferentiation/Reverse/ReverseGradient.h"
 #include "Raven/Math/Numerical/Optimization/DynamicLbfgs.h"
 #include "Raven/Math/Numerical/Optimization/NewtonCG.h"
+#include "Raven/Math/Numerical/Optimization/PreconditionedTrustRegionNewtonCG.h"
 #include "Raven/Math/Numerical/Optimization/TrustRegionNewtonCG.h"
 #include <algorithm>
 #include <array>
@@ -31,6 +35,7 @@
 #include <limits>
 #include <random>
 #include <span>
+#include <utility>
 #include <vector>
 using namespace Raven;
 
@@ -495,6 +500,51 @@ void MeasureNewtonHessianVariants()
     std::printf("NewtonCG Rosenbrock n=%-4zu forward AD vs analytic: max|x difference|=%.2e\n", N, automaticToAnalytic);
 }
 
+// ---- LA02: 前処理 ----
+
+// 固定の対角 M = diag(m) の前処理です（M⁻¹r = r / m）。
+struct FixedDiagonalPreconditioner
+{
+    std::vector<double> m_Diagonal;
+
+    bool Apply(std::span<const double>, std::span<const double> residual, std::span<double> output) const
+    {
+        for (std::size_t i = 0; i < residual.size(); ++i)
+        {
+            output[i] = residual[i] / m_Diagonal[i];
+        }
+        return true;
+    }
+};
+
+// 現在点の Hessian 対角の絶対値を M とする前処理です（問題の HessianDiagonal を使います）。
+// 非凸問題では対角が 0 や負になるため、|hᵢᵢ| に下限 JacobiFloor·max(1, max|hⱼⱼ|) を設けて正定値にします（計測用の選択で、判定しません）。
+template<class TProblem>
+struct JacobiPreconditioner
+{
+    static constexpr double JacobiFloor = 1e-6;
+
+    const TProblem* m_pProblem = nullptr;
+    mutable std::vector<double> m_Diagonal;
+
+    bool Apply(std::span<const double> x, std::span<const double> residual, std::span<double> output) const
+    {
+        m_Diagonal.resize(x.size());
+        m_pProblem->HessianDiagonal(x, std::span<double>(m_Diagonal));
+        double largest = 1.0;
+        for (const double value : m_Diagonal)
+        {
+            largest = std::max(largest, std::abs(value));
+        }
+        const double floor = JacobiFloor * largest;
+        for (std::size_t i = 0; i < residual.size(); ++i)
+        {
+            output[i] = residual[i] / std::max(std::abs(m_Diagonal[i]), floor);
+        }
+        return true;
+    }
+};
+
 // ---- C. 変数 scaling ----
 
 // 対角二次関数 ½Σdᵢ(xᵢ − 1)²、dᵢ = κ^{i/(n−1)}（条件数 κ）。最小点 x = 1、f = 0。
@@ -634,7 +684,7 @@ void CheckHessianProduct(const TProblem& problem, std::span<const double> x, con
 // 初期点の勾配ノルムに対する相対許容値 1e−8 で解き、結果を表示して返します。
 template<class TProblem>
 void SolveBoth(const char* label, const TProblem& problem, std::vector<double> start, std::span<const double> expected,
-    bool requireConvergence)
+    bool requireConvergence, std::vector<double> preconditionerDiagonal)
 {
     std::vector<double> gradient(start.size());
     double value = 0.0;
@@ -693,6 +743,21 @@ void SolveBoth(const char* label, const TProblem& problem, std::vector<double> s
         const auto repeated = math::MinimizeTrustRegionNewtonCG(problem, problem, std::span<double>(again), trustWorkspace, trustOptions);
         Check(repeated.m_Iterations == trust.m_Iterations && repeated.m_HessianProducts == trust.m_HessianProducts, "scaling trust region deterministic");
     });
+    // LA02: 前処理付き trust region 型（固定対角 M、Δ₀ = 1 は M ノルムの値）。判定は決定性のみで、結果は記録のみです。
+    const FixedDiagonalPreconditioner preconditioner{std::move(preconditionerDiagonal)};
+    math::PreconditionedTrustRegionWorkspace<double> preconditionedWorkspace;
+    preconditionedWorkspace.Reserve(start.size());
+    std::vector<double> preconditionedSolution = start;
+    const auto preconditioned = math::MinimizePreconditionedTrustRegionNewtonCG(problem, problem, preconditioner,
+        std::span<double>(preconditionedSolution), preconditionedWorkspace, trustOptions);
+    const double preconditionedTime = MeasureMilliseconds([&]()
+    {
+        std::vector<double> again = start;
+        const auto repeated = math::MinimizePreconditionedTrustRegionNewtonCG(problem, problem, preconditioner, std::span<double>(again),
+            preconditionedWorkspace, trustOptions);
+        Check(repeated.m_Iterations == preconditioned.m_Iterations && repeated.m_HessianProducts == preconditioned.m_HessianProducts,
+            "scaling preconditioned trust region deterministic");
+    });
     const double lbfgsError = error(lbfgsSolution);
     const double newtonError = error(newtonSolution);
     // 基準の構成（κ = 1、σ = 1）では両方が収束し、相対誤差 1e−6 以下であることを確認します。他の構成は記録のみです。
@@ -709,6 +774,9 @@ void SolveBoth(const char* label, const TProblem& problem, std::vector<double> s
     std::printf("%-32s TrustCG  iter=%-6zu evals=%-6zu Hv=%-6zu neg=%-3zu time=%9.3f ms error=%.2e status=%s\n",
         label, trust.m_Iterations, trust.m_Evaluations, trust.m_HessianProducts, trust.m_NegativeCurvatureSteps,
         trustTime, error(trustSolution), StatusName(trust.m_Status));
+    std::printf("%-32s PrecTR   iter=%-6zu evals=%-6zu Hv=%-6zu neg=%-3zu time=%9.3f ms error=%.2e status=%s\n",
+        label, preconditioned.m_Iterations, preconditioned.m_Evaluations, preconditioned.m_HessianProducts,
+        preconditioned.m_NegativeCurvatureSteps, preconditionedTime, error(preconditionedSolution), StatusName(preconditioned.m_Status));
 }
 
 void MeasureScaling(std::size_t size)
@@ -719,7 +787,8 @@ void MeasureScaling(std::size_t size)
         const std::vector<double> expected(size, 1.0);
         char label[64];
         std::snprintf(label, sizeof(label), "Quadratic n=%zu kappa=%.0e", size, condition);
-        SolveBoth(label, problem, std::vector<double>(size, 0.0), expected, condition == 1.0);
+        // 前処理は Hessian の対角そのもの（二次関数では M = ∇²f）です。
+        SolveBoth(label, problem, std::vector<double>(size, 0.0), expected, condition == 1.0, problem.m_Diagonal);
     }
     for (const double scale : {1e-2, 1.0, 1e2})
     {
@@ -735,7 +804,13 @@ void MeasureScaling(std::size_t size)
         }
         char label[64];
         std::snprintf(label, sizeof(label), "Rosenbrock n=%zu sigma=%.0e", size, scale);
-        SolveBoth(label, problem, start, expected, scale == 1.0);
+        // 前処理は変数の scale の 2 乗 S² = diag(1, σ², …) です（g の Hessian S·∇²f·S の S 倍の部分を打ち消す対角）。
+        std::vector<double> diagonal(size);
+        for (std::size_t i = 0; i < size; ++i)
+        {
+            diagonal[i] = problem.Factor(i) * problem.Factor(i);
+        }
+        SolveBoth(label, problem, start, expected, scale == 1.0, std::move(diagonal));
     }
 }
 
@@ -777,6 +852,17 @@ struct ChainedRosenbrock
             product[i + 1] += h01 * direction[i] + 200.0 * direction[i + 1];
         }
         return true;
+    }
+
+    // LA02 の Jacobi 前処理用の Hessian 対角です。
+    void HessianDiagonal(std::span<const double> x, std::span<double> diagonal) const
+    {
+        std::fill(diagonal.begin(), diagonal.end(), 0.0);
+        for (std::size_t i = 0; i + 1 < x.size(); ++i)
+        {
+            diagonal[i] += 1200.0 * x[i] * x[i] - 400.0 * x[i + 1] + 2.0;
+            diagonal[i + 1] += 200.0;
+        }
     }
 };
 
@@ -825,6 +911,16 @@ struct DoubleWellChain
         }
         return true;
     }
+
+    // LA02 の Jacobi 前処理用の Hessian 対角です（結合項は端点で 1 本、内部で 2 本）。
+    void HessianDiagonal(std::span<const double> x, std::span<double> diagonal) const
+    {
+        for (std::size_t i = 0; i < x.size(); ++i)
+        {
+            const double links = static_cast<double>((i > 0 ? 1 : 0) + (i + 1 < x.size() ? 1 : 0));
+            diagonal[i] = 3.0 * x[i] * x[i] - 1.0 + m_Coupling * links;
+        }
+    }
 };
 
 struct ExtendedRosenbrock
@@ -847,6 +943,16 @@ struct ExtendedRosenbrock
     {
         RosenbrockHessianProduct(x, direction, product);
         return true;
+    }
+
+    // LA02 の Jacobi 前処理用の Hessian 対角です。
+    void HessianDiagonal(std::span<const double> x, std::span<double> diagonal) const
+    {
+        for (std::size_t i = 0; i + 1 < x.size(); i += 2)
+        {
+            diagonal[i] = 1200.0 * x[i] * x[i] - 400.0 * x[i + 1] + 2.0;
+            diagonal[i + 1] = 200.0;
+        }
     }
 };
 
@@ -893,6 +999,29 @@ void MeasureNonconvex(const char* label, const TProblem& problem, const std::vec
         Check(repeated.m_Evaluations == result.m_Evaluations && repeated.m_HessianProducts == result.m_HessianProducts, "nonconvex trust region deterministic");
         const std::size_t rejected = result.m_Evaluations - 1 - result.m_Iterations;
         std::printf("%-28s TrustCG  forcing<=%.0e iter=%-5zu evals=%-5zu Hv=%-6zu neg=%-4zu rej=%-5zu  f=%.10g |grad|=%.2e status=%s\n",
+            label, maxForcing, result.m_Iterations, result.m_Evaluations, result.m_HessianProducts, result.m_NegativeCurvatureSteps,
+            rejected, result.m_Objective, result.m_GradientNorm, StatusName(result.m_Status));
+    }
+    // LA02: 前処理付き trust region 型（Jacobi 前処理、強制項上限 0.5 と 1e−6、Δ₀ = 1）。判定は決定性のみです。
+    const JacobiPreconditioner<TProblem> preconditioner{&problem, {}};
+    for (const double maxForcing : {0.5, 1e-6})
+    {
+        math::TrustRegionOptions<double> options;
+        options.m_Base.m_Tolerance = 1e-6;
+        options.m_Base.m_MaxIterations = 20000;
+        options.m_MaxForcing = maxForcing;
+        math::PreconditionedTrustRegionWorkspace<double> workspace;
+        workspace.Reserve(size);
+        std::vector<double> solution = start;
+        const auto result = math::MinimizePreconditionedTrustRegionNewtonCG(problem, problem, preconditioner, std::span<double>(solution),
+            workspace, options);
+        std::vector<double> again = start;
+        const auto repeated = math::MinimizePreconditionedTrustRegionNewtonCG(problem, problem, preconditioner, std::span<double>(again),
+            workspace, options);
+        Check(repeated.m_Evaluations == result.m_Evaluations && repeated.m_HessianProducts == result.m_HessianProducts,
+            "nonconvex preconditioned trust region deterministic");
+        const std::size_t rejected = result.m_Evaluations - 1 - result.m_Iterations;
+        std::printf("%-28s PrecTR   forcing<=%.0e iter=%-5zu evals=%-5zu Hv=%-6zu neg=%-4zu rej=%-5zu  f=%.10g |grad|=%.2e status=%s\n",
             label, maxForcing, result.m_Iterations, result.m_Evaluations, result.m_HessianProducts, result.m_NegativeCurvatureSteps,
             rejected, result.m_Objective, result.m_GradientNorm, StatusName(result.m_Status));
     }

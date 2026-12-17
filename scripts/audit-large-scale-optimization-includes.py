@@ -10,6 +10,7 @@
 
 audit-advanced-numerical-includes.py と同じ手順で、対象ファイルだけを Phase 3 のものにしています。
 LA01（Advanced Candidates）で TrustRegionNewtonCG.h/.inl を対象に加えました。
+LA02 で PreconditionedTrustRegionNewtonCG.h/.inl を対象に加えました。
 作業ツリーのファイルを読みます。終了コードは違反があれば 1、なければ 0 です。
 """
 
@@ -34,6 +35,8 @@ NEW_FILES = {
     "Raven/Math/Numerical/Optimization/NewtonCG.h": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/Optimization/NewtonCG.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/Optimization/TrustRegionNewtonCG.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/Optimization/PreconditionedTrustRegionNewtonCG.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/Optimization/PreconditionedTrustRegionNewtonCG.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/Optimization/TrustRegionNewtonCG.inl": ("Foundation", (MATH_DIR,)),
 }
 SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".h", ".hpp", ".inl", ".ixx"}
