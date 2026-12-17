@@ -15,7 +15,8 @@
 #include <set>
 #include <span>
 #include <vector>
-using namespace Raven::geometry;
+// テストでは using namespace を使わず、名前空間エイリアスで修飾します（AGENTS.md 3 章）。
+namespace Geo = Raven::geometry;
 
 namespace
 {
@@ -34,7 +35,7 @@ struct TestMesh
 {
     const char* m_Name = "";
     std::uint32_t m_VertexCount = 0;
-    PolygonList m_Polygons;
+    Geo::PolygonList m_Polygons;
     // ComputeHomology の照合を行うか（三角形のみのメッシュ）。
     bool m_IsTriangleMesh = true;
 };
@@ -188,7 +189,7 @@ std::vector<std::vector<double>> ToDense(const Raven::math::SparseMatrix<double>
 }
 
 // 辺の番号・向き・境界と、半辺との対応を検査します。
-void TestEdgeNumbering(const TestMesh& test, const HalfEdgeMesh& mesh, const DecComplex2D& complex)
+void TestEdgeNumbering(const TestMesh& test, const Geo::HalfEdgeMesh& mesh, const Geo::DecComplex2D& complex)
 {
     Check(complex.GetVertexCount() == mesh.GetVertexCount() && complex.GetEdgeCount() == mesh.GetEdgeCount() &&
               complex.GetFaceCount() == mesh.GetFaceCount(),
@@ -196,23 +197,23 @@ void TestEdgeNumbering(const TestMesh& test, const HalfEdgeMesh& mesh, const Dec
     bool isValid = true;
     for (std::uint32_t e = 0; e < complex.GetEdgeCount(); ++e)
     {
-        const DecEdge& edge = complex.GetEdge(EdgeIndex{e});
-        const HalfEdgeIndex twin = mesh.GetTwin(edge.m_HalfEdge);
+        const Geo::DecEdge& edge = complex.GetEdge(Geo::EdgeIndex{e});
+        const Geo::HalfEdgeIndex twin = mesh.GetTwin(edge.m_HalfEdge);
         // 代表は twin より小さく面を持ち、辺番号は代表の昇順。
         isValid = isValid && edge.m_HalfEdge < twin && mesh.IsBoundary(edge.m_HalfEdge) == false;
-        isValid = isValid && (e == 0 || complex.GetEdge(EdgeIndex{e - 1}).m_HalfEdge < edge.m_HalfEdge);
+        isValid = isValid && (e == 0 || complex.GetEdge(Geo::EdgeIndex{e - 1}).m_HalfEdge < edge.m_HalfEdge);
         isValid = isValid && edge.m_Origin == mesh.GetOrigin(edge.m_HalfEdge) && edge.m_Target == mesh.GetTarget(edge.m_HalfEdge);
         isValid = isValid && edge.m_IsBoundary == mesh.IsBoundary(twin);
-        const DecOrientedEdge forward = complex.GetHalfEdgeEdge(edge.m_HalfEdge);
-        const DecOrientedEdge backward = complex.GetHalfEdgeEdge(twin);
-        isValid = isValid && forward.m_Edge == EdgeIndex{e} && forward.m_Sign == 1 && backward.m_Edge == EdgeIndex{e} &&
+        const Geo::DecOrientedEdge forward = complex.GetHalfEdgeEdge(edge.m_HalfEdge);
+        const Geo::DecOrientedEdge backward = complex.GetHalfEdgeEdge(twin);
+        isValid = isValid && forward.m_Edge == Geo::EdgeIndex{e} && forward.m_Sign == 1 && backward.m_Edge == Geo::EdgeIndex{e} &&
                   backward.m_Sign == -1;
     }
     Check(isValid, "edge numbering, orientation and half-edge map");
 }
 
 // d1·d0 = 0 を、CSR の積を明示的に計算して全成分が厳密に 0 であることで確かめます。
-void TestDSquaredIsZero(const DecComplex2D& complex)
+void TestDSquaredIsZero(const Geo::DecComplex2D& complex)
 {
     const auto d0 = ToMap(complex.GetD0());
     std::map<std::pair<std::size_t, std::size_t>, double> product;
@@ -230,13 +231,13 @@ void TestDSquaredIsZero(const DecComplex2D& complex)
 }
 
 // d0 の各行は (origin, −1), (target, +1)、d1 の各列は境界辺で非ゼロ 1 個、内部辺で符号が逆の 2 個です。
-void TestIncidencePattern(const DecComplex2D& complex)
+void TestIncidencePattern(const Geo::DecComplex2D& complex)
 {
     const auto d0 = ToMap(complex.GetD0());
     bool isD0Valid = d0.size() == static_cast<std::size_t>(complex.GetEdgeCount()) * 2;
     for (std::uint32_t e = 0; e < complex.GetEdgeCount(); ++e)
     {
-        const DecEdge& edge = complex.GetEdge(EdgeIndex{e});
+        const Geo::DecEdge& edge = complex.GetEdge(Geo::EdgeIndex{e});
         const auto origin = d0.find({e, edge.m_Origin.m_Value});
         const auto target = d0.find({e, edge.m_Target.m_Value});
         isD0Valid = isD0Valid && origin != d0.end() && origin->second == -1.0 && target != d0.end() && target->second == 1.0;
@@ -252,7 +253,7 @@ void TestIncidencePattern(const DecComplex2D& complex)
     for (std::uint32_t e = 0; e < complex.GetEdgeCount(); ++e)
     {
         const auto& column = columns[e];
-        if (complex.GetEdge(EdgeIndex{e}).m_IsBoundary == true)
+        if (complex.GetEdge(Geo::EdgeIndex{e}).m_IsBoundary == true)
         {
             // 境界辺の唯一の面は代表半辺の面なので +1。
             isD1Valid = isD1Valid && column.size() == 1 && column[0] == 1.0;
@@ -266,7 +267,7 @@ void TestIncidencePattern(const DecComplex2D& complex)
 }
 
 // 離散 Stokes: ⟨d u, c⟩ = ⟨u, ∂ c⟩（∂ = dᵀ を ApplyTranspose で作用）。整数値なので厳密に一致します。
-void TestStokes(const DecComplex2D& complex, std::mt19937& random)
+void TestStokes(const Geo::DecComplex2D& complex, std::mt19937& random)
 {
     std::uniform_int_distribution<int> distribution(-5, 5);
     auto fill = [&](std::vector<double>& values)
@@ -308,12 +309,12 @@ void TestStokes(const DecComplex2D& complex, std::mt19937& random)
 }
 
 // 頂点の組に反対称な整数値を与えた 1-cochain ω（完全形式ではない）を作ります。
-std::vector<double> MakeAntisymmetricCochain(const DecComplex2D& complex)
+std::vector<double> MakeAntisymmetricCochain(const Geo::DecComplex2D& complex)
 {
     std::vector<double> omega(complex.GetEdgeCount());
     for (std::uint32_t e = 0; e < complex.GetEdgeCount(); ++e)
     {
-        const DecEdge& edge = complex.GetEdge(EdgeIndex{e});
+        const Geo::DecEdge& edge = complex.GetEdge(Geo::EdgeIndex{e});
         const std::uint32_t low = std::min(edge.m_Origin.m_Value, edge.m_Target.m_Value);
         const std::uint32_t high = std::max(edge.m_Origin.m_Value, edge.m_Target.m_Value);
         const double value = static_cast<double>((low * 7 + high * 13) % 11) - 5.0;
@@ -323,22 +324,22 @@ std::vector<double> MakeAntisymmetricCochain(const DecComplex2D& complex)
 }
 
 // 全面の向きを反転すると、同じ ω の各面での周回和 d1 ω の符号が反転し、d1·d0 = 0 は保たれます。
-void TestOrientationReversal(const TestMesh& test, const DecComplex2D& complex)
+void TestOrientationReversal(const TestMesh& test, const Geo::DecComplex2D& complex)
 {
-    PolygonList reversed;
+    Geo::PolygonList reversed;
     for (std::uint32_t f = 0; f < test.m_Polygons.GetFaceCount(); ++f)
     {
         const auto face = test.m_Polygons.GetFace(f);
         std::vector<std::uint32_t> vertices(face.rbegin(), face.rend());
         reversed.AddFace(vertices);
     }
-    auto reversedMesh = HalfEdgeMesh::Build(test.m_VertexCount, reversed);
+    auto reversedMesh = Geo::HalfEdgeMesh::Build(test.m_VertexCount, reversed);
     Check(reversedMesh.HasValue(), "reversed mesh builds");
     if (reversedMesh.HasValue() == false)
     {
         return;
     }
-    auto reversedComplex = DecComplex2D::Build(*reversedMesh);
+    auto reversedComplex = Geo::DecComplex2D::Build(*reversedMesh);
     Check(reversedComplex.HasValue(), "reversed complex builds");
     if (reversedComplex.HasValue() == false)
     {
@@ -360,7 +361,7 @@ void TestOrientationReversal(const TestMesh& test, const DecComplex2D& complex)
 }
 
 // 実数上の階数から求めた Betti 数と、d0・d1 の mod 2 を ComputeHomology（F2）と照合します。
-void TestAgainstF2Homology(const TestMesh& test, const DecComplex2D& complex)
+void TestAgainstF2Homology(const TestMesh& test, const Geo::DecComplex2D& complex)
 {
     const std::size_t rankD0 = Rank(ToDense(complex.GetD0()));
     const std::size_t rankD1 = Rank(ToDense(complex.GetD1()));
@@ -372,14 +373,14 @@ void TestAgainstF2Homology(const TestMesh& test, const DecComplex2D& complex)
     }
 
     // 三角形メッシュの頂点・辺・面をすべて同時刻 0 の単体として ComputeHomology に渡します。
-    std::vector<FilteredSimplex> cells;
+    std::vector<Geo::FilteredSimplex> cells;
     for (std::uint32_t v = 0; v < complex.GetVertexCount(); ++v)
     {
         cells.push_back({{v}, 0.0});
     }
     for (std::uint32_t e = 0; e < complex.GetEdgeCount(); ++e)
     {
-        const DecEdge& edge = complex.GetEdge(EdgeIndex{e});
+        const Geo::DecEdge& edge = complex.GetEdge(Geo::EdgeIndex{e});
         cells.push_back({{edge.m_Origin.m_Value, edge.m_Target.m_Value}, 0.0});
     }
     for (std::uint32_t f = 0; f < test.m_Polygons.GetFaceCount(); ++f)
@@ -387,8 +388,8 @@ void TestAgainstF2Homology(const TestMesh& test, const DecComplex2D& complex)
         const auto face = test.m_Polygons.GetFace(f);
         cells.push_back({{face.begin(), face.end()}, 0.0});
     }
-    auto homology = ComputeHomology(cells);
-    Check(homology.HasValue(), "ComputeHomology on DEC complex");
+    auto homology = Geo::ComputeHomology(cells);
+    Check(homology.HasValue(), "Geo::ComputeHomology on DEC complex");
     if (homology.HasValue() == false)
     {
         return;
@@ -401,7 +402,7 @@ void TestAgainstF2Homology(const TestMesh& test, const DecComplex2D& complex)
     std::map<std::vector<std::uint32_t>, std::uint32_t> edgeIds;
     for (std::uint32_t e = 0; e < complex.GetEdgeCount(); ++e)
     {
-        const DecEdge& edge = complex.GetEdge(EdgeIndex{e});
+        const Geo::DecEdge& edge = complex.GetEdge(Geo::EdgeIndex{e});
         edgeIds[{std::min(edge.m_Origin.m_Value, edge.m_Target.m_Value), std::max(edge.m_Origin.m_Value, edge.m_Target.m_Value)}] = e;
     }
     std::map<std::vector<std::uint32_t>, std::uint32_t> faceIds;
@@ -461,13 +462,13 @@ void TestAgainstF2Homology(const TestMesh& test, const DecComplex2D& complex)
 
 void TestOneMesh(const TestMesh& test, std::mt19937& random)
 {
-    auto mesh = HalfEdgeMesh::Build(test.m_VertexCount, test.m_Polygons);
+    auto mesh = Geo::HalfEdgeMesh::Build(test.m_VertexCount, test.m_Polygons);
     Check(mesh.HasValue(), test.m_Name);
     if (mesh.HasValue() == false)
     {
         return;
     }
-    auto complex = DecComplex2D::Build(*mesh);
+    auto complex = Geo::DecComplex2D::Build(*mesh);
     Check(complex.HasValue(), test.m_Name);
     if (complex.HasValue() == false)
     {
@@ -505,13 +506,13 @@ void TestKnownBetti()
     const auto meshes = MakeMeshes();
     for (std::size_t index = 0; index < meshes.size(); ++index)
     {
-        auto mesh = HalfEdgeMesh::Build(meshes[index].m_VertexCount, meshes[index].m_Polygons);
+        auto mesh = Geo::HalfEdgeMesh::Build(meshes[index].m_VertexCount, meshes[index].m_Polygons);
         if (mesh.HasValue() == false)
         {
             Check(false, meshes[index].m_Name);
             continue;
         }
-        auto complex = DecComplex2D::Build(*mesh);
+        auto complex = Geo::DecComplex2D::Build(*mesh);
         if (complex.HasValue() == false)
         {
             Check(false, meshes[index].m_Name);
@@ -532,23 +533,23 @@ void TestKnownBetti()
 void TestFailureAndLifetime()
 {
     // 面のないメッシュは EmptyInput。
-    auto empty = HalfEdgeMesh::Build(3, PolygonList{});
+    auto empty = Geo::HalfEdgeMesh::Build(3, Geo::PolygonList{});
     Check(empty.HasValue(), "empty half-edge mesh builds");
     if (empty.HasValue() == true)
     {
-        auto complex = DecComplex2D::Build(*empty);
-        Check(complex.HasValue() == false && complex.GetError().m_Status == GeometryStatus::EmptyInput &&
-                  complex.GetError().m_Element == GeometryError::NoElement,
+        auto complex = Geo::DecComplex2D::Build(*empty);
+        Check(complex.HasValue() == false && complex.GetError().m_Status == Geo::GeometryStatus::EmptyInput &&
+                  complex.GetError().m_Element == Geo::GeometryError::NoElement,
               "empty mesh fails with EmptyInput");
     }
 
     // HalfEdgeMesh を破棄した後も DecComplex2D は使える（構築中のみ借用）。
-    std::optional<DecComplex2D> kept;
+    std::optional<Geo::DecComplex2D> kept;
     {
-        auto mesh = HalfEdgeMesh::Build(4, MakeGrid("square", 1, 1, -1).m_Polygons);
+        auto mesh = Geo::HalfEdgeMesh::Build(4, MakeGrid("square", 1, 1, -1).m_Polygons);
         if (mesh.HasValue() == true)
         {
-            auto complex = DecComplex2D::Build(*mesh);
+            auto complex = Geo::DecComplex2D::Build(*mesh);
             if (complex.HasValue() == true)
             {
                 kept.emplace(std::move(*complex));

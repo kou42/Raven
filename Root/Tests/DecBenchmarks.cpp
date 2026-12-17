@@ -8,9 +8,11 @@
 #include <cstring>
 #include <functional>
 
-using namespace Raven::geometry;
-using namespace DecTest;
+// テストでは using namespace を使わず、名前空間エイリアスで修飾します（AGENTS.md 3 章）。
+namespace Geo = Raven::geometry;
 
+namespace DecTest
+{
 namespace
 {
 constexpr int RepeatCount = 5;
@@ -33,11 +35,11 @@ double MedianMilliseconds(TFunction&& function)
 void Measure(const char* name, std::uint32_t resolution, const SurfaceMesh& mesh, const std::function<double(const MathDVec3&)>& source)
 {
     const auto vertexCount = static_cast<std::uint32_t>(mesh.m_Positions.size());
-    const PolygonList polygons = PolygonList::FromTriangles(mesh.m_Triangles);
-    std::optional<HalfEdgeMesh> halfEdge;
+    const Geo::PolygonList polygons = Geo::PolygonList::FromTriangles(mesh.m_Triangles);
+    std::optional<Geo::HalfEdgeMesh> halfEdge;
     const double halfEdgeTime = MedianMilliseconds([&]
     {
-        auto built = HalfEdgeMesh::Build(vertexCount, polygons);
+        auto built = Geo::HalfEdgeMesh::Build(vertexCount, polygons);
         if (built.HasValue() == true)
         {
             halfEdge.emplace(std::move(*built));
@@ -48,10 +50,10 @@ void Measure(const char* name, std::uint32_t resolution, const SurfaceMesh& mesh
         Check(false, name);
         return;
     }
-    std::optional<DecComplex2D> complex;
+    std::optional<Geo::DecComplex2D> complex;
     const double complexTime = MedianMilliseconds([&]
     {
-        auto built = DecComplex2D::Build(*halfEdge);
+        auto built = Geo::DecComplex2D::Build(*halfEdge);
         if (built.HasValue() == true)
         {
             complex.emplace(std::move(*built));
@@ -62,10 +64,10 @@ void Measure(const char* name, std::uint32_t resolution, const SurfaceMesh& mesh
         Check(false, name);
         return;
     }
-    std::optional<DecHodgeStar2D> star;
+    std::optional<Geo::DecHodgeStar2D> star;
     const double starTime = MedianMilliseconds([&]
     {
-        auto built = BuildDiagonalHodgeStar(*complex, mesh.m_Positions);
+        auto built = Geo::BuildDiagonalHodgeStar(*complex, mesh.m_Positions);
         if (built.HasValue() == true)
         {
             star = std::move(*built);
@@ -79,7 +81,7 @@ void Measure(const char* name, std::uint32_t resolution, const SurfaceMesh& mesh
     std::size_t laplacianBytes = 0;
     const double laplacianTime = MedianMilliseconds([&]
     {
-        auto built = BuildDecLaplacian0(*complex, *star);
+        auto built = Geo::BuildDecLaplacian0(*complex, *star);
         laplacianBytes = built.HasValue() ? built->GetStorageBytes() : 0;
     });
     std::size_t ddgBytes = 0;
@@ -100,7 +102,7 @@ void Measure(const char* name, std::uint32_t resolution, const SurfaceMesh& mesh
     bool isConverged = true;
     const double solveTime = MedianMilliseconds([&]
     {
-        auto solved = SolveDecDirichletPoisson(*complex, *star, f, mesh.m_Boundary, g, options);
+        auto solved = Geo::SolveDecDirichletPoisson(*complex, *star, f, mesh.m_Boundary, g, options);
         isConverged = isConverged && solved.HasValue() && solved->m_Solve.m_Status == Raven::math::MatrixFreeStatus::Converged;
         iterations = solved.HasValue() ? solved->m_Solve.m_Iterations : 0;
     });
@@ -111,12 +113,13 @@ void Measure(const char* name, std::uint32_t resolution, const SurfaceMesh& mesh
                 complex->GetD1().GetStorageBytes(), laplacianBytes, ddgBytes);
 }
 }
+}
 
 int main(int argc, char** argv)
 {
     const bool isQuick = argc > 1 && std::strcmp(argv[1], "--quick") == 0;
     std::printf("DEC benchmarks (median of %d, ms). Poisson: f = 1 on square, f = 2z on hemisphere, g = 0, PCG tol 1e-10\n",
-                RepeatCount);
+                DecTest::RepeatCount);
     std::printf("%-10s %-5s %-8s %-8s %-8s %-9s %-9s %-9s %-9s %-9s %-9s %-7s %-10s %-10s %-10s %s\n", "mesh", "n", "V", "E", "F",
                 "halfedge", "complex", "star", "laplace", "ddgBuild", "solve", "iters", "d0 bytes", "d1 bytes", "L bytes",
                 "ddg K bytes");
@@ -124,15 +127,15 @@ int main(int argc, char** argv)
     const std::vector<std::uint32_t> hemispheres = isQuick ? std::vector<std::uint32_t>{8, 16} : std::vector<std::uint32_t>{32, 64, 128};
     for (const std::uint32_t n : squares)
     {
-        Measure("square", n, MakeSquare(n), [](const MathDVec3&) { return 1.0; });
+        DecTest::Measure("square", n, DecTest::MakeSquare(n), [](const DecTest::MathDVec3&) { return 1.0; });
     }
     for (const std::uint32_t n : hemispheres)
     {
-        Measure("hemisphere", n, MakeHemisphere(n), [](const MathDVec3& p) { return 2.0 * p.z; });
+        DecTest::Measure("hemisphere", n, DecTest::MakeHemisphere(n), [](const DecTest::MathDVec3& p) { return 2.0 * p.z; });
     }
-    if (g_FailureCount != 0)
+    if (DecTest::g_FailureCount != 0)
     {
-        std::printf("DecBenchmarks: %d failure(s)\n", g_FailureCount);
+        std::printf("DecBenchmarks: %d failure(s)\n", DecTest::g_FailureCount);
         return 1;
     }
     std::printf("DecBenchmarks: all checks passed\n");

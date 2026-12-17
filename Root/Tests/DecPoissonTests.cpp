@@ -8,9 +8,11 @@
 #include <functional>
 #include <numbers>
 
-using namespace Raven::geometry;
-using namespace DecTest;
+// テストでは using namespace を使わず、名前空間エイリアスで修飾します（AGENTS.md 3 章）。
+namespace Geo = Raven::geometry;
 
+namespace DecTest
+{
 namespace
 {
 // 閾値（DE03 開始時に固定）。
@@ -45,7 +47,7 @@ Level SolveLevel(const SurfaceMesh& mesh, std::uint32_t resolution, const Scalar
     {
         return level;
     }
-    auto star = BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
+    auto star = Geo::BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
     if (star.HasValue() == false)
     {
         return level;
@@ -61,7 +63,7 @@ Level SolveLevel(const SurfaceMesh& mesh, std::uint32_t resolution, const Scalar
         g.push_back(exact(mesh.m_Positions[vertex]));
     }
     const Raven::math::IterativeSolveOptions<double> options{SolveTolerance, SolveIterationLimit};
-    auto result = SolveDecDirichletPoisson(*dec.m_Complex, *star, f, mesh.m_Boundary, g, options);
+    auto result = Geo::SolveDecDirichletPoisson(*dec.m_Complex, *star, f, mesh.m_Boundary, g, options);
     if (result.HasValue() == false || result->m_Solve.m_Status != Raven::math::MatrixFreeStatus::Converged)
     {
         return level;
@@ -171,7 +173,7 @@ void TestLinearReproduction()
         Check(false, "linear reproduction complex");
         return;
     }
-    auto star = BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
+    auto star = Geo::BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
     auto exact = [](const MathDVec3& p) { return 1.0 + 2.0 * p.x + 3.0 * p.y; };
     std::vector<double> g;
     for (const std::uint32_t vertex : mesh.m_Boundary)
@@ -179,9 +181,9 @@ void TestLinearReproduction()
         g.push_back(exact(mesh.m_Positions[vertex]));
     }
     const std::vector<double> f(mesh.m_Positions.size(), 0.0);
-    auto result = star.HasValue() ? SolveDecDirichletPoisson(*dec.m_Complex, *star, f, mesh.m_Boundary, g,
+    auto result = star.HasValue() ? Geo::SolveDecDirichletPoisson(*dec.m_Complex, *star, f, mesh.m_Boundary, g,
                                                              Raven::math::IterativeSolveOptions<double>{SolveTolerance, SolveIterationLimit})
-                                  : GeometryResult<DecPoissonResult>(MakeGeometryError(GeometryStatus::EmptyInput));
+                                  : Geo::GeometryResult<Geo::DecPoissonResult>(Geo::MakeGeometryError(Geo::GeometryStatus::EmptyInput));
     double maxError = 0.0;
     bool isValid = result.HasValue() && result->m_Solve.m_Status == Raven::math::MatrixFreeStatus::Converged;
     if (result.HasValue() == true)
@@ -195,7 +197,7 @@ void TestLinearReproduction()
     Check(isValid && maxError <= 1e-9, "linear function with non-zero Dirichlet values is reproduced");
 }
 
-bool FailsWith(const GeometryResult<DecPoissonResult>& result, GeometryStatus status, std::uint64_t element)
+bool FailsWith(const Geo::GeometryResult<Geo::DecPoissonResult>& result, Geo::GeometryStatus status, std::uint64_t element)
 {
     return result.HasValue() == false && result.GetError().m_Status == status && result.GetError().m_Element == element;
 }
@@ -209,7 +211,7 @@ void TestFailures()
         Check(false, "square complex");
         return;
     }
-    auto star = BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
+    auto star = Geo::BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
     if (star.HasValue() == false)
     {
         Check(false, "square star");
@@ -218,32 +220,32 @@ void TestFailures()
     const auto& complex = *dec.m_Complex;
     const std::vector<double> f(mesh.m_Positions.size(), 1.0);
     const std::vector<double> g(mesh.m_Boundary.size(), 0.0);
-    const auto none = GeometryError::NoElement;
+    const auto none = Geo::GeometryError::NoElement;
 
-    Check(FailsWith(SolveDecDirichletPoisson(complex, *star, std::span(f).first(3), mesh.m_Boundary, g),
-                    GeometryStatus::InvalidArgument, none),
+    Check(FailsWith(Geo::SolveDecDirichletPoisson(complex, *star, std::span(f).first(3), mesh.m_Boundary, g),
+                    Geo::GeometryStatus::InvalidArgument, none),
           "source size mismatch fails");
-    Check(FailsWith(SolveDecDirichletPoisson(complex, *star, f, mesh.m_Boundary, std::span(g).first(2)),
-                    GeometryStatus::InvalidArgument, none),
+    Check(FailsWith(Geo::SolveDecDirichletPoisson(complex, *star, f, mesh.m_Boundary, std::span(g).first(2)),
+                    Geo::GeometryStatus::InvalidArgument, none),
           "dirichlet value count mismatch fails");
-    DecHodgeStar2D shortStar = *star;
+    Geo::DecHodgeStar2D shortStar = *star;
     shortStar.m_Star0.pop_back();
-    Check(FailsWith(SolveDecDirichletPoisson(complex, shortStar, f, mesh.m_Boundary, g), GeometryStatus::InvalidArgument, none),
+    Check(FailsWith(Geo::SolveDecDirichletPoisson(complex, shortStar, f, mesh.m_Boundary, g), Geo::GeometryStatus::InvalidArgument, none),
           "star size mismatch fails");
     auto nanSource = f;
     nanSource[4] = std::numeric_limits<double>::quiet_NaN();
-    Check(FailsWith(SolveDecDirichletPoisson(complex, *star, nanSource, mesh.m_Boundary, g), GeometryStatus::NonFiniteInput, none),
+    Check(FailsWith(Geo::SolveDecDirichletPoisson(complex, *star, nanSource, mesh.m_Boundary, g), Geo::GeometryStatus::NonFiniteInput, none),
           "non-finite source fails");
     auto outOfRange = mesh.m_Boundary;
     outOfRange[3] = 99;
-    Check(FailsWith(SolveDecDirichletPoisson(complex, *star, f, outOfRange, g), GeometryStatus::IndexOutOfRange, 3),
+    Check(FailsWith(Geo::SolveDecDirichletPoisson(complex, *star, f, outOfRange, g), Geo::GeometryStatus::IndexOutOfRange, 3),
           "out-of-range dirichlet vertex fails at its position");
     auto duplicate = mesh.m_Boundary;
     duplicate[5] = duplicate[1];
-    Check(FailsWith(SolveDecDirichletPoisson(complex, *star, f, duplicate, g), GeometryStatus::DuplicateElement, 5),
+    Check(FailsWith(Geo::SolveDecDirichletPoisson(complex, *star, f, duplicate, g), Geo::GeometryStatus::DuplicateElement, 5),
           "duplicate dirichlet vertex fails at its second position");
     const std::vector<std::uint32_t> noBoundary;
-    Check(FailsWith(SolveDecDirichletPoisson(complex, *star, f, noBoundary, std::vector<double>{}), GeometryStatus::InvalidArgument, 0),
+    Check(FailsWith(Geo::SolveDecDirichletPoisson(complex, *star, f, noBoundary, std::vector<double>{}), Geo::GeometryStatus::InvalidArgument, 0),
           "no dirichlet vertex fails (singular system)");
 
     // 2 成分のうち一方だけに Dirichlet 頂点がある場合、もう一方の成分の最小頂点番号で失敗します。
@@ -267,23 +269,23 @@ void TestFailures()
     const DecMesh twoDec = BuildDec(twoComponents);
     if (twoDec.m_Complex.has_value() == true)
     {
-        auto twoStar = BuildDiagonalHodgeStar(*twoDec.m_Complex, twoComponents.m_Positions);
+        auto twoStar = Geo::BuildDiagonalHodgeStar(*twoDec.m_Complex, twoComponents.m_Positions);
         const std::vector<double> twoF(twoComponents.m_Positions.size(), 1.0);
         const std::vector<std::uint32_t> firstOnly{0};
         const std::vector<double> zero{0.0};
         Check(twoStar.HasValue() &&
-                  FailsWith(SolveDecDirichletPoisson(*twoDec.m_Complex, *twoStar, twoF, firstOnly, zero), GeometryStatus::InvalidArgument, 4),
+                  FailsWith(Geo::SolveDecDirichletPoisson(*twoDec.m_Complex, *twoStar, twoF, firstOnly, zero), Geo::GeometryStatus::InvalidArgument, 4),
               "component without dirichlet vertex fails at its smallest vertex");
         // 2 つ目の成分にも Dirichlet 頂点を置くと、残るのは孤立頂点（番号 8）です。
         const std::vector<std::uint32_t> both{0, 4};
         const std::vector<double> zeros{0.0, 0.0};
         Check(twoStar.HasValue() &&
-                  FailsWith(SolveDecDirichletPoisson(*twoDec.m_Complex, *twoStar, twoF, both, zeros), GeometryStatus::InvalidArgument, 8),
+                  FailsWith(Geo::SolveDecDirichletPoisson(*twoDec.m_Complex, *twoStar, twoF, both, zeros), Geo::GeometryStatus::InvalidArgument, 8),
               "isolated vertex without dirichlet condition fails");
         const std::vector<std::uint32_t> all{0, 4, 8};
         const std::vector<double> values{1.0, 2.0, 3.0};
-        auto solved = twoStar.HasValue() ? SolveDecDirichletPoisson(*twoDec.m_Complex, *twoStar, twoF, all, values)
-                                         : GeometryResult<DecPoissonResult>(MakeGeometryError(GeometryStatus::EmptyInput));
+        auto solved = twoStar.HasValue() ? Geo::SolveDecDirichletPoisson(*twoDec.m_Complex, *twoStar, twoF, all, values)
+                                         : Geo::GeometryResult<Geo::DecPoissonResult>(Geo::MakeGeometryError(Geo::GeometryStatus::EmptyInput));
         Check(solved.HasValue() && solved->m_Solve.m_Status == Raven::math::MatrixFreeStatus::Converged &&
                   solved->m_Solution[8] == 3.0 && solved->m_UnknownCount == 6,
               "every component anchored: solves");
@@ -301,7 +303,7 @@ void TestFailures()
         allVertices[vertex] = vertex;
         allValues[vertex] = static_cast<double>(vertex);
     }
-    auto trivial = SolveDecDirichletPoisson(complex, *star, f, allVertices, allValues);
+    auto trivial = Geo::SolveDecDirichletPoisson(complex, *star, f, allVertices, allValues);
     Check(trivial.HasValue() && trivial->m_UnknownCount == 0 && trivial->m_Solve.m_Status == Raven::math::MatrixFreeStatus::Converged &&
               trivial->m_Solution == allValues,
           "all-dirichlet problem returns g");
@@ -311,13 +313,13 @@ void TestFailures()
     const DecMesh largeDec = BuildDec(large);
     if (largeDec.m_Complex.has_value() == true)
     {
-        auto largeStar = BuildDiagonalHodgeStar(*largeDec.m_Complex, large.m_Positions);
+        auto largeStar = Geo::BuildDiagonalHodgeStar(*largeDec.m_Complex, large.m_Positions);
         const std::vector<double> largeF(large.m_Positions.size(), 1.0);
         const std::vector<double> largeG(large.m_Boundary.size(), 0.5);
         auto limited = largeStar.HasValue()
-                           ? SolveDecDirichletPoisson(*largeDec.m_Complex, *largeStar, largeF, large.m_Boundary, largeG,
+                           ? Geo::SolveDecDirichletPoisson(*largeDec.m_Complex, *largeStar, largeF, large.m_Boundary, largeG,
                                                       Raven::math::IterativeSolveOptions<double>{1e-12, 2})
-                           : GeometryResult<DecPoissonResult>(MakeGeometryError(GeometryStatus::EmptyInput));
+                           : Geo::GeometryResult<Geo::DecPoissonResult>(Geo::MakeGeometryError(Geo::GeometryStatus::EmptyInput));
         bool isValid = limited.HasValue() && limited->m_Solve.m_Status == Raven::math::MatrixFreeStatus::IterationLimit;
         if (limited.HasValue() == true)
         {
@@ -332,15 +334,16 @@ void TestFailures()
     }
 }
 }
+}
 
 int main()
 {
-    TestConvergence();
-    TestLinearReproduction();
-    TestFailures();
-    if (g_FailureCount != 0)
+    DecTest::TestConvergence();
+    DecTest::TestLinearReproduction();
+    DecTest::TestFailures();
+    if (DecTest::g_FailureCount != 0)
     {
-        std::printf("DecPoissonTests: %d failure(s)\n", g_FailureCount);
+        std::printf("DecPoissonTests: %d failure(s)\n", DecTest::g_FailureCount);
         return 1;
     }
     std::printf("DecPoissonTests: all passed\n");

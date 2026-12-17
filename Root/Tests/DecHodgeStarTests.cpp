@@ -7,9 +7,11 @@
 #include <numbers>
 #include <random>
 
-using namespace Raven::geometry;
-using namespace DecTest;
+// テストでは using namespace を使わず、名前空間エイリアスで修飾します（AGENTS.md 3 章）。
+namespace Geo = Raven::geometry;
 
+namespace DecTest
+{
 namespace
 {
 // 許容値（DE02 開始時に固定）。組立順が異なるため完全一致は要求せず、行列の最大成分に対する相対誤差で比べます。
@@ -35,13 +37,13 @@ void CompareWithDdg(const char* name, const SurfaceMesh& mesh)
     {
         return;
     }
-    auto star = BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
+    auto star = Geo::BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
     Check(star.HasValue(), name);
     if (star.HasValue() == false)
     {
         return;
     }
-    auto laplacian = BuildDecLaplacian0(*dec.m_Complex, *star);
+    auto laplacian = Geo::BuildDecLaplacian0(*dec.m_Complex, *star);
     Check(laplacian.HasValue(), name);
     if (laplacian.HasValue() == false)
     {
@@ -148,7 +150,7 @@ void TestRightTriangle()
         Check(false, "right triangle complex");
         return;
     }
-    auto star = BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
+    auto star = Geo::BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
     bool isValid = star.HasValue();
     if (isValid == true)
     {
@@ -159,7 +161,7 @@ void TestRightTriangle()
         isValid = isValid && std::abs(star->m_Star2[0] - 2.0) <= 1e-15;
         for (std::uint32_t e = 0; e < dec.m_Complex->GetEdgeCount(); ++e)
         {
-            const DecEdge& edge = dec.m_Complex->GetEdge(EdgeIndex{e});
+            const Geo::DecEdge& edge = dec.m_Complex->GetEdge(Geo::EdgeIndex{e});
             const bool isHypotenuse = (edge.m_Origin.m_Value == 1 && edge.m_Target.m_Value == 2) ||
                                       (edge.m_Origin.m_Value == 2 && edge.m_Target.m_Value == 1);
             isValid = isValid && std::abs(star->m_Star1[e] - (isHypotenuse ? 0.0 : 0.5)) <= 1e-15;
@@ -179,7 +181,7 @@ void TestAcuteMesh()
         Check(false, "octahedron complex");
         return;
     }
-    auto star = BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
+    auto star = Geo::BuildDiagonalHodgeStar(*dec.m_Complex, mesh.m_Positions);
     bool isValid = star.HasValue() && star->m_NonPositiveStar1Count == 0 && star->m_FirstNonPositiveStar1.IsValid() == false;
     if (star.HasValue() == true)
     {
@@ -200,7 +202,7 @@ void TestNonPositiveStar1()
     const DecMesh gridDec = BuildDec(grid);
     if (gridDec.m_Complex.has_value() == true)
     {
-        auto star = BuildDiagonalHodgeStar(*gridDec.m_Complex, grid.m_Positions);
+        auto star = Geo::BuildDiagonalHodgeStar(*gridDec.m_Complex, grid.m_Positions);
         Check(star.HasValue() && star->m_NonPositiveStar1Count == n * n, "right-angle grid: diagonals have zero star1");
     }
     else
@@ -217,11 +219,11 @@ void TestNonPositiveStar1()
         Check(false, "obtuse complex");
         return;
     }
-    auto star = BuildDiagonalHodgeStar(*obtuseDec.m_Complex, obtuse.m_Positions);
+    auto star = Geo::BuildDiagonalHodgeStar(*obtuseDec.m_Complex, obtuse.m_Positions);
     bool isValid = star.HasValue() && star->m_NonPositiveStar1Count == 1 && star->m_FirstNonPositiveStar1.IsValid();
     if (isValid == true)
     {
-        const DecEdge& edge = obtuseDec.m_Complex->GetEdge(star->m_FirstNonPositiveStar1);
+        const Geo::DecEdge& edge = obtuseDec.m_Complex->GetEdge(star->m_FirstNonPositiveStar1);
         const bool isShared = std::min(edge.m_Origin.m_Value, edge.m_Target.m_Value) == 0 &&
                               std::max(edge.m_Origin.m_Value, edge.m_Target.m_Value) == 1;
         // 対角 θ は tan(θ/2) = 1/0.2 から θ ≈ 157.4°、⋆1 = 2 · cot θ / 2 = cot θ = (0.2² − 1) / (2 · 0.2) = −2.4。
@@ -239,34 +241,34 @@ void TestFailures()
         Check(false, "square complex");
         return;
     }
-    auto tooFew = BuildDiagonalHodgeStar(*dec.m_Complex, std::span(square.m_Positions).first(3));
-    Check(tooFew.HasValue() == false && tooFew.GetError().m_Status == GeometryStatus::InvalidArgument,
+    auto tooFew = Geo::BuildDiagonalHodgeStar(*dec.m_Complex, std::span(square.m_Positions).first(3));
+    Check(tooFew.HasValue() == false && tooFew.GetError().m_Status == Geo::GeometryStatus::InvalidArgument,
           "position count mismatch fails with InvalidArgument");
 
     auto nonFinite = square.m_Positions;
     nonFinite[2].y = std::numeric_limits<double>::quiet_NaN();
-    auto nan = BuildDiagonalHodgeStar(*dec.m_Complex, nonFinite);
-    Check(nan.HasValue() == false && nan.GetError().m_Status == GeometryStatus::NonFiniteInput && nan.GetError().m_Element == 2,
+    auto nan = Geo::BuildDiagonalHodgeStar(*dec.m_Complex, nonFinite);
+    Check(nan.HasValue() == false && nan.GetError().m_Status == Geo::GeometryStatus::NonFiniteInput && nan.GetError().m_Element == 2,
           "non-finite position fails with NonFiniteInput at the vertex");
 
     auto collinear = square.m_Positions;
     // 面 1 は (0, 3, 2)。頂点 3 を 0 と 2 を結ぶ線分上に置くと面 1 は退化し、面 0 (0, 1, 3) は退化しません。
     collinear[3] = {0.0, 0.5, 0.0};
-    auto degenerate = BuildDiagonalHodgeStar(*dec.m_Complex, collinear);
-    Check(degenerate.HasValue() == false && degenerate.GetError().m_Status == GeometryStatus::DegenerateElement &&
+    auto degenerate = Geo::BuildDiagonalHodgeStar(*dec.m_Complex, collinear);
+    Check(degenerate.HasValue() == false && degenerate.GetError().m_Status == Geo::GeometryStatus::DegenerateElement &&
               degenerate.GetError().m_Element == 1,
           "degenerate face fails with DegenerateElement at the face");
 
-    PolygonList quad;
+    Geo::PolygonList quad;
     quad.AddFace(std::array<std::uint32_t, 4>{0, 1, 2, 3});
-    auto quadMesh = HalfEdgeMesh::Build(4, quad);
+    auto quadMesh = Geo::HalfEdgeMesh::Build(4, quad);
     if (quadMesh.HasValue() == true)
     {
-        auto quadComplex = DecComplex2D::Build(*quadMesh);
+        auto quadComplex = Geo::DecComplex2D::Build(*quadMesh);
         const std::vector<MathDVec3> positions{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}};
-        auto quadStar = quadComplex.HasValue() ? BuildDiagonalHodgeStar(*quadComplex, positions)
-                                               : GeometryResult<DecHodgeStar2D>(MakeGeometryError(GeometryStatus::EmptyInput));
-        Check(quadStar.HasValue() == false && quadStar.GetError().m_Status == GeometryStatus::InvalidArgument &&
+        auto quadStar = quadComplex.HasValue() ? Geo::BuildDiagonalHodgeStar(*quadComplex, positions)
+                                               : Geo::GeometryResult<Geo::DecHodgeStar2D>(Geo::MakeGeometryError(Geo::GeometryStatus::EmptyInput));
+        Check(quadStar.HasValue() == false && quadStar.GetError().m_Status == Geo::GeometryStatus::InvalidArgument &&
                   quadStar.GetError().m_Element == 0,
               "non-triangle face fails with InvalidArgument at the face");
     }
@@ -275,17 +277,17 @@ void TestFailures()
         Check(false, "quad half-edge mesh");
     }
 
-    auto star = BuildDiagonalHodgeStar(*dec.m_Complex, square.m_Positions);
+    auto star = Geo::BuildDiagonalHodgeStar(*dec.m_Complex, square.m_Positions);
     if (star.HasValue() == true)
     {
-        DecHodgeStar2D shortStar = *star;
+        Geo::DecHodgeStar2D shortStar = *star;
         shortStar.m_Star1.pop_back();
-        auto shortLaplacian = BuildDecLaplacian0(*dec.m_Complex, shortStar);
-        DecHodgeStar2D nanStar = *star;
+        auto shortLaplacian = Geo::BuildDecLaplacian0(*dec.m_Complex, shortStar);
+        Geo::DecHodgeStar2D nanStar = *star;
         nanStar.m_Star1[0] = std::numeric_limits<double>::infinity();
-        auto nanLaplacian = BuildDecLaplacian0(*dec.m_Complex, nanStar);
-        Check(shortLaplacian.HasValue() == false && shortLaplacian.GetError().m_Status == GeometryStatus::InvalidArgument &&
-                  nanLaplacian.HasValue() == false && nanLaplacian.GetError().m_Status == GeometryStatus::NonFiniteInput,
+        auto nanLaplacian = Geo::BuildDecLaplacian0(*dec.m_Complex, nanStar);
+        Check(shortLaplacian.HasValue() == false && shortLaplacian.GetError().m_Status == Geo::GeometryStatus::InvalidArgument &&
+                  nanLaplacian.HasValue() == false && nanLaplacian.GetError().m_Status == Geo::GeometryStatus::NonFiniteInput,
               "Laplacian rejects mismatched or non-finite star1");
     }
 
@@ -295,7 +297,7 @@ void TestFailures()
     const DecMesh isolatedDec = BuildDec(isolated);
     if (isolatedDec.m_Complex.has_value() == true)
     {
-        auto isolatedStar = BuildDiagonalHodgeStar(*isolatedDec.m_Complex, isolated.m_Positions);
+        auto isolatedStar = Geo::BuildDiagonalHodgeStar(*isolatedDec.m_Complex, isolated.m_Positions);
         Check(isolatedStar.HasValue() && isolatedStar->m_Star0.back() == 0.0, "isolated vertex has zero star0");
     }
     else
@@ -304,17 +306,18 @@ void TestFailures()
     }
 }
 }
+}
 
 int main()
 {
-    TestAgainstDdg();
-    TestRightTriangle();
-    TestAcuteMesh();
-    TestNonPositiveStar1();
-    TestFailures();
-    if (g_FailureCount != 0)
+    DecTest::TestAgainstDdg();
+    DecTest::TestRightTriangle();
+    DecTest::TestAcuteMesh();
+    DecTest::TestNonPositiveStar1();
+    DecTest::TestFailures();
+    if (DecTest::g_FailureCount != 0)
     {
-        std::printf("DecHodgeStarTests: %d failure(s)\n", g_FailureCount);
+        std::printf("DecHodgeStarTests: %d failure(s)\n", DecTest::g_FailureCount);
         return 1;
     }
     std::printf("DecHodgeStarTests: all passed\n");
