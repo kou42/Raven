@@ -951,6 +951,8 @@ D:.
     |   |   |   |           NewtonCG.h
     |   |   |   |           NewtonCG.inl
     |   |   |   |           OptimizationResult.h
+    |   |   |   |           PreconditionedTrustRegionNewtonCG.h
+    |   |   |   |           PreconditionedTrustRegionNewtonCG.inl
     |   |   |   |           ScalarMinimization.h
     |   |   |   |           ScalarMinimization.inl
     |   |   |   |           TrustRegionNewtonCG.h
