@@ -1,6 +1,6 @@
 # Raven DEC Roadmap — Phase 4
 
-2026-12-17 / DE00 設計（文書のみ）。
+2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 4（L18、L98〜102）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L115・L167、[Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md) L82。
 確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -76,7 +76,7 @@ Dirichlet Poisson を採用するかは本書の PR レビューでユーザー�
 | DE03 | Application: 曲面の Dirichlet Poisson | 平面・半球の製造解または解析解に対する誤差と収束次数、`DifferentialTriangleMesh` の K で組んだ系との解の一致、Dirichlet のない成分の失敗、PCG の非収束の伝播 |
 | DE04 | 回帰・計測・文書 | 関連 Geometry/Math 回帰の非変更、MSVC x64 Debug/Release、include 解析、組立と求解の時間・CSR 保持容量、未検証範囲 |
 
-各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。DE00 は PR 546 でマージ済み。DE01 は実施済み（記録は §9）。
 
 ## 6. Advanced Candidates
 
@@ -89,3 +89,46 @@ Master の CS-S06 と Phase 4 の Verification（L102）に従う。独立参照
 ## 8. DE00 Record
 
 2026-12-17 ユーザーが DE00（文書のみ）の着手を承認。DE01 以降は別途開始承認を要する。文書のみで、ビルド・テストは対象外。API のコンパイル適合性、数値結果、性能は未検証。
+
+## 9. DE01 Record（向き付き複体と離散外微分 d0・d1）
+
+2026-12-17 ユーザーが DE01 の着手を承認（「承認します」）。基準 SHA `7e3928bf6712bb9b2d61c5f142759accc6984588`。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Root/Raven/Geometry/DEC/DecComplex.h/.cpp | `DecComplex2D::Build(const HalfEdgeMesh&)`、`DecEdge`（始点・終点・代表半辺・境界辺か）、`DecOrientedEdge`（辺と ±1）、`GetD0()`／`GetD1()`（`math::SparseMatrix<double>`）。番号と向きは Baseline §3 のとおり |
+| Root/Tests/DecExteriorDerivativeTests.cpp | 8 メッシュ（三角形 1 枚、正方形、四角形 + 三角形の多角形メッシュ、正八面体、3×3 格子、中央セルを抜いた 3×3 格子（環状）、4×4 トーラス、孤立頂点と 2 成分）で検査 |
+| scripts/test-windows-dec.ps1 | MSVC x64 Debug/Release のビルドと実行 |
+| Root/Root/Raven.Foundation.Items.props、Raven.Foundation.vcxproj.filters、structure.txt | DecComplex.h/.cpp の登録（filter `Raven\Geometry\DEC` を新設） |
+
+Baseline §4 との差: `Build` の失敗は面 0 個の EmptyInput と、CSR 組立（`FromCOO`）失敗時の CapacityExceeded。後者は HalfEdgeMesh 側で要素数が 32 ビットに制限されるため現状の入力では起きず、テストしていない。cochain・chain の新しい型は作っていない（Baseline §1 のとおり `std::span<double>`）。Raven/Graph には依存しない。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-std=c++23 -O1 -Wall -Wextra` | 全項目合格、DEC のファイルに警告なし |
+| Linux clang 18.1.3 `-O2 -DNDEBUG -Wall -Wextra` | 全項目合格、DEC のファイルに警告なし |
+| Linux g++ 13.3.0 `-fsanitize=address,undefined` | 全項目合格、検出なし |
+| MSVC x64 Debug/Release（`scripts/test-windows-dec.ps1`） | 未実行（Remote Control の自動許可でスクリプト実行が拒否されたため。HEAD 487363c の clone は %TEMP%\raven-de01 にある） |
+
+検査項目（すべてのメッシュで実施。ComputeHomology との照合は三角形のみのメッシュ）:
+
+- 辺番号: 代表半辺が twin より小さく面を持つこと、辺番号が代表の昇順、始点・終点・境界辺の判定、半辺→辺の対応と符号。
+- d1·d0 = 0: CSR の積を計算し全成分が厳密に 0。
+- 接続の形: d0 の各行が (始点 −1, 終点 +1)、d1 の列が境界辺で +1 の 1 個、内部辺で符号が逆の 2 個。
+- 離散 Stokes: 固定 seed（20261217）の整数値 cochain・chain 8 組で ⟨d u, c⟩ = ⟨u, ∂c⟩ が厳密に成立（d0、d1）。∂1∂2σ = 0。
+- 向き反転: 全面を反転したメッシュで、反対称な整数値の 1-cochain の面ごとの周回和が符号反転（少なくとも 1 面で非零であることも確認）、d1·d0 = 0 も成立。
+- F2 homology: 実数上の階数から求めた Betti 数が `ComputeHomology` と一致し、d0・d1 の mod 2 の非零集合が `ComputeHomology` の境界列と一致。
+- 既知の Betti 数: 三角形・正方形・多角形・3×3 格子 (1, 0, 0)、正八面体 (1, 0, 1)、環状 (1, 1, 0)、トーラス (1, 2, 1)、孤立頂点と 2 成分 (3, 0, 0)。
+- 失敗と寿命: 面 0 個で EmptyInput（m_Element は NoElement）。HalfEdgeMesh を破棄した後も `DecComplex2D` を使える。
+
+テストの検出力の確認として、twin の符号を +1 にした変異版（テストのみの一時ファイル、コミットしていない）では 8 メッシュすべてで失敗を検出した（32 件）。
+
+### 確認した事実と未検証・残課題
+
+- d0・d1 の値は ±1 のみで、`FromCOO` の重複加算による打ち消しはない（HalfEdgeMesh が多様体を保証するため）。
+- 未検証: MSVC x64 Debug/Release（上記）、Foundation プロジェクト全体の MSBuild（CI の Windows Build で確認される）、大規模メッシュでの組立時間と保持容量（DE04 の範囲）、HalfEdgeMesh が拒否する非多様体・向き付け不能な入力（DEC 側には到達しない）。
+- DE02（Hodge star）は別途開始承認を要する。
