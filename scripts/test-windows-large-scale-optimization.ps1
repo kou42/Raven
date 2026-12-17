@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Large Scale Optimization ロードマップ（Phase 3、LO01〜LO04 と Advanced Candidates の LA00〜LA03）のテストと計測を MSVC x64 でビルド・実行します。
+# Large Scale Optimization ロードマップ（Phase 3、LO01〜LO04 と Advanced Candidates の LA00〜LA04）のテストと計測を MSVC x64 でビルド・実行します。
 # テストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -43,6 +43,8 @@ $tests = [ordered]@{
     'LargeScaleOptimizationScalingTests' = ''
     # LO04: Application（CVT）。
     'LargeScaleOptimizationCvtTests' = $samplingSources
+    # LA04: CVT での比較（LA01〜LA03 の解法と前処理、Geometry の .cpp が必要）。
+    'LargeScaleOptimizationCvtComparisonTests' = $samplingSources
 }
 $batch = @(
     '@echo off'

@@ -90,7 +90,7 @@ Master L95 の matrix-free HVP（逆モード上の HVP）、trust region（Stei
 | LA01 | Math の trust region 型 Newton-CG（Steihaug-CG） | 実施（§14） |
 | LA02 | Math の前処理付き trust region 型 Newton-CG（前処理付き Steihaug-CG、M ノルムの信頼領域） | 実施（§15） |
 | LA03 | 変数 scaling（前処理付き L-BFGS・line search 型 Newton-CG、固定対角の `DiagonalScaling`） | 実施（§16） |
-| LA04 | CVT での比較（テストと計測のみ）（計画のみ） | 未承認 |
+| LA04 | CVT での比較（テストと計測のみ） | 実施（§17） |
 | LA05 以降 | 別途承認する | 未承認 |
 
 ## 7. Verification / Completion Criteria
@@ -615,3 +615,63 @@ LA02 の PrecTR 行と同じく、二重井戸の連鎖の Jacobi 前処理の�
 - σ = 1e2 の Rosenbrock では、Newton-CG-M（M = S²）は前処理なしより反復が多かった（27 → 64）。line search 型 Newton-CG の内側の打ち切りが前処理前の残差の 2 ノルムで、変数変換に対して不変でないことが関係するかは調べていない。
 - Jacobi 前処理（現在点の |Hessian 対角|、下限 1e−6·max(1, max|hⱼⱼ|)）の line search 型 Newton-CG は、連鎖 Rosenbrock（強制項 ≤ 0.5）で 20000 反復の IterationLimit になった（負曲率 19989 回）。Jacobi の下限の値は計測用の選択で、他の値は試していない。
 - 現在点に依存する前処理（CVT のセル質量など）を `DynamicPreconditioner` として作る例と、CVT での比較は LA04（別途承認）で行う。
+
+## 17. LA04 Record（CVT での比較）
+
+2026-12-17 ユーザーが着手を承認。基準は master `d077274`（PR 544 マージ後）、検証した head は `d25d3a8`。製品コード（Math・Geometry）は変更していない。
+
+### 追加したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Tests/LargeScaleOptimizationCvtComparisonTests.cpp（新規） | LO04 と同じ入力（r = 0.2・0.1、密度 1 + x、Poisson disk seed 24、許容値 ‖∇E‖₂ ≤ 1e−6、反復上限 300）と同じ包み方（`CvtObjective`・勾配差分の `CvtHessianProduct`。直前に評価した点のセル質量も保持するよう拡張）で、`OptimizeCvt2D`、L-BFGS・line search 型 Newton-CG・trust region 型 Newton-CG の前処理なし・前処理付きの 7 通りを比べる。前処理 `CvtMassPreconditioner` は site i の 2 座標に M = diag(2·mᵢ)（mᵢ はセル質量、下限 1e−12·max 2mⱼ）。質量は直前に評価した点なら再利用し、異なる点では `EvaluateCvt2D` を追加で呼ぶ |
+| scripts/test-windows-large-scale-optimization.ps1 | 上記の登録（Geometry の .cpp と一緒にビルド） |
+
+判定（事前に固定、LO04 と同じ）: 各解法が Converged、報告した勾配ノルムが許容値以下で再評価と一致（相対 1e−12）、終了エネルギーが初期値より小さい。前処理の確認として、−M⁻¹∇E が重心への移動 c − x と一致すること（最大絶対差 ≤ 1e−12、結果 5.2e−17）と、評価済みの点では `EvaluateCvt2D` を追加で呼ばないことを確認した。−M⁻¹∇E = c − x は、`EvaluateCvt2D` の勾配が −2·moment、重心が x + moment / mass であること（Sampling.cpp）から成り立つ。
+
+### 検証結果
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 / clang 18.1.3 `-O2 -DNDEBUG -Wall -Wextra -Wshadow` | all checks passed、警告なし。出力は時間を除き g++ と clang で同じ |
+| Linux g++ ASan/UBSan `-O0` | all checks passed、報告なし |
+| MSVC 19.51.36260 x64 Debug / Release（ps1、i9-10900K、fresh clone） | 終了コード 0、error / warning なし。LO02・LO03・LA01〜LA04・LO04 テストと LO01・LA00 計測が all checks passed |
+
+### CVT の結果（MSVC x64 Release、i9-10900K。時間は 1 回の計測の参考値）
+
+`EvaluateCvt2D` 回数は目的関数の評価、勾配差分の Hessian 作用、前処理のための追加評価（括弧内）をすべて含む。エネルギー差は `OptimizeCvt2D` の終了エネルギーとの差。
+
+| r（変数 n） | 方法 | 反復 | 評価 | Hessian 作用 / 負曲率 | `EvaluateCvt2D` 回数 | エネルギー差 | ‖∇E‖ | 時間 ms |
+|---|---|---|---|---|---|---|---|---|
+| 0.2（42） | 既存 `OptimizeCvt2D` LBFGS | 75 | 記録不可 | — | 記録不可 | 0 | 7.61e−7 | 4.921 |
+| 0.2（42） | `MinimizeLBFGS` | 70 | 99 | — | 99 | −1.50e−11 | 3.31e−7 | 5.565 |
+| 0.2（42） | 前処理付き L-BFGS | 52 | 62 | — | 62 | −1.130e−5 | 7.16e−7 | 3.478 |
+| 0.2（42） | `MinimizeNewtonCG` | 18 | 31 | 106 / 12 | 137 | −1.79e−11 | 5.45e−9 | 7.259 |
+| 0.2（42） | 前処理付き Newton-CG | 18 | 41 | 90 / 15 | 131 | −1.69e−11 | 2.13e−7 | 6.356 |
+| 0.2（42） | trust region 型 | 19 | 25 | 76 / 6 | 110 | −1.130e−5 | 6.09e−7 | 5.896 |
+| 0.2（42） | 前処理付き trust region 型 | 17 | 24 | 93 / 7 | 141（12） | +1.342e−5 | 1.30e−8 | 7.571 |
+| 0.1（140） | 既存 `OptimizeCvt2D` LBFGS | 54 | 記録不可 | — | 記録不可 | 0 | 9.33e−7 | 12.003 |
+| 0.1（140） | `MinimizeLBFGS` | 63 | 70 | — | 70 | −3.86e−11 | 8.81e−7 | 14.711 |
+| 0.1（140） | 前処理付き L-BFGS | 79 | 94 | — | 94 | −3.403e−6 | 8.31e−7 | 19.735 |
+| 0.1（140） | `MinimizeNewtonCG` | 12 | 28 | 92 / 9 | 120 | −8.885e−6 | 6.94e−7 | 23.674 |
+| 0.1（140） | 前処理付き Newton-CG | 13 | 32 | 95 / 11 | 127 | +3.964e−6 | 7.00e−7 | 25.384 |
+| 0.1（140） | trust region 型 | 24 | 32 | 151 / 7 | 198 | −2.894e−6 | 4.39e−8 | 39.704 |
+| 0.1（140） | 前処理付き trust region 型 | 18 | 26 | 142 / 7 | 204（18） | +1.871e−6 | 1.87e−8 | 40.671 |
+
+### MSVC と Linux で値が異なった行（判定はすべて合格）
+
+| 項目 | Linux g++ 13.3.0 / clang 18.1.3 | MSVC 19.51 x64 Release |
+|---|---|---|
+| r = 0.1 `MinimizeNewtonCG` の終了勾配ノルム | 4.64e−7 | 6.94e−7（LO04 §12 と同じ差。回数・エネルギーは同じ） |
+| r = 0.1 前処理付き Newton-CG | 13 / 35 / 92 / 11、‖∇E‖ 1.82e−7、エネルギー差 +3.963e−6 | 13 / 32 / 95 / 11、‖∇E‖ 7.00e−7、エネルギー差 +3.964e−6 |
+
+差の原因は調べていない。
+
+### 計測から読める事実と未検証・残課題
+
+- 7 通りとも許容値まで収束したが、終了エネルギーは解法によって異なり、同じ初期点から別の停留点に着いた（r = 0.2 で 3 種類、r = 0.1 で 6 種類のエネルギー値）。前処理の有無で着く点が変わった組もある。どの停留点が局所最小点かは調べていない。
+- r = 0.2 では前処理付き L-BFGS の反復・評価が最も少なかった（52 / 62、`MinimizeLBFGS` は 70 / 99）。r = 0.1 では逆に前処理付きのほうが多かった（79 / 94 対 63 / 70）。
+- line search 型・trust region 型 Newton-CG では、前処理の有無で `EvaluateCvt2D` 回数の差は r = 0.2 で −6〜+31、r = 0.1 で +6〜+7 だった。前処理付き trust region 型は、棄却後の点で質量を求めるための追加評価が 12 回・18 回あった。
+- 時間は前処理付き L-BFGS（r = 0.2）だけが既存 `OptimizeCvt2D` より短かった（3.478 ms 対 4.921 ms）。1 回の計測の参考値。
+- 前処理付き trust region 型の Δ₀ は既定の 1（M ノルム）のまま比べた。CVT のスケールに合わせた Δ₀ は試していない。
+- `OptimizeCvt2D` の置換や、Geometry 側で前処理付き解法を使う変更は行っていない（別途承認が必要）。
