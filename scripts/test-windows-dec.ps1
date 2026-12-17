@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 4（DEC、DE01〜）のテストを MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 4（DEC、DE01〜DE04）のテストと計測を MSVC x64 でビルド・実行します。
 # DEC のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -21,8 +21,16 @@ $decSources = (@('DEC\DecComplex.cpp', 'Core\GeometryResult.cpp', 'Core\PolygonL
 # F2 homology（ComputeHomology）との照合のため、AdvancedGeometry.cpp とその依存をリンクします
 # （scripts/test-windows-math.ps1 の $advancedSources から Debug/GeometryIntegration.cpp を除いた集合）。
 $homologySources = ((@('Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp', 'Delaunay\TriangleConnectivity2D.cpp', 'Voronoi\BoundedVoronoi2D.cpp', 'Voronoi\FortuneVoronoi2D.cpp', 'Voronoi\VoronoiPolygon2D.cpp', 'Voronoi\VoronoiQueries2D.cpp', 'Weighted\PowerDiagram2D.cpp', 'Meshing\Meshing2D.cpp', 'Spatial\Spatial3D.cpp', 'Tetrahedral\Tetrahedral3D.cpp', 'Voronoi\Voronoi3D.cpp', 'Weighted\RegularTriangulation3D.cpp', 'Volumetric\Volumetric.cpp', 'Volumetric\VolumeAsset.cpp', 'Advanced\AdvancedGeometry.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' ') + " `"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`""
+# DE02・DE03: Hodge star と Poisson は DEC の .cpp だけを追加します（DifferentialTriangleMesh はヘッダーのみ）。
+$decSources += ' ' + ((@('DEC\DecHodgeStar.cpp', 'DEC\DecPoisson.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' ')
+# DE04: 関連する既存回帰（DEC が使う HalfEdgeMesh と、比較対象の DifferentialTriangleMesh）。どちらも Check で判定します。
+$topologySources = (@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topology\HalfEdgeMesh.cpp', 'Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' '
 $tests = [ordered]@{
     'DecExteriorDerivativeTests' = "$decSources $homologySources"
+    'DecHodgeStarTests' = $decSources
+    'DecPoissonTests' = $decSources
+    'GeometryTopologyTests' = $topologySources
+    'MathExpansionPhase4Tests' = ''
 }
 $batch = @(
     '@echo off'
@@ -36,12 +44,21 @@ foreach ($name in $tests.Keys) {
     $batch += ".\$name.exe >> tests.log 2>&1"
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
 }
+# DE04: 計測。Debug は寸法を小さくした --quick で判定だけを行い、時間を読むのは Release の benchmarks.log です。
+$benchmarkArguments = ''
+if ($Configuration -eq 'Debug') { $benchmarkArguments = ' --quick' }
+$batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\DecBenchmarks.cpp`" $decSources /Fe:DecBenchmarks.exe >> build.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+$batch += ".\DecBenchmarks.exe$benchmarkArguments > benchmarks.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += 'exit /b 0'
 $batchPath = Join-Path $output 'dec-tests.cmd'
 Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem
 Push-Location $output
 try {
     Set-Content -LiteralPath 'tests.log' -Value ''
+    # 前回実行の計測結果を今回の結果として表示しないよう消しておきます。
+    Remove-Item -LiteralPath 'benchmarks.log' -ErrorAction SilentlyContinue
     & cmd /c $batchPath
     $result = $LASTEXITCODE
     if (Test-Path 'build.log') {
@@ -49,6 +66,7 @@ try {
         Get-Content 'build.log' | Select-String 'error|warning' | Select-String 'DEC|Dec|error' | Select-Object -First 30
     }
     Get-Content 'tests.log'
+    if (Test-Path 'benchmarks.log') { Get-Content 'benchmarks.log' }
     if ($result -ne 0) { throw "DEC verification failed (exit=$result). Logs: $output" }
     Write-Output "DEC $Configuration passed. Logs: $output"
 }
