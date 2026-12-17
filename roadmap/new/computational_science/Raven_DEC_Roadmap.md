@@ -112,7 +112,7 @@ Baseline §4 との差: `Build` の失敗は面 0 個の EmptyInput と、CSR �
 | Linux g++ 13.3.0 `-std=c++23 -O1 -Wall -Wextra` | 全項目合格、DEC のファイルに警告なし |
 | Linux clang 18.1.3 `-O2 -DNDEBUG -Wall -Wextra` | 全項目合格、DEC のファイルに警告なし |
 | Linux g++ 13.3.0 `-fsanitize=address,undefined` | 全項目合格、検出なし |
-| MSVC x64 Debug/Release（`scripts/test-windows-dec.ps1`） | 未実行（Remote Control の自動許可でスクリプト実行が拒否されたため。HEAD 487363c の clone は %TEMP%\raven-de01 にある） |
+| MSVC x64 Debug/Release（`scripts/test-windows-dec.ps1`、cl 19.51.36260、ユーザーの PC で Remote Control、HEAD 487363c） | Debug・Release とも全項目合格、`/W4` で build.log 全体の警告 0 件。実行時に `'vswhere.exe' is not recognized` が 1 行出たがビルド・テストは完了（原因は未調査） |
 
 検査項目（すべてのメッシュで実施。ComputeHomology との照合は三角形のみのメッシュ）:
 
@@ -130,5 +130,5 @@ Baseline §4 との差: `Build` の失敗は面 0 個の EmptyInput と、CSR �
 ### 確認した事実と未検証・残課題
 
 - d0・d1 の値は ±1 のみで、`FromCOO` の重複加算による打ち消しはない（HalfEdgeMesh が多様体を保証するため）。
-- 未検証: MSVC x64 Debug/Release（上記）、Foundation プロジェクト全体の MSBuild（CI の Windows Build で確認される）、大規模メッシュでの組立時間と保持容量（DE04 の範囲）、HalfEdgeMesh が拒否する非多様体・向き付け不能な入力（DEC 側には到達しない）。
+- 未検証: Foundation プロジェクト全体の MSBuild（CI の Windows Build で確認される）、大規模メッシュでの組立時間と保持容量（DE04 の範囲）、HalfEdgeMesh が拒否する非多様体・向き付け不能な入力（DEC 側には到達しない）。
 - DE02（Hodge star）は別途開始承認を要する。
