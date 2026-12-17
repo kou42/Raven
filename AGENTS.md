@@ -56,6 +56,7 @@
 - bool変数は意味が自然に伝わる場合、`is` / `has` / `can` / `should` などの述語形を使う（例: `isActive`、`hasCollision`）。メンバー変数では `m_IsActive`、静的メンバーでは `s_IsReady` のように各プレフィックスと組み合わせる。
 - テンプレート型パラメータには、役割が伝わる `T` / `TValue` / `TKey` などの名前を優先する。
 - 名前空間付きの型名を短く書くために `using` を使う場合は、`using math::DVec3;` のような using 宣言ではなく、`using MathDVec3 = math::DVec3;` のような別名宣言（代入形式）を使う。別名には元の名前空間が分かる名前を付け、宣言した箇所を読まなくても元の型が分かるようにする。
+- `using namespace` は使用しない（テストコードを含む）。名前空間を短く書く場合は、`namespace Geo = Raven::geometry;` のような名前空間エイリアスを使い、`Geo::HalfEdgeMesh` のように修飾する（C++ では `using 別名 = 名前空間;` は書けないため、名前空間には `namespace 別名 = ...;` を使う）。
 - enum型・enum値には型を表す追加プレフィックスを付けず、`RenderMode` / `RenderMode::Deferred` のように意味のある名前を使う。
 - インターフェースの `I` プレフィックスは必須とせず、既存設計との一貫性を優先する。抽象基底クラスにも専用プレフィックスを強制しない。
 - `iCount` / `fDeltaTime` / `bActive` など、基本型を表すハンガリアン記法は新規導入しない。定数に対する `k` プレフィックスも採用せず、既存の命名規則に従う。
