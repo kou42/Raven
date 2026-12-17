@@ -10,7 +10,7 @@
 
 audit-advanced-numerical-includes.py と同じ手順で、対象ファイルだけを Phase 3 のものにしています。
 LA01（Advanced Candidates）で TrustRegionNewtonCG.h/.inl を対象に加えました。
-LA02 で PreconditionedTrustRegionNewtonCG.h/.inl を対象に加えました。
+LA02 で PreconditionedTrustRegionNewtonCG.h/.inl、LA03 で DiagonalScaling.h/.inl を対象に加えました。
 作業ツリーのファイルを読みます。終了コードは違反があれば 1、なければ 0 です。
 """
 
@@ -28,6 +28,8 @@ MATH_DIR = "Raven/Math/"
 PHYSICS_DIR = "Raven/Physics/"
 # 新規ファイル、所有プロジェクト、include を許す接頭辞です。
 NEW_FILES = {
+    "Raven/Math/Numerical/Optimization/DiagonalScaling.h": ("Foundation", (MATH_DIR,)),
+    "Raven/Math/Numerical/Optimization/DiagonalScaling.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/Optimization/DynamicLbfgs.h": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/Optimization/DynamicLbfgs.inl": ("Foundation", (MATH_DIR,)),
     "Raven/Math/Numerical/Optimization/LargeScaleOptimization.h": ("Foundation", (MATH_DIR,)),

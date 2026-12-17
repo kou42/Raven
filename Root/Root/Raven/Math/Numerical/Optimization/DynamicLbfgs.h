@@ -57,6 +57,19 @@ template<std::floating_point T, DynamicObjective<T> TObjective>
 [[nodiscard]] LargeScaleOptimizationResult<T> MinimizeLBFGS(
     const TObjective& objective, std::span<T> solution,
     LbfgsWorkspace<T>& workspace, const LbfgsOptions<T>& options = {});
+
+// 前処理付き（変数 scaling 付き）L-BFGS です（Phase 3 Advanced Candidates、LA03）。
+// MinimizeLBFGS の初期行列 γI を γ·M⁻¹ に置き換えます。M は対称正定値で、preconditioner.Apply が M⁻¹ の作用を返します
+// （DiagonalScaling.h の対角 scaling、または現在点に依存して変わる呼出側の前処理）。
+// - 初回は γ = 1（d = −M⁻¹∇f）、以降は採用した最新の組で γ = sᵀy / (yᵀM⁻¹y) です。M が固定なら、変数変換 u = M^{1/2}x の上で
+//   MinimizeLBFGS を使うことと（丸めと、‖s‖₂・‖y‖₂ を使う組の採用判定を除き）同じ反復になります。
+// - 直線探索、停止条件、履歴の扱い、workspace は MinimizeLBFGS と同じです（追加の作業領域はありません）。
+// - 前処理は 1 反復あたり 2 回まで呼びます（方向の計算で x に対し 1 回、組を採用したとき新しい点で yᵀM⁻¹y 用に 1 回）。
+// - 前処理の Apply が false、qᵀM⁻¹q < 0、yᵀM⁻¹y <= 0（M が正定値でない）は EvaluationFailure、結果が非有限なら NonFinite です。
+template<std::floating_point T, DynamicObjective<T> TObjective, DynamicPreconditioner<T> TPreconditioner>
+[[nodiscard]] LargeScaleOptimizationResult<T> MinimizePreconditionedLBFGS(
+    const TObjective& objective, const TPreconditioner& preconditioner, std::span<T> solution,
+    LbfgsWorkspace<T>& workspace, const LbfgsOptions<T>& options = {});
 }
 
 #include "Raven/Math/Numerical/Optimization/DynamicLbfgs.inl"

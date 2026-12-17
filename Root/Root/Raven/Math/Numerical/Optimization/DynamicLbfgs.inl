@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <type_traits>
 
 namespace Raven::math
 {
@@ -182,10 +183,13 @@ struct LbfgsAccess
         return fail();
     }
 
-    template<DynamicObjective<T> TObjective>
-    static LargeScaleOptimizationResult<T> Minimize(const TObjective& objective, std::span<T> solution,
+    // TPreconditioner が NoPreconditioner なら既存の L-BFGS（初期行列 γI）、それ以外なら初期行列 γ·M⁻¹ の前処理付き L-BFGS です（LA03）。
+    // 前処理なしでは if constexpr で前処理の処理をすべて除くため、LA03 以前と同じ計算順・同じ結果になります。
+    template<DynamicObjective<T> TObjective, class TPreconditioner>
+    static LargeScaleOptimizationResult<T> Minimize(const TObjective& objective, const TPreconditioner& preconditioner, std::span<T> solution,
         LbfgsWorkspace<T>& workspace, const LbfgsOptions<T>& options)
     {
+        constexpr bool isPreconditioned = std::is_same_v<TPreconditioner, NoPreconditioner> == false;
         LargeScaleOptimizationResult<T> result;
         const std::size_t size = objective.GetSize();
         const std::size_t history = options.m_History;
@@ -249,9 +253,36 @@ struct LbfgsAccess
                     direction[i] = std::fma(-workspace.m_Alpha[index], change[i], direction[i]);
                 }
             }
-            for (T& value : direction)
+            if constexpr (isPreconditioned == true)
             {
-                value *= gamma;
+                // 初期行列 H₀ = γ·M⁻¹ を q に掛けます。Apply の出力は入力と別領域が必要なため、直線探索の前で未使用の trial に受けます。
+                if (preconditioner.Apply(std::span<const T>(solution), std::span<const T>(direction), trial) == false)
+                {
+                    result.m_Status = LargeScaleOptimizationStatus::EvaluationFailure;
+                    return result;
+                }
+                if (LargeScaleFinite<T>(std::span<const T>(trial)) == false)
+                {
+                    result.m_Status = LargeScaleOptimizationStatus::NonFinite;
+                    return result;
+                }
+                // M が正定値なら qᵀM⁻¹q >= 0 です。負は正定値でない前処理として失敗にします（続けると上昇方向になり得るため）。
+                if (LargeScaleDot<T>(std::span<const T>(direction), std::span<const T>(trial)) < 0)
+                {
+                    result.m_Status = LargeScaleOptimizationStatus::EvaluationFailure;
+                    return result;
+                }
+                for (std::size_t i = 0; i < size; ++i)
+                {
+                    direction[i] = gamma * trial[i];
+                }
+            }
+            else
+            {
+                for (T& value : direction)
+                {
+                    value *= gamma;
+                }
             }
             for (std::size_t k = 0; k < count; ++k)
             {
@@ -321,7 +352,36 @@ struct LbfgsAccess
                 std::copy(trial.begin(), trial.end(), step.begin());
                 std::copy(gradient.begin(), gradient.end(), change.begin());
                 workspace.m_Rho[index] = T(1) / sy;
-                gamma = sy / LargeScaleDot<T>(gradient, gradient);
+                if constexpr (isPreconditioned == true)
+                {
+                    // γ = sᵀy / (yᵀM⁻¹y)。変数変換 u = M^{1/2}x の上で γ = sᵀy / yᵀy を取ることと同じです（M は新しい点で評価します）。
+                    // direction は s を作った後で未使用のため、M⁻¹y の受け皿に使います。
+                    if (preconditioner.Apply(std::span<const T>(solution), std::span<const T>(gradient), direction) == false)
+                    {
+                        std::copy(trialGradient.begin(), trialGradient.end(), gradient.begin());
+                        result.m_Status = LargeScaleOptimizationStatus::EvaluationFailure;
+                        return result;
+                    }
+                    const T scaledSquared = LargeScaleDot<T>(std::span<const T>(gradient), std::span<const T>(direction));
+                    if (std::isfinite(scaledSquared) == false)
+                    {
+                        std::copy(trialGradient.begin(), trialGradient.end(), gradient.begin());
+                        result.m_Status = LargeScaleOptimizationStatus::NonFinite;
+                        return result;
+                    }
+                    // sᵀy > 0 で採用した組なので y ≠ 0 であり、M が正定値なら yᵀM⁻¹y > 0 です。
+                    if (scaledSquared <= 0)
+                    {
+                        std::copy(trialGradient.begin(), trialGradient.end(), gradient.begin());
+                        result.m_Status = LargeScaleOptimizationStatus::EvaluationFailure;
+                        return result;
+                    }
+                    gamma = sy / scaledSquared;
+                }
+                else
+                {
+                    gamma = sy / LargeScaleDot<T>(gradient, gradient);
+                }
             }
             std::copy(trialGradient.begin(), trialGradient.end(), gradient.begin());
         }
@@ -333,6 +393,14 @@ template<std::floating_point T, DynamicObjective<T> TObjective>
 LargeScaleOptimizationResult<T> MinimizeLBFGS(
     const TObjective& objective, std::span<T> solution, LbfgsWorkspace<T>& workspace, const LbfgsOptions<T>& options)
 {
-    return detail::LbfgsAccess<T>::Minimize(objective, solution, workspace, options);
+    return detail::LbfgsAccess<T>::Minimize(objective, detail::NoPreconditioner{}, solution, workspace, options);
+}
+
+template<std::floating_point T, DynamicObjective<T> TObjective, DynamicPreconditioner<T> TPreconditioner>
+LargeScaleOptimizationResult<T> MinimizePreconditionedLBFGS(
+    const TObjective& objective, const TPreconditioner& preconditioner, std::span<T> solution, LbfgsWorkspace<T>& workspace,
+    const LbfgsOptions<T>& options)
+{
+    return detail::LbfgsAccess<T>::Minimize(objective, preconditioner, solution, workspace, options);
 }
 }
