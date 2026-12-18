@@ -1,6 +1,6 @@
 # Raven DEC Roadmap — Phase 4
 
-2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。
+2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 4（L18、L98〜102）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L115・L167、[Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md) L82。
 確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -81,6 +81,21 @@ Dirichlet Poisson を採用するかは本書の PR レビューでユーザー�
 ## 6. Advanced Candidates
 
 Master L101 のとおり、circumcentric の双対体積（符号付きとメッシュ条件）、barycentric の双対構成、Whitney/Galerkin の質量行列の比較、codifferential、Hodge Laplacian（1-form）、Hodge decomposition、体積 PDE（四面体複体）は需要と DE01〜DE04 の結果を根拠に別途承認する。多角形面の Hodge star、QuadEdgeMesh からの構築、float 版も初期対象外。
+
+2026-12-18 にユーザーが計画 DA00（文書のみ）を承認した。詳細（確認した事実、製品の呼び出し元、配置・依存・検証・リスク）は [DA00 Baseline](Raven_DEC_DA00_Baseline.md)。master `4323c60` の名前検索で、どの候補にも製品コードの呼び出し元はなく、Application は DE03 と同じくテストで行う（Baseline §2）。既存の ⋆1（cotan）は circumcentric の ⋆1 と同じ値で、⋆0（面積 / 3）は barycentric（Baseline §1）。
+
+| ID | 候補（Master L101） | 成果物 | 依存 | 状態 |
+|---|---|---|---|---|
+| DA00 | — | 計画（本節と DA00 Baseline） | なし | 実施（§13） |
+| DA01 | circumcentric | 符号付き circumcentric ⋆0 とメッシュ条件の診断 | DE02 | 未承認 |
+| DA02 | barycentric | barycentric ⋆1 と DE03 での比較 | DE02、DE03 | 未承認 |
+| DA03 | Whitney/Galerkin | P1 一致質量 M0 と Whitney 1-form 質量 M1 | DE01 | 未承認 |
+| DA04 | codifferential、Hodge Laplacian | δ1、δ2 と 1-form の Hodge Laplacian | DE02 | 未承認 |
+| DA05 | Hodge decomposition | 1-form の exact・coexact・harmonic 分解（テストでの Application） | DA04 | 未承認 |
+| DA06 | 体積 PDE（前半） | `TetMesh` からの 3 次元複体と d0・d1・d2 | DE01 の規約 | 未承認 |
+| DA07 | 体積 PDE（後半） | 3 次元の対角 Hodge star と体積の Dirichlet Poisson | DA06、DA01・DA02 の結果 | 未承認 |
+
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。推奨順序は番号順（Baseline §5）。
 
 ## 7. Verification / Completion Criteria
 
@@ -235,8 +250,12 @@ V・E・F と PCG 反復数は Linux と同じ。バイト数は Linux と異な
 - PCG 反復はメッシュ幅を半分にするとほぼ 2 倍（Jacobi 前処理の CG で、条件数がメッシュ幅の −2 乗に比例する場合の反復数の増え方と同じ）。Phase 2 の前処理（IC(0) など）や Multigrid は使っていない。
 - MSVC の実行時に `'vswhere.exe' is not recognized` が表示されたが、ビルド・テストは完了した（原因は未調査）。
 - 未検証: Foundation プロジェクト全体の MSBuild（CI の Windows Build で確認）、GeometryAdvancedTests（ComputeHomology の既存回帰。Debug/GeometryIntegration と Physics の .cpp を要するため DEC のスクリプトには含めず、Geometry/Advanced は変更していない）、メモリのピーク（CSR の容量のみ記録）、割当回数、float。
-- Advanced Candidates（§6）は未着手で、着手には別途承認を要する。
+- Advanced Candidates（§6）は未着手で、着手には別途承認を要する。（2026-12-18 追記: 計画 DA00 を §13 に記録）
 
 ### Phase 4 完了
 
 §7 の完了条件（DE00〜DE04 の承認済み範囲と Application 1 件）に対し、DE00〜DE04 と Application（曲面の Dirichlet Poisson）の実装・検証を §9〜§12 のとおり記録した。
+
+## 13. DA00 Record（Advanced Candidates の計画）
+
+2026-12-18 ユーザーが DA00（文書のみ）を承認（判断カードで「DA00 を承認」を選択）。基準 SHA `4323c60`。[DA00 Baseline](Raven_DEC_DA00_Baseline.md) を追加し、§6 の表と Master の Phase 4 行を更新した。文書のみのためビルド・テストは対象外。DA01 以降は未着手で、それぞれ別途開始承認を要する。

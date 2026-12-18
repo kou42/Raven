@@ -150,4 +150,4 @@ Phase 2 詳細設計・実装計画: [Advanced Numerical Roadmap](Raven_Advanced
 
 Phase 3 詳細設計・実装計画: [Large Scale Optimization Roadmap](Raven_Large_Scale_Optimization_Roadmap.md)（LO00〜LO04 実施済み、Phase 3 完了。確定設計は [LO00 Baseline](Raven_Large_Scale_Optimization_LO00_Baseline.md)、LO01〜LO04 の記録と回帰・計測・未検証範囲は同 Roadmap §9〜§12。Advanced Candidates は LA00 の計測、LA01 の trust region 型 Newton-CG、LA02 の前処理付き trust region 型、LA03 の変数 scaling、LA04 の CVT での比較を実施、同 §6・§13〜§17）。
 
-Phase 4 詳細設計・実装計画: [DEC Roadmap](Raven_DEC_Roadmap.md)（DE00〜DE04 実施済み、Phase 4 完了。確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md)、DE01〜DE04 の記録と回帰・計測・未検証範囲は同 Roadmap §9〜§12。Advanced Candidates は別途承認）。
+Phase 4 詳細設計・実装計画: [DEC Roadmap](Raven_DEC_Roadmap.md)（DE00〜DE04 実施済み、Phase 4 完了。確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md)、DE01〜DE04 の記録と回帰・計測・未検証範囲は同 Roadmap §9〜§12。Advanced Candidates は計画 DA00 を [DA00 Baseline](Raven_DEC_DA00_Baseline.md) と同 §6・§13 に記録し、DA01〜DA07 は別途承認）。
