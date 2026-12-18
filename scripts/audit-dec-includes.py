@@ -34,6 +34,8 @@ NEW_FILES = [
     "Raven/Geometry/DEC/DecHodgeStar.h",
     "Raven/Geometry/DEC/DecPoisson.cpp",
     "Raven/Geometry/DEC/DecPoisson.h",
+    "Raven/Geometry/DEC/DecWhitneyMass.cpp",
+    "Raven/Geometry/DEC/DecWhitneyMass.h",
 ]
 SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".h", ".hpp", ".inl", ".ixx"}
 INCLUDE = re.compile(r'^\s*#\s*include\s*(?:"([^"]+)"|<([^>]+)>)')
