@@ -1,6 +1,6 @@
 # Raven DEC Roadmap — Phase 4
 
-2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。2026-12-18 / DA01（circumcentric ⋆0）実施（§14）。2026-12-18 / DA02（barycentric ⋆1）実施（§15）。2026-12-18 / DA03（Whitney/Galerkin 質量行列）実施（§16）。2026-12-18 / DA04（codifferential と 1-form の Hodge Laplacian）実施（§17）。2026-12-18 / DA05（1-form の Hodge 分解、Application）実施（§18）。
+2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。2026-12-18 / DA01（circumcentric ⋆0）実施（§14）。2026-12-18 / DA02（barycentric ⋆1）実施（§15）。2026-12-18 / DA03（Whitney/Galerkin 質量行列）実施（§16）。2026-12-18 / DA04（codifferential と 1-form の Hodge Laplacian）実施（§17）。2026-12-18 / DA05（1-form の Hodge 分解、Application）実施（§18）。2026-12-18 / DA06（TetMesh からの 3 次元複体と d0・d1・d2）実施（§19）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 4（L18、L98〜102）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L115・L167、[Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md) L82。
 確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -92,7 +92,7 @@ Master L101 のとおり、circumcentric の双対体積（符号付きとメッ
 | DA03 | Whitney/Galerkin | P1 一致質量 M0 と Whitney 1-form 質量 M1 | DE01 | 実施（§16） |
 | DA04 | codifferential、Hodge Laplacian | δ1、δ2 と 1-form の Hodge Laplacian | DE02 | 実施（§17） |
 | DA05 | Hodge decomposition | 1-form の exact・coexact・harmonic 分解（テストでの Application） | DA04 | 実施（§18） |
-| DA06 | 体積 PDE（前半） | `TetMesh` からの 3 次元複体と d0・d1・d2 | DE01 の規約 | 未承認 |
+| DA06 | 体積 PDE（前半） | `TetMesh` からの 3 次元複体と d0・d1・d2 | DE01 の規約 | 実施（§19） |
 | DA07 | 体積 PDE（後半） | 3 次元の対角 Hodge star と体積の Dirichlet Poisson | DA06、DA01・DA02 の結果 | 未承認 |
 
 各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。推奨順序は番号順（Baseline §5）。
@@ -549,3 +549,55 @@ DA00 Baseline §4 DA05 のリスク（閉曲面では両方の系が特異で、
 - 境界のあるメッシュでは、境界条件を選ばない離散の式（h ∈ ker d1 ∩ ker d0ᵀ⋆1）で分解しており、連続の Hodge–Morrey–Friedrichs 分解の境界条件（法線・接線）との対応は確認していない。
 - 未検証: circumcentric ⋆0（DA01）・barycentric ⋆1（DA02）での分解（⋆0 は使わない。barycentric ⋆1 は全辺で正なので入力としては使える）、複数の連結成分を持つメッシュ（孤立頂点以外）、float、大規模メッシュの所要時間。
 - DA06 以降は未着手で、それぞれ別途開始承認を要する。
+
+## 19. DA06 Record（TetMesh からの 3 次元複体と d0・d1・d2）
+
+2026-12-18 ユーザーが DA06 の着手を承認（「承認します」）。基準 SHA `3f2d421`（PR 553 マージ後の master）。実装コミット `d4957ed`。
+
+### 開始時に確認した事実
+
+- DA00 Baseline §4 DA06 で開始時に確認するとしていたセルの向き: `BuildTetMesh` は `ExactOrient3D(p0, p1, p2, p3)` が正で、かつ (p1−p0)·((p2−p0)×(p3−p0))/6 が正のセルだけを受理し、それ以外は DegenerateElement（Root/Root/Raven/Geometry/Tetrahedral/Tetrahedral3D.cpp の `BuildTetMesh`）。
+- 同ファイルの `Face(t, i)` は、正の向きのセルで外向きになる面の頂点順を {1,2,3}、{0,3,2}、{0,1,3}、{0,2,1} と定め、`TetMesh::m_Boundary` はこの順の面を持つ。∂[v0, v1, v2, v3] = Σ(−1)^i [v0 … v̂i … v3] の各項は、i = 0〜3 でそれぞれ [v1v2v3]、[v0v3v2]、[v0v1v3]、[v0v2v1] と同じ向きになり、この外向きの順と一致する（テストで `m_Boundary` と照合した）。
+- `TetMesh` は辺・三角形の番号を持たない（Tetrahedral3D.h の `TetMesh`）ため、DEC 側で番号を作った。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Root/Raven/Geometry/DEC/DecComplex3D.h/.cpp | `DecComplex3D::Build(const TetMesh&)`。頂点・セルの番号は TetMesh と同じ。辺は昇順の 2 頂点（向き a → b）、三角形は昇順の 3 頂点（向き a → b → c）で、それぞれ辞書順に番号を振る（セルの並びに依存しない）。d0（E×V、終点 +1・始点 −1）、d1（F×E、∂[a,b,c] = [b,c] − [a,c] + [a,b]）、d2（T×F、上の交代和に昇順への置換の符号を掛ける）。`DecFace3D::m_IsBoundary` はちょうど 1 セルに含まれる三角形。失敗は EmptyInput、CapacityExceeded、IndexOutOfRange（セル番号）、DegenerateElement（同じ頂点を含むセル）。向きと多様体性は検査しない |
+| Root/Tests/DecComplex3DTests.cpp | 下記の検証と失敗系。立方体格子の Freudenthal 分割（各立方体を主対角線を共有する 6 個の四面体に分ける。立方体を抜いて中実トーラス・空洞のある立方体を作る）と `BuildDelaunay3D` の乱数点群 |
+| scripts/audit-dec-includes.py | 許可する include に `Raven/Geometry/Tetrahedral/Tetrahedral3D.h` だけを追加（ディレクトリ全体ではない）。新規ファイルを監査対象に追加 |
+| Root/Root/Raven.Foundation.Items.props、Raven.Foundation.vcxproj.filters、structure.txt、scripts/test-windows-dec.ps1 | DecComplex3D.h/.cpp を登録。DecComplex3DTests は `$decSources $homologySources` をリンク |
+
+### 検証結果（閾値は開始時に固定: d1d0・d2d1 は厳密に 0、離散 Stokes は相対 1e−12、階数は ±1 行列の部分ピボット消去で許容値 1e−9）
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O1 -Wall -Wextra` | DEC 10 本（DE01〜DE03、DA01〜DA06 のテストと計測 `--quick`）、GeometryTopologyTests、MathExpansionPhase4Tests 全合格、警告 0 件 |
+| Linux clang 18.1.3 `-O1 -Wall -Wextra` | 同上、全合格、警告 0 件 |
+| Linux g++ `-fsanitize=address,undefined` | 同上、全合格、検出なし |
+| include 解析（`scripts/audit-dec-includes.py --cxx g++`／`clang++`） | 違反なし、ヘッダー単独コンパイル 7/7、Geometry/DEC の外からの利用点なし |
+| MSVC x64 Debug/Release（`scripts/test-windows-dec.ps1`、cl 19.51.36260、ユーザーの PC で Remote Control、HEAD d4957ed） | Debug・Release とも全合格、警告 0 件。tests.log は Debug と Release で同一 |
+
+### 結果（Linux g++・MSVC で同じ表示値）
+
+| メッシュ | V | E | F | T | b0 | b1 | b2 | b3 | 境界面 |
+|---|---|---|---|---|---|---|---|---|---|
+| 四面体 1 個 | 4 | 6 | 4 | 1 | 1 | 0 | 0 | 0 | 4 |
+| 立方体 1×1×1 | 8 | 19 | 18 | 6 | 1 | 0 | 0 | 0 | 12 |
+| 立方体 3×3×3 | 64 | 279 | 378 | 162 | 1 | 0 | 0 | 0 | 108 |
+| 中実トーラス 3×3×1（中央の立方体を除く） | 32 | 112 | 128 | 48 | 1 | 1 | 0 | 0 | 64 |
+| 空洞のある立方体 3×3×3（中心の立方体を除く） | 64 | 278 | 372 | 156 | 1 | 0 | 1 | 0 | 120 |
+| Delaunay（乱数 40 点） | 40 | 210 | 319 | 148 | 1 | 0 | 0 | 0 | 46 |
+
+- Betti 数は実数上の階数（rank d0・d1・d2）から計算し、全メッシュで `ComputeHomology`（F2）の Betti 数と一致した。d0・d1・d2 の mod 2 の非ゼロ集合は `ComputeHomology` の境界列と一致した。Euler 標数 V − E + F − T は交代和 b0 − b1 + b2 − b3 と一致した。
+- 全メッシュで d1d0 = 0・d2d1 = 0（成分が厳密に 0）。d2ᵀ·1 は境界面だけに ±1 を持ち、その符号は `TetMesh::m_Boundary` の外向きの頂点順と一致した。乱数の 2-form で Σ(d2ω) = Σ_境界（外向きの符号）ω が相対 1e−12 以内、線形関数の d0 は辺ベクトルとの内積に一致した。
+- セル 0 の v0 と v1 を入れ替えると d2 の行 0 だけが符号反転し、d0・d1 は変わらない。セルの並びを逆にしても辺・三角形の番号、d0・d1、境界フラグは同じで、d2 の行が並び替わるだけ。どのセルにも使われない頂点は d0 の列が空で b0 を 1 増やす。失敗系: セルなしで EmptyInput、頂点番号 = 頂点数で IndexOutOfRange（セル番号）、同じ頂点を含むセルで DegenerateElement（最初のセル番号）。
+- テストの検出力: 実装に 8 種の変異（d0 の始点の符号、d1 の (a,c) の符号、d2 の交代符号の削除、d2 の置換の符号の削除、境界の判定、辺の昇順化の削除、同じ頂点の検査の削除、頂点番号の検査を `>` に）を入れた版（コミットしていない）は、それぞれ 31、30、24、21、5、22、1、1 件の失敗を検出した。最初のテストは頂点番号の検査の境界（番号 = 頂点数）を検出できなかったため、失敗系の入力を番号 = 頂点数に変えた。
+
+### 計測から読める事実と未検証・残課題
+
+- `DecComplex3D` は座標を持たず、Hodge star と体積の Poisson は DA07 の範囲。
+- 多様体でない入力（3 個以上のセルが共有する三角形）や向きが負のセルは検査せず受理する（d の成分と d∘d = 0 は頂点の組合せだけで決まる）。BuildTetMesh を通さない入力での扱いは利用側の責任とした。
+- 未検証: 大規模メッシュでの構築時間と保持容量（辺・三角形の列挙はソートで O(T log T) の想定。計測していない）、float。
+- DA07 は未着手で、別途開始承認を要する。
