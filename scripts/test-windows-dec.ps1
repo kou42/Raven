@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 4（DEC、DE01〜DE04、Advanced Candidates DA01〜DA03）のテストと計測を MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 4（DEC、DE01〜DE04、Advanced Candidates DA01〜DA04）のテストと計測を MSVC x64 でビルド・実行します。
 # DEC のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -22,7 +22,7 @@ $decSources = (@('DEC\DecComplex.cpp', 'Core\GeometryResult.cpp', 'Core\PolygonL
 # （scripts/test-windows-math.ps1 の $advancedSources から Debug/GeometryIntegration.cpp を除いた集合）。
 $homologySources = ((@('Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp', 'Delaunay\TriangleConnectivity2D.cpp', 'Voronoi\BoundedVoronoi2D.cpp', 'Voronoi\FortuneVoronoi2D.cpp', 'Voronoi\VoronoiPolygon2D.cpp', 'Voronoi\VoronoiQueries2D.cpp', 'Weighted\PowerDiagram2D.cpp', 'Meshing\Meshing2D.cpp', 'Spatial\Spatial3D.cpp', 'Tetrahedral\Tetrahedral3D.cpp', 'Voronoi\Voronoi3D.cpp', 'Weighted\RegularTriangulation3D.cpp', 'Volumetric\Volumetric.cpp', 'Volumetric\VolumeAsset.cpp', 'Advanced\AdvancedGeometry.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' ') + " `"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`""
 # DE02・DE03: Hodge star と Poisson は DEC の .cpp だけを追加します（DifferentialTriangleMesh はヘッダーのみ）。
-$decSources += ' ' + ((@('DEC\DecHodgeStar.cpp', 'DEC\DecPoisson.cpp', 'DEC\DecWhitneyMass.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' ')
+$decSources += ' ' + ((@('DEC\DecHodgeStar.cpp', 'DEC\DecPoisson.cpp', 'DEC\DecWhitneyMass.cpp', 'DEC\DecHodgeLaplacian.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' ')
 # DE04: 関連する既存回帰（DEC が使う HalfEdgeMesh と、比較対象の DifferentialTriangleMesh）。どちらも Check で判定します。
 $topologySources = (@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topology\HalfEdgeMesh.cpp', 'Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' '
 $tests = [ordered]@{
@@ -35,6 +35,8 @@ $tests = [ordered]@{
     'DecBarycentricTests' = $decSources
     # DA03: Whitney/Galerkin 質量行列（DecWhitneyMass.cpp は上の $decSources に追加済み）。
     'DecWhitneyMassTests' = $decSources
+    # DA04: codifferential と 1-form の Hodge Laplacian（DecHodgeLaplacian.cpp は上の $decSources に追加済み）。
+    'DecHodgeLaplacianTests' = $decSources
     'GeometryTopologyTests' = $topologySources
     'MathExpansionPhase4Tests' = ''
 }
