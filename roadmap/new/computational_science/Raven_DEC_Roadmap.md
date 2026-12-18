@@ -1,6 +1,6 @@
 # Raven DEC Roadmap — Phase 4
 
-2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。2026-12-18 / DA01（circumcentric ⋆0）実施（§14）。
+2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。2026-12-18 / DA01（circumcentric ⋆0）実施（§14）。2026-12-18 / DA02（barycentric ⋆1）実施（§15）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 4（L18、L98〜102）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L115・L167、[Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md) L82。
 確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -88,7 +88,7 @@ Master L101 のとおり、circumcentric の双対体積（符号付きとメッ
 |---|---|---|---|---|
 | DA00 | — | 計画（本節と DA00 Baseline） | なし | 実施（§13） |
 | DA01 | circumcentric | 符号付き circumcentric ⋆0 とメッシュ条件の診断 | DE02 | 実施（§14） |
-| DA02 | barycentric | barycentric ⋆1 と DE03 での比較 | DE02、DE03 | 未承認 |
+| DA02 | barycentric | barycentric ⋆1 と DE03 での比較 | DE02、DE03 | 実施（§15） |
 | DA03 | Whitney/Galerkin | P1 一致質量 M0 と Whitney 1-form 質量 M1 | DE01 | 未承認 |
 | DA04 | codifferential、Hodge Laplacian | δ1、δ2 と 1-form の Hodge Laplacian | DE02 | 未承認 |
 | DA05 | Hodge decomposition | 1-form の exact・coexact・harmonic 分解（テストでの Application） | DA04 | 未承認 |
@@ -313,3 +313,58 @@ V・E・F と PCG 反復数は Linux と同じ。バイト数は Linux と異な
 - DE03 の 2 メッシュ族には鈍角の面がなく、負の ⋆0 は Poisson では試していない。内部をずらした正方形 8 には鈍角の面が 59 個あるが ⋆0 ≤ 0 の頂点はなかった。
 - 未検証: Foundation プロジェクト全体の MSBuild（CI の Windows Build で確認）、⋆0 を逆数に使う用途（DA04 で扱う）、float。
 - DA02 以降は未着手で、それぞれ別途開始承認を要する。
+
+## 15. DA02 Record（barycentric ⋆1）
+
+2026-12-18 ユーザーが DA02 の着手を承認（「承認します」）。基準 SHA `745e680`（PR 549 マージ後の master）。実装コミット `0ee52f5`。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Root/Raven/Geometry/DEC/DecHodgeStar.h/.cpp | `BuildBarycentricHodgeStar(complex, positions)` → `DecHodgeStar2D`。DE02・DA01 と内部の共通実装を使い、⋆0・⋆2・失敗判定は同じ計算。⋆1 だけを、辺を含む各三角形の重心から辺の中点までの長さの和 / 辺長にする（対頂点を原点にして \|toOrigin + toTarget\| / 6 を辺長で割る） |
+| Root/Tests/DecBarycentricTests.cpp | 解析値、既存とのビット一致、⋆1 の正値性、Laplacian の対称性と定数零空間、失敗入力、DE03 の Poisson での比較 |
+| Root/Tests/DecTestSupport.h、DecCircumcentricTests.cpp | DA01 のテストにあった正三角形のパッチ・内部をずらした正方形・鈍角の 2 枚の生成を共通部品へ移動（内容は変更なし） |
+| scripts/test-windows-dec.ps1 | DecBarycentricTests を追加 |
+
+製品ファイルの追加はないため、Raven.Foundation.Items.props・vcxproj.filters・structure.txt は変更していない。既存テスト（DecHodgeStarTests、DecPoissonTests、DecCircumcentricTests）の表示値は §11・§14 の記録と同じ。
+
+### 検証結果（閾値は開始時に固定: 解析値の絶対誤差 1e−14、既存比較と L·1 は最大値に対する相対 1e−12。Poisson は収束することだけを判定し、誤差と誤差比は記録のみ。DA00 Baseline §4 DA02 のとおり）
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O1 -Wall -Wextra` | DEC 6 本（DE01〜DE03、DA01、DA02 のテストと計測 `--quick`）、GeometryTopologyTests、MathExpansionPhase4Tests 全合格、警告 0 件 |
+| Linux clang 18.1.3 `-O2 -DNDEBUG -Wall -Wextra` | 同上、全合格、警告 0 件 |
+| Linux g++ `-fsanitize=address,undefined` | 同上、全合格、検出なし |
+| include 解析（`scripts/audit-dec-includes.py --cxx g++`／`clang++`） | 違反なし、ヘッダー単独コンパイル 3/3、Geometry/DEC の外からの利用点なし |
+| MSVC x64 Debug/Release（`scripts/test-windows-dec.ps1`、cl 19.51.36260、ユーザーの PC で Remote Control、HEAD 0ee52f5） | Debug・Release とも全合格、警告 0 件。tests.log は Debug と Release でバイト単位で同一 |
+
+検査項目:
+
+- 解析値: 直角二等辺三角形 1 枚で脚の ⋆1 = √5/6、斜辺の ⋆1 = 1/6（cotan では 0.5 と 0）。鈍角の 2 枚で共有辺の ⋆1 = 1/15（cotan では −2.4）。直角二等辺の 4×4 格子で対角線 1/3（cotan では 0）、内部の縦横の辺 √5/3、境界の辺 √5/6。
+- 既存との一致: 7 メッシュ（正方形 8、内部をずらした正方形 8、正三角形のパッチ 6、正八面体、半球 4・16、鈍角の 2 枚）で ⋆0・⋆2 が `BuildDiagonalHodgeStar` とビット一致。正三角形のパッチと正八面体で ⋆1 が cotan と一致（差は最大 3.331e−16）。
+- 7 メッシュすべてで ⋆1 > 0（最小 0.066667、鈍角の 2 枚）、`m_NonPositiveStar1Count` = 0。cotan で ⋆1 ≤ 0 の辺は正方形 8 で 64、ずらした正方形 8 で 35、鈍角の 2 枚で 1。
+- d0ᵀ⋆1d0 は厳密に対称、\|L·1\| / max\|L\| は最大 2.456e−16。値は半球 4 だけ Linux（1.585e−16）と MSVC（1.268e−16）で異なり、他は同じ表示値。
+- 失敗: 座標数の不一致、NaN 座標、退化面、四角形面が既存と同じ状態・要素番号で失敗。
+- テストの検出力: 重心と中点の距離の係数 1/6 を 1/3 にした変異版（コミットしていない）は 5 件の失敗を検出した。
+
+### Poisson での比較（DE03 の 2 メッシュ族。⋆0 は同じで ⋆1 だけを差し替え。誤差は両方とも ⋆0 重み付きの L2。Linux・MSVC Debug/Release で同じ表示値）
+
+| メッシュ | n | cotan L2 | 比 | PCG 反復 | barycentric L2 | 比 | PCG 反復 | barycentric 最大誤差 |
+|---|---|---|---|---|---|---|---|---|
+| 正方形 | 8 | 6.4754e−3 | — | 1 | 3.3152e−2 | — | 16 | 6.9658e−2 |
+| | 16 | 1.6095e−3 | 4.023 | 1 | 3.8576e−2 | 0.859 | 36 | 7.8130e−2 |
+| | 32 | 4.0179e−4 | 4.006 | 1 | 4.0013e−2 | 0.964 | 73 | 8.0218e−2 |
+| | 64 | 1.0041e−4 | 4.001 | 2 | 4.0376e−2 | 0.991 | 146 | 8.0738e−2 |
+| 単位半球 | 4 | 9.6819e−3 | — | 6 | 2.2709e−2 | — | 6 | 2.0749e−2 |
+| | 8 | 2.3423e−3 | 4.133 | 20 | 1.9564e−2 | 1.161 | 20 | 2.1745e−2 |
+| | 16 | 5.8928e−4 | 3.975 | 43 | 1.9118e−2 | 1.023 | 42 | 2.2532e−2 |
+| | 32 | 1.4773e−4 | 3.989 | 89 | 1.9042e−2 | 1.004 | 85 | 2.2655e−2 |
+
+### 計測から読める事実と未検証・残課題
+
+- この 2 メッシュ族では、barycentric ⋆1 の Poisson の L2 誤差はメッシュを細かくしても減らない（誤差比 0.86〜1.16、正方形 n = 64 で 4.04e−2、半球 n = 32 で 1.90e−2）。cotan の誤差比は約 4。
+- 正方形では barycentric の PCG 反復がメッシュ幅の半分ごとにほぼ 2 倍（16、36、73、146）。cotan は sin·sin が固有ベクトルになるため 1〜2 反復（§11）。
+- barycentric ⋆1 は全辺で正なので、⋆1 の逆数を使う用途（DA04 の δ2）に使える値ではあるが、上の Poisson では収束しなかった。DA04 で使うかは DA04 の開始時に判断する。
+- 未検証: 他のメッシュ族（Delaunay でない一般のメッシュ、不規則な細分）での誤差、Foundation プロジェクト全体の MSBuild（CI の Windows Build で確認）、float。
+- DA03 以降は未着手で、それぞれ別途開始承認を要する。
