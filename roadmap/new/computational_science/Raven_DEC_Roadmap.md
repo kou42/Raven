@@ -1,6 +1,6 @@
 # Raven DEC Roadmap — Phase 4
 
-2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。2026-12-18 / DA01（circumcentric ⋆0）実施（§14）。2026-12-18 / DA02（barycentric ⋆1）実施（§15）。2026-12-18 / DA03（Whitney/Galerkin 質量行列）実施（§16）。2026-12-18 / DA04（codifferential と 1-form の Hodge Laplacian）実施（§17）。2026-12-18 / DA05（1-form の Hodge 分解、Application）実施（§18）。2026-12-18 / DA06（TetMesh からの 3 次元複体と d0・d1・d2）実施（§19）。
+2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。2026-12-18 / DA01（circumcentric ⋆0）実施（§14）。2026-12-18 / DA02（barycentric ⋆1）実施（§15）。2026-12-18 / DA03（Whitney/Galerkin 質量行列）実施（§16）。2026-12-18 / DA04（codifferential と 1-form の Hodge Laplacian）実施（§17）。2026-12-18 / DA05（1-form の Hodge 分解、Application）実施（§18）。2026-12-18 / DA06（TetMesh からの 3 次元複体と d0・d1・d2）実施（§19）。2026-12-18 / DA07（3 次元の対角 Hodge star と体積の Dirichlet Poisson）実施（§20、Advanced Candidates の計画 DA00〜DA07 完了）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 4（L18、L98〜102）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L115・L167、[Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md) L82。
 確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -93,7 +93,7 @@ Master L101 のとおり、circumcentric の双対体積（符号付きとメッ
 | DA04 | codifferential、Hodge Laplacian | δ1、δ2 と 1-form の Hodge Laplacian | DE02 | 実施（§17） |
 | DA05 | Hodge decomposition | 1-form の exact・coexact・harmonic 分解（テストでの Application） | DA04 | 実施（§18） |
 | DA06 | 体積 PDE（前半） | `TetMesh` からの 3 次元複体と d0・d1・d2 | DE01 の規約 | 実施（§19） |
-| DA07 | 体積 PDE（後半） | 3 次元の対角 Hodge star と体積の Dirichlet Poisson | DA06、DA01・DA02 の結果 | 未承認 |
+| DA07 | 体積 PDE（後半） | 3 次元の対角 Hodge star と体積の Dirichlet Poisson | DA06、DA01・DA02 の結果 | 実施（§20） |
 
 各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。推奨順序は番号順（Baseline §5）。
 
@@ -601,3 +601,75 @@ DA00 Baseline §4 DA05 のリスク（閉曲面では両方の系が特異で、
 - 多様体でない入力（3 個以上のセルが共有する三角形）や向きが負のセルは検査せず受理する（d の成分と d∘d = 0 は頂点の組合せだけで決まる）。BuildTetMesh を通さない入力での扱いは利用側の責任とした。
 - 未検証: 大規模メッシュでの構築時間と保持容量（辺・三角形の列挙はソートで O(T log T) の想定。計測していない）、float。
 - DA07 は未着手で、別途開始承認を要する。
+
+## 20. DA07 Record（3 次元の対角 Hodge star と体積の Dirichlet Poisson）
+
+2026-12-18 ユーザーが DA07 の着手を承認（「承認します」）。基準 SHA `81b12f4`（PR 554 マージ後の master）。実装コミット `b51cae5`。
+
+### 開始時の決定
+
+- ⋆ の構成（DA00 Baseline §4 DA07「circumcentric か barycentric かは DA01・DA02 の結果で決める」）: 2 次元で、既存の構成（⋆0 barycentric、⋆1 cotan = circumcentric）は Poisson の L2 誤差比が約 4（§11）、⋆1 を barycentric にすると誤差が減らず（§15）、⋆0 を circumcentric にすると半球で誤差が 1.33 倍（§14）だった。そこで 3 次元でも ⋆0 は barycentric（体積 / 4）、⋆1 は P1 剛性と一致する cot 重みにした。⋆2 は circumcentric の双対辺長 / 面積、⋆3 は 1 / 体積。
+- ⋆1 のセルごとの値: 辺 (i, j) と対辺 (k, l) について、(l−k)×(i−k) と (l−k)×(j−k) の内積 / (36·体積)。この内積は |kl|²·|…||…|·cos θ（θ は対辺での二面角）で、外積の長さ |kl|·6·体積で割ると |kl|·cot θ になる（ベクトル三重積の恒等式による導出。値はテストで独立の P1 剛性と照合した）。
+- Poisson は新しいファイルを作らず、`SolveDecDirichletPoisson` の 3 次元版を DecPoisson.h/.cpp に追加し、2 次元版と実装をテンプレートで共有した（DA00 Baseline の「DecPoisson3D.h/.cpp（案）」からの変更。約 150 行の重複を避けるため）。2 次元の式と計算順序は変えておらず、DecPoissonTests の出力は変更前と同一だった。
+- `DecComplex3D` にセルの頂点の保持と `GetCell`・`FindEdge`・`FindFace` を追加した（DA06 の API への追加のみ）。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Root/Raven/Geometry/DEC/DecHodgeStar3D.h/.cpp | `DecHodgeStar3D{m_Star0..m_Star3, m_NonPositiveStar1Count, m_FirstNonPositiveStar1, m_NonPositiveStar2Count, m_FirstNonPositiveStar2}` と `BuildDiagonalHodgeStar3D(complex, positions)`。⋆1・⋆2 ≤ 0 は失敗にせず件数を記録。失敗は InvalidArgument（座標の個数）、NonFiniteInput（頂点番号）、DegenerateElement（6·体積 ≤ 8ε·最長辺³、向きが負のセルを含む。セル番号） |
+| Root/Root/Raven/Geometry/DEC/DecPoisson.h/.cpp | 3 次元版 `SolveDecDirichletPoisson(DecComplex3D, DecHodgeStar3D, …)`。式・入力・失敗・結果は 2 次元版と同じ |
+| Root/Root/Raven/Geometry/DEC/DecComplex3D.h/.cpp | `GetCell`、`FindEdge`、`FindFace`（昇順の番号付けを二分探索） |
+| Root/Tests/DecHodgeStar3DTests.cpp、DecPoisson3DTests.cpp | 下記の検証 |
+| Root/Tests/DecTestSupport.h、DecComplex3DTests.cpp | 格子（Freudenthal 分割）の生成を共有部品へ移動、独立の P1 剛性 `AssembleP1Stiffness3D`（勾配の双対基底から組む）を追加。DecComplex3DTests に参照関数のテストを追加 |
+| Root/Root/Raven.Foundation.Items.props、Raven.Foundation.vcxproj.filters、structure.txt、scripts/audit-dec-includes.py、scripts/test-windows-dec.ps1 | DecHodgeStar3D.h/.cpp の登録、2 つのテストの追加（`$decSources $homologySources` をリンク） |
+
+### 検証結果（閾値は開始時に固定: ⋆ の行列・総和の比較は相対 1e−12。Poisson は DE03 と同じく PCG 相対残差 1e−12・反復上限 10000、L2 誤差比 3.0 以上、独立の P1 系への代入残差 1e−10 以下、1 次関数の再現は最大誤差 1e−9 以下）
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O1 -Wall -Wextra` | DEC 12 本（DE01〜DE03、DA01〜DA07 のテストと計測 `--quick`）、GeometryTopologyTests、MathExpansionPhase4Tests 全合格、警告 0 件 |
+| Linux clang 18.1.3 `-O1 -Wall -Wextra` | 同上、全合格、警告 0 件 |
+| Linux g++ `-fsanitize=address,undefined` | 同上、全合格、検出なし |
+| include 解析（`scripts/audit-dec-includes.py --cxx g++`／`clang++`） | 違反なし、ヘッダー単独コンパイル 8/8、Geometry/DEC の外からの利用点なし |
+| MSVC x64 Debug/Release（`scripts/test-windows-dec.ps1`、cl 19.51.36260、ユーザーの PC で Remote Control、HEAD b51cae5） | Debug・Release とも全合格、警告 0 件。tests.log は Debug と Release で同一 |
+
+### 結果: Hodge star（Linux g++ の表示値。値は最大値に対する相対差）
+
+| メッシュ | V | E | F | T | d0ᵀ⋆1d0 と P1 剛性の差 | ⋆0 の総和と総体積の差 | Σ⋆2·面積²/3 と総体積の差 | ⋆1 ≤ 0 | ⋆2 ≤ 0 |
+|---|---|---|---|---|---|---|---|---|---|
+| 立方体 1（6 セル） | 8 | 19 | 18 | 6 | 1.110e−16 | 1.110e−16 | 1.110e−16 | 7 | 6 |
+| 立方体 4 | 125 | 604 | 864 | 384 | 2.961e−16 | 5.773e−15 | 4.441e−15 | 304 | 384 |
+| ずらした立方体 4（内部の頂点を格子幅の ±0.1） | 125 | 604 | 864 | 384 | 4.214e−16 | 2.220e−16 | 2.331e−15 | 169 | 234 |
+| Delaunay（乱数 60 点） | 60 | 357 | 576 | 278 | 1.956e−16 | 5.255e−16 | 1.752e−16 | 122 | 37 |
+
+- MSVC では Delaunay の行の ⋆0 の総和の差が 3.503e−16、角錐の恒等式の差が 7.006e−16 で、他は同じ表示値（乱数の点群は `std::uniform_real_distribution` で生成しており、値が標準ライブラリで異なるため点群自体が異なる）。
+- 正四面体（辺長 1）で ⋆0 = 体積/4、⋆1 = 1/(12√2)、⋆2 = (1/(2√6))/(√3/4)、⋆3 = 6√2 に相対 1e−12 以内で一致。⋆3 = 1/体積は全メッシュで成立。
+- 一様な Freudenthal 分割では、各立方体の 6 セルの外心がすべて主対角線の中点に一致するため、立方体内部の三角形の ⋆2 は 0 になり、⋆2 ≤ 0 として数えられる（立方体 4 で 384 個）。⋆1 も面・体の対角線の辺で 0 以下になる（304 個）。どちらも失敗にはしていない。
+
+### 結果: 体積 Poisson（Linux g++・MSVC で同じ表示値）
+
+| 問題 | n | 未知数 | PCG 反復 | L2 誤差 | 最大誤差 | L2 誤差比 | P1 系の残差 |
+|---|---|---|---|---|---|---|---|
+| 単位立方体、u = sin πx sin πy sin πz | 4 | 27 | 1 | 1.8749e−02 | 5.3029e−02 | — | 1.250e−15 |
+| 同上 | 8 | 343 | 1 | 4.5788e−03 | 1.2951e−02 | 4.095 | 4.502e−15 |
+| 同上 | 16 | 3375 | 1 | 1.1381e−03 | 3.2190e−03 | 4.023 | 3.272e−14 |
+| ずらした立方体（±0.1 h）、同じ u | 4 | 27 | 18 | 2.1984e−02 | 5.6161e−02 | — | 2.898e−13 |
+| 同上 | 8 | 343 | 43 | 4.7875e−03 | 1.4552e−02 | 4.592 | 7.082e−13 |
+| 同上 | 16 | 3375 | 82 | 1.1611e−03 | 4.2279e−03 | 4.123 | 9.333e−13 |
+| ずらした立方体（±0.1 h）、u = x(1−x)y(1−y)z(1−z) | 4 | 27 | 19 | 7.7338e−05 | 2.4205e−04 | — | 7.545e−14 |
+| 同上 | 8 | 343 | 43 | 2.2341e−05 | 9.1880e−05 | 3.462 | 4.798e−13 |
+| 同上 | 16 | 3375 | 83 | 6.3551e−06 | 2.7896e−05 | 3.515 | 8.613e−13 |
+
+- 一様な格子で PCG が 1 反復なのは、d0ᵀ⋆1d0 が 7 点差分と同じ行列になり、格子上の sin の積がその固有ベクトルだからで、求解を実際には通していない。このため、開始時の計画（一様な格子の sin のみ）に、ずらした格子の 2 つの問題を加えた。
+- 一様な格子の多項式解 u = x(1−x)y(1−y)z(1−z) は、最初の実行で頂点での最大誤差が 3.5e−18〜7.8e−16（丸め誤差の範囲）になり、誤差比 0.289・0.038 で判定「比 ≥ 3.0」に失敗した。誤差比が意味を持たないため、この問題は「最大誤差 ≤ 1e−9（1 次関数の再現と同じ閾値）」の判定に変更した（テストを実行した後の判定の変更。判定を緩めたのではなく、比の判定を外して厳密な再現の判定に置き換えた）。
+- 1 次関数 u = 1 + 2x − y + 0.5z（f = 0）は、ずらした立方体 6（±0.15 h、⋆1 ≤ 0 の辺 541 本）で最大誤差 1.040e−12（MSVC 1.039e−12）。
+- 反復上限 1 回では失敗ではなく `m_Solve.m_Status = IterationLimit` の結果が返る。Dirichlet 頂点なしは InvalidArgument（要素 0）、⋆1 の長さの不一致は InvalidArgument（NoElement）。
+- テストの検出力: DecHodgeStar3D.cpp に 9 種の変異（⋆0 の /4 を /3、⋆1 の 36 を 18、⋆1 の絶対値化、⋆2 の内側の判定の反転、外心の分母の係数、⋆3 を体積に、体積の検査の削除、⋆2・⋆1 の件数の判定を `< 0`）を入れた版（コミットしていない）は、星のテストでそれぞれ 5、5、2、5、1、5、1、3、3 件、Poisson のテストで 4、7、5、0、0、0、0、0、0 件の失敗を検出した。`FindEdge`・`FindFace` の不一致判定を外した変異は DecComplex3DTests で各 6 件。
+
+### 計測から読める事実と未検証・残課題
+
+- d0ᵀ⋆1d0 は、4 メッシュで独立に組んだ P1 剛性と相対 5e−16 以下で一致した。L2 誤差比は 3.46〜4.59 だった。
+- ⋆2 は Poisson では使わない。Freudenthal 分割のように外心がセルの面上にある（well-centered でない）メッシュでは 0 になる三角形が多い。⋆2 を逆数に使う 3 次元の codifferential などは DA07 の範囲外。
+- 未検証: circumcentric ⋆0・barycentric ⋆1 の 3 次元版、立方体以外の領域、float、大規模メッシュの所要時間（Freudenthal 16³ の 3 問題と 1 次関数の再現を合わせて Linux g++ -O1 で 0.4 秒程度。計測用の反復はしていない）。
+- Advanced Candidates の計画 DA00〜DA07（[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）はこれで完了。以降の作業は新たな計画と承認を要する。
