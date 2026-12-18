@@ -2,7 +2,7 @@
 
 確認すること（DE00 Baseline §1、DEC Roadmap §2）:
 1. Raven/Math 配下のファイルは Raven/Geometry を include しない（Math は Geometry に依存しない既存方針）。
-2. Geometry/DEC のファイル（NEW_FILES）は、標準ライブラリ、Raven/Math、Raven/Geometry の Core・Topology・DEC だけを include する
+2. Geometry/DEC のファイル（NEW_FILES）は、標準ライブラリ、Raven/Math、Raven/Geometry の Core・Topology・DEC（DA06 以降は Tetrahedral/Tetrahedral3D.h も）だけを include する
    （Physics・Runtime 系・Raven/Graph には依存しない）。
 3. 新規ファイルが Raven.Foundation.Items.props / vcxproj.filters に登録され、structure.txt に載っている。
    Raven/Geometry/DEC 配下に NEW_FILES 以外のファイルがない。
@@ -26,10 +26,13 @@ SOURCE_ROOT = Path("Root/Root")
 MATH_DIR = "Raven/Math/"
 GEOMETRY_DIR = "Raven/Geometry/"
 DEC_DIR = "Raven/Geometry/DEC/"
-ALLOWED = (MATH_DIR, "Raven/Geometry/Core/", "Raven/Geometry/Topology/", DEC_DIR)
+# DA06: DecComplex3D は TetMesh（Tetrahedral3D.h）を入力に取るため、このヘッダーだけを追加で許可します（ディレクトリ全体ではありません）。
+ALLOWED = (MATH_DIR, "Raven/Geometry/Core/", "Raven/Geometry/Topology/", DEC_DIR, "Raven/Geometry/Tetrahedral/Tetrahedral3D.h")
 NEW_FILES = [
     "Raven/Geometry/DEC/DecComplex.cpp",
     "Raven/Geometry/DEC/DecComplex.h",
+    "Raven/Geometry/DEC/DecComplex3D.cpp",
+    "Raven/Geometry/DEC/DecComplex3D.h",
     "Raven/Geometry/DEC/DecHodgeDecomposition.cpp",
     "Raven/Geometry/DEC/DecHodgeDecomposition.h",
     "Raven/Geometry/DEC/DecHodgeLaplacian.cpp",

@@ -42,6 +42,7 @@
     <RavenFoundationSource Include="Raven\Geometry\Processing\SurfaceProcessing.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Advanced\AdvancedGeometry.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\DEC\DecComplex.cpp" />
+    <RavenFoundationSource Include="Raven\Geometry\DEC\DecComplex3D.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\DEC\DecHodgeDecomposition.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\DEC\DecHodgeLaplacian.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\DEC\DecHodgeStar.cpp" />
@@ -406,6 +407,7 @@
     <RavenFoundationHeader Include="Raven\Geometry\Processing\SurfaceProcessing.h" />
     <RavenFoundationHeader Include="Raven\Geometry\Advanced\AdvancedGeometry.h" />
     <RavenFoundationHeader Include="Raven\Geometry\DEC\DecComplex.h" />
+    <RavenFoundationHeader Include="Raven\Geometry\DEC\DecComplex3D.h" />
     <RavenFoundationHeader Include="Raven\Geometry\DEC\DecHodgeDecomposition.h" />
     <RavenFoundationHeader Include="Raven\Geometry\DEC\DecHodgeLaplacian.h" />
     <RavenFoundationHeader Include="Raven\Geometry\DEC\DecHodgeStar.h" />
