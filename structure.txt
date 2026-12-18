@@ -647,6 +647,8 @@ D:.
     |   |   |   |       DecHodgeStar.h
     |   |   |   |       DecPoisson.cpp
     |   |   |   |       DecPoisson.h
+    |   |   |   |       DecWhitneyMass.cpp
+    |   |   |   |       DecWhitneyMass.h
     |   |   |   |
     |   |   |   +---Delaunay
     |   |   |   |       DelaunayDivideConquer2D.h
