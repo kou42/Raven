@@ -30,6 +30,8 @@ ALLOWED = (MATH_DIR, "Raven/Geometry/Core/", "Raven/Geometry/Topology/", DEC_DIR
 NEW_FILES = [
     "Raven/Geometry/DEC/DecComplex.cpp",
     "Raven/Geometry/DEC/DecComplex.h",
+    "Raven/Geometry/DEC/DecHodgeDecomposition.cpp",
+    "Raven/Geometry/DEC/DecHodgeDecomposition.h",
     "Raven/Geometry/DEC/DecHodgeLaplacian.cpp",
     "Raven/Geometry/DEC/DecHodgeLaplacian.h",
     "Raven/Geometry/DEC/DecHodgeStar.cpp",

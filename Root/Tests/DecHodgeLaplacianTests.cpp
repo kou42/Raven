@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <numbers>
 #include <random>
 
 // テストでは using namespace を使わず、名前空間エイリアスで修飾します（AGENTS.md 3 章）。
@@ -27,47 +26,6 @@ constexpr double RelativeTolerance = 1e-12;
 constexpr double RankTolerance = 1e-10;
 
 using EntryMap = std::map<std::pair<std::size_t, std::size_t>, double>;
-
-// 座標付きのトーラス（大半径 R、小半径 r、周方向 n 個 × 断面方向 m 個の頂点）。断面方向の格子を周方向に 1 段進むごとに
-// 半分ずらし、各セルを 2 枚の三角形 (a, b, c)、(c, b, d) にします。n は偶数（1 周で m/2 ではなく n/2 段ずれるため、
-// 継ぎ目で頂点番号を n/2 だけずらしてつなぎます）。同じ頂点数の直交格子は台形のセルの対角線で ⋆1 = 0 になるので使いません。
-SurfaceMesh MakeTorus(std::uint32_t n, std::uint32_t m, double majorRadius, double minorRadius)
-{
-    SurfaceMesh mesh;
-    const double pi = std::numbers::pi;
-    for (std::uint32_t i = 0; i < n; ++i)
-    {
-        for (std::uint32_t j = 0; j < m; ++j)
-        {
-            const double u = 2.0 * pi * static_cast<double>(i) / static_cast<double>(n);
-            const double v = 2.0 * pi * (static_cast<double>(j) + 0.5 * static_cast<double>(i)) / static_cast<double>(m);
-            const double ring = majorRadius + minorRadius * std::cos(v);
-            mesh.m_Positions.push_back({ring * std::cos(u), ring * std::sin(u), minorRadius * std::sin(v)});
-        }
-    }
-    auto index = [&](std::uint32_t i, std::uint32_t j)
-    {
-        if (i >= n)
-        {
-            i -= n;
-            j += n / 2;
-        }
-        return i * m + (j % m);
-    };
-    for (std::uint32_t i = 0; i < n; ++i)
-    {
-        for (std::uint32_t j = 0; j < m; ++j)
-        {
-            const std::uint32_t a = index(i, j);
-            const std::uint32_t b = index(i + 1, j);
-            const std::uint32_t c = index(i, j + 1);
-            const std::uint32_t d = index(i + 1, j + 1);
-            mesh.m_Triangles.push_back({a, b, c});
-            mesh.m_Triangles.push_back({c, b, d});
-        }
-    }
-    return mesh;
-}
 
 // 対称行列 W（密）の数値的な階数。完全ピボットのガウス消去で、ピボットが tolerance·max|W| 以下になったら止めます。
 std::size_t NumericalRank(const EntryMap& entries, std::size_t size)
