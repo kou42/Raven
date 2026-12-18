@@ -1,5 +1,5 @@
 #pragma once
-// Computational Science ロードマップ Phase 4（DEC）のテスト共通部品です（DE02〜DE04 のテストと計測、DA01・DA02 のテストで共有）。
+// Computational Science ロードマップ Phase 4（DEC）のテスト共通部品です（DE02〜DE04 のテストと計測、DA01〜DA05 のテストで共有）。
 // 座標付きの三角形メッシュの生成、HalfEdgeMesh・DecComplex2D の構築、既存 DifferentialTriangleMesh への変換を行います。
 #include "Raven/Geometry/DEC/DecPoisson.h"
 #include "Raven/Math/DifferentialGeometry/TriangleMesh.h"
@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <vector>
 
@@ -174,6 +175,47 @@ inline SurfaceMesh MakeObtusePair()
     SurfaceMesh mesh;
     mesh.m_Positions = {{0, 0, 0}, {2, 0, 0}, {1, 0.2, 0}, {1, -0.2, 0}};
     mesh.m_Triangles = {{0, 1, 2}, {1, 0, 3}};
+    return mesh;
+}
+
+// 座標付きのトーラス（DA04 のテストから移動し、DA04・DA05 で共有）（大半径 R、小半径 r、周方向 n 個 × 断面方向 m 個の頂点）。断面方向の格子を周方向に 1 段進むごとに
+// 半分ずらし、各セルを 2 枚の三角形 (a, b, c)、(c, b, d) にします。n は偶数（1 周で m/2 ではなく n/2 段ずれるため、
+// 継ぎ目で頂点番号を n/2 だけずらしてつなぎます）。同じ頂点数の直交格子は台形のセルの対角線で ⋆1 = 0 になるので使いません。
+inline SurfaceMesh MakeTorus(std::uint32_t n, std::uint32_t m, double majorRadius, double minorRadius)
+{
+    SurfaceMesh mesh;
+    const double pi = std::numbers::pi;
+    for (std::uint32_t i = 0; i < n; ++i)
+    {
+        for (std::uint32_t j = 0; j < m; ++j)
+        {
+            const double u = 2.0 * pi * static_cast<double>(i) / static_cast<double>(n);
+            const double v = 2.0 * pi * (static_cast<double>(j) + 0.5 * static_cast<double>(i)) / static_cast<double>(m);
+            const double ring = majorRadius + minorRadius * std::cos(v);
+            mesh.m_Positions.push_back({ring * std::cos(u), ring * std::sin(u), minorRadius * std::sin(v)});
+        }
+    }
+    auto index = [&](std::uint32_t i, std::uint32_t j)
+    {
+        if (i >= n)
+        {
+            i -= n;
+            j += n / 2;
+        }
+        return i * m + (j % m);
+    };
+    for (std::uint32_t i = 0; i < n; ++i)
+    {
+        for (std::uint32_t j = 0; j < m; ++j)
+        {
+            const std::uint32_t a = index(i, j);
+            const std::uint32_t b = index(i + 1, j);
+            const std::uint32_t c = index(i, j + 1);
+            const std::uint32_t d = index(i + 1, j + 1);
+            mesh.m_Triangles.push_back({a, b, c});
+            mesh.m_Triangles.push_back({c, b, d});
+        }
+    }
     return mesh;
 }
 

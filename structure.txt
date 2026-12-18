@@ -643,6 +643,8 @@ D:.
     |   |   |   +---DEC
     |   |   |   |       DecComplex.cpp
     |   |   |   |       DecComplex.h
+    |   |   |   |       DecHodgeDecomposition.cpp
+    |   |   |   |       DecHodgeDecomposition.h
     |   |   |   |       DecHodgeLaplacian.cpp
     |   |   |   |       DecHodgeLaplacian.h
     |   |   |   |       DecHodgeStar.cpp
