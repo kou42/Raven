@@ -38,60 +38,6 @@ double MaxAbs(const std::vector<double>& values)
     return result;
 }
 
-// 平面の正三角形だけからなる菱形のパッチ（(n + 1)² 頂点、2n² 面、+z から見て反時計回り）。
-// 格子点 (i, j) の位置は i·(1, 0) + j·(1/2, √3/2) です。
-SurfaceMesh MakeEquilateralPatch(std::uint32_t n)
-{
-    SurfaceMesh mesh;
-    const double height = std::sqrt(3.0) / 2.0;
-    for (std::uint32_t j = 0; j <= n; ++j)
-    {
-        for (std::uint32_t i = 0; i <= n; ++i)
-        {
-            mesh.m_Positions.push_back({static_cast<double>(i) + 0.5 * static_cast<double>(j), height * static_cast<double>(j), 0.0});
-        }
-    }
-    for (std::uint32_t j = 0; j < n; ++j)
-    {
-        for (std::uint32_t i = 0; i < n; ++i)
-        {
-            const std::uint32_t a = j * (n + 1) + i;
-            const std::uint32_t b = a + 1;
-            const std::uint32_t c = a + n + 1;
-            const std::uint32_t d = c + 1;
-            mesh.m_Triangles.push_back({a, b, c});
-            mesh.m_Triangles.push_back({b, d, c});
-        }
-    }
-    return mesh;
-}
-
-// DE03 の 1 次関数再現と同じ、内部頂点を平面内でずらした正方形（鈍角の面を含み得る）。
-SurfaceMesh MakePerturbedSquare(std::uint32_t n)
-{
-    SurfaceMesh mesh = MakeSquare(n);
-    std::uint32_t moved = 0;
-    for (MathDVec3& p : mesh.m_Positions)
-    {
-        if (p.x > 0.0 && p.x < 1.0 && p.y > 0.0 && p.y < 1.0)
-        {
-            p.x += 0.02 * std::sin(17.0 * static_cast<double>(moved));
-            p.y += 0.02 * std::cos(11.0 * static_cast<double>(moved));
-            ++moved;
-        }
-    }
-    return mesh;
-}
-
-// 共有辺の両側の対角が約 157.4° の 2 枚（DE02 の TestNonPositiveStar1 と同じ構成）。
-SurfaceMesh MakeObtusePair()
-{
-    SurfaceMesh mesh;
-    mesh.m_Positions = {{0, 0, 0}, {2, 0, 0}, {1, 0.2, 0}, {1, -0.2, 0}};
-    mesh.m_Triangles = {{0, 1, 2}, {1, 0, 3}};
-    return mesh;
-}
-
 std::optional<Geo::DecCircumcentricHodgeStar2D> BuildCircumcentric(const SurfaceMesh& mesh, const DecMesh& dec)
 {
     if (dec.m_Complex.has_value() == false)

@@ -20,6 +20,7 @@
 // - ⋆1 の (cot α + cot β) / 2 は、circumcentric の双対辺長 / 辺長と同じ値です（三角形ごとに、外心から辺の中点までの
 //   符号付き距離が 辺長 · cot(対角) / 2）。barycentric なのは ⋆0 だけです。
 // - DA01: ⋆0 を circumcentric の双対面積に置き換えた構成は BuildCircumcentricHodgeStar（下）です。
+// - DA02: ⋆1 を barycentric の双対辺に置き換えた構成は BuildBarycentricHodgeStar（下）です。
 //   Whitney/Galerkin の質量行列は Advanced Candidates（DA03）で、ここでは扱いません。
 namespace Raven::geometry
 {
@@ -67,6 +68,17 @@ struct DecCircumcentricHodgeStar2D
 
 [[nodiscard]] GeometryResult<DecCircumcentricHodgeStar2D> BuildCircumcentricHodgeStar(const DecComplex2D& complex,
                                                                                       std::span<const math::DVec3> positions);
+
+// DA02（roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4）: barycentric の対角 Hodge star です。
+// - ⋆1（辺）: 辺を含む各三角形について、面の重心から辺の中点までの長さを足し、辺長で割った値（双対辺は重心と中点を結ぶ折れ線）。
+//   非退化の三角形では常に正なので、m_NonPositiveStar1Count は 0、m_FirstNonPositiveStar1 は無効値です。
+//   正三角形では重心と外心が一致し、(cot α + cot β) / 2 と同じ値になります。
+// - ⋆0・⋆2: BuildDiagonalHodgeStar と同じ計算で、同じ値（ビット一致）です。
+// - d0ᵀ ⋆1 d0 は一般に P1 有限要素の剛性（DifferentialTriangleMesh::GetStiffness）とは異なる行列です。
+//   primal と dual の辺が直交しないためで、精度と収束は DA02 のテスト（Roadmap §15）で記録しています。
+// - 失敗は BuildDiagonalHodgeStar と同じ条件・同じ値です。
+[[nodiscard]] GeometryResult<DecHodgeStar2D> BuildBarycentricHodgeStar(const DecComplex2D& complex,
+                                                                       std::span<const math::DVec3> positions);
 
 // 0-form の DEC Laplacian L = d0ᵀ ⋆1 d0（頂点数 × 頂点数、対称）。L·1 = 0 で、−Δ の弱形式（質量 ⋆0 を掛けた形）です。
 // 失敗: star.m_Star1 の長さが辺数と異なる場合 InvalidArgument、⋆1 に非有限値がある場合 NonFiniteInput（m_Element はどちらも NoElement）。
