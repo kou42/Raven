@@ -177,15 +177,14 @@ GeometryResult<DecComplex3D> DecComplex3D::Build(const TetMesh& mesh)
     {
         return MakeGeometryError(GeometryStatus::CapacityExceeded);
     }
-    return DecComplex3D(vertexCount, static_cast<std::uint32_t>(cellCount), std::move(edges), std::move(faces), std::move(*d0),
-                        std::move(*d1), std::move(*d2));
+    return DecComplex3D(vertexCount, mesh.m_Cells, std::move(edges), std::move(faces), std::move(*d0), std::move(*d1), std::move(*d2));
 }
 
-DecComplex3D::DecComplex3D(std::uint32_t vertexCount, std::uint32_t cellCount, std::vector<DecEdge3D> edges,
+DecComplex3D::DecComplex3D(std::uint32_t vertexCount, std::vector<TetVertices> cells, std::vector<DecEdge3D> edges,
                            std::vector<DecFace3D> faces, math::SparseMatrix<double> d0, math::SparseMatrix<double> d1,
                            math::SparseMatrix<double> d2)
     : m_VertexCount(vertexCount)
-    , m_CellCount(cellCount)
+    , m_Cells(std::move(cells))
     , m_Edges(std::move(edges))
     , m_Faces(std::move(faces))
     , m_D0(std::move(d0))
@@ -211,7 +210,7 @@ std::uint32_t DecComplex3D::GetFaceCount() const
 
 std::uint32_t DecComplex3D::GetCellCount() const
 {
-    return m_CellCount;
+    return static_cast<std::uint32_t>(m_Cells.size());
 }
 
 const DecEdge3D& DecComplex3D::GetEdge(EdgeIndex edge) const
@@ -222,6 +221,38 @@ const DecEdge3D& DecComplex3D::GetEdge(EdgeIndex edge) const
 const DecFace3D& DecComplex3D::GetFace(FaceIndex face) const
 {
     return m_Faces[face.m_Value];
+}
+
+const TetVertices& DecComplex3D::GetCell(std::uint32_t cell) const
+{
+    return m_Cells[cell];
+}
+
+std::optional<EdgeIndex> DecComplex3D::FindEdge(VertexIndex first, VertexIndex second) const
+{
+    const EdgeKey key = MakeEdgeKey(first.m_Value, second.m_Value);
+    // m_Edges は (origin, target) の辞書順に並んでいます（Build の番号付け）。
+    const auto found = std::lower_bound(m_Edges.begin(), m_Edges.end(), key, [](const DecEdge3D& edge, const EdgeKey& value)
+                                        { return EdgeKey{edge.m_Origin.m_Value, edge.m_Target.m_Value} < value; });
+    if (found == m_Edges.end() || found->m_Origin.m_Value != key[0] || found->m_Target.m_Value != key[1])
+    {
+        return std::nullopt;
+    }
+    return EdgeIndex{static_cast<std::uint32_t>(found - m_Edges.begin())};
+}
+
+std::optional<FaceIndex> DecComplex3D::FindFace(VertexIndex first, VertexIndex second, VertexIndex third) const
+{
+    const FaceKey key = SortFace(first.m_Value, second.m_Value, third.m_Value).m_Key;
+    auto toKey = [](const DecFace3D& face)
+    { return FaceKey{face.m_Vertices[0].m_Value, face.m_Vertices[1].m_Value, face.m_Vertices[2].m_Value}; };
+    const auto found = std::lower_bound(m_Faces.begin(), m_Faces.end(), key,
+                                        [&](const DecFace3D& face, const FaceKey& value) { return toKey(face) < value; });
+    if (found == m_Faces.end() || toKey(*found) != key)
+    {
+        return std::nullopt;
+    }
+    return FaceIndex{static_cast<std::uint32_t>(found - m_Faces.begin())};
 }
 
 const math::SparseMatrix<double>& DecComplex3D::GetD0() const

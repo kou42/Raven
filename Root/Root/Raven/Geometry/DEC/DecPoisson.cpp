@@ -25,13 +25,14 @@ std::uint32_t FindRoot(std::vector<std::uint32_t>& parents, std::uint32_t vertex
     }
     return vertex;
 }
-}
 
-GeometryResult<DecPoissonResult> SolveDecDirichletPoisson(const DecComplex2D& complex, const DecHodgeStar2D& star,
-                                                          std::span<const double> source,
-                                                          std::span<const std::uint32_t> dirichletVertices,
-                                                          std::span<const double> dirichletValues,
-                                                          const math::IterativeSolveOptions<double>& options)
+// DA07: 2 次元（DecComplex2D・DecHodgeStar2D）と 3 次元（DecComplex3D・DecHodgeStar3D）で同じ手順を使うため、
+// 複体と star の型を引数にしたテンプレートにしています。使うのは頂点数・辺数・辺の端点（m_Origin・m_Target）と ⋆0・⋆1 だけで、
+// 2 次元の計算は DE03 のときと同じ式・同じ順序です。
+template<class TComplex, class TStar>
+GeometryResult<DecPoissonResult> SolvePoisson(const TComplex& complex, const TStar& star, std::span<const double> source,
+                                              std::span<const std::uint32_t> dirichletVertices, std::span<const double> dirichletValues,
+                                              const math::IterativeSolveOptions<double>& options)
 {
     using Entry = math::SparseMatrix<double>::Entry;
     const std::uint32_t vertexCount = complex.GetVertexCount();
@@ -70,7 +71,7 @@ GeometryResult<DecPoissonResult> SolveDecDirichletPoisson(const DecComplex2D& co
     std::iota(parents.begin(), parents.end(), 0u);
     for (std::uint32_t edgeIndex = 0; edgeIndex < complex.GetEdgeCount(); ++edgeIndex)
     {
-        const DecEdge& edge = complex.GetEdge(EdgeIndex{edgeIndex});
+        const auto& edge = complex.GetEdge(EdgeIndex{edgeIndex});
         const std::uint32_t originRoot = FindRoot(parents, edge.m_Origin.m_Value);
         const std::uint32_t targetRoot = FindRoot(parents, edge.m_Target.m_Value);
         if (originRoot != targetRoot)
@@ -126,7 +127,7 @@ GeometryResult<DecPoissonResult> SolveDecDirichletPoisson(const DecComplex2D& co
     entries.reserve(static_cast<std::size_t>(complex.GetEdgeCount()) * 4);
     for (std::uint32_t edgeIndex = 0; edgeIndex < complex.GetEdgeCount(); ++edgeIndex)
     {
-        const DecEdge& edge = complex.GetEdge(EdgeIndex{edgeIndex});
+        const auto& edge = complex.GetEdge(EdgeIndex{edgeIndex});
         const double weight = star.m_Star1[edgeIndex];
         const std::uint32_t origin = edge.m_Origin.m_Value;
         const std::uint32_t target = edge.m_Target.m_Value;
@@ -181,5 +182,24 @@ GeometryResult<DecPoissonResult> SolveDecDirichletPoisson(const DecComplex2D& co
         }
     }
     return result;
+}
+}
+
+GeometryResult<DecPoissonResult> SolveDecDirichletPoisson(const DecComplex2D& complex, const DecHodgeStar2D& star,
+                                                          std::span<const double> source,
+                                                          std::span<const std::uint32_t> dirichletVertices,
+                                                          std::span<const double> dirichletValues,
+                                                          const math::IterativeSolveOptions<double>& options)
+{
+    return SolvePoisson(complex, star, source, dirichletVertices, dirichletValues, options);
+}
+
+GeometryResult<DecPoissonResult> SolveDecDirichletPoisson(const DecComplex3D& complex, const DecHodgeStar3D& star,
+                                                          std::span<const double> source,
+                                                          std::span<const std::uint32_t> dirichletVertices,
+                                                          std::span<const double> dirichletValues,
+                                                          const math::IterativeSolveOptions<double>& options)
+{
+    return SolvePoisson(complex, star, source, dirichletVertices, dirichletValues, options);
 }
 }

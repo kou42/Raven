@@ -39,6 +39,8 @@ NEW_FILES = [
     "Raven/Geometry/DEC/DecHodgeLaplacian.h",
     "Raven/Geometry/DEC/DecHodgeStar.cpp",
     "Raven/Geometry/DEC/DecHodgeStar.h",
+    "Raven/Geometry/DEC/DecHodgeStar3D.cpp",
+    "Raven/Geometry/DEC/DecHodgeStar3D.h",
     "Raven/Geometry/DEC/DecPoisson.cpp",
     "Raven/Geometry/DEC/DecPoisson.h",
     "Raven/Geometry/DEC/DecWhitneyMass.cpp",

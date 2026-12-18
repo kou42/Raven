@@ -5,6 +5,7 @@
 #include "Raven/Math/Numerical/LinearAlgebra/SparseMatrix.h"
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA06: TetMesh から作る 3 次元の向き付き複体と
@@ -22,7 +23,7 @@
 // - ∂[v0, v1, v2, v3] = Σ_i (−1)^i [v0 … v̂i … v3] とし、各項を昇順の三角形に並べ替えた置換の符号を掛けて d2[t, f] とします。
 //   この符号は、正の向きのセルで外向きの面の向き（Tetrahedral3D.cpp の Face の順 {1,2,3}、{0,3,2}、{0,1,3}、{0,2,1}）と一致します。
 // - 番号は入力のセルの集合だけで決まり、ハッシュ順などに依存しません。
-// - 座標は持ちません（Hodge star は DA07 で座標を受け取ります）。構築後は不変で、TetMesh は Build の間だけ借用します。
+// - 座標は持ちません（Hodge star は DA07 で座標を受け取ります）。構築後は不変で、TetMesh は Build の間だけ借用します（セルの頂点は複製して保持します）。
 namespace Raven::geometry
 {
 // 辺の向き（m_Origin < m_Target）。
@@ -60,6 +61,11 @@ public:
     // 以下の参照関数は有効な番号を前提とします（範囲外は未定義動作。DecComplex2D と同じ規約）。
     [[nodiscard]] const DecEdge3D& GetEdge(EdgeIndex edge) const;
     [[nodiscard]] const DecFace3D& GetFace(FaceIndex face) const;
+    // セルの頂点（TetMesh::m_Cells と同じ順。DA07 の Hodge star が座標から体積などを求めるために保持します）。
+    [[nodiscard]] const TetVertices& GetCell(std::uint32_t cell) const;
+    // 2 頂点・3 頂点（順不同）の辺・三角形の番号。複体に含まれなければ nullopt です（昇順の番号付けを二分探索します）。
+    [[nodiscard]] std::optional<EdgeIndex> FindEdge(VertexIndex first, VertexIndex second) const;
+    [[nodiscard]] std::optional<FaceIndex> FindFace(VertexIndex first, VertexIndex second, VertexIndex third) const;
 
     // d0: 辺数 × 頂点数、d1: 三角形数 × 辺数、d2: セル数 × 三角形数。成分は ±1 です。
     [[nodiscard]] const math::SparseMatrix<double>& GetD0() const;
@@ -67,11 +73,11 @@ public:
     [[nodiscard]] const math::SparseMatrix<double>& GetD2() const;
 
 private:
-    DecComplex3D(std::uint32_t vertexCount, std::uint32_t cellCount, std::vector<DecEdge3D> edges, std::vector<DecFace3D> faces,
+    DecComplex3D(std::uint32_t vertexCount, std::vector<TetVertices> cells, std::vector<DecEdge3D> edges, std::vector<DecFace3D> faces,
                  math::SparseMatrix<double> d0, math::SparseMatrix<double> d1, math::SparseMatrix<double> d2);
 
     std::uint32_t m_VertexCount = 0;
-    std::uint32_t m_CellCount = 0;
+    std::vector<TetVertices> m_Cells;
     std::vector<DecEdge3D> m_Edges;
     std::vector<DecFace3D> m_Faces;
     math::SparseMatrix<double> m_D0;
