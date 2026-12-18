@@ -28,67 +28,6 @@ constexpr double RankTolerance = 1e-9;
 
 using EntryMap = std::map<std::pair<std::size_t, std::size_t>, double>;
 
-double Determinant(const MathDVec3& a, const MathDVec3& b, const MathDVec3& c, const MathDVec3& d)
-{
-    return MathDVec3::Dot(b - a, MathDVec3::Cross(c - a, d - a));
-}
-
-// 格子 n0 × n1 × n2 の立方体を、各立方体の主対角線 (0,0,0)–(1,1,1) を共有する 6 個の四面体に分けます（Freudenthal 分割）。
-// 隣り合う立方体で共有面の分割が一致するため、全体で整合した四面体分割になります。skip に含まれる立方体は除きます。
-// 各セルは体積が正になるように頂点の順を整えます（BuildTetMesh が正の向きだけを受理するため）。
-struct GridSolid
-{
-    std::vector<MathDVec3> m_Points;
-    std::vector<Geo::TetVertices> m_Cells;
-};
-
-GridSolid MakeGridSolid(std::uint32_t n0, std::uint32_t n1, std::uint32_t n2, const std::set<std::array<std::uint32_t, 3>>& skip)
-{
-    GridSolid solid;
-    auto index = [&](std::uint32_t i, std::uint32_t j, std::uint32_t k) { return (k * (n1 + 1) + j) * (n0 + 1) + i; };
-    for (std::uint32_t k = 0; k <= n2; ++k)
-    {
-        for (std::uint32_t j = 0; j <= n1; ++j)
-        {
-            for (std::uint32_t i = 0; i <= n0; ++i)
-            {
-                solid.m_Points.push_back({static_cast<double>(i), static_cast<double>(j), static_cast<double>(k)});
-            }
-        }
-    }
-    const std::array<std::array<std::uint32_t, 3>, 6> permutations{{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}};
-    for (std::uint32_t k = 0; k < n2; ++k)
-    {
-        for (std::uint32_t j = 0; j < n1; ++j)
-        {
-            for (std::uint32_t i = 0; i < n0; ++i)
-            {
-                if (skip.contains({i, j, k}) == true)
-                {
-                    continue;
-                }
-                for (const auto& order : permutations)
-                {
-                    std::array<std::uint32_t, 3> offset{0, 0, 0};
-                    Geo::TetVertices cell{};
-                    cell[0] = index(i, j, k);
-                    for (std::size_t step = 0; step < 3; ++step)
-                    {
-                        offset[order[step]] = 1;
-                        cell[step + 1] = index(i + offset[0], j + offset[1], k + offset[2]);
-                    }
-                    if (Determinant(solid.m_Points[cell[0]], solid.m_Points[cell[1]], solid.m_Points[cell[2]], solid.m_Points[cell[3]]) < 0.0)
-                    {
-                        std::swap(cell[2], cell[3]);
-                    }
-                    solid.m_Cells.push_back(cell);
-                }
-            }
-        }
-    }
-    return solid;
-}
-
 // 小さい整数行列の階数（部分ピボットの消去。DE01 のテストと同じ方法）。
 std::size_t Rank(const Raven::math::SparseMatrix<double>& sparse)
 {
@@ -479,6 +418,42 @@ void TestOrientationAndOrder(const Geo::TetMesh& mesh, const Geo::DecComplex3D& 
     Check(isValid, "numbering does not depend on the order of cells");
 }
 
+// DA07 で追加した参照関数: GetCell は TetMesh::m_Cells と同じ、FindEdge・FindFace は頂点の順によらず番号を返し、
+// 複体にない組では nullopt。
+void TestLookup(const Geo::TetMesh& mesh, const Geo::DecComplex3D& complex)
+{
+    bool isValid = true;
+    for (std::uint32_t cell = 0; cell < complex.GetCellCount(); ++cell)
+    {
+        isValid = isValid && complex.GetCell(cell) == mesh.m_Cells[cell];
+    }
+    for (std::uint32_t edge = 0; edge < complex.GetEdgeCount(); ++edge)
+    {
+        const Geo::DecEdge3D& decEdge = complex.GetEdge(Geo::EdgeIndex{edge});
+        const auto forward = complex.FindEdge(decEdge.m_Origin, decEdge.m_Target);
+        const auto backward = complex.FindEdge(decEdge.m_Target, decEdge.m_Origin);
+        isValid = isValid && forward.has_value() && forward->m_Value == edge && backward.has_value() && backward->m_Value == edge;
+    }
+    for (std::uint32_t face = 0; face < complex.GetFaceCount(); ++face)
+    {
+        const auto& vertices = complex.GetFace(Geo::FaceIndex{face}).m_Vertices;
+        const auto found = complex.FindFace(vertices[2], vertices[0], vertices[1]);
+        isValid = isValid && found.has_value() && found->m_Value == face;
+    }
+    // 頂点 0 と最大番号の頂点の辺・三角形は、四面体 1 個以外のメッシュでは一般に存在しないので、存在の有無を総当たりの結果と比べます。
+    const std::uint32_t last = complex.GetVertexCount() - 1;
+    bool hasEdge = false;
+    for (std::uint32_t edge = 0; edge < complex.GetEdgeCount(); ++edge)
+    {
+        const Geo::DecEdge3D& decEdge = complex.GetEdge(Geo::EdgeIndex{edge});
+        hasEdge = hasEdge || (decEdge.m_Origin.m_Value == 0 && decEdge.m_Target.m_Value == last);
+    }
+    isValid = isValid && complex.FindEdge(Geo::VertexIndex{0}, Geo::VertexIndex{last}).has_value() == hasEdge;
+    isValid = isValid && complex.FindEdge(Geo::VertexIndex{0}, Geo::VertexIndex{0}).has_value() == false;
+    isValid = isValid && complex.FindFace(Geo::VertexIndex{0}, Geo::VertexIndex{0}, Geo::VertexIndex{last}).has_value() == false;
+    Check(isValid, "GetCell, FindEdge and FindFace agree with the numbering");
+}
+
 void TestMeshes()
 {
     std::mt19937 random(20261218);
@@ -551,6 +526,7 @@ void TestMeshes()
                            static_cast<long long>(betti[3]),
               "Euler characteristic matches alternating Betti sum");
         TestOrientationAndOrder(expectation.m_Mesh, *complex);
+        TestLookup(expectation.m_Mesh, *complex);
         std::printf("%-24s %-5u %-5u %-5u %-5u %zu  %zu  %zu  %zu   %zu\n", expectation.m_Name, complex->GetVertexCount(),
                     complex->GetEdgeCount(), complex->GetFaceCount(), complex->GetCellCount(), betti[0], betti[1], betti[2], betti[3],
                     expectation.m_Mesh.m_Boundary.size());

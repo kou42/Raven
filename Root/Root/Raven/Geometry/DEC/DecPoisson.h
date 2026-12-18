@@ -1,5 +1,6 @@
 #pragma once
 #include "Raven/Geometry/DEC/DecHodgeStar.h"
+#include "Raven/Geometry/DEC/DecHodgeStar3D.h"
 #include "Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h"
 #include <cstdint>
 #include <span>
@@ -42,6 +43,15 @@ struct DecPoissonResult
 // PCG が収束しないこと（反復上限など）は失敗ではなく、m_Solve.m_Status で返します。
 [[nodiscard]] GeometryResult<DecPoissonResult> SolveDecDirichletPoisson(
     const DecComplex2D& complex, const DecHodgeStar2D& star, std::span<const double> source,
+    std::span<const std::uint32_t> dirichletVertices, std::span<const double> dirichletValues,
+    const math::IterativeSolveOptions<double>& options = {});
+
+// DA07（roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA07、記録は Raven_DEC_Roadmap.md §20）:
+// 四面体複体での同じ問題（体積の Dirichlet Poisson）です。式・入力・失敗・結果は上の 2 次元版と同じで、⋆0 は双対体積
+// （BuildDiagonalHodgeStar3D の体積 / 4）、⋆1 は P1 剛性と一致する cot 重みです。d0ᵀ ⋆1 d0 は四面体の P1 剛性と同じなので、
+// Dirichlet 頂点を含まない連結成分がなければ対称正定値です（⋆1 が 0 以下の辺があっても）。実装は 2 次元版と共有しています。
+[[nodiscard]] GeometryResult<DecPoissonResult> SolveDecDirichletPoisson(
+    const DecComplex3D& complex, const DecHodgeStar3D& star, std::span<const double> source,
     std::span<const std::uint32_t> dirichletVertices, std::span<const double> dirichletValues,
     const math::IterativeSolveOptions<double>& options = {});
 }

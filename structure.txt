@@ -651,6 +651,8 @@ D:.
     |   |   |   |       DecHodgeLaplacian.h
     |   |   |   |       DecHodgeStar.cpp
     |   |   |   |       DecHodgeStar.h
+    |   |   |   |       DecHodgeStar3D.cpp
+    |   |   |   |       DecHodgeStar3D.h
     |   |   |   |       DecPoisson.cpp
     |   |   |   |       DecPoisson.h
     |   |   |   |       DecWhitneyMass.cpp
