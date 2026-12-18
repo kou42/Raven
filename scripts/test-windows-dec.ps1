@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 4（DEC、DE01〜DE04、Advanced Candidates DA01）のテストと計測を MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 4（DEC、DE01〜DE04、Advanced Candidates DA01・DA02）のテストと計測を MSVC x64 でビルド・実行します。
 # DEC のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -31,6 +31,8 @@ $tests = [ordered]@{
     'DecPoissonTests' = $decSources
     # DA01: circumcentric の Hodge star（DecHodgeStar.cpp に追加。リンクする .cpp は DE02・DE03 と同じ）。
     'DecCircumcentricTests' = $decSources
+    # DA02: barycentric の Hodge star（同じく DecHodgeStar.cpp）。
+    'DecBarycentricTests' = $decSources
     'GeometryTopologyTests' = $topologySources
     'MathExpansionPhase4Tests' = ''
 }

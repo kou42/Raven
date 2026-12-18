@@ -25,6 +25,15 @@ enum class DualVertexArea
     Circumcentric
 };
 
+// ⋆1 の双対辺の取り方です。⋆0・⋆2 はどちらでも同じ計算です。
+enum class DualEdgeLength
+{
+    // 外心を結ぶ双対辺（(cot α + cot β) / 2。DE02、DA01）。
+    Circumcentric,
+    // 面の重心と辺の中点を結ぶ折れ線（DA02）。
+    Barycentric
+};
+
 // BuildCircumcentricHodgeStar の診断のうち、面ごとの計算の途中でしか分からないもの（鈍角の面）です。
 struct FaceDiagnostics
 {
@@ -32,10 +41,11 @@ struct FaceDiagnostics
     FaceIndex m_FirstObtuseFace;
 };
 
-// BuildDiagonalHodgeStar と BuildCircumcentricHodgeStar の共通実装です。⋆1・⋆2 と失敗判定を 1 か所にまとめ、
-// 2 つの構成で ⋆1・⋆2 が同じ演算順（ビット一致）になることを保証します。
+// BuildDiagonalHodgeStar、BuildCircumcentricHodgeStar、BuildBarycentricHodgeStar の共通実装です。失敗判定と、
+// 構成ごとに共通の ⋆ を 1 か所にまとめ、同じ ⋆ が同じ演算順（ビット一致）になることを保証します。
 GeometryResult<DecHodgeStar2D> BuildStar(const DecComplex2D& complex, std::span<const MathDVec3> positions,
-                                         DualVertexArea dualVertexArea, FaceDiagnostics& diagnostics)
+                                         DualVertexArea dualVertexArea, DualEdgeLength dualEdgeLength,
+                                         FaceDiagnostics& diagnostics)
 {
     if (positions.size() != complex.GetVertexCount())
     {
@@ -120,7 +130,17 @@ GeometryResult<DecHodgeStar2D> BuildStar(const DecComplex2D& complex, std::span<
             const MathDVec3 toTarget = (positions[edge.m_Target.m_Value] - positions[opposite]) / scale;
             // cot θ = (u·v) / |u×v|。|u×v| は面内のどの角でも同じ normalLength です。
             const double cot = MathDVec3::Dot(toOrigin, toTarget) / normalLength;
-            star.m_Star1[edgeIndex.m_Value] += cot * 0.5;
+            if (dualEdgeLength == DualEdgeLength::Circumcentric)
+            {
+                star.m_Star1[edgeIndex.m_Value] += cot * 0.5;
+            }
+            else
+            {
+                // 対頂点を原点にすると、面の重心は (origin + target) / 3、辺の中点は (origin + target) / 2 なので、
+                // 双対辺のこの面の部分の長さは |toOrigin + toTarget| / 6 です。辺長 |toTarget − toOrigin| との比は
+                // scale によらないので、正規化した座標のまま割ります。面が退化していない（上で確認済み）ので辺長は正です。
+                star.m_Star1[edgeIndex.m_Value] += (Length(toOrigin + toTarget) / 6.0) / Length(toTarget - toOrigin);
+            }
             cotAtVertex[static_cast<std::size_t>(std::find(vertices.begin(), vertices.end(), opposite) - vertices.begin())] = cot;
         }
         if (dualVertexArea == DualVertexArea::Circumcentric)
@@ -166,14 +186,20 @@ GeometryResult<DecHodgeStar2D> BuildStar(const DecComplex2D& complex, std::span<
 GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& complex, std::span<const MathDVec3> positions)
 {
     FaceDiagnostics unused;
-    return BuildStar(complex, positions, DualVertexArea::Barycentric, unused);
+    return BuildStar(complex, positions, DualVertexArea::Barycentric, DualEdgeLength::Circumcentric, unused);
+}
+
+GeometryResult<DecHodgeStar2D> BuildBarycentricHodgeStar(const DecComplex2D& complex, std::span<const MathDVec3> positions)
+{
+    FaceDiagnostics unused;
+    return BuildStar(complex, positions, DualVertexArea::Barycentric, DualEdgeLength::Barycentric, unused);
 }
 
 GeometryResult<DecCircumcentricHodgeStar2D> BuildCircumcentricHodgeStar(const DecComplex2D& complex,
                                                                         std::span<const MathDVec3> positions)
 {
     FaceDiagnostics diagnostics;
-    auto star = BuildStar(complex, positions, DualVertexArea::Circumcentric, diagnostics);
+    auto star = BuildStar(complex, positions, DualVertexArea::Circumcentric, DualEdgeLength::Circumcentric, diagnostics);
     if (star.HasValue() == false)
     {
         return MakeGeometryError(star.GetError());
