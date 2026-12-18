@@ -15,9 +15,27 @@ double Length(const MathDVec3& v)
     // DifferentialTriangleMesh と同じく hypot で長さを測り、成分が大きい場合の途中のオーバーフローを避けます。
     return std::hypot(v.x, v.y, v.z);
 }
-}
 
-GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& complex, std::span<const MathDVec3> positions)
+// ⋆0 の双対面積の取り方です。⋆1・⋆2 はどちらでも同じ計算です。
+enum class DualVertexArea
+{
+    // 面積 / 3（DE02、DifferentialTriangleMesh の集中質量と同じ）。
+    Barycentric,
+    // 外心で分けた符号付き Voronoi 面積（DA01）。
+    Circumcentric
+};
+
+// BuildCircumcentricHodgeStar の診断のうち、面ごとの計算の途中でしか分からないもの（鈍角の面）です。
+struct FaceDiagnostics
+{
+    std::uint32_t m_ObtuseFaceCount = 0;
+    FaceIndex m_FirstObtuseFace;
+};
+
+// BuildDiagonalHodgeStar と BuildCircumcentricHodgeStar の共通実装です。⋆1・⋆2 と失敗判定を 1 か所にまとめ、
+// 2 つの構成で ⋆1・⋆2 が同じ演算順（ビット一致）になることを保証します。
+GeometryResult<DecHodgeStar2D> BuildStar(const DecComplex2D& complex, std::span<const MathDVec3> positions,
+                                         DualVertexArea dualVertexArea, FaceDiagnostics& diagnostics)
 {
     if (positions.size() != complex.GetVertexCount())
     {
@@ -82,10 +100,15 @@ GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& comple
             return MakeGeometryError(GeometryStatus::DegenerateElement, face);
         }
         star.m_Star2[face] = 1.0 / area;
-        for (const std::uint32_t vertex : vertices)
+        if (dualVertexArea == DualVertexArea::Barycentric)
         {
-            star.m_Star0[vertex] += area / 3.0;
+            for (const std::uint32_t vertex : vertices)
+            {
+                star.m_Star0[vertex] += area / 3.0;
+            }
         }
+        // 各頂点（vertices の並び）での角の cot。circumcentric の ⋆0 と鈍角の判定に使います。
+        std::array<double, 3> cotAtVertex{};
         for (const EdgeIndex edgeIndex : edges)
         {
             const DecEdge& edge = complex.GetEdge(edgeIndex);
@@ -96,7 +119,32 @@ GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& comple
             const MathDVec3 toOrigin = (positions[edge.m_Origin.m_Value] - positions[opposite]) / scale;
             const MathDVec3 toTarget = (positions[edge.m_Target.m_Value] - positions[opposite]) / scale;
             // cot θ = (u·v) / |u×v|。|u×v| は面内のどの角でも同じ normalLength です。
-            star.m_Star1[edgeIndex.m_Value] += (MathDVec3::Dot(toOrigin, toTarget) / normalLength) * 0.5;
+            const double cot = MathDVec3::Dot(toOrigin, toTarget) / normalLength;
+            star.m_Star1[edgeIndex.m_Value] += cot * 0.5;
+            cotAtVertex[static_cast<std::size_t>(std::find(vertices.begin(), vertices.end(), opposite) - vertices.begin())] = cot;
+        }
+        if (dualVertexArea == DualVertexArea::Circumcentric)
+        {
+            // 外心で三角形を 3 つに分けた領域のうち頂点 v のもの: 辺 vp について (|vp|/2)·(|vp|/2)·cot∠q / 2 を、
+            // 辺 vq についても同様に足した (|vp|²·cot∠q + |vq|²·cot∠p) / 8。cot が負なら外心が辺 vp の外側にあり、
+            // 符号付きの面積として引かれます。長さは最長辺 scale で正規化して計算し、最後に scale² を掛けます。
+            for (std::size_t local = 0; local < 3; ++local)
+            {
+                const std::size_t p = (local + 1) % 3;
+                const std::size_t q = (local + 2) % 3;
+                const MathDVec3 toP = (positions[vertices[p]] - positions[vertices[local]]) / scale;
+                const MathDVec3 toQ = (positions[vertices[q]] - positions[vertices[local]]) / scale;
+                const double normalized = (MathDVec3::Dot(toP, toP) * cotAtVertex[q] + MathDVec3::Dot(toQ, toQ) * cotAtVertex[p]) / 8.0;
+                star.m_Star0[vertices[local]] += (normalized * scale) * scale;
+            }
+        }
+        if (cotAtVertex[0] < 0.0 || cotAtVertex[1] < 0.0 || cotAtVertex[2] < 0.0)
+        {
+            if (diagnostics.m_ObtuseFaceCount == 0)
+            {
+                diagnostics.m_FirstObtuseFace = FaceIndex{face};
+            }
+            ++diagnostics.m_ObtuseFaceCount;
         }
     }
 
@@ -112,6 +160,40 @@ GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& comple
         }
     }
     return star;
+}
+}
+
+GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& complex, std::span<const MathDVec3> positions)
+{
+    FaceDiagnostics unused;
+    return BuildStar(complex, positions, DualVertexArea::Barycentric, unused);
+}
+
+GeometryResult<DecCircumcentricHodgeStar2D> BuildCircumcentricHodgeStar(const DecComplex2D& complex,
+                                                                        std::span<const MathDVec3> positions)
+{
+    FaceDiagnostics diagnostics;
+    auto star = BuildStar(complex, positions, DualVertexArea::Circumcentric, diagnostics);
+    if (star.HasValue() == false)
+    {
+        return MakeGeometryError(star.GetError());
+    }
+    DecCircumcentricHodgeStar2D result;
+    result.m_Star = std::move(*star);
+    result.m_ObtuseFaceCount = diagnostics.m_ObtuseFaceCount;
+    result.m_FirstObtuseFace = diagnostics.m_FirstObtuseFace;
+    for (std::uint32_t vertex = 0; vertex < complex.GetVertexCount(); ++vertex)
+    {
+        if (result.m_Star.m_Star0[vertex] <= 0.0)
+        {
+            if (result.m_NonPositiveStar0Count == 0)
+            {
+                result.m_FirstNonPositiveStar0 = VertexIndex{vertex};
+            }
+            ++result.m_NonPositiveStar0Count;
+        }
+    }
+    return result;
 }
 
 GeometryResult<math::SparseMatrix<double>> BuildDecLaplacian0(const DecComplex2D& complex, const DecHodgeStar2D& star)

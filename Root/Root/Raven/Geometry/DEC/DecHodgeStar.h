@@ -17,7 +17,10 @@
 // - 鈍角三角形では ⋆1 が 0 以下になり得ます（内部辺で α + β ≥ π のとき）。このとき ⋆1 は正定値ではありませんが、失敗にはせず
 //   件数と最初の辺を記録します。d0ᵀ ⋆1 d0 は P1 有限要素の剛性と同じで、⋆1 の符号によらず正半定値です。
 // - 長さ・面積の単位は頂点座標の単位です（⋆0 は長さ²、⋆1 は無次元、⋆2 は長さ⁻²）。
-// - circumcentric の双対面積や Whitney/Galerkin の質量行列は Advanced Candidates で、ここでは扱いません。
+// - ⋆1 の (cot α + cot β) / 2 は、circumcentric の双対辺長 / 辺長と同じ値です（三角形ごとに、外心から辺の中点までの
+//   符号付き距離が 辺長 · cot(対角) / 2）。barycentric なのは ⋆0 だけです。
+// - DA01: ⋆0 を circumcentric の双対面積に置き換えた構成は BuildCircumcentricHodgeStar（下）です。
+//   Whitney/Galerkin の質量行列は Advanced Candidates（DA03）で、ここでは扱いません。
 namespace Raven::geometry
 {
 struct DecHodgeStar2D
@@ -38,6 +41,32 @@ struct DecHodgeStar2D
 //   DifferentialTriangleMesh::Build と同じ（最長辺で正規化した外積の長さ ≤ 8ε）です。巨大な cot を作らないためです。
 [[nodiscard]] GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& complex,
                                                                     std::span<const math::DVec3> positions);
+
+// DA01（roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4）: circumcentric の対角 Hodge star と、
+// 双対面積が符号を持つことによるメッシュ条件の診断です。
+// - m_Star.m_Star1・m_Star2・m_NonPositiveStar1Count・m_FirstNonPositiveStar1 は BuildDiagonalHodgeStar と同じ計算で、
+//   同じ値（ビット一致）です。違うのは m_Star.m_Star0 だけです。
+// - ⋆0（頂点）: 各三角形 (v, p, q) で頂点 v が受け取る符号付き Voronoi 面積 (|vp|²·cot∠q + |vq|²·cot∠p) / 8 の和。
+//   これは三角形を外心で 3 つに分けた領域の符号付き面積で、三角形ごとの 3 頂点の和はその面積に等しくなります
+//   （よって ⋆0 の総和は総面積）。外心が三角形の外にある（鈍角）面では、鈍角に隣接しない側の頂点が負の寄与を受け得ます。
+//   ⋆0 の符号を変えたり絶対値を取ったりはしません（Hirani ら「Delaunay Hodge Star」は絶対値では正しい解にならないとしています）。
+// - 孤立頂点の ⋆0 は 0 で、m_NonPositiveStar0Count に含まれます。
+// - 失敗は BuildDiagonalHodgeStar と同じ条件・同じ値です。
+// SolveDecDirichletPoisson には m_Star を渡せます（⋆0 は右辺 ⋆0·f にだけ使われます）。
+struct DecCircumcentricHodgeStar2D
+{
+    DecHodgeStar2D m_Star;
+    // ⋆0 が 0 以下の頂点の数（孤立頂点を含む）と、その最小の頂点番号（なければ無効値）。
+    std::uint32_t m_NonPositiveStar0Count = 0;
+    VertexIndex m_FirstNonPositiveStar0;
+    // 外心が三角形の外にある面（cot が負の角、つまり鈍角を持つ面）の数と、その最小の面番号（なければ無効値）。
+    // 直角三角形は外心が斜辺上にあるので含みません。
+    std::uint32_t m_ObtuseFaceCount = 0;
+    FaceIndex m_FirstObtuseFace;
+};
+
+[[nodiscard]] GeometryResult<DecCircumcentricHodgeStar2D> BuildCircumcentricHodgeStar(const DecComplex2D& complex,
+                                                                                      std::span<const math::DVec3> positions);
 
 // 0-form の DEC Laplacian L = d0ᵀ ⋆1 d0（頂点数 × 頂点数、対称）。L·1 = 0 で、−Δ の弱形式（質量 ⋆0 を掛けた形）です。
 // 失敗: star.m_Star1 の長さが辺数と異なる場合 InvalidArgument、⋆1 に非有限値がある場合 NonFiniteInput（m_Element はどちらも NoElement）。
