@@ -1,6 +1,6 @@
 # Raven DEC Roadmap — Phase 4
 
-2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。2026-12-18 / DA01（circumcentric ⋆0）実施（§14）。2026-12-18 / DA02（barycentric ⋆1）実施（§15）。2026-12-18 / DA03（Whitney/Galerkin 質量行列）実施（§16）。
+2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。2026-12-18 / DA01（circumcentric ⋆0）実施（§14）。2026-12-18 / DA02（barycentric ⋆1）実施（§15）。2026-12-18 / DA03（Whitney/Galerkin 質量行列）実施（§16）。2026-12-18 / DA04（codifferential と 1-form の Hodge Laplacian）実施（§17）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 4（L18、L98〜102）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L115・L167、[Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md) L82。
 確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -90,7 +90,7 @@ Master L101 のとおり、circumcentric の双対体積（符号付きとメッ
 | DA01 | circumcentric | 符号付き circumcentric ⋆0 とメッシュ条件の診断 | DE02 | 実施（§14） |
 | DA02 | barycentric | barycentric ⋆1 と DE03 での比較 | DE02、DE03 | 実施（§15） |
 | DA03 | Whitney/Galerkin | P1 一致質量 M0 と Whitney 1-form 質量 M1 | DE01 | 実施（§16） |
-| DA04 | codifferential、Hodge Laplacian | δ1、δ2 と 1-form の Hodge Laplacian | DE02 | 未承認 |
+| DA04 | codifferential、Hodge Laplacian | δ1、δ2 と 1-form の Hodge Laplacian | DE02 | 実施（§17） |
 | DA05 | Hodge decomposition | 1-form の exact・coexact・harmonic 分解（テストでの Application） | DA04 | 未承認 |
 | DA06 | 体積 PDE（前半） | `TetMesh` からの 3 次元複体と d0・d1・d2 | DE01 の規約 | 未承認 |
 | DA07 | 体積 PDE（後半） | 3 次元の対角 Hodge star と体積の Dirichlet Poisson | DA06、DA01・DA02 の結果 | 未承認 |
@@ -423,3 +423,57 @@ DA00 Baseline §6 で未確認としていた「d0ᵀM1d0 が P1 剛性 K と一
 - M1 の対角は ⋆1 と一致しない（差は ⋆1 の最大値の 0.17〜1.15 倍）。Zhu らの Remark 2.3（DEC ⋆1 と有限要素の mass lumping の一致）は、ここで計算した一致質量の対角とは別の量で、ここでは照合していない。
 - 未検証: M0・M1 を使った求解（逆作用。DA04・DA05 で使うかは各開始時に判断）、float、大規模メッシュの組立時間と保持容量。
 - DA04 以降は未着手で、それぞれ別途開始承認を要する。
+
+## 17. DA04 Record（codifferential と 1-form の Hodge Laplacian）
+
+2026-12-18 ユーザーが DA04 の着手を承認（「承認します」）。基準 SHA `e730310`（PR 551 マージ後の master）。実装コミット `889b265`。
+
+### 開始時の決定
+
+- ⋆1 ≤ 0 の扱い: DA00 Baseline §4 DA04 のリスクに挙げた選択肢（失敗にする／DA03 の M1 で ⋆1⁻¹ を避ける）について、ユーザーが「失敗にする（対角 ⋆ のみ）」を選択した（2026-12-18、判断カード）。M1 による Galerkin 版は作っていない。
+- 返す形: Δ1 と、その弱形式 W = ⋆1Δ1（対称）の両方を返す（DA00 Baseline の「対称形を返すかは開始時に決定」への決定）。
+- ⋆0 ≤ 0 の扱い: DA00 Baseline §4 DA01 のリスク（Hirani らは絶対値を取るのは正しくないとしている）に従い、辺を持つ頂点の ⋆0 ≤ 0 は δ1・Δ1 の失敗にする。辺を持たない孤立頂点は δ1 の行が空になるため失敗にしない。
+- 検証メッシュ: DE03 の正方形（直角二等辺）は cotan ⋆1 が 0 以下の辺を含むため、成功系には使わず、失敗系の入力に使う。DE01 のトーラスは座標を持たないため、座標付きトーラスをテスト内で作った（下記）。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Root/Raven/Geometry/DEC/DecHodgeLaplacian.h/.cpp | `BuildCodifferential1`（δ1 = ⋆0⁻¹d0ᵀ⋆1、V×E）、`BuildCodifferential2`（δ2 = ⋆1⁻¹d1ᵀ⋆2、E×F）、`BuildHodgeLaplacian1` → `DecHodgeLaplacian1{m_Laplacian（Δ1 = d0δ1 + δ2d1）, m_WeakLaplacian（W = ⋆1d0⋆0⁻¹d0ᵀ⋆1 + d1ᵀ⋆2d1）}`。W は行列積を作らず、頂点ごと（接する辺の組）と面ごと（辺の組）の寄与を同じ式・同じ順序で足すため厳密に対称。Δ1 は W の行 e を ⋆1_e で割って作る。失敗は InvalidArgument（長さの不一致は NoElement、⋆0 ≤ 0 は頂点番号）、NonFiniteInput、DegenerateElement（⋆1 ≤ 0 の最小の辺番号）、CapacityExceeded。検査順は 長さ → 非有限 → ⋆1 → ⋆0 |
+| Root/Tests/DecHodgeLaplacianTests.cpp | 下記の検証と失敗系。座標付きトーラス `MakeTorus(n, m, R, r)`（n は偶数。管方向の格子を段ごとに半分ずらした三角形分割で、cotan ⋆1 が全辺で正になる） |
+| Root/Root/Raven.Foundation.Items.props、Raven.Foundation.vcxproj.filters、structure.txt | DecHodgeLaplacian.h/.cpp を登録（filter `Raven\Geometry\DEC`） |
+| scripts/audit-dec-includes.py、scripts/test-windows-dec.ps1 | 新規ファイルの監査対象への追加、DecHodgeLaplacianTests の追加 |
+
+### 検証結果（閾値は開始時に固定: 随伴・交換関係・定義との一致は相対 1e−12。乱数は固定 seed 20261218。核の次元は W の完全ピボット消去で、ピボット ≤ 1e−10·max\|W\| を 0 とみなした数値ランク）
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O1 -Wall -Wextra` | DEC 8 本（DE01〜DE03、DA01〜DA04 のテストと計測 `--quick`）、GeometryTopologyTests、MathExpansionPhase4Tests 全合格、警告 0 件 |
+| Linux clang 18.1.3 `-O1 -Wall -Wextra` | 同上、全合格、警告 0 件 |
+| Linux g++ `-fsanitize=address,undefined` | 同上、全合格、検出なし |
+| include 解析（`scripts/audit-dec-includes.py --cxx g++`／`clang++`） | 違反なし、ヘッダー単独コンパイル 5/5、Geometry/DEC の外からの利用点なし |
+| MSVC x64 Debug/Release（`scripts/test-windows-dec.ps1`、cl 19.51.36260、ユーザーの PC で Remote Control、HEAD 889b265） | Debug・Release とも DEC 8 本、GeometryTopologyTests、MathExpansionPhase4Tests 全合格、警告 0 件。tests.log は Debug と Release で同一 |
+
+### 結果（Linux g++ の表示値。各値は 4 組の乱数ベクトルでの最大の相対差）
+
+| メッシュ | V | E | F | 最小 ⋆1 | 随伴 d0/δ1 | 随伴 d1/δ2 | Δ1d0 − d0Δ0 | Δ1 − (d0δ1 + δ2d1) | W の核の次元 | b1 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 正八面体 | 6 | 12 | 8 | 0.5774 | 1.136e−16 | 1.037e−16 | 3.653e−16 | 1.975e−16 | 0 | 0 |
+| トーラス 16×8（R=3、r=1） | 128 | 384 | 256 | 0.2122 | 5.420e−17 | 3.153e−17 | 6.493e−16 | 3.932e−16 | 2 | 2 |
+| トーラス 24×12（R=3、r=1） | 288 | 864 | 576 | 0.2330 | 4.961e−17 | 4.886e−17 | 5.866e−16 | 2.189e−16 | 2 | 2 |
+| 正三角形のパッチ 6 | 49 | 120 | 72 | 0.2887 | 4.154e−17 | 3.899e−16 | 5.558e−16 | 2.988e−16 | 0 | （境界あり、照合なし） |
+| 半球 4 | 41 | 104 | 64 | 0.2870 | 4.403e−17 | 1.913e−16 | 7.139e−16 | 2.108e−16 | 0 | （同上） |
+| 半球 8 | 145 | 400 | 256 | 0.1371 | 1.132e−16 | 1.729e−16 | 2.238e−15 | 2.647e−16 | 0 | （同上） |
+
+- MSVC で異なった表示値（乱数ベクトルに依存する列のみ。最小 ⋆1、核の次元は同じ）: 随伴 d0/δ1 は順に 1.136e−16、1.445e−16、7.232e−17、9.514e−17、4.990e−17、2.958e−17、随伴 d1/δ2 は 1.037e−16、5.911e−17、1.319e−16、2.166e−16、1.160e−16、4.939e−17、Δ1d0 − d0Δ0 は 3.653e−16、7.214e−16、5.892e−16、5.261e−16、3.832e−16、1.711e−15、Δ1 − (d0δ1 + δ2d1) は 1.941e−16、3.189e−16、2.958e−16、3.984e−16、4.216e−16、2.279e−16。判定はすべて合格。
+- 全メッシュで W は厳密に対称（(e, f) と (f, e) がビット一致）、Δ1 は W の行を ⋆1 で割った値とビット一致、乱数ベクトル 4 本で ωᵀWω ≥ 0。
+- 閉曲面（正八面体、トーラス 2 種）で W の核の次元は DE01 の b1（0、2）と一致した。境界のあるメッシュでは核の次元を記録のみ（境界条件なしの W で 0）。
+- 失敗系: 正方形 4（cotan ⋆1 ≤ 0 の辺あり）で δ2・Δ1 は DegenerateElement（要素番号は `m_FirstNonPositiveStar1`）、δ1 は成功。正八面体の ⋆0[3] を −0.1 または 0 にすると δ1・Δ1 は InvalidArgument（要素 3）、δ2 は成功。⋆2 の長さ不足で InvalidArgument（NoElement）、⋆2 の NaN で NonFiniteInput。孤立頂点（⋆0 = 0）は δ1 の行が空で Δ1 も成功。
+- テストの検出力: 実装に 7 種の変異（δ1 の符号反転、⋆0 での除算の削除、δ2 の ⋆1 除算を乗算に、W の頂点項の ⋆0 除算を乗算に、W の面項の ⋆2 削除、Δ1 の ⋆1 除算の削除、⋆0 の検査を `< 0` に）を入れた版（コミットしていない）は、それぞれ 12、12、12、12、6、18、2 件の失敗を検出した。最初のテストでは W の面項の ⋆2 削除と ⋆0 = 0 の変異を検出できなかったため、Δ1 = d0δ1 + δ2d1 の照合と ⋆0 = 0 の失敗系を追加した。
+
+### 計測から読める事実と未検証・残課題
+
+- 対角 ⋆ による δ1・δ2・Δ1 は、上の 6 メッシュで随伴性と Δ1d0 = d0Δ0 を相対 3e−15 以下で満たした。
+- cotan ⋆1 は直角・鈍角の三角形で 0 以下になり得るため（DE02 §10、DA01 §14）、DE03 の正方形メッシュでは δ2・Δ1 は作れない。barycentric ⋆1（DA02）は全辺で正だが、DA04 では cotan ⋆1（`BuildDiagonalHodgeStar`）のみで検証した。
+- 未検証: Δ1 を使った求解（DA05 で扱う）、境界のあるメッシュでの境界条件、circumcentric ⋆0（DA01）との組合せ、float、大規模メッシュの組立時間と保持容量。
+- DA05 以降は未着手で、それぞれ別途開始承認を要する。
