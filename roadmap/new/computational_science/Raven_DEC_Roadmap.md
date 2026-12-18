@@ -1,6 +1,6 @@
 # Raven DEC Roadmap — Phase 4
 
-2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。2026-12-18 / DA01（circumcentric ⋆0）実施（§14）。2026-12-18 / DA02（barycentric ⋆1）実施（§15）。
+2026-12-17 / DE00 設計（文書のみ）。2026-12-17 / DE01（離散外微分 d0・d1）実施（§9）。2026-12-17 / DE02〜DE04 実施（§10〜§12、Phase 4 完了）。2026-12-18 / Advanced Candidates の計画 DA00（文書のみ、§6・§13、[DA00 Baseline](Raven_DEC_DA00_Baseline.md)）。2026-12-18 / DA01（circumcentric ⋆0）実施（§14）。2026-12-18 / DA02（barycentric ⋆1）実施（§15）。2026-12-18 / DA03（Whitney/Galerkin 質量行列）実施（§16）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 4（L18、L98〜102）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L115・L167、[Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md) L82。
 確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -89,7 +89,7 @@ Master L101 のとおり、circumcentric の双対体積（符号付きとメッ
 | DA00 | — | 計画（本節と DA00 Baseline） | なし | 実施（§13） |
 | DA01 | circumcentric | 符号付き circumcentric ⋆0 とメッシュ条件の診断 | DE02 | 実施（§14） |
 | DA02 | barycentric | barycentric ⋆1 と DE03 での比較 | DE02、DE03 | 実施（§15） |
-| DA03 | Whitney/Galerkin | P1 一致質量 M0 と Whitney 1-form 質量 M1 | DE01 | 未承認 |
+| DA03 | Whitney/Galerkin | P1 一致質量 M0 と Whitney 1-form 質量 M1 | DE01 | 実施（§16） |
 | DA04 | codifferential、Hodge Laplacian | δ1、δ2 と 1-form の Hodge Laplacian | DE02 | 未承認 |
 | DA05 | Hodge decomposition | 1-form の exact・coexact・harmonic 分解（テストでの Application） | DA04 | 未承認 |
 | DA06 | 体積 PDE（前半） | `TetMesh` からの 3 次元複体と d0・d1・d2 | DE01 の規約 | 未承認 |
@@ -368,3 +368,58 @@ V・E・F と PCG 反復数は Linux と同じ。バイト数は Linux と異な
 - barycentric ⋆1 は全辺で正なので、⋆1 の逆数を使う用途（DA04 の δ2）に使える値ではあるが、上の Poisson では収束しなかった。DA04 で使うかは DA04 の開始時に判断する。
 - 未検証: 他のメッシュ族（Delaunay でない一般のメッシュ、不規則な細分）での誤差、Foundation プロジェクト全体の MSBuild（CI の Windows Build で確認）、float。
 - DA03 以降は未着手で、それぞれ別途開始承認を要する。
+
+## 16. DA03 Record（Whitney/Galerkin 質量行列）
+
+2026-12-18 ユーザーが DA03 の着手を承認（「承認します」）。基準 SHA `c44688b`（PR 550 マージ後の master）。実装コミット `9ed9d49`。
+
+### 開始時に確認した根拠
+
+DA00 Baseline §6 で未確認としていた「d0ᵀM1d0 が P1 剛性 K と一致すること」は、[PyDEC](https://arxiv.org/abs/1103.3076)（Bell, Hirani）§9 の「Whitney 形式の交換性 d_p W = W d_p」と、その帰結として p+1 形式の質量行列から d_pᵀ M_{p+1} d_p で内積行列が得られるという記述で確認した。Whitney 1-form の定義（辺 [v0, v1] に μ0 dμ1 − μ1 dμ0）は同 Definition 8.6 の辺の例と同じ。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Root/Raven/Geometry/DEC/DecWhitneyMass.h/.cpp | `DecWhitneyMass2D`（`m_Mass0`、`m_Mass1`）と `BuildWhitneyMass(complex, positions)`。M0 は三角形ごとに 面積/6（対角）・面積/12（非対角）。M1 は辺 e（origin → target）の基底 λ_o∇λ_t − λ_t∇λ_o の内積を、∇λ_p·∇λ_q（cot と辺長から）と ∫λ_pλ_q の 4 項に展開して計算する。(e, f) と (f, e) には同じ値を入れ、厳密に対称にする。失敗条件は `BuildDiagonalHodgeStar` と同じ |
+| Root/Tests/DecWhitneyMassTests.cpp | 求積による独立参照（辺の中点 3 点の求積は 2 次式に厳密。勾配は n̂ × 辺 / (2·面積) で直接計算）、行和、d0ᵀM1d0 = K、対称性、密な Cholesky による正定値性、一定の 1-form、失敗入力 |
+| Root/Root/Raven.Foundation.Items.props、Raven.Foundation.vcxproj.filters、structure.txt | DecWhitneyMass.h/.cpp を登録（filter `Raven\Geometry\DEC`） |
+| scripts/audit-dec-includes.py、scripts/test-windows-dec.ps1 | 新規ファイルの監査対象への追加、DecWhitneyMassTests の追加 |
+
+### 検証結果（閾値は開始時に固定: 行列・二次形式の比較は最大値に対する相対 1e−12。正定値性は密な Cholesky のピボットがすべて正）
+
+| 構成 | 結果 |
+|---|---|
+| Linux g++ 13.3.0 `-O1 -Wall -Wextra` | DEC 7 本（DE01〜DE03、DA01〜DA03 のテストと計測 `--quick`）、GeometryTopologyTests、MathExpansionPhase4Tests 全合格、警告 0 件 |
+| Linux clang 18.1.3 `-O2 -DNDEBUG -Wall -Wextra` | 同上、全合格、警告 0 件 |
+| Linux g++ `-fsanitize=address,undefined` | 同上、全合格、検出なし |
+| include 解析（`scripts/audit-dec-includes.py --cxx g++`／`clang++`） | 違反なし、ヘッダー単独コンパイル 4/4、Geometry/DEC の外からの利用点なし |
+| MSVC x64 Debug/Release（`scripts/test-windows-dec.ps1`、cl 19.51.36260、ユーザーの PC で Remote Control、HEAD 9ed9d49） | Debug・Release とも全合格、警告 0 件。tests.log は Debug と Release で同一 |
+| MSBuild `Root\Root\Raven.Foundation.vcxproj` Release x64（MSVC 14.44.35207、同じ PC） | 終了コード 0、エラー 0 件、DecWhitneyMass.obj を生成。警告は MSB8029（中間・出力ディレクトリが %TEMP% 配下の clone 先にあることへの警告）のみで、コード由来の警告はなし |
+
+### 結果（Linux g++ の表示値。MSVC で異なった値は下に記載）
+
+| メッシュ | V | E | M0 非零 | M1 非零 | 参照との差 M0 | 参照との差 M1 | d0ᵀM1d0 と K の差 | Cholesky 最小ピボット M0 | 同 M1 | max\|diag M1 − ⋆1\| / max ⋆1 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 正方形 8 | 81 | 208 | 497 | 464 | 0 | 1.665e−16 | 1.110e−16 | 1.1849e−3 | 0.25 | 0.3333 |
+| ずらした正方形 8 | 81 | 208 | 497 | 968 | 1.700e−16 | 2.334e−16 | 3.861e−16 | 1.1698e−3 | 0.25 | 0.4242 |
+| 正三角形のパッチ 6 | 49 | 120 | 289 | 552 | 0 | 3.461e−16 | 2.564e−16 | 6.2236e−2 | 0.2237 | 0.1667 |
+| 鈍角の 2 枚 | 4 | 5 | 14 | 17 | 0 | 3.028e−16 | 1.776e−16 | 2.6667e−2 | 0.2825 | 1.1467 |
+| 乱数の 3 次元曲面 3 | 16 | 33 | 82 | 141 | 2.094e−16 | 1.707e−16 | 8.756e−17 | 6.0866e−3 | 0.1734 | 0.4206 |
+| 正八面体 | 6 | 12 | 30 | 60 | 1.923e−16 | 1.442e−17 | 1.923e−16 | 0.4619 | 0.4588 | 0.1667 |
+| 半球 4 | 41 | 104 | 249 | 488 | 2.498e−16 | 3.395e−16 | 3.417e−16 | 1.5825e−2 | 0.2416 | 0.3289 |
+| 半球 16 | 545 | 1568 | 3681 | 7712 | 1.762e−16 | 5.000e−16 | 3.334e−16 | — | — | 0.3331 |
+
+- 半球 16 は寸法が大きいため Cholesky を実行していない（テストの表示は 0）。
+- MSVC で異なった表示値: 乱数の 3 次元曲面の d0ᵀM1d0 と K の差 1.751e−16、半球 4 の M0 の参照との差 3.747e−16。他は同じ。判定はすべて合格。
+- 一定の 1-form（u = (0.3, −0.7, 0)、ω_e = u·(終点 − 始点)）で ωᵀM1ω = \|u\|²·総面積が、平面の 4 メッシュで相対 1e−12 以内に成立。
+- 直角二等辺三角形 1 枚で M0 = (面積/12)[[2,1,1],[1,2,1],[1,1,2]]。孤立頂点の M0 の行は空。失敗入力は既存と同じ状態・要素番号。
+- テストの検出力: M1 の展開の第 2 項の符号を反転した変異版（コミットしていない）は 21 件の失敗を検出した。
+
+### 計測から読める事実と未検証・残課題
+
+- d0ᵀM1d0 は、8 メッシュで既存 K と丸め誤差の範囲（相対 5e−16 以下）で一致した。
+- 直角二等辺の正方形 8 では M1 の非零が 464 で、ずらした正方形 8（968）の半分以下。直角三角形では、斜辺と脚の組の成分が厳密に 0 になり、CSR から除かれる（`FromCOO` の規約）。
+- M1 の対角は ⋆1 と一致しない（差は ⋆1 の最大値の 0.17〜1.15 倍）。Zhu らの Remark 2.3（DEC ⋆1 と有限要素の mass lumping の一致）は、ここで計算した一致質量の対角とは別の量で、ここでは照合していない。
+- 未検証: M0・M1 を使った求解（逆作用。DA04・DA05 で使うかは各開始時に判断）、float、大規模メッシュの組立時間と保持容量。
+- DA04 以降は未着手で、それぞれ別途開始承認を要する。
