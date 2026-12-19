@@ -1,6 +1,6 @@
 # Raven Continuum Roadmap — Phase 5
 
-2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。
+2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 5（L19、L30、L104〜108）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L116・L152〜159、[Math Geometry/Tensor Roadmap](../Raven_Math_Geometry_Tensor_Roadmap.md) L17・L185・L211・L230。
 確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -79,7 +79,7 @@ Master L106 は「小規模弾性変形」とする。§1 のとおり製品の�
 | CM04 | Application: §4 の 3 件 | Baseline §8 の閾値 |
 | CM05 | 回帰・計測・文書 | 関連回帰の非変更、MSVC x64 Debug/Release、include 解析、組立と求解の時間・PCG 反復数・CSR 保持容量、未検証範囲 |
 
-各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。CM00 は PR 556 でマージ済み。CM01 は実施済み（記録は §9）。
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。CM00 は PR 556、CM01 は PR 557 でマージ済み（記録は §9）。CM02 は実施済み（記録は §10）。
 
 ## 6. Advanced Candidates
 
@@ -142,3 +142,44 @@ Baseline §10 は CM01 のファイルを ContinuumTypes.h と LinearElasticMate
 - 変異試験（手動で 5 種の式の誤りを入れた）: せん断の D、λ の分母、Ψ の係数、C の添字の誤りはすべて検出された。受理条件 ν ≥ 0.5 を ν > 0.5 に変えた変異は、ν = 0.5 で λ が ∞ になり換算後の有限性検査で失敗するため、結果は変わらなかった（二重の防御）。
 - MSVC x64 Debug/Release: commit `76fd026` をユーザー PC（Remote Control、`%TEMP%\raven-cm01` に clone）で scripts/test-windows-continuum.ps1 により実行。MSVC 19.51.36260 x64、`/std:c++latest /W4 /permissive- /EHsc /utf-8`。Debug（`/Od /Zi /MTd`）と Release（`/O2 /DNDEBUG`）の両方で ContinuumMaterialTests と MathFourthOrderTensorTests が通過、build.log の警告 0。vcvars64.bat が「'vswhere.exe' is not recognized」を表示するが、ビルドは成功（DEC の実行時と同じ）。
 - Raven.Runtime の vcxproj 全体の MSBuild は実行していない（追加した .cpp の単体コンパイルのみ）。
+
+## 10. CM02 Record（線形四面体要素）
+
+2026-12-19 ユーザーが CM02 の着手を承認（「承認します」）。基準は master `736b7dc`（PR 557 マージ後）。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Physics/Continuum/LinearTetElement.h/.cpp | `LinearTetElement`（静止体積、形状関数の勾配 4 本）、`BuildLinearTetElement`、`ComputeStrainDisplacementMatrix`（B、6 × 12）、`ComputeElementStrain`、`ComputeElementStiffness`（Ke = V Bᵀ D B、上三角を計算して写すので厳密に対称）、`ComputeElementInternalForce`（f_a = V σ ∇N_a） |
+| Root/Tests/ContinuumElementTests.cpp | §8 CM02 の判定と追加の照合（下表） |
+| scripts/test-windows-continuum.ps1 | ContinuumElementTests を追加 |
+| Raven.Runtime.Items.props、Raven.Runtime.vcxproj.filters、structure.txt | LinearTetElement.h/.cpp を登録 |
+
+退化の判定（Baseline §5 で CM02 に確定を委ねた点）: 既存の `InverseTetrahedronEdgeMatrix`（BarycentricCoordinates.inl:83〜84）と同じ |det(Dm)| ≤ 16ε·|e1||e2||e3| を使う。辺長の積で正規化するので相似変換で変わらない。退化を向きより先に判定し、ほぼ平らな要素は符号によらず `DegenerateElement`、それ以外で det < 0 は `InvertedElement`。形状関数の勾配は既存の `TetrahedronShapeFunctionGradients`（BarycentricCoordinates.h:55）を使う。
+
+### 検証結果（閾値は Baseline §8 CM02 で固定）
+
+要素は単位直角四面体、正四面体、固定 seed（20261219）で頂点を ±0.2 揺らした 5 個、平たい要素（4 点目の高さ 0.02）、座標を (1e3, −2e3, 5e2) 平行移動した要素、1e−3 倍に縮小した要素の計 10 個。材料は (E, ν) = (1, 0.3)、(1, 0.49)、(2e11, 0.3) の 3 種で、30 組すべてを判定した。
+
+| 判定 | 閾値 | 結果 |
+|---|---|---|
+| Ke の対称性 | \|Ke − Keᵀ\| ≤ 1e−14 × max\|Ke\| | 通過（構造上 0） |
+| 剛体並進 3、微小回転 3（u = ω × x）で Ke u と内力 | ≤ 1e−12 × max\|Ke\| × max\|u\| | 通過 |
+| `JacobiEigenvalue` による固有値 | \|λ\| ≤ 1e−10 × λmax がちょうど 6 個、残りは正 | 通過 |
+| Ke と AD Hessian（要素エネルギー V Ψ(ε(u)) を 12 自由度で微分） | 差 ≤ 1e−12 × max\|Ke\| | 通過 |
+| 内力と AD 勾配、内力と Ke u（変位 ±0.1、4 標本） | 差 ≤ 1e−12 × max\|f\| | 通過 |
+| 内力と Sifakis & Barbič 2012 §4.2 式 4.7（H = −W P Dm⁻ᵀ）の弾性力の符号反転 | 差 ≤ 1e−12 × max\|f\| | 通過（参照の作り方を初回実行後に変更。下記） |
+| 追加: 一次の変位場 u = Ax + b で ε = sym(A) | 1e−12 × 座標の大きさ × 勾配の大きさ | 通過 |
+| 追加: 体積 = det(Dm) / 6、Σ∇N_a = 0 | 相対 1e−14 | 通過 |
+| 失敗: NaN・∞ 座標（NonFiniteInput）、同一平面・頂点の重複・高さ 1e−15（DegenerateElement）、頂点の入れ替え（InvertedElement） | — | 通過。1e−100 倍・1e100 倍の相似な要素は受理 |
+
+実行構成: Linux（g++ 13.3.0 と clang++ 18.1.3 の `-std=c++23 -Wall -Wextra -Wpedantic -Werror -O2`、g++ の `-O1 -fsanitize=address,undefined`）で全通過、警告 0。CM01 の ContinuumMaterialTests も再実行して通過。
+
+### 確認した事実と未検証・残課題
+
+- 初回実行で 2 つのテスト側の誤りが見つかった。(1) 正四面体の頂点順が負の向きで、前提確認（`SignedTetrahedronVolume` > 0）と構築が失敗した。頂点 1 と 2 を入れ替えた。(2) Sifakis–Barbič の式との照合が平行移動した要素（座標 1e3）で失敗した（相対差の最大 1.5e−11）。参照が変形後の座標 X + u から Ds を作っており、1e3·ε 程度の桁落ちが F − I に入ったため。閾値は緩めず、Ds = Dm + Du から F − I = Du Dm⁻¹ を直接作る形に変えた（P(F) は F − I だけで決まるので式は同じ）。実装側は変えていない。
+- 変異試験（手動で 5 種）: B のせん断成分、Ke の体積係数、内力の添字、ひずみの対称化の誤りはすべて検出された。向きの判定を外した変異は反転要素のケース 1 件だけで検出された。
+- MSVC x64 Debug/Release: commit `909c957` をユーザー PC（Remote Control、`%TEMP%\raven-cm02` に clone）で scripts/test-windows-continuum.ps1 により実行。MSVC 19.51.36260 x64、`/std:c++latest /W4 /permissive-`。Debug と Release（`/O2 /DNDEBUG`）の両方で ContinuumMaterialTests、ContinuumElementTests、MathFourthOrderTensorTests が通過、build.log の警告・エラー 0。Raven.Runtime の vcxproj 全体の MSBuild は実行していない。
+- 変形後の要素の反転は検査しない（線形の微小ひずみ要素のため。LinearTetElement.h の規約）。
+- 座標が倍精度で溢れる要素（1e110 倍など）は det(Dm) が非有限になり `DegenerateElement` になる（既存の `InverseTetrahedronEdgeMatrix` と同じ扱い）。
