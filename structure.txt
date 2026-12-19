@@ -1272,6 +1272,8 @@ D:.
     |   |   |   |       ContinuumTypes.inl
     |   |   |   |       LinearElasticAssembly.cpp
     |   |   |   |       LinearElasticAssembly.h
+    |   |   |   |       LinearElasticDynamics.cpp
+    |   |   |   |       LinearElasticDynamics.h
     |   |   |   |       LinearElasticMaterial.cpp
     |   |   |   |       LinearElasticMaterial.h
     |   |   |   |       LinearElasticStatic.cpp

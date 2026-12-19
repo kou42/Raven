@@ -1,6 +1,6 @@
 # Raven Continuum Roadmap — Phase 5
 
-2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。CM03〜CM05 実施（§11〜§13）。2026-12-19 / CA00（Advanced Candidates の計画、文書のみ）実施（§6、§14）。
+2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。CM03〜CM05 実施（§11〜§13）。2026-12-19 / CA00（Advanced Candidates の計画、文書のみ）実施（§6、§14）。CA01、CA02 実施（§15、§16）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 5（L19、L30、L104〜108）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L116・L152〜159、[Math Geometry/Tensor Roadmap](../Raven_Math_Geometry_Tensor_Roadmap.md) L17・L185・L211・L230。
 確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -386,3 +386,40 @@ Linux g++ 13.3 `-O2`。真の相対残差は ‖f_f − K_ff u_f‖ / ‖f_f‖�
 - (a) 許容値 1e−10 では、角柱の 3 格子すべてで Jacobi PCG が収束した。1e−12 は細かい格子で届かなかった。
 - (b) 組立時間の大半は `FromCOO` だった（Linux 83〜90%、MSVC 81〜87%）。CA00 Baseline §4 CA05 の実施条件（COO・`FromCOO` が組立時間の大半を占める）に当たる。
 - (c) L2 比が CM04 の基準 3.0 を下回るのは、ν = 0.49 以上だった（0.48 は 3.12、3.20）。
+
+## 16. CA02 Record（動的時間積分）
+
+2026-12-19 ユーザーが CA02 の着手を承認（「承認します」）。基準は master `4890f5f`（PR 563 マージ後）。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Physics/Continuum/LinearElasticDynamics.h/.cpp | `LinearElasticNewmarkSystem`（Δt、3n の集中質量、拘束、縮約した有効行列 K_ff + 4/Δt² M_ff とその対角、拘束値の力 K_fc u_c）、`LinearElasticDynamicsState`（u、v、a）、`PrepareLinearElasticNewmark`、`InitializeLinearElasticDynamics`（M a0 = f0 − K u0）、`AdvanceLinearElasticNewmark`（Newmark 平均加速度法の 1 ステップ。PCG の初期値は一定加速度の予測子 u_n + Δt v_n + Δt²/4 a_n） |
+| Root/Tests/ContinuumDynamicsTests.cpp | CA00 Baseline §4 CA02 の判定と追加の照合（下表） |
+| Raven.Runtime.Items.props、Raven.Runtime.vcxproj.filters、structure.txt、scripts/audit-continuum-includes.py、scripts/test-windows-continuum.ps1 | 新規ファイルの登録とテストの追加 |
+
+CA00 Baseline §4 との差分: (1) 有効行列が SPD なので（M が正の対角）、静的求解の Unconstrained の事前判定を行わない（拘束のない物体も積分できる。下表の剛体並進で確認）。このため API にセルの配列を渡さない。(2) 有効行列は SparseMatrix の既定構築ができないため `std::optional` で持つ（未知数 0 のときは空）。
+
+### 検証結果（閾値は CA00 Baseline §4 CA02 で固定）
+
+構成: 単位立方体 n = 4（375 自由度）、x = 0 面を全固定、E = 1、ν = 0.3、ρ = 1、集中質量 ρV/4。初期変位は体積力 (0, 0, −1) の静的解。PCG 相対残差 1e−12、上限 10000。
+
+| 判定 | 閾値 | 結果 |
+|---|---|---|
+| 時間収束（荷重を外した自由振動、T = 2、Δt = T/40、T/80、T/160、T/320、基準解 T/5120、集中質量重みの L2 誤差） | 比 ≥ 3.0 | 通過。誤差 3.612e−4 → 9.050e−5 → 2.261e−5 → 5.628e−6、比 3.99、4.00、4.02 |
+| エネルギー（荷重なし、Δt = 0.05、1000 ステップ） | 全エネルギーの相対変化 ≤ 1e−8 | 通過（最大 1.5e−10） |
+| 静的平衡の保持（一定荷重、静的解から 100 ステップ） | ‖u − u0‖ ≤ 1e−9 ‖u0‖ | 通過。拘束値 0 で 9.2e−14、x = 1 面に u_x = 0.01 を与えた場合 1.2e−13 |
+| 追加: 拘束なしの物体（2 × 2 × 2、h = 0.5）に一様な初速度、荷重なし 50 ステップ | u = v t、v 一定 ≤ 1e−12 | 通過（5.2e−14） |
+| 失敗契約 | Δt が 0・NaN、質量の長さ不一致・0（節点番号付き）、重複・範囲外・非有限の拘束、初期値の長さ不一致・NaN（自由度番号付き）、荷重の長さ不一致・NaN、失敗時に状態を変えないこと、全自由度拘束で未知数 0 | 通過 |
+
+各ステップの PCG 反復数は 0〜6 だった（有効行列の対角は 4/Δt² M が大きい）。静的平衡の保持では、予測子がすでに許容値を満たし反復 0 だった。
+
+実行構成: Linux（g++ 13.3.0 と clang++ 18.1.3 の `-std=c++23 -Wall -Wextra -Wpedantic -Werror -O2`、g++ の `-O1 -fsanitize=address,undefined`）で全通過、警告 0。初回実行で判定はすべて通過した。include 監査は違反 0、公開ヘッダーの単独コンパイル 6/6。
+
+### 確認した事実と未検証・残課題
+
+- 変異試験（手動で 4 種）: 速度更新を v += Δt a_{n+1} にする（γ = 1 相当）、右辺の M a_n を落とす、初期加速度を 0 にするはすべて検出された。拘束値の力 K_fc u_c を落とす変異は、最初のテスト（拘束値がすべて 0）では検出されなかったため、x = 1 面に u_x = 0.01 を与える静的平衡の保持を追加し、検出されることを確認した（閾値は変えていない）。
+- MSVC: `scripts\test-windows-continuum.ps1 -Configuration Debug` と `-Configuration Release` を利用者 PC の新規 clone（commit 0b2b938）で実行し、どちらも合格（exit 0、build.log の warning／error 行 0 件）。ContinuumDynamicsTests の値は Debug・Release とも Linux と同じ桁で一致（誤差 3.612e-4／9.050e-5／2.261e-5／5.628e-6、比 3.99／4.00／4.02、エネルギー変化 1.529e-10、静的保持 9.155e-14／1.213e-13、剛体並進 5.151e-14）。冒頭の `vswhere.exe` 未検出メッセージは既存のもので、ビルドに影響なし。cl のバージョンは build.log に出力されないため未記録。
+- 時間に依存する拘束値、減衰、陽的積分、可変 Δt は対象外。
+- 細かい格子での反復数（CA01 (a) の停滞との関係）は計っていない。
