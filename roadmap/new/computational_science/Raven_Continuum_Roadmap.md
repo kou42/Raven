@@ -1,0 +1,102 @@
+# Raven Continuum Roadmap — Phase 5
+
+2026-12-19 / CM00 設計（文書のみ）。
+根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 5（L19、L30、L104〜108）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L116・L152〜159、[Math Geometry/Tensor Roadmap](../Raven_Math_Geometry_Tensor_Roadmap.md) L17・L185・L211・L230。
+確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
+
+## 0. 開始条件
+
+| Master の依存（L19） | 確認した事実 |
+|---|---|
+| CS0 | Master L3「CSV07 完了」 |
+| 既存 Tensor／Geometry | Tensor Roadmap の G2（L110）、T1（L145）、T2（L178）、T3（L211）、V01〜V02（L230）は実施済み |
+| 組立方針に応じて Phase 2 | AN00〜AN03、AC00〜AC07 実施済み（Master L149）。CM03 の線形系は Dirichlet 消去後に SPD で、既存の `SolveMatrixFreePCG` を使う（Baseline §6）。Phase 2 の新しい解法は使わない |
+| 選んだ離散化が要求する場合に DEC | DE00〜DE04、DA00〜DA07 実施済み（Master L153）。P1 四面体 FEM は DEC を要求しないので依存を追加しない |
+
+Phase 1〜4 は完了している（Master L147〜153）。Master L30 は Phase 5 と Phase 6 を「ドメインの検証系が揃った順に進める」とする。2026-12-19 にユーザーが Phase 5 の計画作成を依頼し、CM00（文書のみ）の着手を承認した。
+
+## 1. Existing Assets
+
+基準 SHA `65c661399b43a2c62a0e1e4b49e1ea0a99bbd4b6` の公開ヘッダー・実装・呼出箇所を確認した。全実装の再監査ではない。パスは Root/Root/Raven/ 以下。
+
+| 既存資産 | 確認した内容 | Phase 5 での扱い |
+|---|---|---|
+| Math/Tensor（T1〜T3） | `Tensor4`、6 成分表記（順序 xx, yy, zz, yz, xz, xy、Voigt ひずみはせん断 2 倍）、`ToVoigtStiffness`（TensorNotation.h:51）、`AssembleTangentMatrix`（TangentOperator.h:28）、`EnergyGradient`／`EnergyHessianMatrix`（TensorAutoDiff.h:35、39） | 材料の応力・接線と、要素の AD 参照に使う。変更しない |
+| Math/Geometry（G2） | `TetrahedronEdgeMatrix`（列が x1−x0、x2−x0、x3−x0。SimplexGeometry.h:61、.inl:80〜88）、`SignedTetrahedronVolume`（.h:65） | 要素の Dm と体積に使う。変更しない |
+| Math/Numerical/LinearAlgebra | `SparseMatrix::FromCOO`（SparseMatrix.h:27）、`SolveMatrixFreePCG`（MatrixFreeSolver.h:58）、`MatrixFreeJacobi`（同 L38）、`JacobiEigenvalue`（DenseEigen.h:36） | 全体剛性の格納と求解、要素剛性の固有値検査に使う |
+| 単一四面体の試験 | テスト専用 `NeoHookean` で 12 自由度の節点力・剛性を AD と連鎖律で比較（Root/Tests/MathTensorIntegrationTests.cpp:222、410。Tensor Roadmap L230） | 要素試験の手法を再利用する。製品の材料モデルではない（CS0 Baseline L157） |
+| Geometry/Tetrahedral | `TetMesh`（double の点、4 頂点セル、外向き境界面）、`BuildTetMesh` は正の向きのみ受理（Tetrahedral3D.h:15〜23、68〜69） | テストのメッシュ生成に使う |
+| Geometry/Volumetric | `VolumeRestData`（m、m³、kg の静止形状、節点集中質量、セル材料番号。Volumetric.h:59〜80）。節点質量は各四面体の ρV/4 の和（VolumeAsset.cpp:52〜63）。Computational Geometry Roadmap L574 は「Flesh/FEM は受け渡しデータまでで、実ソルバーの時間発展は未検証」とする | CM04 の自重問題の入力（テストで変換） |
+| Physics/Numerical/Linear | `LinearMethod { Jacobi, ConjugateGradient, JacobiPreconditionedCG }`（LinearSolveTypes.h:8） | 使わない（Baseline §6 で Math の PCG を選ぶ理由を記録） |
+| Physics/SoftBody（XPBD） | 四面体の体積拘束と距離拘束。値は float（XPBDVolumeConstraint.h:37〜46、SoftBodyJelly.h:46） | 変更しない。Master L106 のとおり FEM と同一モデルとして比較しない |
+
+### 製品コードでの需要
+
+Root 全体の .h/.cpp/.inl を名前で検索した（2026-12-19）。
+
+| 対象 | 結果 |
+|---|---|
+| `FiniteElement`、`NeoHook`、`Constitutive`、`Lame`、`Young` | 製品コードに該当なし（Large Scale Optimization Roadmap L44 と同じ結論） |
+| Math/Tensor の include | Root/Tests の 6 ファイルのみ |
+| Physics から `Raven/Geometry`、`Raven/Math/Numerical` の include | 0 件。Physics が include する Math は MathVector.h などの基本型 |
+| `BuildVolumeRestData` | Debug/GeometryIntegration.cpp:145 の `PrepareFlesh` のみ。その呼出は Root/Tests/GeometryAdvancedTests.cpp:202 のみ |
+
+製品コードに機械 FEM の利用点は見つからなかった。このため Application は Phase 3（CVT）、Phase 4（Poisson）と同様、テストでの解析解・製造解との比較とする（§4）。
+
+## 2. 層と依存
+
+- Tensor Roadmap L17「Physics は材料構成則・拘束・Solver を担当する」に従い、新規コードは Root/Root/Raven/Physics/Continuum/、namespace `Raven::ph::continuum` に置く。既存の Physics 数値コードは `Raven::ph::numerical`（Physics/Numerical/Transport、Linear）。
+- Math と Geometry は Raven.Foundation（Raven.Foundation.Items.props:58、326）、Physics は Raven.Runtime（Raven.Runtime.Items.props:180）に属し、Runtime は Foundation を参照する（Raven.Runtime.vcxproj:59）。Master L38 の「Math／Foundation から Physics／Runtime への依存を作らない」を守る。
+- 依存は Math（Vector、Matrix、Tensor、Geometry、SparseMatrix、MatrixFreeSolver）と標準ライブラリのみ。Geometry には依存しない（現在 Physics → Geometry の include は 0 件）。`TetMesh`／`VolumeRestData` からの変換はテストで行う。
+- 既存の Math/Tensor、Math/Geometry、Geometry/Tetrahedral・Volumetric、Physics/SoftBody の API と挙動は変更しない。
+
+## 3. 方針（詳細は Baseline）
+
+Master の Foundation（L105）に従い、構成則（材料）、要素（形状関数・積分）、全体組立と境界条件、求解を別のファイルと関数に分ける。最初の対象は等方線形弾性・微小ひずみ・4 節点四面体（P1）の静的問題。時間積分と有限変形は Advanced Candidates（§6）とし、Phase 5 の Foundation では扱わない。Master L19 の「時間積分の境界」は Baseline §2 に定義する。
+
+## 4. Application 候補
+
+Master L106 は「小規模弾性変形」とする。§1 のとおり製品の利用点はない。
+
+| 候補 | 内容 | 評価 |
+|---|---|---|
+| 一軸引張の角柱 | 厳密解が一次式（P1 で表現可能） | **CM00 の提案**。数値誤差の範囲での一致を判定 |
+| 単位立方体の製造解 | 滑らかな u から f = −div σ(u) を作り、全境界 Dirichlet。メッシュ幅を半分にした誤差比 | **CM00 の提案**。収束の判定 |
+| 自重を受ける片持ちブロック | `BuildVolumeRestData` の節点質量 × g を荷重とし、固定面の反力の和が総重量に一致 | **CM00 の提案**。既存の受け渡しデータとの接続。変位は記録のみ |
+| 片持ち梁と梁理論の比較 | 線形四面体は曲げで過剛になる（locking）ことが報告されている（Baseline §9） | 初期対象外 |
+| XPBD の Jelly との比較 | Master L106 が同一モデルとみなさないとする | 対象外 |
+
+3 件の採用は本書の PR レビューでユーザーが確定する。
+
+## 5. 実装順序
+
+| ID | 成果物 | 完了条件 |
+|---|---|---|
+| CM00 | 既存資産、依存、規約、契約、Application、検証計画 | 本書と Baseline の承認 |
+| CM01 | 等方線形弾性の材料（`LinearElasticMaterial`） | C が Tensor Roadmap L185 の式と一致、minor・major 対称、σ が AD 勾配・中心差分と一致、無効な材料定数の失敗 |
+| CM02 | 線形四面体要素（B、Ke、内力） | Ke 対称、剛体並進・微小回転で内力ゼロ、零固有値 6 個、AD 参照と Sifakis–Barbič の節点力式との一致、退化・反転の失敗 |
+| CM03 | 全体組立、Dirichlet、静的求解 | patch test、反力と外力の釣合い、拘束なし成分と PCG 非収束の失敗伝播、K の対称性 |
+| CM04 | Application: §4 の 3 件 | Baseline §8 の閾値 |
+| CM05 | 回帰・計測・文書 | 関連回帰の非変更、MSVC x64 Debug/Release、include 解析、組立と求解の時間・PCG 反復数・CSR 保持容量、未検証範囲 |
+
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。
+
+## 6. Advanced Candidates
+
+Master L107 のとおり、以下は需要と CM01〜CM05 の結果を根拠に別途承認する。
+
+| 候補 | 確認した事実・再利用できる資産 |
+|---|---|
+| 動的時間積分（集中質量） | `VolumeRestData::m_NodeMass` は P1 の集中質量（ρV/4）。時間積分器は未定 |
+| Neo-Hookean 等の有限変形・非線形 FEM | テスト専用 `NeoHookean`（MathTensorIntegrationTests.cpp:222）、Phase 3 の `MinimizeNewtonCG`（Large Scale Optimization Roadmap §11） |
+| matrix-free の剛性作用 | Math の matrix-free PCG はそのまま使える |
+| 粘弾性・塑性、MPM、fracture | Master L107。CS0 Baseline L159 は MPM／fracture を未確認とする |
+| float 版 | 呼出元がない |
+
+## 7. Verification / Completion Criteria
+
+Master の CS-S06（L66）と Phase 5 の Verification（L108）に従う。独立参照は Tensor の AD、Sifakis–Barbič の節点力式、解析解・製造解。閾値は Baseline §8 で固定し、失敗を隠すために緩めない。compiler、構成、コマンド、メッシュ寸法、材料定数を記録する。メッシュ収束は CM04 で検証する。Master L108 の時間収束は、時間積分を Foundation に含めないため対象外とし、Advanced Candidates の時間積分で扱う。CM00〜CM05 の承認済み範囲と Application が検証されれば Phase 5 完了とする。Advanced Candidates の全実装は不要。
+
+## 8. CM00 Record
+
+2026-12-19 ユーザーが CM00（文書のみ）の着手を承認。配置（Physics/Continuum）と Application 3 件の採用は本書の PR レビューで確定する。CM01 以降は別途開始承認を要する。文書のみで、ビルド・テストは対象外。API のコンパイル適合性、数値結果、性能は未検証。
