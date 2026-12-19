@@ -1266,6 +1266,13 @@ D:.
     |   |   |   |           PrimitiveMassProperties.cpp
     |   |   |   |           PrimitiveMassProperties.h
     |   |   |   |
+    |   |   |   +---Continuum
+    |   |   |   |       ContinuumTypes.cpp
+    |   |   |   |       ContinuumTypes.h
+    |   |   |   |       ContinuumTypes.inl
+    |   |   |   |       LinearElasticMaterial.cpp
+    |   |   |   |       LinearElasticMaterial.h
+    |   |   |   |
     |   |   |   +---Coupling
     |   |   |   |       FluidColliderContact.cpp
     |   |   |   |       FluidColliderContact.h
