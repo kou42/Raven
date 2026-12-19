@@ -1,6 +1,6 @@
 #pragma once
 // Computational Science ロードマップ Phase 5（Continuum）のテスト共通部品です（CM03 の ContinuumAssemblyTests と CM04 の
-// ContinuumElasticityTests で共有）。判定の計数、格子の四面体メッシュ生成、材料の作成、疎行列の積、要素変位の取り出しを行います。
+// ContinuumElasticityTests で共有）。判定の計数、格子の四面体メッシュ生成、材料の作成、疎行列の積、要素変位の取り出し、製造解（CM04 (b)。CA01 でも使用）を提供します。
 #include "Raven/Physics/Continuum/LinearElasticStatic.h"
 #include <algorithm>
 #include <array>
@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -132,5 +133,39 @@ inline std::array<double, 12> GatherElementDisplacement(const std::vector<double
         }
     }
     return result;
+}
+
+inline constexpr double Pi = std::numbers::pi;
+
+// (b) 製造解 u = sin(πx) sin(πy) sin(πz)·(1, 1, 1)。f = −div σ(u) = −(μΔu + (λ + μ)∇(∇·u)) を解析的に与えます。
+inline MathDVec3 ManufacturedDisplacement(const MathDVec3& point)
+{
+    const double value = std::sin(Pi * point.x) * std::sin(Pi * point.y) * std::sin(Pi * point.z);
+    return {value, value, value};
+}
+
+inline MathDVec3 ManufacturedForce(const Continuum::LinearElasticMaterial& material, const MathDVec3& point)
+{
+    const std::array<double, 3> s{std::sin(Pi * point.x), std::sin(Pi * point.y), std::sin(Pi * point.z)};
+    const std::array<double, 3> c{std::cos(Pi * point.x), std::cos(Pi * point.y), std::cos(Pi * point.z)};
+    const double product = s[0] * s[1] * s[2];
+    const double lambda = material.m_Lambda;
+    const double mu = material.m_Mu;
+    std::array<double, 3> force{};
+    for (std::size_t j = 0; j < 3; ++j)
+    {
+        // Δu_j = −3π² s、∂_j(∇·u) = Σ_k ∂_j∂_k s = −π² s + π² Σ_{k≠j} cos(πx_j) cos(πx_k) sin(πx_l)（l は残りの軸）。
+        double mixed = 0.0;
+        for (std::size_t k = 0; k < 3; ++k)
+        {
+            if (k != j)
+            {
+                const std::size_t l = 3 - j - k;
+                mixed += c[j] * c[k] * s[l];
+            }
+        }
+        force[j] = 3.0 * Pi * Pi * mu * product + (lambda + mu) * Pi * Pi * product - (lambda + mu) * Pi * Pi * mixed;
+    }
+    return {force[0], force[1], force[2]};
 }
 }

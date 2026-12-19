@@ -32,8 +32,6 @@ constexpr double WeightBalanceTolerance = 1e-9;    // (c)
 constexpr double ForcingCheckTolerance = 1e-5;     // 製造解の体積力と、応力の中心差分による −div σ との差（相対）
 constexpr double MassTolerance = 1e-12;            // 節点質量の総和と ρV（相対）
 
-constexpr double Pi = std::numbers::pi;
-
 Raven::math::IterativeSolveOptions<double> SolveOptions()
 {
     Raven::math::IterativeSolveOptions<double> options;
@@ -142,38 +140,6 @@ void TestUniaxialTension()
     Check(std::abs(endReaction - axialStress) <= ExactSolutionTolerance * axialStress, "uniaxial: end reaction equals stress times area");
     std::printf("uniaxial: %zu dofs, iterations %zu, displacement error / max|u| = %.3e, stress error / sigma_xx = %.3e, end reaction / (sigma_xx A) - 1 = %.3e\n",
                 exact.size(), result->m_Solve.m_Iterations, error / scale, stressError / axialStress, endReaction / axialStress - 1.0);
-}
-
-// (b) 製造解 u = sin(πx) sin(πy) sin(πz)·(1, 1, 1)。f = −div σ(u) = −(μΔu + (λ + μ)∇(∇·u)) を解析的に与えます。
-MathDVec3 ManufacturedDisplacement(const MathDVec3& point)
-{
-    const double value = std::sin(Pi * point.x) * std::sin(Pi * point.y) * std::sin(Pi * point.z);
-    return {value, value, value};
-}
-
-MathDVec3 ManufacturedForce(const Continuum::LinearElasticMaterial& material, const MathDVec3& point)
-{
-    const std::array<double, 3> s{std::sin(Pi * point.x), std::sin(Pi * point.y), std::sin(Pi * point.z)};
-    const std::array<double, 3> c{std::cos(Pi * point.x), std::cos(Pi * point.y), std::cos(Pi * point.z)};
-    const double product = s[0] * s[1] * s[2];
-    const double lambda = material.m_Lambda;
-    const double mu = material.m_Mu;
-    std::array<double, 3> force{};
-    for (std::size_t j = 0; j < 3; ++j)
-    {
-        // Δu_j = −3π² s、∂_j(∇·u) = Σ_k ∂_j∂_k s = −π² s + π² Σ_{k≠j} cos(πx_j) cos(πx_k) sin(πx_l)（l は残りの軸）。
-        double mixed = 0.0;
-        for (std::size_t k = 0; k < 3; ++k)
-        {
-            if (k != j)
-            {
-                const std::size_t l = 3 - j - k;
-                mixed += c[j] * c[k] * s[l];
-            }
-        }
-        force[j] = 3.0 * Pi * Pi * mu * product + (lambda + mu) * Pi * Pi * product - (lambda + mu) * Pi * Pi * mixed;
-    }
-    return {force[0], force[1], force[2]};
 }
 
 // 追加: 体積力の式を、解析的な変位勾配から作った応力の中心差分 −div σ と照合します（式の誤りを独立に検出するため）。

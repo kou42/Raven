@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05）のテストを MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05、Advanced Candidates CA01）のテストを MSVC x64 でビルド・実行します。
 # Continuum のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -52,6 +52,11 @@ if ($Configuration -eq 'Debug') { $benchmarkArguments = ' --quick' }
 $batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\ContinuumBenchmarks.cpp`" $continuumSources /Fe:ContinuumBenchmarks.exe >> build.log 2>&1"
 $batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += ".\ContinuumBenchmarks.exe$benchmarkArguments > benchmarks.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+# CA01: Advanced Candidates の計測（角柱の PCG 停滞、組立の内訳、ν 依存）。benchmarks.log に追記します。
+$batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\ContinuumAdvancedBenchmarks.cpp`" $continuumSources /Fe:ContinuumAdvancedBenchmarks.exe >> build.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+$batch += ".\ContinuumAdvancedBenchmarks.exe$benchmarkArguments >> benchmarks.log 2>&1"
 $batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += 'exit /b 0'
 $batchPath = Join-Path $output 'continuum-tests.cmd'
