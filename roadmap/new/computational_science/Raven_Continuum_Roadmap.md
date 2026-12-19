@@ -268,3 +268,51 @@ Baseline からの差分: (1) `InvalidArgument` を追加した（Baseline §6 �
 - MSVC: commit `d479c36` をユーザー PC（Remote Control、`%TEMP%\raven-cm04` に clone）で scripts/test-windows-continuum.ps1 により実行。Debug と Release（`/O2 /DNDEBUG`）の両方で 5 テスト（ContinuumMaterial/Element/Assembly/Elasticity、MathFourthOrderTensor）が通過し、build.log の警告・エラーは 0。ContinuumElasticityTests の出力値（反復回数・誤差・先端変位）は Debug、Release、Linux g++ で同一。cl のバージョンは build.log に出ないため確認していない。
 - ν = 0.49 では L2 比が 3.0 を下回った（記録のみ。Baseline §8）。体積ロッキングの既知の現象（Frâncu ほか 2021）に当たるかどうかは、この記録だけでは確認していない。
 - PCG の IterationLimit（上の細かい格子）の原因と、許容値・前処理の見直しは CM04 の範囲外。
+
+## 13. CM05 Record（回帰・計測・include 監査）
+
+2026-12-19 ユーザーが CM05 の着手を承認（「承認します」）。基準は master `1b53a69`（PR 560 マージ後）。製品コードの変更はない。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Tests/ContinuumBenchmarks.cpp | 全体剛性の組立、体積力の一致荷重、静的求解（Dirichlet 消去 + Jacobi PCG）の時間（5 回の中央値）、PCG の反復数と相対残差、CSR の非零数と `GetStorageBytes`。`--quick` は Debug 用の小さい寸法 |
+| scripts/audit-continuum-includes.py | (1) Raven/Math が Geometry・Physics を include しない、(2) Physics/Continuum の 11 ファイルが標準ライブラリ・Raven/Math・Raven/Physics/Continuum だけを include する、(3) Raven.Runtime の props・filters・structure.txt への登録と、Continuum 配下に一覧外のファイルがないこと、(4) Continuum の利用点の一覧、(5) `--cxx` 指定時に公開ヘッダーの単独コンパイル |
+| scripts/test-windows-continuum.ps1 | Baseline §11 の既存回帰 MathTensorIntegrationTests、GeometryVolumetricTests と ContinuumBenchmarks を追加（benchmarks.log に出力） |
+| Raven_Computational_Science_Roadmap.md | Phase 5 の行を完了に更新 |
+
+### 検証結果
+
+- include 監査（Linux、`--cxx g++` と `--cxx clang++`）: 違反 0、Math 281 ファイルに Geometry・Physics の include なし、公開ヘッダー 5/5 が単独でコンパイル可能、Continuum の外からの利用点はなし。変異 2 種（Continuum のヘッダーに Geometry の include を追加、一覧外のファイルを追加）はどちらも違反として検出された。ユーザー PC での実行は、自動許可で止まったため行っていない。
+- 既存回帰: Phase 5 の開始時点（master `65c6613`）から `Root/Root/Raven` で変わったのは Physics/Continuum の 11 ファイルだけ（`git diff --stat`）。MathTensorIntegrationTests、MathFourthOrderTensorTests、GeometryVolumetricTests は Linux g++／clang++ と MSVC Debug/Release で通過。
+- Continuum の全テスト（Material、Element、Assembly、Elasticity）と ContinuumBenchmarks の判定: Linux g++／clang++／ASan（計測は `--quick`）と MSVC Debug（`--quick`）/Release で通過。MSVC の build.log の警告・エラーは 0。MSVC は commit `32aa2fd` をユーザー PC（Remote Control、`%TEMP%\raven-cm05` に clone）で実行。
+
+### 計測（参考値。E = 1、ν = 0.3、PCG 相対残差 1e−12、上限 10000）
+
+立方体は単位立方体 n × n × n の全境界固定、一様体積力 (1, −2, 3)。角柱は 1 × 0.2 × 0.2 の x = 0 面固定、体積力 (0, 0, −9810)、E = 1e6（CM04 (c) と同じ寸法・材料。荷重は一致荷重で、BuildVolumeRestData の節点質量 × g と同じ値）。時間の左は Linux g++ 13.3 `-O2`、右は MSVC Release `/O2`。
+
+| ケース | 自由度 | 未知数 | 非零数 | 組立 ms | 求解 ms | PCG |
+|---|---|---|---|---|---|---|
+| 立方体 n = 8 | 2187 | 1029 | 68133 | 22.7 / 17.8 | 3.9 / 3.6 | 59 反復 |
+| 立方体 n = 16 | 14739 | 10125 | 499149 | 305 / 207 | 99 / 73 | 124 反復 |
+| 立方体 n = 24 | 46875 | 36501 | 1634037 | 1543 / 805 | 518 / 428 | 188 反復 |
+| 立方体 n = 32 | 107811 | 89373 | 3813789 | 3932 / 1988 | 1622 / 1318 | 251 反復 |
+| 角柱 10 × 2 × 2 | 297 | 270 | 7155 | 1.0 / 1.1 | 2.2 / 1.6 | 155 反復 |
+| 角柱 20 × 4 × 4 | 1575 | 1500 | 45969 | 11.8 / 10.4 | 778 / 604 | IterationLimit（相対残差 5.5e−12） |
+| 角柱 40 × 8 × 8 | 9963 | 9720 | 325125 | 175 / 125 | 5448 / 4349 | IterationLimit（相対残差 6.2e−11） |
+
+- 立方体の反復数は n にほぼ比例して増えた（59、124、188、251）。
+- 組立の時間は、立方体のすべての寸法で求解より長かった。組立の内訳（COO の作成と `FromCOO` の整列のどちらが支配的か）は計っていない。
+- `GetStorageBytes` は n = 32 で Linux 67,971,360 B、MSVC 約 85.9 MB。値は容量（capacity）を数えるため、標準ライブラリによって異なる（DEC DE04 の記録と同じ事情）。
+- 角柱の細かい 2 格子は CM04 と同じく反復上限に達した。CM04 の節点質量による荷重とは相対残差の値が異なる（20 × 4 × 4 で 1.2e−11 に対して 5.5e−12）。荷重の丸めの違いによるかどうかは確認していない。
+
+### 未検証・残課題（Phase 5 全体）
+
+- Raven.Runtime の vcxproj 全体の MSBuild は実行していない（CM01〜CM05 で共通）。
+- MSVC のコンパイラのバージョンは build.log に出ないため記録していない。
+- 角柱の細かい格子で Jacobi PCG が許容値 1e−12 に届かない原因、組立の時間の内訳は調べていない。
+- ν → 0.5 の locking（CM04 で ν = 0.49 の L2 比 2.5〜2.7）への対策、時間積分と時間刻みの収束、非線形材料などは §6 の Advanced Candidates で、別途承認を要する。
+- 製品コードからの利用点はない（include 監査 (4)）。
+
+Phase 5 は §7 の完了の定義（CM00〜CM05 の承認済み範囲と Application の検証）を満たした。
