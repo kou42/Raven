@@ -35,6 +35,8 @@ NEW_FILES = [
     "Raven/Physics/Continuum/ContinuumTypes.inl",
     "Raven/Physics/Continuum/LinearElasticAssembly.cpp",
     "Raven/Physics/Continuum/LinearElasticAssembly.h",
+    "Raven/Physics/Continuum/LinearElasticDynamics.cpp",
+    "Raven/Physics/Continuum/LinearElasticDynamics.h",
     "Raven/Physics/Continuum/LinearElasticMaterial.cpp",
     "Raven/Physics/Continuum/LinearElasticMaterial.h",
     "Raven/Physics/Continuum/LinearElasticStatic.cpp",
