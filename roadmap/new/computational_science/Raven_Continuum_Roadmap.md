@@ -1,6 +1,6 @@
 # Raven Continuum Roadmap — Phase 5
 
-2026-12-19 / CM00 設計（文書のみ）。
+2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 5（L19、L30、L104〜108）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L116・L152〜159、[Math Geometry/Tensor Roadmap](../Raven_Math_Geometry_Tensor_Roadmap.md) L17・L185・L211・L230。
 確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -79,7 +79,7 @@ Master L106 は「小規模弾性変形」とする。§1 のとおり製品の�
 | CM04 | Application: §4 の 3 件 | Baseline §8 の閾値 |
 | CM05 | 回帰・計測・文書 | 関連回帰の非変更、MSVC x64 Debug/Release、include 解析、組立と求解の時間・PCG 反復数・CSR 保持容量、未検証範囲 |
 
-各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。
+各マイルストーンは個別の開始承認を要する（AGENTS.md 1.1）。CM00 は PR 556 でマージ済み。CM01 は実施済み（記録は §9）。
 
 ## 6. Advanced Candidates
 
@@ -100,3 +100,45 @@ Master の CS-S06（L66）と Phase 5 の Verification（L108）に従う。独�
 ## 8. CM00 Record
 
 2026-12-19 ユーザーが CM00（文書のみ）の着手を承認。配置（Physics/Continuum）と Application 3 件の採用は本書の PR レビューで確定する。CM01 以降は別途開始承認を要する。文書のみで、ビルド・テストは対象外。API のコンパイル適合性、数値結果、性能は未検証。
+
+## 9. CM01 Record（等方線形弾性の材料モデル）
+
+2026-12-19 ユーザーが CM01 の着手を承認（「承認します」）。基準は master `e8ce4f9`（PR 556 マージ後）。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Physics/Continuum/ContinuumTypes.h/.inl/.cpp | `ContinuumStatus`（Baseline §4 の 8 種）、`ContinuumError`、`ContinuumResult<T>`、`MakeContinuumError`、`GetContinuumStatusName`。Geometry の `GeometryResult` と同じ形で、Physics 側に独立して定義 |
+| Physics/Continuum/LinearElasticMaterial.h/.cpp | `LinearElasticMaterial`（λ、μ）、`MakeLinearElasticMaterial`、`ComputeStress`、`ComputeEnergyDensity`、`ComputeElasticityTensor`（`Tensor4<double>`）、`ComputeVoigtStiffness`（6×6） |
+| Root/Tests/ContinuumMaterialTests.cpp | §8 CM01 の判定と追加の照合（下表） |
+| scripts/test-windows-continuum.ps1 | MSVC x64 Debug/Release で ContinuumMaterialTests と既存 MathFourthOrderTensorTests をビルド・実行 |
+| Raven.Runtime.Items.props、Raven.Runtime.vcxproj.filters、structure.txt | Physics/Continuum の 5 ファイルを登録 |
+
+Baseline §10 は CM01 のファイルを ContinuumTypes.h と LinearElasticMaterial.h/.cpp としていた。結果型がテンプレートのため AGENTS.md 3 章の `.h + .inl` に従って ContinuumTypes.inl を、状態名の関数のため ContinuumTypes.cpp を追加した。型と関数の範囲は Baseline §4 のとおり。
+
+### 検証結果（閾値は Baseline §8 CM01 で固定）
+
+材料は E = 1 で ν = 0.3、0、−0.5、−0.99、0.49、0.4999 の 6 種と、E = 2e11、ν = 0.3 の計 7 種。ひずみは固定 seed（20261219）の対称行列で、成分は ±1e−3。
+
+| 判定 | 閾値 | 結果 |
+|---|---|---|
+| C と Tensor Roadmap L185 の式 | 各成分の差 ≤ 1e−12 × max\|C\| | 通過 |
+| minor・major 対称 | 厳密に一致 | 通過。既存の `HasMinorSymmetry`／`HasMajorSymmetry` も真 |
+| σ と `EnergyGradient` による Ψ の勾配、Ψ の値 | 差 ≤ 1e−12 × max\|σ\|、相対 1e−12 | 通過（参照の作り方を初回実行後に変更。下記） |
+| 接線と中心差分（刻み 1e−6） | 差 ≤ 1e−7 × max\|C\| | 通過 |
+| 追加: 接線と `EnergyHessian`（AD） | 差 ≤ 1e−12 × max\|C\| | 通過 |
+| 追加: Ψ = σ:ε / 2 | 相対 1e−12 | 通過 |
+| 追加: D と `ToVoigtStiffness(C)`、D·ε_voigt と `ToVoigtStress(σ)` | 相対 1e−12 | 通過 |
+| 追加: Mandel 表記の固有値が 3λ + 2μ（1 個）と 2μ（5 個）に一致し、すべて正 | 相対 1e−12 | 通過（7 材料すべて） |
+| 追加: Lamé 換算（E = 1、ν = 0.25 で λ = μ = 0.4、ν = 0 で λ = 0）と逆換算 | 1e−15、相対 1e−9 | 通過 |
+| 無効な材料（E ≤ 0、ν ≤ −1、ν ≥ 0.5、NaN、∞、λ の溢れ）が `InvalidMaterial` で値を返さない | — | 通過（10 ケース） |
+
+実行構成: Linux（g++ 13.3.0 と clang++ 18.1.3 の `-std=c++23 -Wall -Wextra -Wpedantic -Werror -O2`、g++ の `-O1 -fsanitize=address,undefined`）で全通過、警告 0。既存 MathFourthOrderTensorTests（g++ -O2）も通過。
+
+### 確認した事実と未検証・残課題
+
+- 初回実行で、σ と AD 勾配の照合と Ψ の値の照合が ν = 0.4999 の材料で失敗した（相対差の最大は勾配 1.9e−12、Ψ 1.1e−12）。テストの参照が F = I + ε から ε = sym(F) − I を作っており、1 との桁落ち（相対 1e−16 / |ε|）が λ / μ ≈ 1667 倍に拡大されたため。実装側の式は変えていない。閾値は緩めず、AD の変数を変位勾配 G = F − I（ε = sym(G)）に変えて参照の桁落ちを除いた。
+- 変異試験（手動で 5 種の式の誤りを入れた）: せん断の D、λ の分母、Ψ の係数、C の添字の誤りはすべて検出された。受理条件 ν ≥ 0.5 を ν > 0.5 に変えた変異は、ν = 0.5 で λ が ∞ になり換算後の有限性検査で失敗するため、結果は変わらなかった（二重の防御）。
+- MSVC x64 Debug/Release: commit `76fd026` をユーザー PC（Remote Control、`%TEMP%\raven-cm01` に clone）で scripts/test-windows-continuum.ps1 により実行。MSVC 19.51.36260 x64、`/std:c++latest /W4 /permissive- /EHsc /utf-8`。Debug（`/Od /Zi /MTd`）と Release（`/O2 /DNDEBUG`）の両方で ContinuumMaterialTests と MathFourthOrderTensorTests が通過、build.log の警告 0。vcvars64.bat が「'vswhere.exe' is not recognized」を表示するが、ビルドは成功（DEC の実行時と同じ）。
+- Raven.Runtime の vcxproj 全体の MSBuild は実行していない（追加した .cpp の単体コンパイルのみ）。
