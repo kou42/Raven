@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM03）のテストを MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM04）のテストを MSVC x64 でビルド・実行します。
 # Continuum のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -20,10 +20,14 @@ $continuum = "$repo\Root\Root\Raven\Physics\Continuum"
 # CM02: 要素の LinearTetElement.cpp を追加します（Math/Geometry はヘッダーのみ）。
 # CM03: 組み立ての LinearElasticAssembly.cpp と静的求解の LinearElasticStatic.cpp を追加します（Math の CSR・PCG はヘッダーのみ）。
 $continuumSources = (@('ContinuumTypes.cpp', 'LinearElasticMaterial.cpp', 'LinearTetElement.cpp', 'LinearElasticAssembly.cpp', 'LinearElasticStatic.cpp') | ForEach-Object { "`"$continuum\$_`"" }) -join ' '
+# CM04: 自重の問題 (c) は VolumeAsset から入力を作るため、テストだけが Geometry の .cpp と厳密述語をリンクします（Continuum の製品コードは Geometry に依存しません）。
+$geometry = "$repo\Root\Root\Raven\Geometry"
+$volumeSources = ((@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topology\HalfEdgeMesh.cpp', 'Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp', 'Spatial\Spatial3D.cpp', 'Tetrahedral\Tetrahedral3D.cpp', 'Volumetric\Volumetric.cpp', 'Volumetric\VolumeAsset.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' ') + " `"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`""
 $tests = [ordered]@{
     'ContinuumMaterialTests' = $continuumSources
     'ContinuumElementTests' = $continuumSources
     'ContinuumAssemblyTests' = $continuumSources
+    'ContinuumElasticityTests' = "$continuumSources $volumeSources"
     # 材料が使う既存 Math/Tensor の回帰（ヘッダーのみ）。
     'MathFourthOrderTensorTests' = ''
 }

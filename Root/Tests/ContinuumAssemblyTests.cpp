@@ -1,7 +1,7 @@
 // Computational Science ロードマップ Phase 5（Continuum）CM03 のテストです（Raven_Continuum_CM00_Baseline.md §6、§8 CM03）。
 // ビルド: Physics/Continuum の LinearElasticStatic.cpp、LinearElasticAssembly.cpp、LinearTetElement.cpp、LinearElasticMaterial.cpp、
 // ContinuumTypes.cpp をリンクします（Math はヘッダーのみ）。判定は Check で数えるため Release でも有効です。
-#include "Raven/Physics/Continuum/LinearElasticStatic.h"
+#include "ContinuumTestSupport.h"
 #include "Raven/Physics/Continuum/LinearTetElement.h"
 #include "Raven/Math/Numerical/LinearAlgebra/DenseEigen.h"
 #include <algorithm>
@@ -13,28 +13,12 @@
 #include <limits>
 #include <random>
 #include <string>
-#include <utility>
 #include <vector>
 
-// テストでは using namespace を使わず、名前空間エイリアスと別名宣言で修飾します（AGENTS.md 3 章）。
-namespace Continuum = Raven::ph::continuum;
-using MathDVec3 = Raven::math::DVec3;
+// テストでは using namespace を使わず、名前空間エイリアスと別名宣言で修飾します（AGENTS.md 3 章）。共通の別名は ContinuumTestSupport.h にあります。
+namespace ContinuumTest
+{
 using MathDMat3 = Raven::math::DMat3;
-using MathSparseMatrix = Raven::math::SparseMatrix<double>;
-using ContinuumTetCell = Raven::ph::continuum::TetCell;
-
-namespace
-{
-int g_FailureCount = 0;
-
-void Check(bool condition, const std::string& name)
-{
-    if (condition == false)
-    {
-        std::printf("FAILED: %s\n", name.c_str());
-        ++g_FailureCount;
-    }
-}
 
 // 閾値（Baseline §8 CM03。開始時に固定し、実施中に緩めない）。
 constexpr double SolveTolerance = 1e-12;
@@ -45,69 +29,6 @@ constexpr double EquilibriumTolerance = 1e-9;
 constexpr double SymmetryTolerance = 1e-14;
 constexpr double RigidForceTolerance = 1e-12;
 constexpr double NullEigenTolerance = 1e-10;
-
-struct TetMeshData
-{
-    std::vector<MathDVec3> m_Points;
-    std::vector<ContinuumTetCell> m_Cells;
-};
-
-double SignedVolume6(const MathDVec3& a, const MathDVec3& b, const MathDVec3& c, const MathDVec3& d)
-{
-    return MathDVec3::Dot(b - a, MathDVec3::Cross(c - a, d - a));
-}
-
-// 格子 n0 × n1 × n2（辺長 h）の直方体を、各立方体の対角線を共有する 6 個の四面体に分けます（Freudenthal 分割。DecTestSupport.h の
-// MakeGridSolid と同じ分割）。各セルは体積が正になるよう頂点順を整えます。
-TetMeshData MakeBox(std::uint32_t n0, std::uint32_t n1, std::uint32_t n2, double h)
-{
-    TetMeshData mesh;
-    auto index = [&](std::uint32_t i, std::uint32_t j, std::uint32_t k) { return (k * (n1 + 1) + j) * (n0 + 1) + i; };
-    for (std::uint32_t k = 0; k <= n2; ++k)
-    {
-        for (std::uint32_t j = 0; j <= n1; ++j)
-        {
-            for (std::uint32_t i = 0; i <= n0; ++i)
-            {
-                mesh.m_Points.push_back({h * i, h * j, h * k});
-            }
-        }
-    }
-    const std::array<std::array<std::uint32_t, 3>, 6> permutations{{{0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0}}};
-    for (std::uint32_t k = 0; k < n2; ++k)
-    {
-        for (std::uint32_t j = 0; j < n1; ++j)
-        {
-            for (std::uint32_t i = 0; i < n0; ++i)
-            {
-                for (const auto& order : permutations)
-                {
-                    std::array<std::uint32_t, 3> offset{0, 0, 0};
-                    ContinuumTetCell cell{};
-                    cell[0] = index(i, j, k);
-                    for (std::size_t step = 0; step < 3; ++step)
-                    {
-                        offset[order[step]] = 1;
-                        cell[step + 1] = index(i + offset[0], j + offset[1], k + offset[2]);
-                    }
-                    if (SignedVolume6(mesh.m_Points[cell[0]], mesh.m_Points[cell[1]], mesh.m_Points[cell[2]], mesh.m_Points[cell[3]]) < 0.0)
-                    {
-                        std::swap(cell[2], cell[3]);
-                    }
-                    mesh.m_Cells.push_back(cell);
-                }
-            }
-        }
-    }
-    return mesh;
-}
-
-bool IsOnBoxBoundary(const MathDVec3& point, const MathDVec3& extent)
-{
-    constexpr double tolerance = 1e-12;
-    return point.x <= tolerance || point.y <= tolerance || point.z <= tolerance || point.x >= extent.x - tolerance ||
-           point.y >= extent.y - tolerance || point.z >= extent.z - tolerance;
-}
 
 // 内部節点を固定 seed で揺らし、不規則な四面体のパッチにします（向きが変わらない範囲 ±0.2h）。
 TetMeshData MakeIrregularBox(std::uint32_t n, double h, std::uint32_t seed)
@@ -131,51 +52,12 @@ TetMeshData MakeIrregularBox(std::uint32_t n, double h, std::uint32_t seed)
     return mesh;
 }
 
-Continuum::LinearElasticMaterial MakeMaterial(double youngsModulus, double poissonRatio)
-{
-    const auto material = Continuum::MakeLinearElasticMaterial(youngsModulus, poissonRatio);
-    Check(material.HasValue(), "precondition: material");
-    return material.HasValue() ? *material : Continuum::LinearElasticMaterial{};
-}
-
 Raven::math::IterativeSolveOptions<double> SolveOptions()
 {
     Raven::math::IterativeSolveOptions<double> options;
     options.m_Tolerance = SolveTolerance;
     options.m_MaxIterations = SolveIterationLimit;
     return options;
-}
-
-std::vector<double> Multiply(const MathSparseMatrix& matrix, const std::vector<double>& vector)
-{
-    std::vector<double> result(matrix.GetSize(), 0.0);
-    const bool isApplied = matrix.Apply(vector, result);
-    Check(isApplied, "precondition: sparse apply");
-    return result;
-}
-
-double MaxAbs(const std::vector<double>& values)
-{
-    double result = 0.0;
-    for (const double value : values)
-    {
-        result = std::max(result, std::abs(value));
-    }
-    return result;
-}
-
-// 全セルで同じ変位場を要素ごとに取り出し、要素のひずみ・応力を求めます。
-std::array<double, 12> GatherElementDisplacement(const std::vector<double>& displacement, const ContinuumTetCell& cell)
-{
-    std::array<double, 12> result{};
-    for (std::size_t corner = 0; corner < 4; ++corner)
-    {
-        for (std::size_t axis = 0; axis < 3; ++axis)
-        {
-            result[3 * corner + axis] = displacement[3 * static_cast<std::size_t>(cell[corner]) + axis];
-        }
-    }
-    return result;
 }
 
 // K が厳密に対称で、6 つの剛体モード（並進 3、微小回転 3）に対して K·u = 0、小さなメッシュで零固有値がちょうど 6 個。
@@ -599,17 +481,17 @@ void TestSolveStatusPropagation()
 
 int main()
 {
-    TestStiffnessStructure();
-    TestPatch("nu=0.3", 0.3, 101);
-    TestPatch("nu=0.49", 0.49, 202);
-    TestPatch("nu=0", 0.0, 303);
-    TestEquilibrium();
-    TestFailures();
-    TestSolveStatusPropagation();
-    Check(Continuum::GetContinuumStatusName(Continuum::ContinuumStatus::InvalidArgument) == "InvalidArgument", "status name InvalidArgument");
-    if (g_FailureCount != 0)
+    ContinuumTest::TestStiffnessStructure();
+    ContinuumTest::TestPatch("nu=0.3", 0.3, 101);
+    ContinuumTest::TestPatch("nu=0.49", 0.49, 202);
+    ContinuumTest::TestPatch("nu=0", 0.0, 303);
+    ContinuumTest::TestEquilibrium();
+    ContinuumTest::TestFailures();
+    ContinuumTest::TestSolveStatusPropagation();
+    ContinuumTest::Check(Raven::ph::continuum::GetContinuumStatusName(Raven::ph::continuum::ContinuumStatus::InvalidArgument) == "InvalidArgument", "status name InvalidArgument");
+    if (ContinuumTest::g_FailureCount != 0)
     {
-        std::printf("ContinuumAssemblyTests: %d failure(s)\n", g_FailureCount);
+        std::printf("ContinuumAssemblyTests: %d failure(s)\n", ContinuumTest::g_FailureCount);
         return 1;
     }
     std::printf("ContinuumAssemblyTests: all passed\n");
