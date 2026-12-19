@@ -222,3 +222,49 @@ Baseline からの差分: (1) `InvalidArgument` を追加した（Baseline §6 �
 - 拘束はあるが剛体モードが残る系（1 節点固定など）は事前判定しない（Baseline §6 の限界）。上の例では Breakdown になったが、どの状態になるかは荷重と PCG の経過によるので、テストは「Converged でない」だけを判定する。
 - MSVC: commit `65c2b30` をユーザー PC（Remote Control、`%TEMP%\raven-cm03` に clone）で scripts/test-windows-continuum.ps1 により実行。`/std:c++latest /W4 /permissive-`。Debug と Release（`/O2 /DNDEBUG`）の両方で ContinuumMaterialTests、ContinuumElementTests、ContinuumAssemblyTests、MathFourthOrderTensorTests が通過し、build.log の警告・エラーは 0。表示された反復回数・誤差は Debug と Release で同一（patch の誤差は Linux と末尾の桁が異なるが、反復回数は同じ）。`/nologo` のため cl のバージョンは build.log に出ず、使われたツールセット（PC には VS 18 の MSVC 14.44.35207 / 14.51.36231 がある）は確認していない。
 - Raven.Runtime の vcxproj 全体の MSBuild は実行していない。
+
+## 12. CM04 Record（Application）
+
+2026-12-19 ユーザーが CM04 の着手を承認（「承認します」）。基準は CM03 の PR 559 の head `4759268`（PR 559 は未マージのため、その上に積んだ）。製品コードの変更はない（Baseline §9 のとおり）。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Root/Tests/ContinuumElasticityTests.cpp | Baseline §7 の (a)〜(c) と追加の照合（下表） |
+| Root/Tests/ContinuumTestSupport.h | 判定の計数、Freudenthal 格子（各立方体を 6 四面体）の生成、材料の作成、疎行列の積、要素変位の取り出し。CM03 の ContinuumAssemblyTests.cpp から切り出して共有（Baseline §7 で CM04 に委ねた格子生成の扱い: DecTestSupport.h は再利用せず Continuum 用に持つ。DEC のテストは Geometry/DEC に依存するため） |
+| Root/Tests/ContinuumAssemblyTests.cpp | 上の共通部品を使うよう変更（判定と出力値は変更前と同一） |
+| scripts/test-windows-continuum.ps1 | ContinuumElasticityTests を追加。(c) のためテストだけ Geometry の 10 個の .cpp と RobustPredicate.cpp をリンク |
+
+(b) の積分則（Baseline §7 で CM04 に委ねた点）: 各要素の重心での体積力 × V / 4 を 4 節点に配る 1 点積分。
+
+### 検証結果（閾値は Baseline §8 CM04 で固定）
+
+| 問題 | 構成 | 判定 | 結果 |
+|---|---|---|---|
+| (a) 一軸引張 | 角柱 2 × 1 × 1、格子 8 × 4 × 4（h = 0.25、675 自由度）、E = 1、ν = 0.3、δ = 1e−3。x = 0 面 u_x = 0、x = L 面 u_x = δ、原点の u_y = u_z = 0 と (0, 1, 0) の u_z = 0 | 全節点 ≤ 1e−9 × max\|u\| | 通過（1.1e−12、164 反復） |
+| (a) 追加 | 同上 | 全要素の応力が σ_xx = Eδ / L のみ、x = L 面の反力の和 = σ_xx × 断面積（同じ 1e−9） | 通過（応力 5.0e−12、反力 −2.5e−14） |
+| (b) 製造解 | 単位立方体 n = 4、8、16、全境界 u = 0、E = 1、ν = 0.3 | 集中質量重みの L2 誤差の比 ≥ 3.0 | 通過。誤差 4.935e−2 → 1.071e−2 → 2.590e−3、比 4.61、4.13 |
+| (b) 追加 | 体積力の式と、応力の中心差分（刻み 1e−4）による −div σ の比較（4 点） | 相対 ≤ 1e−5 | 通過（1.6e−8） |
+| (b) 記録 | ν = 0.45 | 判定なし | 誤差 2.612e−2 → 5.857e−3 → 1.531e−3、比 4.46、3.83 |
+| (b) 記録 | ν = 0.49 | 判定なし | 誤差 2.291e−2 → 9.238e−3 → 3.388e−3、比 2.48、2.73 |
+| (c) 自重 | `VolumeAsset`（1 m × 0.2 m × 0.2 m、格子 10 × 2 × 2、ρ = 1000 kg/m³）→ `BuildVolumeRestData`、荷重 = 節点質量 × (0, 0, −9.81)、x = 0 面全固定、E = 1e6 Pa、ν = 0.3 | 反力 z の和と総重量の相対差 ≤ 1e−9 | 通過（1.3e−13、155 反復）。追加: 節点質量の和 = ρV = 40 kg（相対 1e−12）も通過 |
+
+先端変位の n 依存（記録のみ。x = 1 の節点の u_z の平均。参考値 Euler–Bernoulli 片持ち梁 qL⁴ / (8EI) = −0.36788 m は判定に使わない）:
+
+| 格子 | 自由度 | PCG | 先端 u_z |
+|---|---|---|---|
+| 10 × 2 × 2 | 297 | Converged、155 反復 | −0.19500 m |
+| 20 × 4 × 4 | 1575 | IterationLimit（10000 反復、相対残差 1.2e−11） | −0.29861 m |
+| 40 × 8 × 8 | 9963 | IterationLimit（10000 反復、相対残差 8.9e−11） | −0.35180 m |
+
+細かい 2 つの格子は PCG が許容値 1e−12 に届かず上限で止まった（表の先端変位はその時点の反復値）。原因は調べていない。判定は 10 × 2 × 2 の 1 件だけで、そちらは収束している。反力 z の和と総重量の相対差は、止まった 2 件でも 7.4e−14、2.1e−12 だった。
+
+実行構成: Linux（g++ 13.3.0 と clang++ 18.1.3 の `-std=c++23 -Wall -Wextra -Wpedantic -Werror -O2`、g++ の `-O1 -fsanitize=address,undefined`）で ContinuumElasticityTests と ContinuumAssemblyTests が全通過、警告 0。初回実行で判定はすべて通過し、閾値・判定の変更はない（実行後に自重の行へ相対残差の出力を足し、参考値を u_z の符号に合わせて表示するよう出力だけを変えた）。
+
+### 確認した事実と未検証・残課題
+
+- 変異試験: 製造解の体積力の混合微分項の符号を反転すると、中心差分との照合と L2 比の 2 判定が失敗した。
+- MSVC: commit `d479c36` をユーザー PC（Remote Control、`%TEMP%\raven-cm04` に clone）で scripts/test-windows-continuum.ps1 により実行。Debug と Release（`/O2 /DNDEBUG`）の両方で 5 テスト（ContinuumMaterial/Element/Assembly/Elasticity、MathFourthOrderTensor）が通過し、build.log の警告・エラーは 0。ContinuumElasticityTests の出力値（反復回数・誤差・先端変位）は Debug、Release、Linux g++ で同一。cl のバージョンは build.log に出ないため確認していない。
+- ν = 0.49 では L2 比が 3.0 を下回った（記録のみ。Baseline §8）。体積ロッキングの既知の現象（Frâncu ほか 2021）に当たるかどうかは、この記録だけでは確認していない。
+- PCG の IterationLimit（上の細かい格子）の原因と、許容値・前処理の見直しは CM04 の範囲外。
