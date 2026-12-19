@@ -94,6 +94,8 @@
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\GridThermalCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\ConservativeGridTransfer.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumTypes.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Continuum\LinearElasticMaterial.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsDebugRenderer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsDebugRendererCameraContext.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsFieldDebugDraw.cpp" />
@@ -135,6 +137,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearPreconditioner.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearSolveTypes.h" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Linear\LinearSolver.inl" />
+    <RavenRuntimeInline Include="Raven\Physics\Continuum\ContinuumTypes.inl" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\MultigridKernels.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\MultigridKernels.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Execution\GPUGridPoisson.cpp" />
@@ -371,6 +374,8 @@
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\InertiaTensor.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\MassProperties.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Continuum\ContinuumTypes.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Continuum\LinearElasticMaterial.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidColliderContact.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.h" />

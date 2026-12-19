@@ -19,6 +19,7 @@
     <Filter Include="Raven\Physics\Conservation\Core" />
     <Filter Include="Raven\Physics\Conservation\Diagnostics" />
     <Filter Include="Raven\Physics\Conservation\MassProperties" />
+    <Filter Include="Raven\Physics\Continuum" />
     <Filter Include="Raven\Physics\Coupling" />
     <Filter Include="Raven\Physics\Debug" />
     <Filter Include="Raven\Physics\Electromagnetism" />
@@ -267,6 +268,11 @@
     <ClInclude Include="Raven\Physics\Conservation\MassProperties\MassProperties.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.cpp"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Continuum\ContinuumTypes.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Continuum\ContinuumTypes.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
+    <None Include="Raven\Physics\Continuum\ContinuumTypes.inl"><Filter>Raven\Physics\Continuum</Filter></None>
+    <ClCompile Include="Raven\Physics\Continuum\LinearElasticMaterial.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Continuum\LinearElasticMaterial.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Coupling\FluidColliderContact.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Coupling\FluidColliderContact.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>
