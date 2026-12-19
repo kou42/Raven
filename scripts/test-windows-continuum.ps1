@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM04）のテストを MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05）のテストを MSVC x64 でビルド・実行します。
 # Continuum のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -30,6 +30,9 @@ $tests = [ordered]@{
     'ContinuumElasticityTests' = "$continuumSources $volumeSources"
     # 材料が使う既存 Math/Tensor の回帰（ヘッダーのみ）。
     'MathFourthOrderTensorTests' = ''
+    # CM05: Baseline §11 の既存回帰。Math Tensor の統合検証（2 翻訳単位と厳密述語）と Geometry Volumetric（CM04 (c) の入力側）。
+    'MathTensorIntegrationTests' = "`"$repo\Root\Tests\MathTensorIntegrationSecondUnit.cpp`" `"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`""
+    'GeometryVolumetricTests' = $volumeSources
 }
 $batch = @(
     '@echo off'
@@ -43,12 +46,20 @@ foreach ($name in $tests.Keys) {
     $batch += ".\$name.exe >> tests.log 2>&1"
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
 }
+# CM05: 計測。Debug は寸法を小さくした --quick で判定だけを行い、時間を読むのは Release の benchmarks.log です。
+$benchmarkArguments = ''
+if ($Configuration -eq 'Debug') { $benchmarkArguments = ' --quick' }
+$batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\ContinuumBenchmarks.cpp`" $continuumSources /Fe:ContinuumBenchmarks.exe >> build.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+$batch += ".\ContinuumBenchmarks.exe$benchmarkArguments > benchmarks.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += 'exit /b 0'
 $batchPath = Join-Path $output 'continuum-tests.cmd'
 Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem
 Push-Location $output
 try {
     Set-Content -LiteralPath 'tests.log' -Value ''
+    Remove-Item -LiteralPath 'benchmarks.log' -ErrorAction SilentlyContinue
     & cmd /c $batchPath
     $result = $LASTEXITCODE
     if (Test-Path 'build.log') {
@@ -56,6 +67,7 @@ try {
         Get-Content 'build.log' | Select-String 'error|warning' | Select-String 'Continuum|error' | Select-Object -First 30
     }
     Get-Content 'tests.log'
+    if (Test-Path 'benchmarks.log') { Get-Content 'benchmarks.log' }
     if ($result -ne 0) { throw "Continuum verification failed (exit=$result). Logs: $output" }
     Write-Output "Continuum $Configuration passed. Logs: $output"
 }
