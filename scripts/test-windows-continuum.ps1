@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 5（Continuum、CM01〜）のテストを MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM02）のテストを MSVC x64 でビルド・実行します。
 # Continuum のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -17,9 +17,11 @@ if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
 else { $flags += ' /Od /Zi /MTd /D_DEBUG' }
 $continuum = "$repo\Root\Root\Raven\Physics\Continuum"
 # CM01: 材料は ContinuumTypes.cpp と LinearElasticMaterial.cpp だけを使います（Math/Tensor はヘッダーのみ）。
-$continuumSources = (@('ContinuumTypes.cpp', 'LinearElasticMaterial.cpp') | ForEach-Object { "`"$continuum\$_`"" }) -join ' '
+# CM02: 要素の LinearTetElement.cpp を追加します（Math/Geometry はヘッダーのみ）。
+$continuumSources = (@('ContinuumTypes.cpp', 'LinearElasticMaterial.cpp', 'LinearTetElement.cpp') | ForEach-Object { "`"$continuum\$_`"" }) -join ' '
 $tests = [ordered]@{
     'ContinuumMaterialTests' = $continuumSources
+    'ContinuumElementTests' = $continuumSources
     # 材料が使う既存 Math/Tensor の回帰（ヘッダーのみ）。
     'MathFourthOrderTensorTests' = ''
 }

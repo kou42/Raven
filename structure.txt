@@ -1272,6 +1272,8 @@ D:.
     |   |   |   |       ContinuumTypes.inl
     |   |   |   |       LinearElasticMaterial.cpp
     |   |   |   |       LinearElasticMaterial.h
+    |   |   |   |       LinearTetElement.cpp
+    |   |   |   |       LinearTetElement.h
     |   |   |   |
     |   |   |   +---Coupling
     |   |   |   |       FluidColliderContact.cpp
