@@ -27,6 +27,8 @@ std::string_view GetContinuumStatusName(ContinuumStatus status)
         return "Unconstrained";
     case ContinuumStatus::SolveFailed:
         return "SolveFailed";
+    case ContinuumStatus::InvalidArgument:
+        return "InvalidArgument";
     }
     return "Unknown";
 }

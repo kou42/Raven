@@ -31,8 +31,11 @@ enum class ContinuumStatus : std::uint8_t
     InvertedElement,
     // 拘束（Dirichlet 条件）を 1 つも持たない連結成分があり、剛体モードで系が特異になる場合です。
     Unconstrained,
-    // 線形系の求解が収束しなかった場合です。
+    // 線形系を解く準備ができなかった場合です（Jacobi 前処理に使う対角が正でない、など）。
+    // 反復が収束しなかっただけの場合は失敗にせず、結果の求解状態（MatrixFreeResult）で返します（Baseline §6）。
     SolveFailed,
+    // 配列の長さの不一致、同じ自由度への重複した拘束など、引数の組み合わせが不正です（CM03 で追加）。
+    InvalidArgument,
 };
 
 struct ContinuumError
