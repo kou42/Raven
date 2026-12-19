@@ -271,8 +271,12 @@
     <ClCompile Include="Raven\Physics\Continuum\ContinuumTypes.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\ContinuumTypes.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <None Include="Raven\Physics\Continuum\ContinuumTypes.inl"><Filter>Raven\Physics\Continuum</Filter></None>
+    <ClCompile Include="Raven\Physics\Continuum\LinearElasticAssembly.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Continuum\LinearElasticAssembly.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\LinearElasticMaterial.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\LinearElasticMaterial.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Continuum\LinearElasticStatic.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Continuum\LinearElasticStatic.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\LinearTetElement.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\LinearTetElement.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Coupling\FluidColliderContact.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>

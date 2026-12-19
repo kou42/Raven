@@ -95,7 +95,9 @@
     <RavenRuntimeSource Include="Raven\Physics\Coupling\GridThermalCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\ConservativeGridTransfer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumTypes.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Continuum\LinearElasticAssembly.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\LinearElasticMaterial.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Continuum\LinearElasticStatic.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\LinearTetElement.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsDebugRenderer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsDebugRendererCameraContext.cpp" />
@@ -376,7 +378,9 @@
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\MassProperties.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\ContinuumTypes.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Continuum\LinearElasticAssembly.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\LinearElasticMaterial.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Continuum\LinearElasticStatic.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\LinearTetElement.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidColliderContact.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.h" />

@@ -183,3 +183,42 @@ Baseline §10 は CM01 のファイルを ContinuumTypes.h と LinearElasticMate
 - MSVC x64 Debug/Release: commit `909c957` をユーザー PC（Remote Control、`%TEMP%\raven-cm02` に clone）で scripts/test-windows-continuum.ps1 により実行。MSVC 19.51.36260 x64、`/std:c++latest /W4 /permissive-`。Debug と Release（`/O2 /DNDEBUG`）の両方で ContinuumMaterialTests、ContinuumElementTests、MathFourthOrderTensorTests が通過、build.log の警告・エラー 0。Raven.Runtime の vcxproj 全体の MSBuild は実行していない。
 - 変形後の要素の反転は検査しない（線形の微小ひずみ要素のため。LinearTetElement.h の規約）。
 - 座標が倍精度で溢れる要素（1e110 倍など）は det(Dm) が非有限になり `DegenerateElement` になる（既存の `InverseTetrahedronEdgeMatrix` と同じ扱い）。
+
+## 11. CM03 Record（全体組立・Dirichlet・静的求解）
+
+2026-12-19 ユーザーが CM03 の着手を承認（「承認します」）。基準は master `2f00dde`（PR 558 マージ後）。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Physics/Continuum/LinearElasticAssembly.h/.cpp | `TetCell`（4 節点番号）、`AssembleLinearElasticStiffness`（全セルの Ke を COO に集めて `SparseMatrix<double>::FromCOO` で 3n × 3n の CSR）、`AssembleBodyForceLoad`（セルごとの体積力 b から V b / 4 を 4 節点に配る一致荷重）。要素の失敗はセル番号を付けて返す |
+| Physics/Continuum/LinearElasticStatic.h/.cpp | `DirichletCondition`（節点、軸、値）、`LinearElasticStaticResult`（変位、反力、未知数の数、PCG の `MatrixFreeResult`）、`SolveLinearElasticStatic`（入力検査 → Union-Find による拘束なし連結成分の事前判定 → K_ff u_f = f_f − K_fc u_c の CSR → `SolveMatrixFreePCG` + `MatrixFreeJacobi` → 反力 r_c = (K u)_c − f_c） |
+| Physics/Continuum/ContinuumTypes.h/.cpp | `ContinuumStatus::InvalidArgument` を末尾に追加（配列長の不一致、重複した拘束、正方でない・3 の倍数でない K）。`SolveFailed` のコメントを「求解の準備の失敗（Jacobi 対角が正でない等）」に改めた |
+| Root/Tests/ContinuumAssemblyTests.cpp | §8 CM03 の判定と追加の照合（下表） |
+| scripts/test-windows-continuum.ps1 | ContinuumAssemblyTests と 2 つの .cpp を追加 |
+| Raven.Runtime.Items.props、Raven.Runtime.vcxproj.filters、structure.txt | LinearElasticAssembly.h/.cpp、LinearElasticStatic.h/.cpp を登録 |
+
+Baseline からの差分: (1) `InvalidArgument` を追加した（Baseline §6 の「重複した拘束」を表す既存の値がなかったため）。(2) PCG の非収束（IterationLimit、Breakdown など）は `ContinuumError` にせず、成功値の `m_Solve.m_Status` に入れて返す（Baseline §6「PCG の状態は結果に含めて返す」に合わせた）。そのときの変位は PCG の最終反復値。(3) 材料は全セル共通の 1 つだけ。
+
+### 検証結果（閾値は Baseline §8 CM03 で固定）
+
+| 判定 | 構成 | 閾値 | 結果 |
+|---|---|---|---|
+| K の対称性 | 2 × 2 × 2 格子（h = 0.5、48 要素、81 自由度）、E = 1、ν = 0.3 | 密行列化して ≤ 1e−14 × max\|K\| | 通過 |
+| K × 剛体モード（並進 3、微小回転 3） | 同上 | ≤ 1e−12 × max\|K\| × max\|u\| | 通過 |
+| `JacobiEigenvalue` による K の固有値 | 同上 | 0 固有値（≤ 1e−10 × λmax）がちょうど 6 個 | 通過 |
+| patch test（境界節点に一次変位 u = Ax + b、A・b の成分は ±1e−3） | 3 × 3 × 3 格子の内部 8 節点を ±0.2h 揺らしたメッシュ、ν = 0.3 / 0.49 / 0、PCG 相対残差 1e−12、上限 10000 | 内部節点 ≤ 1e−9 × max\|u\|、全要素の応力 ≤ 1e−9 × max\|σ\| | 通過。反復 22 / 25 / 19、変位の相対誤差 3.3e−14 / 1.0e−15 / 3.0e−13、応力 3.1e−13 / 2.0e−14 / 1.9e−12 |
+| 反力と外力の和（力とモーメント） | 4 × 2 × 3 格子（h = 0.25）、E = 1e6、ν = 0.3、体積力 (300, −200, −9810)、底面全固定 | ≤ 1e−9 × Σ\|f\| | 通過。力 4.0e−15、モーメント 1.1e−15（反復 78） |
+| 追加: 一致荷重の総和 = 体積 × b（体積 0.375） | 同上 | 相対 1e−12 | 通過 |
+| 失敗契約 | 空入力、範囲外の節点・軸、非有限の荷重・拘束値、重複拘束、長さ不一致、拘束なしの連結成分（2 ブロックのうち片方、孤立節点）、要素の失敗（セル番号付き） | 期待した `ContinuumStatus` と要素番号 | 通過 |
+| PCG 状態の伝播 | `m_MaxIterations = 1` → IterationLimit で有限の変位。1 節点だけ全固定して一様体積力 → 事前判定は通り、PCG は Converged 以外 | — | 通過。1 節点固定の例は Breakdown（31 反復、相対残差 4.8e8）。全自由度拘束 → 未知数 0 で Converged |
+
+実行構成: Linux（g++ 13.3.0 と clang++ 18.1.3 の `-std=c++23 -Wall -Wextra -Wpedantic -Werror -O2`、g++ の `-O1 -fsanitize=address,undefined`）で ContinuumAssemblyTests、ContinuumElementTests、ContinuumMaterialTests が全通過、警告 0。初回実行で全通過し、閾値・テストの変更はない。
+
+### 確認した事実と未検証・残課題
+
+- 変異試験（手動で 5 種）: K_fc u_c の符号反転、反力から荷重を引かない、一致荷重の V/4 → V/3、重複拘束の検査の削除、拘束なし成分の検査の削除はすべて検出された。
+- 拘束はあるが剛体モードが残る系（1 節点固定など）は事前判定しない（Baseline §6 の限界）。上の例では Breakdown になったが、どの状態になるかは荷重と PCG の経過によるので、テストは「Converged でない」だけを判定する。
+- MSVC: commit `65c2b30` をユーザー PC（Remote Control、`%TEMP%\raven-cm03` に clone）で scripts/test-windows-continuum.ps1 により実行。`/std:c++latest /W4 /permissive-`。Debug と Release（`/O2 /DNDEBUG`）の両方で ContinuumMaterialTests、ContinuumElementTests、ContinuumAssemblyTests、MathFourthOrderTensorTests が通過し、build.log の警告・エラーは 0。表示された反復回数・誤差は Debug と Release で同一（patch の誤差は Linux と末尾の桁が異なるが、反復回数は同じ）。`/nologo` のため cl のバージョンは build.log に出ず、使われたツールセット（PC には VS 18 の MSVC 14.44.35207 / 14.51.36231 がある）は確認していない。
+- Raven.Runtime の vcxproj 全体の MSBuild は実行していない。
