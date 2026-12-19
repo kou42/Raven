@@ -1,6 +1,6 @@
 # Raven Continuum Roadmap — Phase 5
 
-2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。
+2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。CM03〜CM05 実施（§11〜§13）。2026-12-19 / CA00（Advanced Candidates の計画、文書のみ）実施（§6、§14）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 5（L19、L30、L104〜108）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L116・L152〜159、[Math Geometry/Tensor Roadmap](../Raven_Math_Geometry_Tensor_Roadmap.md) L17・L185・L211・L230。
 確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -83,15 +83,18 @@ Master L106 は「小規模弾性変形」とする。§1 のとおり製品の�
 
 ## 6. Advanced Candidates
 
-Master L107 のとおり、以下は需要と CM01〜CM05 の結果を根拠に別途承認する。
+Master L107 のとおり、以下は需要と CM01〜CM05 の結果を根拠に別途承認する。CA00（2026-12-19）で計画を [CA00 Baseline](Raven_Continuum_CA00_Baseline.md) に確定した（記録は §14）。各マイルストーンは個別の開始承認を要する。
 
-| 候補 | 確認した事実・再利用できる資産 |
-|---|---|
-| 動的時間積分（集中質量） | `VolumeRestData::m_NodeMass` は P1 の集中質量（ρV/4）。時間積分器は未定 |
-| Neo-Hookean 等の有限変形・非線形 FEM | テスト専用 `NeoHookean`（MathTensorIntegrationTests.cpp:222）、Phase 3 の `MinimizeNewtonCG`（Large Scale Optimization Roadmap §11） |
-| matrix-free の剛性作用 | Math の matrix-free PCG はそのまま使える |
-| 粘弾性・塑性、MPM、fracture | Master L107。CS0 Baseline L159 は MPM／fracture を未確認とする |
-| float 版 | 呼出元がない |
+| ID | 候補 | 確認した事実・再利用できる資産 | 状態 |
+|---|---|---|---|
+| CA01 | 計測と切り分け（角柱の PCG 停滞、組立の内訳、ν → 0.5 の L2 比） | §12・§13 の結果。原因は未調査 | 未着手 |
+| CA02 | 動的時間積分（集中質量、Newmark 平均加速度法） | `VolumeRestData::m_NodeMass` は P1 の集中質量（ρV/4）。Math の ODE 積分器は固定長 `DenseVector` のみ | 未着手 |
+| CA03 | Neo-Hookean 材料 | テスト専用 `NeoHookean`（MathTensorIntegrationTests.cpp:222）、Sifakis & Barbič 2012 §3.6 | 未着手 |
+| CA04 | 有限変形の静的 FEM | Phase 3 の `MinimizeNewtonCG`・`MinimizeTrustRegionNewtonCG`（Large Scale Optimization Roadmap §11・§14） | 未着手 |
+| CA05 | matrix-free の剛性作用 | Math の matrix-free PCG はそのまま使える。CA01 (b) の結果で要否を判断 | 未着手 |
+| CA06 | locking 対策 | 手法未選定（Frâncu ほか 2021 が挙げる候補を CA00 Baseline §1 に記録） | 未着手 |
+| — | 粘弾性・塑性、MPM、fracture | Master L30・L107。CS0 Baseline L159 は MPM／fracture を未確認とする | 対象外 |
+| — | float 版 | 呼出元がない | 対象外 |
 
 ## 7. Verification / Completion Criteria
 
@@ -316,3 +319,7 @@ Baseline からの差分: (1) `InvalidArgument` を追加した（Baseline §6 �
 - 製品コードからの利用点はない（include 監査 (4)）。
 
 Phase 5 は §7 の完了の定義（CM00〜CM05 の承認済み範囲と Application の検証）を満たした。
+
+## 14. CA00 Record（Advanced Candidates の計画）
+
+2026-12-19 ユーザーが計画書（Claude Doc）を確認のうえ、CA00 の着手を承認（決定カード「CA00 を承認」）。基準は master `52c72ba`（PR 561 マージ後）。[CA00 Baseline](Raven_Continuum_CA00_Baseline.md) を追加し、§6 の表を CA01〜CA06 に詳細化した。文書のみのためビルド・テストは対象外。CA01 以降は未着手で、それぞれ開始承認を要する。
