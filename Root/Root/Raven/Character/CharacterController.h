@@ -6,6 +6,7 @@
 #include <string>
 
 #include "Raven/Character/CharacterDashAction.h"
+#include "Raven/Character/CharacterHorizontalVelocityControl.h"
 #include "Raven/Math/MathVector.h"
 #include "Raven/Scene/Components.h"
 #include "Raven/Scene/Entity.h"
@@ -152,6 +153,9 @@ struct CharacterControllerConfig
     // 既存呼び出し互換を維持するため残しますが、新しいCharacter実装ではPhysics Ground Query版
     // Update()を優先してください。
     float GroundHeight = 0.0f;
+
+    HorizontalVelocityMode VelocityMode = HorizontalVelocityMode::LegacyMoveTowards;
+    float HorizontalVelocityGain = 8.0f; // 1/s
 };
 
 // ============================================================================

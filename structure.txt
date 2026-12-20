@@ -262,6 +262,8 @@ D:.
     |   |   +---Character
     |   |   |   |   CharacterController.cpp
     |   |   |   |   CharacterController.h
+    |   |   |   |   CharacterHorizontalVelocityControl.cpp
+    |   |   |   |   CharacterHorizontalVelocityControl.h
     |   |   |   |   CharacterControllerInput.cpp
     |   |   |   |   CharacterControllerMovingPlatform.cpp
     |   |   |   |   CharacterCrushReaction.cpp
@@ -287,6 +289,8 @@ D:.
     |   |   |           CharacterPhysicsGroundQuerySelfTests.cpp
     |   |   |           CharacterRagdollRecoverySelfTests.cpp
     |   |   |           CharacterSprintLocomotionSelfTests.h
+    |   |   |           CharacterVelocityControlSelfTests.cpp
+    |   |   |           CharacterVelocityControlSelfTests.h
     |   |   |
     |   |   +---Core
     |   |   |   |   Application.cpp
@@ -844,6 +848,10 @@ D:.
     |   |   |       MathAngle.inl
     |   |   |       MathInterpolation.h
     |   |   |       MathInterpolation.inl
+    |   |   |   |
+    |   |   |   +---Control
+    |   |   |   |       PIDController.h
+    |   |   |   |       PIDController.inl
     |   |   |       MathEasing.h
     |   |   |       MathEasing.inl
     |   |   |       MathPredicate.h

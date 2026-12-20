@@ -6,6 +6,7 @@
     <RavenRootSource Include="Raven\Animation\Tests\SkeletalDeformationSelfTests.cpp" />
     <RavenRootSource Include="Raven\Character\Tests\CharacterCapsuleCollisionSelfTests.cpp" />
     <RavenRootSource Include="Raven\Character\Tests\CharacterCeilingCollisionSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Character\Tests\CharacterVelocityControlSelfTests.cpp" />
     <RavenRootSource Include="Raven\Character\Tests\CharacterCrushReactionSelfTests.cpp" />
     <RavenRootSource Include="Raven\Character\Tests\CharacterMovingPlatformSelfTests.cpp" />
     <RavenRootSource Include="Raven\Character\Tests\CharacterPhysicsGroundQuerySelfTests.cpp" />
@@ -88,6 +89,7 @@
     <RavenRootHeader Include="Raven\Animation\Tests\SkeletalDeformationSelfTests.h" />
     <RavenRootHeader Include="Raven\Character\Tests\CharacterCeilingCollisionSelfTests.h" />
     <RavenRootHeader Include="Raven\Character\Tests\CharacterSprintLocomotionSelfTests.h" />
+    <RavenRootHeader Include="Raven\Character\Tests\CharacterVelocityControlSelfTests.h" />
     <RavenRootHeader Include="Raven\Core\Containers\Benchmarks\ContainerBenchmark.h" />
     <RavenRootHeader Include="Raven\Core\Containers\Benchmarks\FlatHashMapBenchmark.h" />
     <RavenRootHeader Include="Raven\Core\Containers\Benchmarks\FlatHashSetBenchmark.h" />
