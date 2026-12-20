@@ -1,6 +1,6 @@
 # Raven Continuum Roadmap — Phase 5
 
-2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。CM03〜CM05 実施（§11〜§13）。2026-12-19 / CA00（Advanced Candidates の計画、文書のみ）実施（§6、§14）。CA01〜CA03 実施（§15〜§17）。
+2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。CM03〜CM05 実施（§11〜§13）。2026-12-19 / CA00（Advanced Candidates の計画、文書のみ）実施（§6、§14）。CA01〜CA04 実施（§15〜§18）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 5（L19、L30、L104〜108）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L116・L152〜159、[Math Geometry/Tensor Roadmap](../Raven_Math_Geometry_Tensor_Roadmap.md) L17・L185・L211・L230。
 確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -90,7 +90,7 @@ Master L107 のとおり、以下は需要と CM01〜CM05 の結果を根拠に�
 | CA01 | 計測と切り分け（角柱の PCG 停滞、組立の内訳、ν → 0.5 の L2 比） | §12・§13 の結果。原因は未調査 | 実施（§15） |
 | CA02 | 動的時間積分（集中質量、Newmark 平均加速度法） | `VolumeRestData::m_NodeMass` は P1 の集中質量（ρV/4）。Math の ODE 積分器は固定長 `DenseVector` のみ | 実施（§16） |
 | CA03 | Neo-Hookean 材料 | テスト専用 `NeoHookean`（MathTensorIntegrationTests.cpp:222）、Sifakis & Barbič 2012 §3.6 | 実施（§17） |
-| CA04 | 有限変形の静的 FEM | Phase 3 の `MinimizeNewtonCG`・`MinimizeTrustRegionNewtonCG`（Large Scale Optimization Roadmap §11・§14） | 未着手 |
+| CA04 | 有限変形の静的 FEM | Phase 3 の `MinimizeNewtonCG`・`MinimizeTrustRegionNewtonCG`（Large Scale Optimization Roadmap §11・§14） | 実施（§18） |
 | CA05 | matrix-free の剛性作用 | Math の matrix-free PCG はそのまま使える。CA01 (b) の結果で要否を判断 | 未着手 |
 | CA06 | locking 対策 | 手法未選定（Frâncu ほか 2021 が挙げる候補を CA00 Baseline §1 に記録） | 未着手 |
 | — | 粘弾性・塑性、MPM、fracture | Master L30・L107。CS0 Baseline L159 は MPM／fracture を未確認とする | 対象外 |
@@ -467,3 +467,57 @@ AD の参照は F を直接の変数にしたエネルギーで作った。CM01 
 - 変異試験（手動で 5 種）: 応力の λ ln J 項の符号反転、接線の係数 μ − λ ln J を μ + λ ln J に、J ≤ 0 の判定を J < 0 に、接線の F⁻¹ の添字の入れ替え、Ψ の −μ ln J の符号反転はすべて検出された。
 - MSVC: `scripts\test-windows-continuum.ps1 -Configuration Debug` と `-Configuration Release` を利用者 PC の新規 clone（commit 3bf3715）で実行し、どちらも合格（exit 0、build.log の warning／error 行 0 件）。接線の major symmetry の厳密一致も MSVC で通過。ContinuumNeoHookeanTests の値（Debug・Release で同じ）: AD 勾配 8.978e-16、AD Hessian 4.251e-16、中心差分 8.546e-10／1.752e-10、客観性 3.644e-15／5.650e-15、微小変形の差は Linux と同じ値（6.685e-07〜5.381e-06）。cl のバージョンは build.log に出力されないため未記録。
 - J ≤ 0 の要素を扱う手法（反転要素の修正）は対象外。要素・組立・Newton 法は CA04。
+
+## 18. CA04 Record（有限変形の静的 FEM）
+
+2026-12-20 ユーザーが CA04 の着手を承認（「承認します」）。基準は master `8811c0d`（PR 565 マージ後）。
+
+### 方式の決定（CA00 Baseline CA04 で「開始時に決める」とした点）
+
+全ポテンシャルエネルギー Π(u_f) = Σ V Ψ(F) − f_fᵀ u_f の最小化に、Math の `MinimizePreconditionedTrustRegionNewtonCG`（Phase 3 LA02）を使う。前処理は変位 0 での接線剛性（線形剛性と同じ値）の対角の逆数で、反復中は固定。根拠にした事実: (1) CA01 で Jacobi 前処理後の条件数が 1.7e4〜4.2e5 だった（§15）。(2) 偶数番目の変数を 1e−2 倍した拡張 Rosenbrock 関数で、line search 型 Newton-CG は 20000 反復で IterationLimit になり、trust region 型は 61 反復で収束した（Large Scale Optimization Roadmap §14 L473）。Baseline が名前を挙げたのは前処理なしの 2 関数で、採用したのはその前処理付き版である。
+
+Baseline からの追加: trust region が LineSearchFailed で止まった増分では、接線系 K p = −∇Π を Math の PCG（同じ Jacobi 前処理、相対残差 1e−10）で解く Newton 補正を、∇Π の 2 ノルムが減る間だけ最大 10 回行う（受理は Π ではなく勾配のノルムで判定し、反転した要素を含む点は受理しない）。理由は下記「MSVC で確認した事実」。増分の収束は最後の点の ∇Π の 2 ノルム ≤ 許容値（`m_IsConverged`）で判定する。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Physics/Continuum/HyperelasticTetElement.h/.cpp | CM02 の `LinearTetElement`（静止形状の不変量）を再利用し、`ComputeElementDeformationGradient`（F = I + Σ u_a ⊗ ∇N_a）、`ComputeHyperelasticElementForce`（V Ψ と f_a = V P ∇N_a）、`ComputeHyperelasticElementStiffness`（K_e。上三角を計算して写すため厳密に対称）を追加 |
+| Physics/Continuum/HyperelasticStatic.h/.cpp | `SolveHyperelasticStatic`（荷重増分の数 `m_LoadSteps`、Newton 補正の上限 `m_MaxNewtonCorrections`、Dirichlet 条件、反力、増分ごとの最小化結果・Π の履歴・反転試行の回数・Newton 補正の回数・最後の ∇Π のノルム・収束の可否）。Hessian は格納せず、反復点が変わったときだけ要素の K_e を作り直して作用の和で使う。反転した要素を含む試行点は Π = +∞ を返し、trust region が棄却する |
+| Root/Tests/ContinuumHyperelasticTests.cpp | CA00 Baseline CA04 の判定と追加の照合（下表） |
+| Raven.Runtime.Items.props、Raven.Runtime.vcxproj.filters、structure.txt、scripts/audit-continuum-includes.py、scripts/test-windows-continuum.ps1 | 新規ファイルの登録とテストの追加 |
+
+CA00 Baseline CA04 との差分: (1) 対象ファイルは案のとおり。(2) 拘束のない連結成分の判定（Unconstrained）は SolveLinearElasticStatic と同じ規則を HyperelasticStatic.cpp に複製した（CM03 のファイルは変更していない）。(3) 収束しなかった増分で止め、失敗にはせず結果を返す（CM03 の PCG 非収束と同じ扱い）。(4) Newton 補正（上記）。
+
+### 検証結果（閾値は CA00 Baseline CA04 と開始時に固定）
+
+| 判定 | 閾値 | 結果 |
+|---|---|---|
+| 有限回転（90°、2 rad、180°）+ 並進の剛体運動で内力 | ≤ 1e−12 × V μ max\|∇N\| | 通過（5.9e−14。エネルギーは 2.2e−16 × V μ） |
+| 内力と、エネルギーの中心差分（刻み 1e−6） | 相対 ≤ 1e−7 | 通過（7.1e−10） |
+| 接線剛性と、内力の中心差分 | 相対 ≤ 1e−7 | 通過（2.1e−10）。厳密な対称性も通過 |
+| 小荷重で CM03 の線形解との相対差が荷重に比例して減る（片持ち立方体 n = 4、体積力 g = 1e−2、1e−3、1e−4） | g を 1/10 にしたときの縮小率が 5〜20 | 通過。相対差 7.007e−3、6.965e−4、6.961e−5、縮小率 10.06、10.01 |
+| エネルギーが反復で増えない | 単調非増加 | 通過（全ケース） |
+| 反転した要素を含む試行点を棄却する（角柱 6 × 2 × 2、g = 2、初期の信頼半径 1e6、1 増分） | 反転試行 > 0、収束、解の全要素で J > 0 | 通過。反転試行 8 回、受理 25 回、最小 J = 0.567、先端 u_z = −3.08 |
+| 追加: 変位 0 での接線剛性 = CM02 の剛性 | 相対 ≤ 1e−12 | 通過 |
+| 追加: 一様な単軸引張（対称面の拘束、公称表面力 t = 0.3、4 増分、許容値は荷重の 2 ノルムの 1e−12 倍）と解析解 F = diag(λ1, λ2, λ2) | 相対 ≤ 1e−8 | 通過（1.4e−13。λ1 = 1.375795、λ2 = 0.905368。trust region 20 反復 + Newton 補正 1 回） |
+| 追加: 同じ伸びを強制変位で与えた場合の解と、x = 1 面の反力の和 = t | 相対 ≤ 1e−8 | 通過（解 1.8e−16、反力 0.300000000000） |
+| 追加: 4 増分の 1 回目の Π = 拘束値 1/4 を 1 増分で解いた Π | 相対 ≤ 1e−8 | 通過（一致） |
+| 追加: 全体の力の釣合い（反力 + 外力の和） | 相対 ≤ 1e−9 | 通過（最大 4.8e−12） |
+| 失敗契約 | 増分 0、荷重の長さ・NaN、拘束の重複・範囲外・非有限、拘束なし、セルの範囲外・反転、全自由度拘束で未知数 0 | 通過 |
+
+実行構成: Linux（g++ 13.3.0 と clang++ 18.1.3 の `-std=c++23 -Wall -Wextra -Wpedantic -Werror -O2`、g++ の `-O1 -fsanitize=address,undefined`）で全通過、警告 0。既存の Continuum テスト（Material、Element、Assembly、Dynamics、NeoHookean）も通過。include 監査は違反 0、新しい公開ヘッダーは単独でコンパイルできる。
+
+### 初回実行で確認した事実（判定の閾値は変えていない）
+
+- 停止の許容値（∇Π の 2 ノルム、テスト側の設定）を初回は単軸引張で絶対値 1e−12、小荷重で荷重の 2 ノルムの 1e−12 倍にした。単軸引張は 2 増分目で ∇Π = 1.7e−9 から、小荷重は g = 1e−3・1e−4 で ∇Π ≈ 1.5e−16（絶対値）から減らせず、trust region が LineSearchFailed で止まった（Newton 補正の追加前）。小荷重の許容値は荷重の 2 ノルムの 1e−10 倍に変えた。
+- MSVC で確認した事実（commit 414cc33、Newton 補正の追加前）: 単軸引張の許容値を荷重の 2 ノルムの 1e−8 倍（1.1e−9）にした版が、Linux g++ -O2 では通過したが、MSVC Debug では 2 増分目で止まり 2 件失敗した。Linux でも `-mfma -ffp-contract=fast` と `-O3 -march=x86-64-v3` で同じ停止を再現した（∇Π = 1.7e−9、2.5e−9 で LineSearchFailed）。trust region の受理判定は Π の差（実減少／予測減少）を使う（PreconditionedTrustRegionNewtonCG.inl）。この停止を避けるため Newton 補正を追加し、単軸引張の許容値を荷重の 2 ノルムの 1e−12 倍に戻した。補正後は上の 3 構成すべてで通過した（補正 1〜3 回、解析解との差 3.0e−16〜2.1e−13）。
+- 反転試行のケースは初回 g = 0.5 で反転試行が 0 回だった。g = 1 では反転試行 1 回で、許容値 1e−10 倍のとき LineSearchFailed、g = 2 では反転試行 8 回で収束した。テストは g = 2、許容値は荷重の 2 ノルムの 1e−8 倍にした。
+- 変異試験（手動で 9 種）: 内力の ∇N の成分の取り違え、剛性の下三角への写しの削除、剛性の ∇N_a と ∇N_b の添字の入れ替え、Π から外力の仕事を落とす、反転試行で false を返す（EvaluationFailure になる）、反力から外力を引かない、拘束値を増分で分けない、Newton 補正を行わない、Newton 補正の右辺の符号反転、はすべて検出された。「拘束値を増分で分けない」は当初のテストでは検出されなかったため、「4 増分の 1 回目の Π」の照合を追加した。
+
+### 未検証・残課題
+
+- MSVC: commit 414cc33（Newton 補正の追加前）の Debug は上記のとおり 2 件失敗。修正版 commit 8dd163b で `scripts\test-windows-continuum.ps1 -Configuration Debug` と `-Configuration Release` を利用者 PC の新規 clone で実行し、どちらも合格（exit 0、build.log の warning／error 行 0 件）。ContinuumHyperelasticTests の値は Debug・Release で同じで、単軸引張は trust region 22 反復 + Newton 補正 3 回、解析解との差 1.8e−16。その他の値は Linux と同じ（中心差分の剛性 2.197e−10 のみ Linux の 2.072e−10 と異なる）。cl のバージョンは build.log に出力されないため未記録。
+- 大きな問題での反復数・時間は計っていない（CA05 の matrix-free と合わせて扱う）。
+- trust region が止まる ∇Π の大きさ（上記）と Π の丸めの関係は定量的に調べていない。
+- 追従荷重（変形に依存する外力）、接触、動的な有限変形は対象外。
