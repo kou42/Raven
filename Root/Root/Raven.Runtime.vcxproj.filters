@@ -271,6 +271,10 @@
     <ClCompile Include="Raven\Physics\Continuum\ContinuumTypes.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\ContinuumTypes.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <None Include="Raven\Physics\Continuum\ContinuumTypes.inl"><Filter>Raven\Physics\Continuum</Filter></None>
+    <ClCompile Include="Raven\Physics\Continuum\HyperelasticStatic.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Continuum\HyperelasticStatic.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Continuum\HyperelasticTetElement.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Continuum\HyperelasticTetElement.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\LinearElasticAssembly.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\LinearElasticAssembly.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\LinearElasticDynamics.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
