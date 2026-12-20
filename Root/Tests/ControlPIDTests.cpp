@@ -55,8 +55,11 @@ void CheckPID()
     const auto copyA = StepPID(config, independent, T(3), T(1), T(.1));
     const auto copyB = StepPID(config, independentCopy, T(3), T(1), T(.1));
     Check(copyA.Output == copyB.Output && independent.PreviousMeasurement == independentCopy.PreviousMeasurement, "independent state copy");
-    const auto missing = StepPID(config, state, T(3), std::optional<T>{}, T(.1));
-    Check(missing.Status == PIDStatus::MissingMeasurement && state.IntegralContribution == copied.IntegralContribution && state.PreviousMeasurement == copied.PreviousMeasurement, "missing measurement");
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto missing = StepPID(config, state, T(3), std::optional<T>{}, T(.1));
+        Check(missing.Status == PIDStatus::MissingMeasurement && missing.Output == 0 && state.IntegralContribution == copied.IntegralContribution && state.PreviousMeasurement == copied.PreviousMeasurement, "missing measurement");
+    }
     const auto zero = StepPID(config, state, T(3), T(1.2), T(0));
     Check(zero.Status == PIDStatus::NoTimeAdvance && state.IntegralContribution == copied.IntegralContribution, "zero time");
     const auto invalid = StepPID(config, state, std::numeric_limits<T>::infinity(), T(0), T(.1));
@@ -72,6 +75,7 @@ void CheckPID()
     Check(overflow.Status == PIDStatus::NonFiniteResult && state.IntegralContribution == copied.IntegralContribution, "overflow");
     ResetPID(state);
     Check(state.HasPreviousMeasurement == false && state.IntegralContribution == 0, "reset");
+    Check(StepPID(config, state, T(3), T(2), T(.1)).Derivative == 0, "derivative after missing measurement reset");
     config = {T(4), T(2), T(0), T(-2), T(2)};
     for (T sign : {T(1), T(-1)})
     {
@@ -88,6 +92,11 @@ void CheckPID()
     Check(held.IsIntegralHeld && held.Integral == T(3), "same-direction saturation");
     const auto recovery = StepPID(config, state, T(-1), T(0), T(.1));
     Check(Near(recovery.Integral, T(2.9)) && recovery.IsIntegralHeld == false && recovery.Output == 2, "saturation recovery");
+    config = {4, 2, 0, -2, 2};
+    state = {T(1), T(0), false};
+    const auto released = StepPID(config, state, T(-.1), T(0), T(.1));
+    Check(Near(released.Integral, T(.98)) && Near(released.Output, T(.58)) && released.IsSaturated == false, "released saturation");
+    T previousError = std::numeric_limits<T>::max();
     for (int hz : {30, 60, 120})
     {
         config = {4, 0, 0, -100, 100};
@@ -99,6 +108,12 @@ void CheckPID()
             const auto result = StepPID(config, state, T(1), velocity, h);
             velocity += h * result.Output;
             Check(Near(velocity, T(1) - std::pow(T(1) - T(4) * h, T(i + 1))), "P analytic recurrence");
+            if (i + 1 == hz / 2)
+            {
+                const T continuousError = std::abs(velocity - (T(1) - std::exp(T(-2))));
+                Check(continuousError <= T(.025) && continuousError < previousError, "continuous reference convergence");
+                previousError = continuousError;
+            }
         }
         Check(std::abs(velocity - T(1)) <= T(4e-4), "P convergence");
     }

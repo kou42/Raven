@@ -21,7 +21,7 @@ $tests = [ordered]@{
 $batch = @('@echo off', "call `"$vcvars`" >nul", 'if errorlevel 1 exit /b %errorlevel%', 'type nul > build.log', 'type nul > tests.log')
 foreach ($name in $tests.Keys) {
     $testFlags = $flags
-    if ($name -eq 'MathStage2Tests') { $testFlags += ' /UNDEBUG' }
+    if ($name -eq 'MathStage2Tests') { $testFlags = $testFlags.Replace(' /DNDEBUG', '') + ' /UNDEBUG' }
     $batch += "cl $testFlags /I`"$repo\Root\Root`" `"$repo\Root\Tests\$name.cpp`" $($tests[$name]) /Fe:$name.exe >> build.log 2>&1"
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
     $batch += ".\$name.exe >> tests.log 2>&1"

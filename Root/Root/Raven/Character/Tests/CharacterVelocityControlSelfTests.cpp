@@ -1,12 +1,20 @@
 #include "Raven/Character/Tests/CharacterVelocityControlSelfTests.h"
 #include "Raven/Animation/CharacterTrajectoryPredictor.h"
 #include "Raven/Scene/Scene.h"
+#ifdef _DEBUG
+#include "Raven/Character/Tests/CharacterCeilingCollisionSelfTests.h"
+#endif
 
 #include <cmath>
 #include <limits>
 
 namespace Raven::tests
 {
+#ifdef _DEBUG
+void RunCharacterPhysicsGroundQuerySelfTests();
+void RunCharacterCrushReactionSelfTests();
+#endif
+
 bool RunCharacterVelocityControlSelfTests()
 {
     constexpr float step = 1.0f / 60.0f;
@@ -132,6 +140,12 @@ bool RunCharacterVelocityControlSelfTests()
             return false;
         }
     }
+#ifdef _DEBUG
+    // 既存の assert ベースの回帰は Debug 構成で実際に実行します。
+    RunCharacterCeilingCollisionSelfTests();
+    RunCharacterPhysicsGroundQuerySelfTests();
+    RunCharacterCrushReactionSelfTests();
+#endif
     return true;
 }
 }
