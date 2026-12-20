@@ -78,7 +78,7 @@ Baseline §6 の固定条件で実験する。P の解析的な離散応答、PI
 
 ## 6. Advanced Candidates
 
-個別承認後に需要・既存コード・検証方式を再評価する。
+CTA00 の詳細計画は §11、[CTA00 Baseline](Raven_Control_CTA00_Baseline.md) を参照。CTA01〜CTA07 は個別承認後に実施する。
 
 | ID | 候補 | 実施の根拠 |
 |---|---|---|
@@ -192,3 +192,66 @@ Debug の既存 assert ベース回帰は Debug で実行した。GUI Demo の�
 ### 完了判定
 
 CT00〜CT05 の Foundation と Character Application の採用範囲を実施した。各構成の数値検証、全体ビルド、実行可能な関連回帰、構成登録・依存解析を確認した。上記の未検証事項と発展項目を明記し、Phase 6 の作業ブランチをレビューに提出する。
+
+
+## 11. CTA00 — Advanced Control 詳細実装計画
+
+2026-12-20、ユーザーが CTA00（文書作成・PR）を承認。調査基準は master `7d670df23089111e5d05f23e2f7818f75aa6a667`（PR #569 マージ後）。CT00〜CT05 の検証結果は §9〜10。新規 API・数値契約・固定 fixture・合格閾値の確定設計は [CTA00 Baseline](Raven_Control_CTA00_Baseline.md) を優先する。
+
+### 11.1 実施の根拠と依存
+
+Phase 6 の結果では Character の P モードは30/60/120 Hz で規定の追従と予測一致を確認した。多状態モデル・推定・回転の制御・目標関節追従・非線形軌道・入力拘束を次の個別 Application で扱う。既存の状態空間/LQR/Kalman/iLQR/DDP/MPC の製品実装は基準 checkout の名前検索で確認できなかった。Math には固定密行列、LU/Cholesky/SVD、AD、ODE、SO(3) Exp/Log がある。Phase 3 の無制約最適化も利用できる。新しい制御分野の契約だけを追加する。
+
+| ID | 必須依存 | Foundation | Application |
+|---|---|---|---|
+| CTA01 | Math dense、SVD、ODE | 連続/離散モデル、ZOH、可制御/可観測ランク、離散安定証明 | 二重積分・decay・回転の解析モデル |
+| CTA02 | CTA01 | 有限/無限時間 Discrete LQR、Riccati 残差 | 二重積分の位置速度追従、PDとの費用比較 |
+| CTA03 | CTA01 | Linear Kalman、Joseph 共分散、欠測 | 雑音下での位置・速度推定 |
+| CTA04 | Math Lie/Quaternion | SO(3) 姿勢誤差、World torque PD、ノルム飽和 | 単一軸の慣性モデルと姿勢追従 |
+| CTA05 | CTA04、Physics/Ragdoll | Joint motor、親子の相対姿勢・トルク、固定 step 接続 | 1Body、2Body1Joint、3Body2Joint、Animation 目標 |
+| CTA06 | CTA01/CTA02、既存 AD・Phase 3 | iLQR と DDP backward pass、globalization、workspace | 線形二次参照、非線形 Pendulum・Swing-up |
+| CTA07 | CTA01/CTA02、Phase 3 | 入力箱制約の Linear MPC、projected gradient、warm start | 入力制限付き二重積分・receding horizon |
+
+```mermaid
+flowchart TD
+    CT[CT00〜CT05] --> A[CTA01 State Space]
+    A --> B[CTA02 LQR]
+    A --> C[CTA03 Kalman]
+    CT --> D[CTA04 SO3 PD]
+    D --> E[CTA05 Joint Motor]
+    B --> F[CTA06 iLQR / DDP]
+    B --> G[CTA07 Linear MPC]
+```
+
+CTA03 と CTA04 は他の必須依存が揃えば独立に進められる。CTA06/CTA07 は Phase 3 の設計を再利用する。CTA07 の MVP に CTA06 の非線形 dynamics や CTA03 の推定器統合は要求しない。各 milestone の開始時に承認を得る。
+
+### 11.2 対象ファイル・ビルド・完了ゲート
+
+パスは特記を除き Root/Root/Raven/ 配下。以下は承認に向けた候補ファイルであり、各開始時に対象・既存 API の依存先と test command を再照合する。
+
+| ID | 対象ファイル（予定） | 検証・完了条件 | 既知リスク |
+|---|---|---|---|
+| CTA00 | 本書、Raven_Control_CTA00_Baseline.md | 文書・仕様・数値 fixture・PR 差分 | 実装、ビルド、数値精度、性能は未検証 |
+| CTA01 | Math/Control/StateSpace.h/.inl、StateSpaceDiscretization.h/.inl、StateSpaceAnalysis.h/.inl、Root/Tests/ControlStateSpaceTests.cpp | Baseline §2、ZOH 解析・分割整合、SVD rank、Lyapunov 残差と SPD、不正入力 | Matrix exponential の大入力・非正規性、N² Lyapunov solve、境界安定性の判定不能 |
+| CTA02 | Math/Control/DiscreteLQR.h/.inl、Root/Tests/ControlLQRTests.cpp | §3、スカラー DARE、有限 LQR 独立凝縮解、閉ループ安定確認、PD 比較 | Riccati の非収束、PSD/SPD、悪条件、rank と安定化可能性の区別 |
+| CTA03 | Math/Control/KalmanFilter.h/.inl、Root/Tests/ControlKalmanTests.cpp | §4、スカラー更新、固定 seed 雑音、欠測、共分散の対称/PSD、評価失敗 | Q/R tuning、innovation の特異・観測時刻、浮動小数点差 |
+| CTA04 | Math/Control/OrientationController.h/.inl、Root/Tests/ControlOrientationTests.cpp | §5、Quaternion 符号/半回転/frame、飽和、単一軸応答 | πの枝、World/Body 変換、ゲインと実慣性 |
+| CTA05 | Physics/Ragdoll/RagdollJointMotor.h/.cpp、RagdollPhysicsBridge.h/.cpp、Gltf/SkinnedRagdollRuntime.h/.cpp と実 Step 呼出元（調査後確定）、Character/Animation 既存呼出確認、Root/Root/Raven/Physics/Ragdoll/Tests/RagdollJointMotorSelfTests.h/.cpp、Root/Root/main.cpp の headless test 入口 | §6、1/2/3 Body、反作用、限界、固定 step、Animation 目標、既定回帰 | Physics Step の同期箇所、投影によるエネルギー/角運動量変化、Entity Lifetime、資産固有 frame |
+| CTA06 | Math/Control/TrajectoryOptimizationTypes.h/.inl、ILQR.h/.inl、DDP.h/.inl（後退 pass の共通計算は最小範囲で共有）、Root/Tests/ControlTrajectoryOptimizationTests.cpp | §7、有限 LQR 一致、AD/差分、iLQR/DDP pendulum、正則化、目的減少、失敗時の有限軌道、計測 | Swing-up の局所解、悪条件、非凸 Q_uu、導関数失敗、horizon メモリ |
+| CTA07 | Math/Control/LinearMPC.h/.inl、Root/Tests/ControlMPCTests.cpp、Root/Tests/ControlAdvancedBenchmarks.cpp | §8、無拘束 LQR・小 active-set 参照、箱制約/KKT、warm/fallback、閉ループ・時間計測 | 反復上限、scaling、終端コスト、モデル誤差、入力制約と状態安全性の区別 |
+
+Math milestone は既存 `scripts/test-windows-control.ps1` を延長し関連既存 Math/PID/Character 回帰を追加。CTA05 は既存の Root.exe SelfTest・Ragdoll/Physics/Animation 回帰を利用。全 milestone の変更対象 Foundation/Runtime と依存先は MSVC x64 Debug/Release incremental build、include audit、構成登録を照合する（Baseline §9）。製品コードの追加・移動を伴う場合のみ structure.txt を更新し、Raven 管理ファイルは対応する Items.props / vcxproj.filters に同コミットで登録。
+
+### 11.3 層と API の境界
+
+- Math/Control は固定次元 state・input・observation と reusable workspace を持つ制御アルゴリズムのみ。Physics/Character/Animation/Scene への依存は作らない。
+- LQR と Kalman は CTA01 の離散モデルを共用する。求解・共分散計算では既存 LU/Cholesky/SVD を再利用し、明示逆行列を避ける。
+- CTA05 は RagdollPhysicsBridge の Entity binding と既存 Solver の制限を利用し、固定 Step 前の torque、Step 後の projection と骨同期の順を維持。目標設定と幾何制限、体積・慣性、Animation の資産情報は Runtime 側が所有する。
+- CTA06 は iLQR と DDP を独立に検証し、共通の rollout・費用・状態/Workspace と既存 AD を利用する。CTA07 は線形モデルの入力箱制約を扱い、既存 unconstrained optimizer を generic constrained QP として置き換えない。
+- API・数値閾値、失敗時の状態更新、適用条件は Baseline 各節に記載する。新規の API を既存 PID の状態/結果型に強制統合しない。
+
+### 11.4 今回の発展計画の完了条件
+
+CTA01〜CTA07 の承認済み Foundation/Application が Baseline の合格条件を満たし、対象コード・テスト・計測・未検証事項・PR の記録が揃った時点で Advanced Control の採用範囲を完了と判定する。CTA00 は設計文書 PR の完了であり、実装・動作の成功を意味しない。各 milestone の完了時に実際の基準 SHA、回帰、数値誤差、性能、差分対象を §11 以降に追記する。
+
+別の需要候補は、一般非対称固有値、連続時間 CARE、EKF/UKF、各種観測ノイズ外れ値処理、SO(3) 幾何学的最適制御、汎用 coupled articulation、状態/出力の硬い制約、nonlinear MPC、Kalman との統合である。これらは具体的な利用先・契約・試験を得てから別途判断する。
