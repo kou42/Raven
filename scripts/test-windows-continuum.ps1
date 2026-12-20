@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05、Advanced Candidates CA01〜CA04）のテストを MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05、Advanced Candidates CA01〜CA06）のテストを MSVC x64 でビルド・実行します。
 # Continuum のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -22,7 +22,9 @@ $continuum = "$repo\Root\Root\Raven\Physics\Continuum"
 # CA02: 動的時間積分の LinearElasticDynamics.cpp を追加します。
 # CA03: Neo-Hookean 材料の NeoHookeanMaterial.cpp を追加します。
 # CA04: 有限変形の HyperelasticTetElement.cpp と HyperelasticStatic.cpp を追加します（Math の最適化はヘッダーのみ）。
-$continuumSources = (@('ContinuumTypes.cpp', 'LinearElasticMaterial.cpp', 'LinearTetElement.cpp', 'LinearElasticAssembly.cpp', 'LinearElasticStatic.cpp', 'LinearElasticDynamics.cpp', 'NeoHookeanMaterial.cpp', 'HyperelasticTetElement.cpp', 'HyperelasticStatic.cpp') | ForEach-Object { "`"$continuum\$_`"" }) -join ' '
+# CA05: 行列を作らない剛性作用素の LinearElasticMatrixFree.cpp を追加します。
+# CA06: 平均節点圧力（Bonet & Burton）の剛性組み立て AveragedNodalPressure.cpp を追加します。
+$continuumSources = (@('ContinuumTypes.cpp', 'LinearElasticMaterial.cpp', 'LinearTetElement.cpp', 'LinearElasticAssembly.cpp', 'LinearElasticStatic.cpp', 'LinearElasticDynamics.cpp', 'NeoHookeanMaterial.cpp', 'HyperelasticTetElement.cpp', 'HyperelasticStatic.cpp', 'LinearElasticMatrixFree.cpp', 'AveragedNodalPressure.cpp') | ForEach-Object { "`"$continuum\$_`"" }) -join ' '
 # CM04: 自重の問題 (c) は VolumeAsset から入力を作るため、テストだけが Geometry の .cpp と厳密述語をリンクします（Continuum の製品コードは Geometry に依存しません）。
 $geometry = "$repo\Root\Root\Raven\Geometry"
 $volumeSources = ((@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topology\HalfEdgeMesh.cpp', 'Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp', 'Spatial\Spatial3D.cpp', 'Tetrahedral\Tetrahedral3D.cpp', 'Volumetric\Volumetric.cpp', 'Volumetric\VolumeAsset.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' ') + " `"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`""
@@ -34,6 +36,8 @@ $tests = [ordered]@{
     'ContinuumDynamicsTests' = $continuumSources
     'ContinuumNeoHookeanTests' = $continuumSources
     'ContinuumHyperelasticTests' = $continuumSources
+    'ContinuumMatrixFreeTests' = $continuumSources
+    'ContinuumLockingTests' = $continuumSources
     # 材料が使う既存 Math/Tensor の回帰（ヘッダーのみ）。
     'MathFourthOrderTensorTests' = ''
     # CM05: Baseline §11 の既存回帰。Math Tensor の統合検証（2 翻訳単位と厳密述語）と Geometry Volumetric（CM04 (c) の入力側）。

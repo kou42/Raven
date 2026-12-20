@@ -1267,6 +1267,8 @@ D:.
     |   |   |   |           PrimitiveMassProperties.h
     |   |   |   |
     |   |   |   +---Continuum
+    |   |   |   |       AveragedNodalPressure.cpp
+    |   |   |   |       AveragedNodalPressure.h
     |   |   |   |       ContinuumTypes.cpp
     |   |   |   |       ContinuumTypes.h
     |   |   |   |       ContinuumTypes.inl
@@ -1280,6 +1282,8 @@ D:.
     |   |   |   |       LinearElasticDynamics.h
     |   |   |   |       LinearElasticMaterial.cpp
     |   |   |   |       LinearElasticMaterial.h
+    |   |   |   |       LinearElasticMatrixFree.cpp
+    |   |   |   |       LinearElasticMatrixFree.h
     |   |   |   |       LinearElasticStatic.cpp
     |   |   |   |       LinearElasticStatic.h
     |   |   |   |       LinearTetElement.cpp

@@ -4,8 +4,14 @@
 // (a) 片持ち角柱の PCG 停滞: 許容値ごとの反復数と状態、真の残差と PCG の報告値、Jacobi でスケールした K_ff の端の固有値。
 // (b) 組立の内訳: 要素計算だけ、COO の作成まで、FromCOO、AssembleLinearElasticStiffness 全体の時間（5 回の中央値）。
 // (c) ν の依存: 製造解（CM04 (b)）の L2 誤差・比と PCG の反復数。
-// --quick は Debug 用に小さい寸法だけを測ります。ビルド: Physics/Continuum の 5 つの .cpp（Math はヘッダーのみ）。
+// CA05 で (d) を追加: 組立なしの剛性作用（LinearElasticStiffnessOperator）と CSR の構築時間・作用の時間・保持バイト数・
+// 片持ち立方体の PCG（同じ Jacobi 前処理）の反復数と時間。
+// CA06 で (e) を追加: 平均節点圧力（AveragedNodalPressure）の製造解の L2 誤差・比・反復数を、(c) の標準の P1 と同じ問題・同じ寸法で記録します
+// （n = 32 での標準の P1 との比較は Release だけで行います）。
+// --quick は Debug 用に小さい寸法だけを測ります。ビルド: Physics/Continuum の .cpp（Math はヘッダーのみ）。
 #include "ContinuumTestSupport.h"
+#include "Raven/Physics/Continuum/AveragedNodalPressure.h"
+#include "Raven/Physics/Continuum/LinearElasticMatrixFree.h"
 #include "Raven/Physics/Continuum/LinearTetElement.h"
 #include "Raven/Math/Numerical/LinearAlgebra/LanczosEigenSolver.h"
 #include <algorithm>
@@ -300,12 +306,13 @@ struct ManufacturedRecord
     double m_L2Error = 0.0;
 };
 
-ManufacturedRecord RunManufactured(std::uint32_t n, double poissonRatio)
+ManufacturedRecord RunManufactured(std::uint32_t n, double poissonRatio, bool isAveraged = false)
 {
     ManufacturedRecord record;
     const TetMeshData mesh = MakeBox(n, n, n, 1.0 / n);
     const Continuum::LinearElasticMaterial material = MakeMaterial(1.0, poissonRatio);
-    const auto stiffness = Continuum::AssembleLinearElasticStiffness(mesh.m_Points, mesh.m_Cells, material);
+    const auto stiffness = isAveraged ? Continuum::AssembleAveragedNodalPressureStiffness(mesh.m_Points, mesh.m_Cells, material)
+                                      : Continuum::AssembleLinearElasticStiffness(mesh.m_Points, mesh.m_Cells, material);
     if (stiffness.HasValue() == false)
     {
         return record;
@@ -362,14 +369,14 @@ ManufacturedRecord RunManufactured(std::uint32_t n, double poissonRatio)
     return record;
 }
 
-void MeasurePoissonRatio(double poissonRatio, const std::vector<std::uint32_t>& sizes)
+void MeasurePoissonRatio(double poissonRatio, const std::vector<std::uint32_t>& sizes, bool isAveraged = false)
 {
     double previous = 0.0;
     for (const std::uint32_t n : sizes)
     {
-        const ManufacturedRecord record = RunManufactured(n, poissonRatio);
+        const ManufacturedRecord record = RunManufactured(n, poissonRatio, isAveraged);
         Check(record.m_IsSolved, "manufactured: solved");
-        std::printf("manufactured nu=%.4f n=%2u: status %d, iterations %5zu, L2 error %.6e", poissonRatio, n, static_cast<int>(record.m_Status),
+        std::printf("manufactured %s nu=%.4f n=%2u: status %d, iterations %5zu, L2 error %.6e", isAveraged ? "averaged" : "standard", poissonRatio, n, static_cast<int>(record.m_Status),
                     record.m_Iterations, record.m_L2Error);
         if (previous > 0.0)
         {
@@ -381,10 +388,112 @@ void MeasurePoissonRatio(double poissonRatio, const std::vector<std::uint32_t>& 
 }
 }
 
+namespace ContinuumTest
+{
+// (d) CA05: 組立なしの剛性作用と CSR の比較です。値は記録のみで、判定は構築できることと PCG が収束することだけです。
+void MeasureMatrixFree(std::uint32_t n)
+{
+    const TetMeshData mesh = MakeBox(n, n, n, 1.0 / n);
+    const Continuum::LinearElasticMaterial material = MakeMaterial(1.0, 0.3);
+    std::optional<MathSparseMatrix> csr;
+    std::optional<Continuum::LinearElasticStiffnessOperator> op;
+    const double assembleTime = MedianMilliseconds([&]
+    {
+        auto result = Continuum::AssembleLinearElasticStiffness(mesh.m_Points, mesh.m_Cells, material);
+        if (result.HasValue())
+        {
+            csr.emplace(std::move(*result));
+        }
+    });
+    const double buildTime = MedianMilliseconds([&]
+    {
+        auto result = Continuum::LinearElasticStiffnessOperator::Build(mesh.m_Points, mesh.m_Cells, material);
+        if (result.HasValue())
+        {
+            op.emplace(std::move(*result));
+        }
+    });
+    if (csr.has_value() == false || op.has_value() == false)
+    {
+        Check(false, "matrix-free: built");
+        return;
+    }
+    std::vector<double> x(op->GetSize(), 0.0);
+    for (std::size_t dof = 0; dof < x.size(); ++dof)
+    {
+        x[dof] = std::sin(0.37 * static_cast<double>(dof));
+    }
+    std::vector<double> y(op->GetSize(), 0.0);
+    volatile double sink = 0.0;
+    const double csrApplyTime = MedianMilliseconds([&]
+    {
+        x[0] += 1e-300;
+        const bool isApplied = csr->Apply(x, y);
+        sink = sink + (isApplied ? y[y.size() / 2] : 0.0);
+    });
+    const double matrixFreeApplyTime = MedianMilliseconds([&]
+    {
+        x[0] += 1e-300;
+        const bool isApplied = op->Apply(x, y);
+        sink = sink + (isApplied ? y[y.size() / 2] : 0.0);
+    });
+    // 片持ち立方体（x = 0 面を全固定、体積力 (0, 0, −1)）を同じ前処理の PCG で解きます。
+    const std::vector<MathDVec3> forces(mesh.m_Cells.size(), MathDVec3{0.0, 0.0, -1.0});
+    const auto load = Continuum::AssembleBodyForceLoad(mesh.m_Points, mesh.m_Cells, forces);
+    std::vector<std::size_t> freeDofs;
+    for (std::size_t node = 0; node < mesh.m_Points.size(); ++node)
+    {
+        if (mesh.m_Points[node].x > 1e-12)
+        {
+            for (std::size_t axis = 0; axis < 3; ++axis)
+            {
+                freeDofs.push_back(3 * node + axis);
+            }
+        }
+    }
+    std::vector<double> diagonal(op->GetSize(), 0.0);
+    const bool hasDiagonal = op->GetDiagonal(diagonal);
+    std::vector<double> rhs;
+    std::vector<double> freeDiagonal;
+    for (const std::size_t dof : freeDofs)
+    {
+        rhs.push_back(load.HasValue() ? (*load)[dof] : 0.0);
+        freeDiagonal.push_back(diagonal[dof]);
+    }
+    const auto jacobi = RavenMath::MatrixFreeJacobi<double>::FromDiagonal(freeDiagonal);
+    if (load.HasValue() == false || hasDiagonal == false || jacobi.has_value() == false)
+    {
+        Check(false, "matrix-free: solve setup");
+        return;
+    }
+    RavenMath::IterativeSolveOptions<double> options;
+    options.m_Tolerance = 1e-10;
+    options.m_MaxIterations = SolveIterationLimit;
+    const FreeDofOperator<MathSparseMatrix> csrFree(*csr, freeDofs);
+    const FreeDofOperator<Continuum::LinearElasticStiffnessOperator> matrixFree(*op, freeDofs);
+    std::vector<double> solution(freeDofs.size(), 0.0);
+    RavenMath::MatrixFreeResult<double> csrResult;
+    RavenMath::MatrixFreeResult<double> matrixFreeResult;
+    auto start = std::chrono::steady_clock::now();
+    csrResult = RavenMath::SolveMatrixFreePCG<double>(csrFree, rhs, solution, *jacobi, options);
+    const double csrSolveTime = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    std::fill(solution.begin(), solution.end(), 0.0);
+    start = std::chrono::steady_clock::now();
+    matrixFreeResult = RavenMath::SolveMatrixFreePCG<double>(matrixFree, rhs, solution, *jacobi, options);
+    const double matrixFreeSolveTime = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+    Check(csrResult.m_Status == RavenMath::MatrixFreeStatus::Converged && matrixFreeResult.m_Status == RavenMath::MatrixFreeStatus::Converged,
+          "matrix-free: PCG converged");
+    std::printf("matrix-free n=%u: cells %zu, dofs %zu | build CSR %.3f ms, matrix-free %.3f ms | apply CSR %.3f ms, matrix-free %.3f ms | storage CSR %zu B, matrix-free %zu B"
+                " | cantilever PCG tol 1e-10: CSR %zu its %.3f ms, matrix-free %zu its %.3f ms\n",
+                n, mesh.m_Cells.size(), op->GetSize(), assembleTime, buildTime, csrApplyTime, matrixFreeApplyTime, csr->GetStorageBytes(), op->GetStorageBytes(),
+                csrResult.m_Iterations, csrSolveTime, matrixFreeResult.m_Iterations, matrixFreeSolveTime);
+}
+}
+
 int main(int argc, char** argv)
 {
     const bool isQuick = argc > 1 && std::strcmp(argv[1], "--quick") == 0;
-    std::printf("Continuum advanced benchmarks (CA01)%s\n", isQuick ? " --quick" : "");
+    std::printf("Continuum advanced benchmarks (CA01, CA05, CA06)%s\n", isQuick ? " --quick" : "");
     const std::vector<std::uint32_t> beamRefinements = isQuick ? std::vector<std::uint32_t>{1} : std::vector<std::uint32_t>{1, 2, 4};
     for (const std::uint32_t refinement : beamRefinements)
     {
@@ -395,11 +504,23 @@ int main(int argc, char** argv)
     {
         ContinuumTest::MeasureAssembly(n);
     }
+    for (const std::uint32_t n : cubeSizes)
+    {
+        ContinuumTest::MeasureMatrixFree(n);
+    }
     const std::vector<double> poissonRatios = isQuick ? std::vector<double>{0.45, 0.4999} : std::vector<double>{0.45, 0.48, 0.49, 0.495, 0.499, 0.4999};
     const std::vector<std::uint32_t> manufacturedSizes = isQuick ? std::vector<std::uint32_t>{4, 8} : std::vector<std::uint32_t>{4, 8, 16};
     for (const double poissonRatio : poissonRatios)
     {
         ContinuumTest::MeasurePoissonRatio(poissonRatio, manufacturedSizes);
+    }
+    // (e) CA06: ν ≥ 0.49 で平均節点圧力と標準の P1 を同じ寸法で並べます（Release は n = 32 まで）。
+    const std::vector<double> lockingRatios = isQuick ? std::vector<double>{0.4999} : std::vector<double>{0.49, 0.499, 0.4999};
+    const std::vector<std::uint32_t> lockingSizes = isQuick ? std::vector<std::uint32_t>{4, 8} : std::vector<std::uint32_t>{8, 16, 32};
+    for (const double poissonRatio : lockingRatios)
+    {
+        ContinuumTest::MeasurePoissonRatio(poissonRatio, lockingSizes, false);
+        ContinuumTest::MeasurePoissonRatio(poissonRatio, lockingSizes, true);
     }
     if (ContinuumTest::g_FailureCount != 0)
     {
