@@ -43,6 +43,8 @@ NEW_FILES = [
     "Raven/Physics/Continuum/LinearElasticStatic.h",
     "Raven/Physics/Continuum/LinearTetElement.cpp",
     "Raven/Physics/Continuum/LinearTetElement.h",
+    "Raven/Physics/Continuum/NeoHookeanMaterial.cpp",
+    "Raven/Physics/Continuum/NeoHookeanMaterial.h",
 ]
 SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".h", ".hpp", ".inl", ".ixx"}
 INCLUDE = re.compile(r'^\s*#\s*include\s*(?:"([^"]+)"|<([^>]+)>)')

@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05、Advanced Candidates CA01〜CA02）のテストを MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05、Advanced Candidates CA01〜CA03）のテストを MSVC x64 でビルド・実行します。
 # Continuum のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -20,7 +20,8 @@ $continuum = "$repo\Root\Root\Raven\Physics\Continuum"
 # CM02: 要素の LinearTetElement.cpp を追加します（Math/Geometry はヘッダーのみ）。
 # CM03: 組み立ての LinearElasticAssembly.cpp と静的求解の LinearElasticStatic.cpp を追加します（Math の CSR・PCG はヘッダーのみ）。
 # CA02: 動的時間積分の LinearElasticDynamics.cpp を追加します。
-$continuumSources = (@('ContinuumTypes.cpp', 'LinearElasticMaterial.cpp', 'LinearTetElement.cpp', 'LinearElasticAssembly.cpp', 'LinearElasticStatic.cpp', 'LinearElasticDynamics.cpp') | ForEach-Object { "`"$continuum\$_`"" }) -join ' '
+# CA03: Neo-Hookean 材料の NeoHookeanMaterial.cpp を追加します。
+$continuumSources = (@('ContinuumTypes.cpp', 'LinearElasticMaterial.cpp', 'LinearTetElement.cpp', 'LinearElasticAssembly.cpp', 'LinearElasticStatic.cpp', 'LinearElasticDynamics.cpp', 'NeoHookeanMaterial.cpp') | ForEach-Object { "`"$continuum\$_`"" }) -join ' '
 # CM04: 自重の問題 (c) は VolumeAsset から入力を作るため、テストだけが Geometry の .cpp と厳密述語をリンクします（Continuum の製品コードは Geometry に依存しません）。
 $geometry = "$repo\Root\Root\Raven\Geometry"
 $volumeSources = ((@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topology\HalfEdgeMesh.cpp', 'Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp', 'Spatial\Spatial3D.cpp', 'Tetrahedral\Tetrahedral3D.cpp', 'Volumetric\Volumetric.cpp', 'Volumetric\VolumeAsset.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' ') + " `"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`""
@@ -30,6 +31,7 @@ $tests = [ordered]@{
     'ContinuumAssemblyTests' = $continuumSources
     'ContinuumElasticityTests' = "$continuumSources $volumeSources"
     'ContinuumDynamicsTests' = $continuumSources
+    'ContinuumNeoHookeanTests' = $continuumSources
     # 材料が使う既存 Math/Tensor の回帰（ヘッダーのみ）。
     'MathFourthOrderTensorTests' = ''
     # CM05: Baseline §11 の既存回帰。Math Tensor の統合検証（2 翻訳単位と厳密述語）と Geometry Volumetric（CM04 (c) の入力側）。
