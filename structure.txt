@@ -1280,6 +1280,8 @@ D:.
     |   |   |   |       LinearElasticStatic.h
     |   |   |   |       LinearTetElement.cpp
     |   |   |   |       LinearTetElement.h
+    |   |   |   |       NeoHookeanMaterial.cpp
+    |   |   |   |       NeoHookeanMaterial.h
     |   |   |   |
     |   |   |   +---Coupling
     |   |   |   |       FluidColliderContact.cpp

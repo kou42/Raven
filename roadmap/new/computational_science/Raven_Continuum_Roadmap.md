@@ -1,6 +1,6 @@
 # Raven Continuum Roadmap — Phase 5
 
-2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。CM03〜CM05 実施（§11〜§13）。2026-12-19 / CA00（Advanced Candidates の計画、文書のみ）実施（§6、§14）。CA01、CA02 実施（§15、§16）。
+2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。CM03〜CM05 実施（§11〜§13）。2026-12-19 / CA00（Advanced Candidates の計画、文書のみ）実施（§6、§14）。CA01〜CA03 実施（§15〜§17）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 5（L19、L30、L104〜108）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L116・L152〜159、[Math Geometry/Tensor Roadmap](../Raven_Math_Geometry_Tensor_Roadmap.md) L17・L185・L211・L230。
 確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -87,9 +87,9 @@ Master L107 のとおり、以下は需要と CM01〜CM05 の結果を根拠に�
 
 | ID | 候補 | 確認した事実・再利用できる資産 | 状態 |
 |---|---|---|---|
-| CA01 | 計測と切り分け（角柱の PCG 停滞、組立の内訳、ν → 0.5 の L2 比） | §12・§13 の結果。原因は未調査 | 未着手 |
-| CA02 | 動的時間積分（集中質量、Newmark 平均加速度法） | `VolumeRestData::m_NodeMass` は P1 の集中質量（ρV/4）。Math の ODE 積分器は固定長 `DenseVector` のみ | 未着手 |
-| CA03 | Neo-Hookean 材料 | テスト専用 `NeoHookean`（MathTensorIntegrationTests.cpp:222）、Sifakis & Barbič 2012 §3.6 | 未着手 |
+| CA01 | 計測と切り分け（角柱の PCG 停滞、組立の内訳、ν → 0.5 の L2 比） | §12・§13 の結果。原因は未調査 | 実施（§15） |
+| CA02 | 動的時間積分（集中質量、Newmark 平均加速度法） | `VolumeRestData::m_NodeMass` は P1 の集中質量（ρV/4）。Math の ODE 積分器は固定長 `DenseVector` のみ | 実施（§16） |
+| CA03 | Neo-Hookean 材料 | テスト専用 `NeoHookean`（MathTensorIntegrationTests.cpp:222）、Sifakis & Barbič 2012 §3.6 | 実施（§17） |
 | CA04 | 有限変形の静的 FEM | Phase 3 の `MinimizeNewtonCG`・`MinimizeTrustRegionNewtonCG`（Large Scale Optimization Roadmap §11・§14） | 未着手 |
 | CA05 | matrix-free の剛性作用 | Math の matrix-free PCG はそのまま使える。CA01 (b) の結果で要否を判断 | 未着手 |
 | CA06 | locking 対策 | 手法未選定（Frâncu ほか 2021 が挙げる候補を CA00 Baseline §1 に記録） | 未着手 |
@@ -423,3 +423,47 @@ CA00 Baseline §4 との差分: (1) 有効行列が SPD なので（M が正の�
 - MSVC: `scripts\test-windows-continuum.ps1 -Configuration Debug` と `-Configuration Release` を利用者 PC の新規 clone（commit 0b2b938）で実行し、どちらも合格（exit 0、build.log の warning／error 行 0 件）。ContinuumDynamicsTests の値は Debug・Release とも Linux と同じ桁で一致（誤差 3.612e-4／9.050e-5／2.261e-5／5.628e-6、比 3.99／4.00／4.02、エネルギー変化 1.529e-10、静的保持 9.155e-14／1.213e-13、剛体並進 5.151e-14）。冒頭の `vswhere.exe` 未検出メッセージは既存のもので、ビルドに影響なし。cl のバージョンは build.log に出力されないため未記録。
 - 時間に依存する拘束値、減衰、陽的積分、可変 Δt は対象外。
 - 細かい格子での反復数（CA01 (a) の停滞との関係）は計っていない。
+
+## 17. CA03 Record（Neo-Hookean 材料）
+
+2026-12-20 ユーザーが CA03 の着手を承認（「承認します」）。基準は master `7b9f006`（PR 564 マージ後）。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Physics/Continuum/NeoHookeanMaterial.h/.cpp | `NeoHookeanMaterial`（λ、μ）、`MakeNeoHookeanMaterial`（CM01 の `MakeLinearElasticMaterial` と同じ換算・受理条件）、`ComputeNeoHookeanEnergyDensity`（Ψ）、`ComputeNeoHookeanStress`（第 1 PK 応力 P）、`ComputeNeoHookeanTangent`（∂P/∂F） |
+| Root/Tests/ContinuumNeoHookeanTests.cpp | CA00 Baseline CA03 の判定と追加の照合（下表） |
+| Raven.Runtime.Items.props、Raven.Runtime.vcxproj.filters、structure.txt、scripts/audit-continuum-includes.py、scripts/test-windows-continuum.ps1 | 新規ファイルの登録とテストの追加 |
+
+式は Sifakis & Barbič 2012 §3.6（CA00 Baseline §1）と、テスト専用 `NeoHookean`（MathTensorIntegrationTests.cpp）の接線の式と同じ。F⁻ᵀ は余因子行列 / J で作る（`DMat3::Inverse` の許容値判定は使わない）。失敗: F が非有限なら NonFiniteInput、J ≤ 0 なら InvertedElement（F の置換はしない）、J > 0 でも余因子・F⁻ᵀ・ln J・結果が有限でなければ DegenerateElement。いずれも m_Element は NoElement。
+
+CA00 Baseline CA03 との差分: 呼出側に要素番号がないため、失敗の m_Element は NoElement にした（CA04 の要素層で付ける）。
+
+### 検証結果（閾値は CA00 Baseline CA03 で固定）
+
+材料 6 種（E = 1 で ν = 0.3、0、−0.5、0.49、0.4999、E = 2e11 で ν = 0.3）。有限変形の F は 14 個（I + [−0.4, 0.4] の一様乱数で J ≥ 0.2 の 12 個、回転 × 伸縮 diag(2, 0.5, 1.5)、圧縮 diag(0.3, 0.4, 0.5) × 回転）。
+
+| 判定 | 閾値 | 結果 |
+|---|---|---|
+| P と Tensor AD の勾配 | ≤ 1e−12 × max\|P\| | 通過（最大 6.7e−16） |
+| 接線と AD Hessian | ≤ 1e−12 × max\|A\| | 通過（最大 5.2e−16） |
+| 客観性 P(RF) = R P(F)（回転 3 種） | ≤ 1e−12 × max\|P\| | 通過（最大 3.8e−15。Ψ(RF) = Ψ(F) は 5.8e−15） |
+| 微小変形 F = I + ε（max\|ε\| = 1e−6）で CM01 の σ(sym ε) との差 | 相対 ≤ 1e−5 | 通過（ν = 0 で 6.7e−7 〜 ν = 0.4999 で 5.4e−6） |
+| J ≤ 0 の失敗 | InvertedElement | 通過（反射 J = −1、回転した反射、F = 0、階数落ち） |
+| 追加: F = I で Ψ = 0、P = 0、接線 = CM01 の C | 厳密一致 | 通過 |
+| 追加: 中心差分（刻み 1e−6）Ψ → P、P → 接線 | 相対 ≤ 1e−7 | 通過（6.0e−10、1.9e−10） |
+| 追加: 接線の major symmetry | 厳密一致 | 通過（下記の修正後） |
+| 追加: 非有限・桁あふれの失敗 | NonFiniteInput / DegenerateElement | 通過（NaN、∞、余因子の桁あふれ、F:F の桁あふれは Ψ だけ失敗） |
+
+AD の参照は F を直接の変数にしたエネルギーで作った。CM01 の F = I + ε の桁落ち（§9）は、この照合では生じない（ε = F − I を作らないため）。
+
+初回実行の事実: 接線の major symmetry の厳密一致が 70 件失敗した。原因は実装で係数を先に掛けていたこと（(c·a)·b と (c·b)·a で丸めが異なる）。F⁻ᵀ 同士の積を先に作り係数を後で掛ける形に実装を変え、厳密一致を確認した。判定と閾値は変えていない。
+
+実行構成: Linux（g++ 13.3.0 と clang++ 18.1.3 の `-std=c++23 -Wall -Wextra -Wpedantic -Werror -O2`、g++ の `-O1 -fsanitize=address,undefined`）で全通過、警告 0。既存の Material・Element・Assembly・Dynamics テストも通過。include 監査は違反 0、新しい公開ヘッダーは単独でコンパイルできる。
+
+### 確認した事実と未検証・残課題
+
+- 変異試験（手動で 5 種）: 応力の λ ln J 項の符号反転、接線の係数 μ − λ ln J を μ + λ ln J に、J ≤ 0 の判定を J < 0 に、接線の F⁻¹ の添字の入れ替え、Ψ の −μ ln J の符号反転はすべて検出された。
+- MSVC: `scripts\test-windows-continuum.ps1 -Configuration Debug` と `-Configuration Release` を利用者 PC の新規 clone（commit 3bf3715）で実行し、どちらも合格（exit 0、build.log の warning／error 行 0 件）。接線の major symmetry の厳密一致も MSVC で通過。ContinuumNeoHookeanTests の値（Debug・Release で同じ）: AD 勾配 8.978e-16、AD Hessian 4.251e-16、中心差分 8.546e-10／1.752e-10、客観性 3.644e-15／5.650e-15、微小変形の差は Linux と同じ値（6.685e-07〜5.381e-06）。cl のバージョンは build.log に出力されないため未記録。
+- J ≤ 0 の要素を扱う手法（反転要素の修正）は対象外。要素・組立・Newton 法は CA04。
