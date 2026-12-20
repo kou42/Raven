@@ -1,6 +1,6 @@
 # Raven Continuum Roadmap — Phase 5
 
-2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。CM03〜CM05 実施（§11〜§13）。2026-12-19 / CA00（Advanced Candidates の計画、文書のみ）実施（§6、§14）。CA01〜CA04 実施（§15〜§18）。
+2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。CM03〜CM05 実施（§11〜§13）。2026-12-19 / CA00（Advanced Candidates の計画、文書のみ）実施（§6、§14）。CA01〜CA06 実施（§15〜§19）。
 根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 5（L19、L30、L104〜108）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L116・L152〜159、[Math Geometry/Tensor Roadmap](../Raven_Math_Geometry_Tensor_Roadmap.md) L17・L185・L211・L230。
 確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
@@ -91,8 +91,8 @@ Master L107 のとおり、以下は需要と CM01〜CM05 の結果を根拠に�
 | CA02 | 動的時間積分（集中質量、Newmark 平均加速度法） | `VolumeRestData::m_NodeMass` は P1 の集中質量（ρV/4）。Math の ODE 積分器は固定長 `DenseVector` のみ | 実施（§16） |
 | CA03 | Neo-Hookean 材料 | テスト専用 `NeoHookean`（MathTensorIntegrationTests.cpp:222）、Sifakis & Barbič 2012 §3.6 | 実施（§17） |
 | CA04 | 有限変形の静的 FEM | Phase 3 の `MinimizeNewtonCG`・`MinimizeTrustRegionNewtonCG`（Large Scale Optimization Roadmap §11・§14） | 実施（§18） |
-| CA05 | matrix-free の剛性作用 | Math の matrix-free PCG はそのまま使える。CA01 (b) の結果で要否を判断 | 未着手 |
-| CA06 | locking 対策 | 手法未選定（Frâncu ほか 2021 が挙げる候補を CA00 Baseline §1 に記録） | 未着手 |
+| CA05 | matrix-free の剛性作用 | Math の matrix-free PCG はそのまま使える。CA01 (b) で実施条件に該当（§15） | 実施（§19） |
+| CA06 | locking 対策 | 平均節点圧力（Bonet & Burton、線形化）をユーザーが選択 | 実施（§19） |
 | — | 粘弾性・塑性、MPM、fracture | Master L30・L107。CS0 Baseline L159 は MPM／fracture を未確認とする | 対象外 |
 | — | float 版 | 呼出元がない | 対象外 |
 
@@ -521,3 +521,97 @@ CA00 Baseline CA04 との差分: (1) 対象ファイルは案のとおり。(2) 
 - 大きな問題での反復数・時間は計っていない（CA05 の matrix-free と合わせて扱う）。
 - trust region が止まる ∇Π の大きさ（上記）と Π の丸めの関係は定量的に調べていない。
 - 追従荷重（変形に依存する外力）、接触、動的な有限変形は対象外。
+
+## 19. CA05・CA06 Record（matrix-free の剛性作用、平均節点圧力）
+
+2026-12-20 ユーザーが CA05・CA06 をまとめて実施するよう指示（「CA06までまとめて実行してください。」）。CA06 の手法は決定カードで「平均節点圧力（Bonet & Burton）」を選択。基準は master `ae78905`（PR 566 マージ後）。1 つの PR にまとめた。
+
+### 追加・変更したもの
+
+| ファイル | 内容 |
+|---|---|
+| Physics/Continuum/LinearElasticMatrixFree.h/.cpp | CA05: `LinearElasticStiffnessOperator`（`Build` で要素の静止形状の不変量と剛性の対角を作る。失敗は `AssembleLinearElasticStiffness` と同じで m_Element はセル番号。`Apply` は要素ごとの Ke u = `ComputeElementInternalForce` の和で、長さ違いと入出力の重なりは false を返し出力を変えない。`GetDiagonal`、`GetStorageBytes`）。Math の `MatrixFreeOperator` の要件を満たす |
+| Physics/Continuum/AveragedNodalPressure.h/.cpp | CA06: `AssembleAveragedNodalPressureStiffness`（下記の式の剛性を CSR で返す。失敗は `AssembleLinearElasticStiffness` と同じ） |
+| Root/Tests/ContinuumMatrixFreeTests.cpp | CA05 の判定（下表） |
+| Root/Tests/ContinuumLockingTests.cpp | CA06 の判定（下表） |
+| Root/Tests/ContinuumTestSupport.h | 自由度だけを取り出す `FreeDofOperator`（テスト用） |
+| Root/Tests/ContinuumAdvancedBenchmarks.cpp | (d) CA05 の構築・作用・保持バイト数・PCG の比較、(e) CA06 の製造解の L2 誤差（Release は n = 32 まで） |
+| Raven.Runtime.Items.props、Raven.Runtime.vcxproj.filters、structure.txt、scripts/audit-continuum-includes.py、scripts/test-windows-continuum.ps1 | 新規ファイルの登録とテストの追加 |
+
+### CA06 の式（出典: Joldes, Wittek, Miller 2009 §2.1 の式 (1)、(8)、(9)、(11)、(13)）
+
+材料を偏差部（λ' = −2μ/3、μ）と体積弾性率 κ = λ + 2μ/3 に分ける。節点体積 V_a = Σ_e V_e/4、節点の体積ひずみ Θ_a = Σ_e (V_e/4) tr ε_e / V_a、節点圧力 p_a = κ Θ_a、要素の圧力 p_e = 4 節点の p_a の平均。この内力を線形化した剛性は K = Σ_e K_dev,e + Σ_a (κ / V_a) g_a g_aᵀ（g_a = Σ_{e∋a} (V_e/4) ∇N）。出典は有限変形の陽解法の文献で、線形化（微小ひずみ）は本実装で行った。Frâncu ほか 2021 の PDF は §3.4 で Bonet & Burton を候補として挙げるだけで、式は書かれていない。
+
+### 検証結果
+
+| 判定 | 閾値 | 結果（Linux） |
+|---|---|---|
+| CA05: 作用と CSR の K x の差（ν = 0.3、0.49、n = 4、8） | 相対 ≤ 1e−12（CA00 Baseline CA05） | 通過（4.4e−16〜9.0e−16）。対角の差は 0 |
+| CA05: 片持ち立方体 n = 6 の PCG（同じ Jacobi） | 解の相対差 ≤ 1e−9 | 通過（反復 161 / 161、差 3.9e−14） |
+| CA05: 失敗契約 | 空入力、範囲外、反転、退化（m_Element = 0）、NaN、孤立節点の対角 0、長さ違い・重なりの拒否 | 通過 |
+| CA06: 厳密な対称性、剛体モード 6 本で K r = 0（箱 3 × 4 × 2） | ≤ 1e−12 | 通過（5.6e−16、5.1e−16）。非零数 12876（標準の P1 は 4278） |
+| CA06: patch test（n = 4、アフィン変位を境界に与える、ν = 0.3、0.49、0.4999） | ≤ 1e−10 | 通過（4.5e−15、1.0e−14、4.6e−14） |
+| CA06: 製造解（CM04 (b) と同じ）ν = 0.3 の n = 8 → 16 の L2 比 | ≥ 3.0 | 通過（3.54） |
+| CA06: 製造解 ν = 0.49、0.499、0.4999 の n = 8 → 16 の L2 比（変更後の判定、下記） | ≥ 3.0 | 通過（4.69、5.77、5.54。標準の P1 は 2.73、1.47、1.14） |
+| CA06: 失敗契約 | 空入力、範囲外、反転、退化、不正な材料、孤立節点の行は 0 | 通過 |
+| 追加（テスト外）: 組み立てた K と式から直接計算した内力の差 | — | max\|K u − f\| / max\|f\| = 6.8e−16、5.6e−16 |
+
+製造解の L2 誤差（平均節点圧力 / 標準の P1、n = 4、8、16）:
+
+| ν | 平均節点圧力 | 標準の P1 |
+|---|---|---|
+| 0.3 | 4.65e−2、2.46e−2、6.96e−3 | 4.94e−2、1.07e−2、2.59e−3 |
+| 0.45 | 2.08e−1、5.86e−2、1.41e−2 | 2.61e−2、5.86e−3、1.53e−3 |
+| 0.49 | 4.62e−1、8.57e−2、1.83e−2 | 2.29e−2、9.24e−3、3.39e−3 |
+| 0.499 | 9.26e−1、1.44e−1、2.49e−2 | 2.82e−2、1.70e−2、1.16e−2 |
+| 0.4999 | 1.32、2.08e−1、3.76e−2 | 2.91e−2、1.91e−2、1.68e−2 |
+
+### 判定の変更（CA06）
+
+開始時に「ν = 0.49、0.499、0.4999 で n = 16 の L2 誤差が標準の P1 より小さい」を判定にしたが、初回実行で 3 件とも不成立だった（上表）。ユーザーが決定カードで「収束比 ≥ 3.0 に変更」を選択し、n = 8 → 16 の比 ≥ 3.0 に変えた。n = 32 の比較は Release の計測 (e) に記録する。テスト外の計測（Linux）では ν = 0.4999、n = 32 で平均節点圧力 7.23e−3（PCG 2639 反復）、標準の P1 1.43e−2（1981 反復）だった。
+
+### 計測（Linux、他の処理と同時に実行したため時間は参考値）
+
+| n | 構築 CSR / matrix-free | 作用 CSR / matrix-free | 保持バイト数 CSR / matrix-free | 片持ち PCG（許容値 1e−10）反復・時間 CSR / matrix-free |
+|---|---|---|---|---|
+| 8 | 35.6 ms / 2.4 ms | 0.066 ms / 0.383 ms | 2.11 MB / 0.39 MB | — |
+| 32 | 4502 ms / 136 ms | 7.47 ms / 17.7 ms | 68.0 MB / 24.5 MB | 786 / 786、10.0 s / 19.8 s |
+
+- matrix-free は構築が速く保持バイト数が少ないが、1 回の作用は CSR より遅い（要素ごとに Ke u を計算するため）。
+
+実行構成: Linux（g++ 13.3.0 と clang++ 18.1.3 の `-std=c++23 -Wall -Wextra -Wpedantic -Werror -O2`、g++ の `-O1 -fsanitize=address,undefined`）で全通過。既存の Continuum テスト（Material、Element、Assembly、Elasticity、Dynamics、NeoHookean、Hyperelastic）も通過。include 監査は違反 0、新しい公開ヘッダーは単独でコンパイルできる。
+
+### MSVC
+
+commit 09d58b8 を利用者 PC の新規 clone で `scripts\test-windows-continuum.ps1 -Configuration Debug` と `-Configuration Release` を実行し、どちらも合格（exit 0、build.log の warning／error 行 0 件、cl 19.51.36260 x64）。ContinuumMatrixFreeTests・ContinuumLockingTests の値は Linux と同じ（平均節点圧力 ν = 0.499、n = 8 の PCG 反復数のみ MSVC 171、Linux 172）。
+
+Release の計測 (d)（MSVC）:
+
+| n | 構築 CSR / matrix-free | 作用 CSR / matrix-free | 保持バイト数 CSR / matrix-free | 片持ち PCG（許容値 1e−10）反復・時間 CSR / matrix-free |
+|---|---|---|---|---|
+| 8 | 17.95 ms / 1.10 ms | 0.056 ms / 0.109 ms | 1.49 MB / 0.39 MB | 194 / 194、16.6 ms / 27.1 ms |
+| 16 | 205.8 ms / 8.4 ms | 0.438 ms / 0.861 ms | 11.3 MB / 3.07 MB | 393 / 393、250 ms / 425 ms |
+| 24 | 750.7 ms / 28.3 ms | 1.62 ms / 3.06 ms | 38.2 MB / 10.3 MB | 592 / 592、1395 ms / 2196 ms |
+| 32 | 1887.7 ms / 67.3 ms | 3.85 ms / 7.28 ms | 85.9 MB / 24.5 MB | 786 / 786、4384 ms / 7086 ms |
+
+Release の計測 (e)（MSVC）、製造解の L2 誤差 n = 8、16、32（括弧内は n = 16 → 32 の比）:
+
+| ν | 平均節点圧力 | 標準の P1 |
+|---|---|---|
+| 0.49 | 8.57e−2、1.83e−2、4.34e−3（4.21） | 9.24e−3、3.39e−3、1.01e−3（3.34） |
+| 0.499 | 1.44e−1、2.49e−2、5.04e−3（4.94） | 1.70e−2、1.16e−2、5.89e−3（1.96） |
+| 0.4999 | 2.08e−1、3.76e−2、7.23e−3（5.21） | 1.91e−2、1.68e−2、1.43e−2（1.18） |
+
+- n = 32 で平均節点圧力の誤差が標準の P1 より小さかったのは ν = 0.499、0.4999。ν = 0.49 は標準の P1 のほうが小さい。
+- n = 32 の matrix-free は CSR に比べ構築が約 28 倍速く、保持バイト数は約 0.28 倍、作用 1 回は約 1.9 倍、PCG 全体は約 1.6 倍の時間。反復数は同じ。
+
+### 変異試験（手動）
+
+- CA05（6 種、すべて検出）: 作用の加算に係数 1.0000001、入力の成分の取り違え、対角に非対角要素、出力の 0 初期化の削除、重なりの拒否の削除、範囲外判定の `>=` → `>`。
+- CA06（7 種、6 種検出）: 偏差部の λ' を 0、κ を λ、V_a の重みを 1/3、g_a の重みを V_e、重複自由度の和を上書き、g の z 成分に y。検出されなかったのは「係数の掛け順を scale·(g_i g_j) から (scale·g_i)·g_j に変える」で、このテストの格子では厳密な対称性の判定が通った（丸め順序だけの変更で、式は同じ）。
+
+### 未検証・残課題
+
+- 平均節点圧力は粗い格子（n ≤ 16）で標準の P1 より誤差が大きい。どの格子寸法から小さくなるかは ν = 0.4999 の n = 32 だけで確認した。
+- 出典の手法は有限変形の陽解法用で、有限変形（CA04）・動的（CA02）への適用は行っていない。
+- matrix-free を CA04 の Newton 補正や CA02 で使う接続は行っていない。
