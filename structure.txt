@@ -1270,6 +1270,10 @@ D:.
     |   |   |   |       ContinuumTypes.cpp
     |   |   |   |       ContinuumTypes.h
     |   |   |   |       ContinuumTypes.inl
+    |   |   |   |       HyperelasticStatic.cpp
+    |   |   |   |       HyperelasticStatic.h
+    |   |   |   |       HyperelasticTetElement.cpp
+    |   |   |   |       HyperelasticTetElement.h
     |   |   |   |       LinearElasticAssembly.cpp
     |   |   |   |       LinearElasticAssembly.h
     |   |   |   |       LinearElasticDynamics.cpp
