@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <string>
 #include <numbers>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -168,4 +169,46 @@ inline MathDVec3 ManufacturedForce(const Continuum::LinearElasticMaterial& mater
     }
     return {force[0], force[1], force[2]};
 }
+
+// CA05: 全長（3n）の作用を持つ演算子（CSR の SparseMatrix または LinearElasticStiffnessOperator）から、拘束されていない自由度だけの
+// K_ff の作用を作ります。拘束自由度を 0 にした全長ベクトルへ広げて掛け、自由自由度を取り出します（MatrixFreeOperator を満たします）。
+template<class TOperator>
+class FreeDofOperator
+{
+public:
+    FreeDofOperator(const TOperator& op, std::vector<std::size_t> freeDofs)
+        : m_pOperator(&op), m_FreeDofs(std::move(freeDofs)), m_Full(op.GetSize(), 0.0), m_Product(op.GetSize(), 0.0)
+    {
+    }
+
+    std::size_t GetSize() const
+    {
+        return m_FreeDofs.size();
+    }
+
+    bool Apply(std::span<const double> input, std::span<double> output) const
+    {
+        std::fill(m_Full.begin(), m_Full.end(), 0.0);
+        for (std::size_t i = 0; i < m_FreeDofs.size(); ++i)
+        {
+            m_Full[m_FreeDofs[i]] = input[i];
+        }
+        if (m_pOperator->Apply(m_Full, m_Product) == false)
+        {
+            return false;
+        }
+        for (std::size_t i = 0; i < m_FreeDofs.size(); ++i)
+        {
+            output[i] = m_Product[m_FreeDofs[i]];
+        }
+        return true;
+    }
+
+private:
+    const TOperator* m_pOperator;
+    std::vector<std::size_t> m_FreeDofs;
+    // Apply は const の契約なので、作業用の全長ベクトルは mutable にします（同時に複数の Apply を呼ばない前提）。
+    mutable std::vector<double> m_Full;
+    mutable std::vector<double> m_Product;
+};
 }

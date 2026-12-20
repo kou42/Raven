@@ -268,6 +268,8 @@
     <ClInclude Include="Raven\Physics\Conservation\MassProperties\MassProperties.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.cpp"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Continuum\AveragedNodalPressure.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Continuum\AveragedNodalPressure.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\ContinuumTypes.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\ContinuumTypes.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <None Include="Raven\Physics\Continuum\ContinuumTypes.inl"><Filter>Raven\Physics\Continuum</Filter></None>
@@ -281,6 +283,8 @@
     <ClInclude Include="Raven\Physics\Continuum\LinearElasticDynamics.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\LinearElasticMaterial.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\LinearElasticMaterial.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Continuum\LinearElasticMatrixFree.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Continuum\LinearElasticMatrixFree.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\LinearElasticStatic.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\LinearElasticStatic.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\LinearTetElement.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>

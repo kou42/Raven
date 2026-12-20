@@ -30,6 +30,8 @@ PHYSICS_DIR = "Raven/Physics/"
 CONTINUUM_DIR = "Raven/Physics/Continuum/"
 ALLOWED = (MATH_DIR, CONTINUUM_DIR)
 NEW_FILES = [
+    "Raven/Physics/Continuum/AveragedNodalPressure.cpp",
+    "Raven/Physics/Continuum/AveragedNodalPressure.h",
     "Raven/Physics/Continuum/ContinuumTypes.cpp",
     "Raven/Physics/Continuum/ContinuumTypes.h",
     "Raven/Physics/Continuum/ContinuumTypes.inl",
@@ -43,6 +45,8 @@ NEW_FILES = [
     "Raven/Physics/Continuum/LinearElasticDynamics.h",
     "Raven/Physics/Continuum/LinearElasticMaterial.cpp",
     "Raven/Physics/Continuum/LinearElasticMaterial.h",
+    "Raven/Physics/Continuum/LinearElasticMatrixFree.cpp",
+    "Raven/Physics/Continuum/LinearElasticMatrixFree.h",
     "Raven/Physics/Continuum/LinearElasticStatic.cpp",
     "Raven/Physics/Continuum/LinearElasticStatic.h",
     "Raven/Physics/Continuum/LinearTetElement.cpp",
