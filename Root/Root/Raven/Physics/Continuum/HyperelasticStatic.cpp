@@ -42,6 +42,12 @@ public:
         return m_FreeDofs.size();
     }
 
+    // Newton 補正の間は、接線を作った点の Π を記録しません（HyperelasticLoadStep::m_Energies の説明を参照）。
+    void StopEnergyRecording()
+    {
+        m_IsRecordingEnergy = false;
+    }
+
     bool Evaluate(std::span<const double> x, double& value, std::span<double> gradient) const
     {
         Scatter(x);
@@ -158,7 +164,10 @@ private:
             energy -= m_Load[m_FreeDofs[unknown]] * x[unknown];
         }
         m_StiffnessPoint.assign(x.begin(), x.end());
-        m_Record.m_Energies.push_back(energy);
+        if (m_IsRecordingEnergy == true)
+        {
+            m_Record.m_Energies.push_back(energy);
+        }
         return true;
     }
 
@@ -172,7 +181,35 @@ private:
     HyperelasticLoadStep& m_Record;
     mutable std::vector<math::DenseMatrix<double, 12>> m_Stiffness;
     mutable std::vector<double> m_StiffnessPoint;
+    bool m_IsRecordingEnergy = true;
 };
+
+// Newton 補正の接線系で、反復点 x での接線の作用を MatrixFreeOperator として渡すための薄い包みです。
+struct TangentOperator
+{
+    const HyperelasticObjective& m_Objective;
+    std::span<const double> m_Point;
+
+    std::size_t GetSize() const
+    {
+        return m_Point.size();
+    }
+
+    bool Apply(std::span<const double> input, std::span<double> output) const
+    {
+        return m_Objective.Apply(m_Point, input, output);
+    }
+};
+
+double Norm2(std::span<const double> values)
+{
+    double sum = 0.0;
+    for (const double value : values)
+    {
+        sum += value * value;
+    }
+    return std::sqrt(sum);
+}
 
 // 固定の対角 Jacobi 前処理です（DynamicPreconditioner）。
 struct DiagonalPreconditioner
@@ -316,6 +353,22 @@ ContinuumResult<HyperelasticStaticResult> SolveHyperelasticStatic(std::span<cons
     math::PreconditionedTrustRegionWorkspace<double> workspace;
     workspace.Reserve(freeDofs.size());
     const DiagonalPreconditioner preconditioner{inverseDiagonal};
+    std::vector<double> freeDiagonal(freeDofs.size(), 0.0);
+    for (std::size_t unknown = 0; unknown < freeDofs.size(); ++unknown)
+    {
+        freeDiagonal[unknown] = diagonal[freeDofs[unknown]];
+    }
+    const auto jacobi = math::MatrixFreeJacobi<double>::FromDiagonal(freeDiagonal);
+    if (jacobi.has_value() == false)
+    {
+        return MakeContinuumError(ContinuumStatus::SolveFailed);
+    }
+    const double tolerance = options.m_TrustRegion.m_Base.m_Tolerance;
+    std::vector<double> gradient(freeDofs.size(), 0.0);
+    std::vector<double> trial(freeDofs.size(), 0.0);
+    std::vector<double> trialGradient(freeDofs.size(), 0.0);
+    std::vector<double> rhs(freeDofs.size(), 0.0);
+    std::vector<double> correction(freeDofs.size(), 0.0);
     for (std::size_t step = 1; step <= options.m_LoadSteps; ++step)
     {
         const double fraction = static_cast<double>(step) / static_cast<double>(options.m_LoadSteps);
@@ -332,22 +385,71 @@ ContinuumResult<HyperelasticStaticResult> SolveHyperelasticStatic(std::span<cons
         {
             record.m_Optimization.m_Status = math::LargeScaleOptimizationStatus::Converged;
             record.m_Optimization.m_GradientNorm = 0.0;
+            record.m_IsConverged = true;
             result.m_Steps.push_back(std::move(record));
             continue;
         }
-        const HyperelasticObjective objective(cells, elements, material, freeDofs, unknowns, result.m_Displacement, stepLoad, record);
+        HyperelasticObjective objective(cells, elements, material, freeDofs, unknowns, result.m_Displacement, stepLoad, record);
         record.m_Optimization = math::MinimizePreconditionedTrustRegionNewtonCG<double>(objective, objective, preconditioner, solution, workspace,
                                                                                       options.m_TrustRegion);
+        if (std::isfinite(record.m_Optimization.m_Objective) == true)
+        {
+            // trust region が最後に受理した点の Π です（Newton 補正の点は含めません）。
+            record.m_Energies.push_back(record.m_Optimization.m_Objective);
+        }
+        objective.StopEnergyRecording();
+        record.m_GradientNorm = record.m_Optimization.m_GradientNorm;
+        record.m_IsConverged = record.m_Optimization.m_Status == math::LargeScaleOptimizationStatus::Converged;
+        if (record.m_Optimization.m_Status == math::LargeScaleOptimizationStatus::LineSearchFailed)
+        {
+            // Newton 補正（ヘッダーの説明を参照）。勾配は最後に受理した点で評価し直します。
+            double value = 0.0;
+            if (objective.Evaluate(solution, value, gradient) == true && std::isfinite(value) == true)
+            {
+                double gradientNorm = Norm2(gradient);
+                record.m_GradientNorm = gradientNorm;
+                for (std::size_t iteration = 0; iteration < options.m_MaxNewtonCorrections && gradientNorm > tolerance; ++iteration)
+                {
+                    for (std::size_t unknown = 0; unknown < freeDofs.size(); ++unknown)
+                    {
+                        rhs[unknown] = -gradient[unknown];
+                    }
+                    std::fill(correction.begin(), correction.end(), 0.0);
+                    const TangentOperator tangent{objective, solution};
+                    const auto solve = math::SolveMatrixFreePCG<double>(tangent, rhs, correction, *jacobi, options.m_CorrectionSolve);
+                    if (solve.m_Status != math::MatrixFreeStatus::Converged && solve.m_Status != math::MatrixFreeStatus::IterationLimit)
+                    {
+                        break;
+                    }
+                    for (std::size_t unknown = 0; unknown < freeDofs.size(); ++unknown)
+                    {
+                        trial[unknown] = solution[unknown] + correction[unknown];
+                    }
+                    double trialValue = 0.0;
+                    if (objective.Evaluate(trial, trialValue, trialGradient) == false || std::isfinite(trialValue) == false)
+                    {
+                        break;
+                    }
+                    const double trialNorm = Norm2(trialGradient);
+                    if ((trialNorm < gradientNorm) == false)
+                    {
+                        break;
+                    }
+                    solution.swap(trial);
+                    gradient.swap(trialGradient);
+                    gradientNorm = trialNorm;
+                    record.m_GradientNorm = gradientNorm;
+                    ++record.m_NewtonCorrections;
+                }
+                record.m_IsConverged = gradientNorm <= tolerance;
+            }
+        }
         // 最後に受理した点（solution）を変位に戻します（目的関数は試行点で変位を書き換えるため）。
         for (std::size_t unknown = 0; unknown < freeDofs.size(); ++unknown)
         {
             result.m_Displacement[freeDofs[unknown]] = solution[unknown];
         }
-        if (std::isfinite(record.m_Optimization.m_Objective) == true)
-        {
-            record.m_Energies.push_back(record.m_Optimization.m_Objective);
-        }
-        const bool isConverged = record.m_Optimization.m_Status == math::LargeScaleOptimizationStatus::Converged;
+        const bool isConverged = record.m_IsConverged;
         result.m_Steps.push_back(std::move(record));
         if (isConverged == false)
         {

@@ -4,6 +4,7 @@
 #include "Raven/Physics/Continuum/LinearElasticStatic.h"
 #include "Raven/Physics/Continuum/NeoHookeanMaterial.h"
 #include "Raven/Math/MathVector.h"
+#include "Raven/Math/Numerical/LinearAlgebra/DenseIterativeSolver.h"
 #include "Raven/Math/Numerical/Optimization/PreconditionedTrustRegionNewtonCG.h"
 #include <cstddef>
 #include <span>
@@ -19,10 +20,15 @@
 //   （拘束自由度は新しい拘束値）です。
 // - 反転（J ≤ 0）した要素を含む試行点は、目的値を +∞ として返し、trust region が棄却して半径を縮めます（LA02 の非有限の扱い）。
 //   その回数を増分ごとに数えます。初期点に反転した要素がある場合は、最小化の状態が NonFinite になります。
+// - Newton 補正: trust region の受理判定は Π の差を使います。CA04 の初回検証で、勾配がある大きさ（単軸引張で約 1e−9）から
+//   減らずに LineSearchFailed で止まる場合を確認しました（Roadmap §18）。そのため LineSearchFailed で止まった増分では、
+//   接線系 K p = −∇Π を Math の PCG（同じ Jacobi 前処理）で解いて x ← x + p とする補正を、∇Π の 2 ノルムが減る間だけ
+//   最大 m_MaxNewtonCorrections 回行います（Π ではなく勾配のノルムで受理します）。反転した要素を含む点は受理しません。
 //
 // 契約:
-// - 最小化が Converged 以外で終わった場合は失敗にせず、その増分で止めて、最後に受理した点を m_Displacement に入れて返します
-//   （CM03 の PCG 非収束と同じ扱い）。呼出側は m_Steps の最後の m_Optimization.m_Status を確認してください。
+// - 増分の収束（m_IsConverged）は、最後の点の ∇Π の 2 ノルムが許容値以下であることです（trust region の Converged、または
+//   Newton 補正で許容値に達した場合）。収束しなかった増分で止め、失敗にはせず、最後に受理した点を m_Displacement に入れて返します
+//   （CM03 の PCG 非収束と同じ扱い）。呼出側は m_Steps の最後の m_IsConverged を確認してください。
 // - 停止の許容値 m_TrustRegion.m_Base.m_Tolerance は ∇Π の 2 ノルムの絶対値です（荷重の大きさに合わせて呼出側が設定してください）。
 namespace Raven::ph::continuum
 {
@@ -31,6 +37,10 @@ struct HyperelasticStaticOptions
     // 荷重増分の数（1 以上）です。
     std::size_t m_LoadSteps = 1;
     math::TrustRegionOptions<double> m_TrustRegion{};
+    // trust region が LineSearchFailed で止まった増分で行う Newton 補正の最大回数です（0 で行いません）。
+    std::size_t m_MaxNewtonCorrections = 10;
+    // Newton 補正の接線系を解く PCG の設定です（相対残差）。
+    math::IterativeSolveOptions<double> m_CorrectionSolve{1e-10, 10000};
 };
 
 // 荷重増分 1 回分の結果です。
@@ -40,8 +50,14 @@ struct HyperelasticLoadStep
     // 接線を作った反復点（初期点と、その後に受理した点のうち内側の反復を始めた点）の Π と、最後に受理した点の Π です。
     // trust region は減少する点だけを受理するため、単調非増加になります（テストで確認します）。
     std::vector<double> m_Energies;
-    // 反転（InvertedElement）した要素を含むために +∞ として返した試行点の数です。
+    // 反転（InvertedElement）した要素を含むために +∞ として返した試行点の数です（Newton 補正の試行点を含みます）。
     std::size_t m_InvertedTrials = 0;
+    // 受理した Newton 補正の回数です。補正で受理した点の Π は m_Energies に含めません（Π の丸めの範囲で増えることがあるため）。
+    std::size_t m_NewtonCorrections = 0;
+    // 最後の点の ∇Π の 2 ノルムです。
+    double m_GradientNorm = 0.0;
+    // m_GradientNorm が停止の許容値以下なら true です。
+    bool m_IsConverged = false;
 };
 
 struct HyperelasticStaticResult

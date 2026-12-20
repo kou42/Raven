@@ -313,11 +313,11 @@ void TestUniaxialTension()
             conditions.push_back({node, 2, 0.0});
         }
     }
-    // 停止の許容値（∇Π の 2 ノルム）は荷重の 2 ノルムの 1e−8 倍です。初回実行で絶対値 1e−12 にしたところ、2 増分目で ∇Π が 1.7e−9 から
-    // 減らせず LineSearchFailed になりました（原因は未調査。Roadmap §18）。
+    // 停止の許容値（∇Π の 2 ノルム）は荷重の 2 ノルムの 1e−12 倍です。trust region だけでは ∇Π が約 1e−9 から減らずに止まるため
+    // （Roadmap §18）、Newton 補正で許容値に達することもここで確かめます。
     Continuum::HyperelasticStaticOptions options;
     options.m_LoadSteps = 4;
-    options.m_TrustRegion.m_Base.m_Tolerance = 1e-8 * Norm2(load);
+    options.m_TrustRegion.m_Base.m_Tolerance = 1e-12 * Norm2(load);
     options.m_TrustRegion.m_Base.m_MaxIterations = 200;
     const auto result = Continuum::SolveHyperelasticStatic(mesh.m_Points, mesh.m_Cells, material, load, conditions, options);
     Check(result.HasValue(), "uniaxial: solved");
@@ -327,10 +327,14 @@ void TestUniaxialTension()
     }
     bool isConverged = result->m_Steps.size() == options.m_LoadSteps;
     std::size_t iterations = 0;
+    std::size_t corrections = 0;
+    double gradientNorm = 0.0;
     for (const Continuum::HyperelasticLoadStep& step : result->m_Steps)
     {
-        isConverged = isConverged && step.m_Optimization.m_Status == RavenMath::LargeScaleOptimizationStatus::Converged;
+        isConverged = isConverged && step.m_IsConverged;
         iterations += step.m_Optimization.m_Iterations;
+        corrections += step.m_NewtonCorrections;
+        gradientNorm = std::max(gradientNorm, step.m_GradientNorm);
     }
     Check(isConverged, "uniaxial: all load steps converged");
     double error = 0.0;
@@ -345,8 +349,8 @@ void TestUniaxialTension()
             scale = std::max(scale, std::abs(expected[axis]));
         }
     }
-    std::printf("uniaxial tension t=%.2f: stretch %.6f, lateral %.6f, %zu load steps, %zu accepted iterations, max |u - u_exact| / max|u_exact| = %.3e\n",
-                traction, stretch, lateral, result->m_Steps.size(), iterations, error / scale);
+    std::printf("uniaxial tension t=%.2f: stretch %.6f, lateral %.6f, %zu load steps, %zu trust region iterations, %zu Newton corrections, max |grad| %.3e (tol %.3e), max |u - u_exact| / max|u_exact| = %.3e\n",
+                traction, stretch, lateral, result->m_Steps.size(), iterations, corrections, gradientNorm, options.m_TrustRegion.m_Base.m_Tolerance, error / scale);
     Check(error <= HomogeneousTolerance * scale, "uniaxial: FEM == homogeneous solution");
 
     // 同じ伸び λ1 を x = 1 面の強制変位 u_x = λ1 − 1 で与え（荷重なし、4 増分）、同じ一様解になることと、
@@ -361,10 +365,10 @@ void TestUniaxialTension()
     }
     const std::vector<double> noLoad(load.size(), 0.0);
     Continuum::HyperelasticStaticOptions controlOptions = options;
-    controlOptions.m_TrustRegion.m_Base.m_Tolerance = 1e-8 * Norm2(load);
+    controlOptions.m_TrustRegion.m_Base.m_Tolerance = 1e-12 * Norm2(load);
     const auto controlled = Continuum::SolveHyperelasticStatic(mesh.m_Points, mesh.m_Cells, material, noLoad, displacementControl, controlOptions);
     if (controlled.HasValue() == false || controlled->m_Steps.size() != controlOptions.m_LoadSteps ||
-        controlled->m_Steps.back().m_Optimization.m_Status != RavenMath::LargeScaleOptimizationStatus::Converged)
+        controlled->m_Steps.back().m_IsConverged == false)
     {
         Check(false, "uniaxial (displacement control): solved");
         return;
@@ -473,7 +477,7 @@ void TestSmallLoadLimit()
         }
         const Continuum::HyperelasticLoadStep& step = nonlinear->m_Steps.back();
         Check(linear->m_Solve.m_Status == RavenMath::MatrixFreeStatus::Converged, "small load: linear PCG converged");
-        Check(step.m_Optimization.m_Status == RavenMath::LargeScaleOptimizationStatus::Converged, "small load: trust region converged");
+        Check(step.m_IsConverged, "small load: converged");
         double difference = 0.0;
         for (std::size_t dof = 0; dof < load.size(); ++dof)
         {
@@ -501,8 +505,8 @@ void TestSmallLoadLimit()
             balance = std::max(balance, std::abs(sum));
         }
         Check(balance <= EquilibriumTolerance * loadScale, "small load: reaction balances load");
-        std::printf("small load g=%.0e: unknowns %zu, iterations %zu, Hessian products %zu, max|u_nh - u_lin| / max|u_lin| = %.3e", gravity,
-                    nonlinear->m_UnknownCount, step.m_Optimization.m_Iterations, step.m_Optimization.m_HessianProducts, relative);
+        std::printf("small load g=%.0e: unknowns %zu, iterations %zu (+%zu Newton corrections), Hessian products %zu, max|u_nh - u_lin| / max|u_lin| = %.3e", gravity,
+                    nonlinear->m_UnknownCount, step.m_Optimization.m_Iterations, step.m_NewtonCorrections, step.m_Optimization.m_HessianProducts, relative);
         if (previous > 0.0)
         {
             const double ratio = previous / relative;
@@ -533,7 +537,7 @@ void TestInvertedTrialRejection()
         return;
     }
     const Continuum::HyperelasticLoadStep& step = result->m_Steps.front();
-    Check(step.m_Optimization.m_Status == RavenMath::LargeScaleOptimizationStatus::Converged, "inverted trial: converged");
+    Check(step.m_IsConverged, "inverted trial: converged");
     Check(step.m_InvertedTrials > 0, "inverted trial: inverted trial points occurred");
     double minimumJ = std::numeric_limits<double>::infinity();
     for (const ContinuumTetCell& cell : mesh.m_Cells)
@@ -561,9 +565,9 @@ void TestInvertedTrialRejection()
             tip = std::min(tip, result->m_Displacement[3 * node + 2]);
         }
     }
-    std::printf("inverted trial (beam 6x2x2, g=2, initial radius 1e6): status %d, iterations %zu, evaluations %zu, inverted trials %zu, min J %.4f, tip u_z %.4f\n",
-                static_cast<int>(step.m_Optimization.m_Status), step.m_Optimization.m_Iterations, step.m_Optimization.m_Evaluations, step.m_InvertedTrials,
-                minimumJ, tip);
+    std::printf("inverted trial (beam 6x2x2, g=2, initial radius 1e6): trust region status %d, iterations %zu, evaluations %zu, Newton corrections %zu, inverted trials %zu, min J %.4f, tip u_z %.4f\n",
+                static_cast<int>(step.m_Optimization.m_Status), step.m_Optimization.m_Iterations, step.m_Optimization.m_Evaluations, step.m_NewtonCorrections,
+                step.m_InvertedTrials, minimumJ, tip);
 }
 
 void ExpectFailure(const Raven::ph::continuum::ContinuumResult<Continuum::HyperelasticStaticResult>& result, Continuum::ContinuumStatus status,
@@ -629,7 +633,7 @@ void TestFailures()
     twoSteps.m_LoadSteps = 2;
     const auto fixed = Continuum::SolveHyperelasticStatic(mesh.m_Points, mesh.m_Cells, material, load, all, twoSteps);
     Check(fixed.HasValue() && fixed->m_UnknownCount == 0 && fixed->m_Steps.size() == 2 &&
-              fixed->m_Steps.back().m_Optimization.m_Status == RavenMath::LargeScaleOptimizationStatus::Converged &&
+              fixed->m_Steps.back().m_IsConverged &&
               fixed->m_Displacement[3 * 7 + 1] == 0.07,
           "failure: all constrained -> 0 unknowns");
 }
