@@ -136,6 +136,8 @@
     <ClInclude Include="Raven\Animation\SkinWeight.h"><Filter>Raven\Animation</Filter></ClInclude>
     <ClCompile Include="Raven\Character\CharacterController.cpp"><Filter>Raven\Character</Filter></ClCompile>
     <ClInclude Include="Raven\Character\CharacterController.h"><Filter>Raven\Character</Filter></ClInclude>
+    <ClCompile Include="Raven\Character\CharacterHorizontalVelocityControl.cpp"><Filter>Raven\Character</Filter></ClCompile>
+    <ClInclude Include="Raven\Character\CharacterHorizontalVelocityControl.h"><Filter>Raven\Character</Filter></ClInclude>
     <ClCompile Include="Raven\Character\CharacterControllerInput.cpp"><Filter>Raven\Character</Filter></ClCompile>
     <ClCompile Include="Raven\Character\CharacterControllerMovingPlatform.cpp"><Filter>Raven\Character</Filter></ClCompile>
     <ClCompile Include="Raven\Character\CharacterCrushReaction.cpp"><Filter>Raven\Character</Filter></ClCompile>

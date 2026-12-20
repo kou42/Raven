@@ -61,6 +61,7 @@
 #include "Raven/Physics/Tests/RigidBodyMassPropertiesSelfTests.h"
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
 #include "Raven/Physics/Tests/ThermalWorldSelfTests.h"
+#include "Raven/Character/Tests/CharacterVelocityControlSelfTests.h"
 #ifdef _DEBUG
 #include "Raven/Core/Tests/ExplicitSceneFrameSelfTests.h"
 #include "Raven/Core/Jobs/Tests/JobSystemSelfTests.h"
@@ -213,6 +214,12 @@ int main(int argc, char* argv[])
             }
             diagnosticMeasurements = true;
             continue;
+        }
+        if (backendArgument == "--test-character-velocity-control")
+        {
+            const bool passed = Raven::tests::RunCharacterVelocityControlSelfTests();
+            std::cout << (passed ? "Character velocity control self-tests passed.\n" : "Character velocity control self-tests failed.\n");
+            return passed ? 0 : 1;
         }
         if (backendArgument == "--test-diagnostics")
         {

@@ -111,6 +111,8 @@
     <RavenFoundationHeader Include="Raven\Math\MathAngle.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathInterpolation.h" />
     <RavenFoundationHeader Include="Raven\Math\MathInterpolation.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Control\PIDController.h" />
+    <RavenFoundationHeader Include="Raven\Math\Control\PIDController.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathEasing.h" />
     <RavenFoundationHeader Include="Raven\Math\MathEasing.inl" />
     <RavenFoundationHeader Include="Raven\Math\MathPredicate.h" />

@@ -1,6 +1,6 @@
 # Raven Control Roadmap — Phase 6
 
-2026-12-20 / CT00 設計。ユーザーが CT00（文書のみ）の開始を承認済み。CT01 以降はマイルストーンごとに開始承認を得る。
+2026-12-20 / CT00〜CT05 実施。ユーザーが CT00 の着手と CT01〜CT05 の一括実施を承認した。Advanced Candidates は個別承認後に進める。
 根拠は [Master Roadmap](Raven_Computational_Science_Roadmap.md) Phase 6、CS-S01・S02・S06、および [CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)。
 数値契約と判定条件は [CT00 Baseline](Raven_Control_CT00_Baseline.md) を優先する。
 
@@ -99,3 +99,96 @@ CT00〜CT05 の承認済み Foundation と Character Application を完了し、
 ## 8. CT00 Record
 
 2026-12-20 CT00 の着手をユーザーが承認。設計文書のみ。対象・API・検証閾値を PR レビューで確認する。製品コード、プロジェクト構成、Runtime 挙動のビルド・テストは本マイルストーンでは未実施。CT01 の開始には個別承認が必要。
+
+
+## 9. CT01〜CT04 実施記録（2026-12-20）
+
+CT00 は PR #568 でレビュー後、master `39b23da82cde9168f000f96a3c7fcc5ea04c3a60` にマージした。ユーザーは CT01〜CT05 を一括承認し、今回の個別開始承認を省略するよう指示した。実装コミットは `a0b257088903a4c1821e5c3b62579813678e67c1`、最終検証コードは `b9ea20d41b69121bd1a5c06bd09c37194a570702`。
+
+### CT01 / CT02 — PID 制御器
+
+- Math/Control/PIDController.h/.inl に Config、State、Status、StepResult、StepPID、ResetPID を追加。float/double の値型、観測微分、積分寄与、有限値検証、成功時のみ状態 commit、conditional integration、明示的な欠測入力を実装した。
+- Ki=0 の場合に積分値を0にし、未使用ゲインの中間演算を省略する。欠測と h=0 は数値出力0、状態保持を返す。
+- ControlPIDTests は P・PI・PD・PID の recurrence、独立状態コピー、設定・状態・入力不正、overflow、上下飽和、解除、外乱応答、可変刻みを float/double で検証した。
+- CT01 と CT02 は最終契約を一つの実装コミットで収録した（承認済み範囲）。
+
+### CT03 — Character
+
+- CharacterHorizontalVelocityControl は World XZ の成分単位の更新を担当し、Proportional モードで Foundation の P 制御を使用する。上限に達した加速度を積分した結果は目標速度を越えない区間に制限する。
+- CharacterControllerConfig の末尾に VelocityMode（既定 LegacyMoveTowards）と HorizontalVelocityGain（既定 8/s）を追加。利用側は Config を渡す既存コンストラクタまたは SetConfig で選択できる。公開名は Baseline の候補から VelocityMode に確定した。
+- Runtime の従来の MoveTowards 式は共通核内へ移動した。既存 Predictor の Legacy 計算は演算順による丸め差を避けるため維持した。Proportional では同一の核を使用する。
+- Dash の更新を値コピー上で行い、速度制御が失敗したときに Dash の時間・入力履歴だけが進まないようにした。Override は従来の優先順で適用する。
+- Config の型名と呼出元を Root 全体で検索した。CharacterControllerConfig を直接保存する Data/Scene/Editor の経路は確認できなかった。Demo の既存 Config 参照、値コピー、設定呼出元は既定値で互換性を維持する。GUI の設定項目は追加していない。
+- CharacterVelocityControlTests と Root.exe の CharacterVelocityControlSelfTests を追加した。後者は既定・P モードの自由空間の予測、即時 Override、Dash、Ragdoll 復帰、P モードの壁と移動床の経路を通る。構成登録は Foundation、Runtime、Root の既存所有先に合わせた。
+
+### CT04 — 検証・計測
+
+実行コマンド（MSVC x64、/fp:precise、Release /O2、Debug /Od）
+
+```powershell
+& scripts/test-windows-control.ps1 -Configuration Debug
+& scripts/test-windows-control.ps1 -Configuration Release
+```
+
+| 試験 | Debug | Release |
+|---|---|---|
+| ControlPIDTests（float/double） | failures=0 | failures=0 |
+| CharacterVelocityControlTests | failures=0 | failures=0 |
+| MathStage2Tests（既存、assert 有効） | 通過 | 通過 |
+| ControlBenchmarks | 通過 | 通過 |
+
+MSVC 14.44.35207、Intel Core i9-10900K 3.70GHz。ウォームアップ1万 step、10万 step を5回、中央値。固定の30 step ごとの目標 ±5.5 m/s、h=1/60、rate=14。P と Legacy の Character 経路は2軸を更新する。最終計測は全体ビルド終了後、Debug と Release を順に実行した。同一マシンでの今回の計測値として扱う。
+
+| 経路 | Debug ns/step | Release ns/step | 通常の operator new 呼出数 |
+|---|---:|---:|---:|
+| PID P（1軸） | 133.484 | 22.094 | 0 |
+| Character P（2軸） | 375.881 | 56.646 | 0 |
+| Legacy（2軸） | 64.775 | 8.947 | 0 |
+
+P モードは 5.5 m/s へのステップ入力、初期速度0、gain=8、rate=14、3秒。10–90%立上り、±2%整定時間、終端偏差の実測。
+
+| Hz | 立上り s | 整定 s | 最大超過 m/s | 終端偏差 m/s | 飽和 step |
+|---:|---:|---:|---:|---:|---:|
+| 30 | 0.333333 | 0.566667 | 0 | 4.76837e-7 | 9 |
+| 60 | 0.366667 | 0.600000 | 0 | 1.43051e-6 | 17 |
+| 120 | 0.366667 | 0.608333 | 0 | 3.33786e-6 | 33 |
+
+ログは artifacts/control/{Debug,Release}/build.log、tests.log に出力した。MathStage2Tests の Release 実行では /DNDEBUG を除いたうえで /UNDEBUG を指定し、既存 assert を有効とした。最終の単体・計測ビルドに警告はなかった。
+
+## 10. CT05 依存確認
+
+```powershell
+python scripts/audit-cs0-includes.py --commit b9ea20d41b69121bd1a5c06bd09c37194a570702 --report artifacts/control/ct05-include-audit.md --json artifacts/control/ct05-include-audit.json
+```
+
+対象1549ファイル・include 7166件。登録なし0、対応ファイルのない登録0、Math→Physics 0、Foundation→Runtime include/ProjectReference 0、ProjectReference 循環0。Raven 配下の追加6ファイルを structure.txt と各 Items.props / filters に登録した。
+
+
+### CT05 ビルド・実行
+
+MSVC x64 Debug/Release の Root.sln（Foundation、Runtime、依存先と Root）をインクリメンタルで再ビルドし、終了コード0を確認した。初回 Debug ログには既存 AstroWorldSelfTests.cpp の C4244 と既存リンク構成の LNK4098（ログ重複を含め20件）が出た。変更ファイルからの警告はなかった。最終インクリメンタルビルドは両構成とも警告0件。既存警告の修正は対象外とする。
+
+```powershell
+& scripts/build-windows.ps1 -Configuration Debug -SkipBootstrap
+& scripts/build-windows.ps1 -Configuration Release -SkipBootstrap
+& Root/x64/Debug/Root.exe --test-character-velocity-control
+& Root/x64/Release/Root.exe --test-character-velocity-control
+& Root/x64/Debug/Root.exe --test-scene-simulation CharacterCapsule
+& Root/x64/Debug/Root.exe --test-scene-simulation MovingPlatform
+& Root/x64/Debug/Root.exe --test-scene-simulation RagdollRecovery
+& Root/x64/Debug/Root.exe --test-scene-simulation CharacterLocomotion
+& Root/x64/Debug/Root.exe --test-scene-simulation BlendTree
+```
+
+| 検証 | 結果 |
+|---|---|
+| Debug Character velocity control self-tests | 通過。既定/P の自由空間・軌道予測、Override、Dash、回復、壁、移動床、P の非有限入力を検査。追加で既存の Ceiling、GroundQuery、CrushReaction を実行 |
+| Release 同 SelfTests | 通過。新規試験は明示的な失敗判定を用いる |
+| Debug 既存回帰（CharacterCapsule、MovingPlatform、RagdollRecovery、CharacterLocomotion、BlendTree） | 5 グループすべて終了コード0 |
+| include 依存・構成登録 | 通過。既存 HandlePool/WeakHandle のファイル循環1件は今回の対象外 |
+
+Debug の既存 assert ベース回帰は Debug で実行した。GUI Demo の操作感・GPU 実機は未検証。P モードはプログラムによる Config 選択で検証した。Predictor は一定入力・自由空間の一致を検証し、衝突や移動床の未来予測はモデルの対象外。Foundation の PI/PID を Character へ導入する場合は壁との接触時の積分対策・状態リセットを別途設計する。現時点で CTA01〜CTA07 は未着手。
+
+### 完了判定
+
+CT00〜CT05 の Foundation と Character Application の採用範囲を実施した。各構成の数値検証、全体ビルド、実行可能な関連回帰、構成登録・依存解析を確認した。上記の未検証事項と発展項目を明記し、Phase 6 の作業ブランチをレビューに提出する。

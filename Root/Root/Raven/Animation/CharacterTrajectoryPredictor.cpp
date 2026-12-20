@@ -92,12 +92,20 @@ bool CharacterTrajectoryPredictor::Predict(
         controllerConfig.Deceleration < 0.0f ||
         std::isfinite(controllerConfig.Acceleration) == false ||
         std::isfinite(controllerConfig.Deceleration) == false ||
-        std::isfinite(controllerConfig.TurnSpeed) == false)
+        std::isfinite(controllerConfig.TurnSpeed) == false ||
+        (controllerConfig.VelocityMode != HorizontalVelocityMode::LegacyMoveTowards &&
+        controllerConfig.VelocityMode != HorizontalVelocityMode::Proportional) ||
+        std::isfinite(controllerConfig.HorizontalVelocityGain) == false || controllerConfig.HorizontalVelocityGain < 0.0f)
     {
         return false;
     }
 
     math::Vec2 moveInput = input.Move;
+    if (controllerConfig.VelocityMode == HorizontalVelocityMode::Proportional &&
+        (std::isfinite(moveInput.x) == false || std::isfinite(moveInput.y) == false))
+    {
+        return false;
+    }
     const float moveLengthSquared = moveInput.x * moveInput.x + moveInput.y * moveInput.y;
     if (moveLengthSquared > 1.0f)
     {
@@ -141,6 +149,11 @@ bool CharacterTrajectoryPredictor::Predict(
         targetVelocity.z = moveInput.y * targetSpeed;
     }
 
+    if (controllerConfig.VelocityMode == HorizontalVelocityMode::Proportional &&
+        (std::isfinite(targetVelocity.x) == false || std::isfinite(targetVelocity.z) == false))
+    {
+        return false;
+    }
     const math::Vec3 controllerVelocity = controller.GetVelocity();
     if (std::isfinite(controllerVelocity.x) == false ||
         std::isfinite(controllerVelocity.z) == false)
@@ -164,6 +177,20 @@ bool CharacterTrajectoryPredictor::Predict(
             if (useImmediateVelocity == true)
             {
                 predictedVelocity = targetVelocity;
+            }
+            else if (controllerConfig.VelocityMode == HorizontalVelocityMode::Proportional)
+            {
+                const float rate = hasMoveInput ? controllerConfig.Acceleration : controllerConfig.Deceleration;
+                const auto result = StepHorizontalVelocity({predictedVelocity.x, predictedVelocity.z},
+                    {targetVelocity.x, targetVelocity.z}, rate, step,
+                    controllerConfig.VelocityMode, controllerConfig.HorizontalVelocityGain);
+                if (result.IsValid == false)
+                {
+                    outTrajectory.clear();
+                    return false;
+                }
+                predictedVelocity.x = result.Velocity.x;
+                predictedVelocity.z = result.Velocity.y;
             }
             else
             {

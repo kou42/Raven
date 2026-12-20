@@ -402,6 +402,8 @@
     <ClCompile Include="Raven\Character\Tests\CharacterPhysicsGroundQuerySelfTests.cpp"><Filter>Raven\Character\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Character\Tests\CharacterRagdollRecoverySelfTests.cpp"><Filter>Raven\Character\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Character\Tests\CharacterSprintLocomotionSelfTests.h"><Filter>Raven\Character\Tests</Filter></ClInclude>
+    <ClCompile Include="Raven\Character\Tests\CharacterVelocityControlSelfTests.cpp"><Filter>Raven\Character\Tests</Filter></ClCompile>
+    <ClInclude Include="Raven\Character\Tests\CharacterVelocityControlSelfTests.h"><Filter>Raven\Character\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\Benchmarks\FlatHashSetBenchmark.h"><Filter>Raven\Core\Containers\Benchmarks</Filter></ClInclude>
     <ClCompile Include="Raven\Core\Containers\Tests\FlatHashSetSelfTests.cpp"><Filter>Raven\Core\Containers\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Core\Containers\Tests\FlatHashSetSelfTests.h"><Filter>Raven\Core\Containers\Tests</Filter></ClInclude>

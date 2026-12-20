@@ -28,6 +28,7 @@
     <RavenRuntimeSource Include="Raven\Animation\SkeletonPose.cpp" />
     <RavenRuntimeSource Include="Raven\Animation\Skinning.cpp" />
     <RavenRuntimeSource Include="Raven\Character\CharacterController.cpp" />
+    <RavenRuntimeSource Include="Raven\Character\CharacterHorizontalVelocityControl.cpp" />
     <RavenRuntimeSource Include="Raven\Character\CharacterControllerInput.cpp" />
     <RavenRuntimeSource Include="Raven\Character\CharacterControllerMovingPlatform.cpp" />
     <RavenRuntimeSource Include="Raven\Character\CharacterCrushReaction.cpp" />
@@ -313,6 +314,7 @@
     <RavenRuntimeHeader Include="Raven\Animation\Skinning.h" />
     <RavenRuntimeHeader Include="Raven\Animation\SkinWeight.h" />
     <RavenRuntimeHeader Include="Raven\Character\CharacterController.h" />
+    <RavenRuntimeHeader Include="Raven\Character\CharacterHorizontalVelocityControl.h" />
     <RavenRuntimeHeader Include="Raven\Character\CharacterCrushReaction.h" />
     <RavenRuntimeHeader Include="Raven\Character\CharacterDashAction.h" />
     <RavenRuntimeHeader Include="Raven\Character\CharacterRagdollRecoveryRuntime.h" />

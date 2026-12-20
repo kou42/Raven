@@ -139,6 +139,8 @@
     <ClInclude Include="Raven\Math\MathAngle.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathInterpolation.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathInterpolation.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Control\PIDController.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Control\PIDController.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathEasing.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathEasing.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\MathPredicate.h"><Filter>Raven\Math</Filter></ClInclude>

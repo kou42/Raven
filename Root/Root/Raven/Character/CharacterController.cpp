@@ -34,17 +34,6 @@ bool IsFinite(const math::Vec3& value)
         && std::isfinite(value.z);
 }
 
-float MoveTowards(float current, float target, float maxDelta)
-{
-    const float delta = target - current;
-    if (std::fabs(delta) <= maxDelta)
-    {
-        return target;
-    }
-
-    return current + (delta > 0.0f ? maxDelta : -maxDelta);
-}
-
 float NormalizeAngle(float angle)
 {
     constexpr float Pi = 3.14159265358979323846f;
@@ -66,6 +55,13 @@ float NormalizeAngle(float angle)
 
 bool CharacterController::ValidateConfig(std::string* errorMessage) const
 {
+    if ((m_Config.VelocityMode != HorizontalVelocityMode::LegacyMoveTowards &&
+        m_Config.VelocityMode != HorizontalVelocityMode::Proportional) ||
+        std::isfinite(m_Config.HorizontalVelocityGain) == false || m_Config.HorizontalVelocityGain < 0.0f)
+    {
+        return SetError(errorMessage, "Invalid horizontal velocity control configuration");
+    }
+
     if (std::isfinite(m_Config.WalkSpeed) == false
         || std::isfinite(m_Config.RunSpeed) == false
         || std::isfinite(m_Config.SprintSpeed) == false
@@ -552,6 +548,12 @@ bool CharacterController::UpdateInternal(
     }
 
     math::Vec2 moveInput = input.Move;
+    if (m_Config.VelocityMode == HorizontalVelocityMode::Proportional &&
+        (std::isfinite(moveInput.x) == false || std::isfinite(moveInput.y) == false ||
+        std::isfinite(m_Velocity.x) == false || std::isfinite(m_Velocity.z) == false))
+    {
+        return SetError(errorMessage, "Invalid horizontal velocity control input");
+    }
     const float inputLengthSquared = moveInput.x * moveInput.x + moveInput.y * moveInput.y;
     if (inputLengthSquared > 1.0f)
     {
@@ -564,7 +566,9 @@ bool CharacterController::UpdateInternal(
 
     // Dash Actionは入力Edgeと継続時間をControllerの通常Updateと同じFrame時間で進めます。
     // Dash方向は開始Frameで固定し、途中のStick旋回で軌道が不自然に曲がらないようにします。
-    m_DashAction.Update(
+    // 水平制御の失敗時に Dash の時間・入力履歴だけが進まないよう一時状態で更新します。
+    CharacterDashAction nextDashAction = m_DashAction;
+    nextDashAction.Update(
         input.Dash,
         moveInput,
         transform.Rotation.y,
@@ -584,7 +588,7 @@ bool CharacterController::UpdateInternal(
     }
 
     const bool hasActionVelocityOverride = input.HasHorizontalVelocityOverride == true
-        || m_DashAction.IsActive() == true;
+        || nextDashAction.IsActive() == true;
 
     math::Vec3 desiredVelocity{ 0.0f, 0.0f, 0.0f };
     if (input.HasHorizontalVelocityOverride == true)
@@ -593,9 +597,9 @@ bool CharacterController::UpdateInternal(
         desiredVelocity.x = input.HorizontalVelocityOverride.x;
         desiredVelocity.z = input.HorizontalVelocityOverride.y;
     }
-    else if (m_DashAction.IsActive() == true)
+    else if (nextDashAction.IsActive() == true)
     {
-        const math::Vec2 dashVelocity = m_DashAction.GetHorizontalVelocity();
+        const math::Vec2 dashVelocity = nextDashAction.GetHorizontalVelocity();
         desiredVelocity.x = dashVelocity.x;
         desiredVelocity.z = dashVelocity.y;
     }
@@ -620,11 +624,18 @@ bool CharacterController::UpdateInternal(
         // 入力がある間はAcceleration、入力を離した後はDecelerationで0へ戻します。
         // これによりKey入力を直接Positionへ足す実装より、Character Controllerらしい慣性を持たせます。
         const float horizontalRate = hasMoveInput ? m_Config.Acceleration : m_Config.Deceleration;
-        const float maxHorizontalDelta = horizontalRate * deltaTime;
-
-        m_Velocity.x = MoveTowards(m_Velocity.x, desiredVelocity.x, maxHorizontalDelta);
-        m_Velocity.z = MoveTowards(m_Velocity.z, desiredVelocity.z, maxHorizontalDelta);
+        const auto result = StepHorizontalVelocity({m_Velocity.x, m_Velocity.z},
+            {desiredVelocity.x, desiredVelocity.z}, horizontalRate, deltaTime,
+            m_Config.VelocityMode, m_Config.HorizontalVelocityGain);
+        if (result.IsValid == false)
+        {
+            return SetError(errorMessage, "Horizontal velocity control failed");
+        }
+        m_Velocity.x = result.Velocity.x;
+        m_Velocity.z = result.Velocity.y;
     }
+
+    m_DashAction = nextDashAction;
 
     // ========================================================================
     // Facing rotation
