@@ -583,7 +583,7 @@ CA00 Baseline CA04 との差分: (1) 対象ファイルは案のとおり。(2) 
 
 ### MSVC
 
-commit 09d58b8 を利用者 PC の新規 clone で `scripts\test-windows-continuum.ps1 -Configuration Debug` と `-Configuration Release` を実行し、どちらも合格（exit 0、build.log の warning／error 行 0 件、cl 19.51.36260 x64）。ContinuumMatrixFreeTests・ContinuumLockingTests の値は Linux と同じ（平均節点圧力 ν = 0.499、n = 8 の PCG 反復数のみ MSVC 171、Linux 172）。
+commit 09d58b8 を利用者 PC の新規 clone で `scripts\test-windows-continuum.ps1 -Configuration Debug` と `-Configuration Release` を実行し、どちらも合格（exit 0、build.log の warning／error 行 0 件、cl 19.51.36260 x64）。ContinuumMatrixFreeTests・ContinuumLockingTests の報告値（Debug）は Linux と同じ。平均節点圧力 ν = 0.499、n = 8 の PCG 反復数は MSVC Release の計測 (e) で 171、Linux のテストで 172 だった。
 
 Release の計測 (d)（MSVC）:
 
