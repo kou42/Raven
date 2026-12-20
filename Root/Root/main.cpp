@@ -62,6 +62,7 @@
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
 #include "Raven/Physics/Tests/ThermalWorldSelfTests.h"
 #include "Raven/Character/Tests/CharacterVelocityControlSelfTests.h"
+#include "Raven/Physics/Tests/RagdollJointMotorSelfTests.h"
 #ifdef _DEBUG
 #include "Raven/Core/Tests/ExplicitSceneFrameSelfTests.h"
 #include "Raven/Core/Jobs/Tests/JobSystemSelfTests.h"
@@ -214,6 +215,12 @@ int main(int argc, char* argv[])
             }
             diagnosticMeasurements = true;
             continue;
+        }
+        if (backendArgument == "--test-ragdoll-joint-motor")
+        {
+            const bool passed = Raven::ph::tests::RunRagdollJointMotorSelfTests();
+            std::cout << (passed ? "Ragdoll joint motor self-tests passed.\n" : "Ragdoll joint motor self-tests failed.\n");
+            return passed ? 0 : 1;
         }
         if (backendArgument == "--test-character-velocity-control")
         {

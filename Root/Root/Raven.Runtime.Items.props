@@ -179,6 +179,7 @@
     <RavenRuntimeSource Include="Raven\Physics\PhysicsWorldGroundQuery.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Ragdoll\RagdollAnimationVelocity.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Ragdoll\RagdollConstraintSolver.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Ragdoll\RagdollJointMotor.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Ragdoll\RagdollPhysicsBridge.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Ragdoll\RagdollRuntime.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Ragdoll\RagdollRuntimeLookup.cpp" />
@@ -475,6 +476,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\CenterOfMassIntegration.h" />
     <RavenRuntimeHeader Include="Raven\Physics\PhysicsWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Ragdoll\RagdollConstraintSolver.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Ragdoll\RagdollJointMotor.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Ragdoll\RagdollPhysicsBridge.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Ragdoll\RagdollRuntime.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBodyMassProperties.h" />

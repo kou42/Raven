@@ -205,6 +205,8 @@ public:
     void AddForce(Scene& scene, Entity entity, const math::Vec3& force);
     void AddImpulse(Scene& scene, Entity entity, const math::Vec3& impulse);
     void AddTorque(Scene& scene, Entity entity, const math::Vec3& torque);
+    // 親子の両方を検証した後に反対向きのトルクを蓄積します。
+    bool AddTorquePair(Scene& scene, Entity parent, Entity child, const math::Vec3& childTorque);
 
     // worldPoint はワールド座標です。重心から外れた位置に Impulse を与えると、
     // r × J による角 Impulse も同時に発生します。

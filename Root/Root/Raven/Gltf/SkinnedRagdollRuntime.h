@@ -7,6 +7,7 @@
 #include "Raven/Physics/Ragdoll/RagdollConstraintSolver.h"
 #include "Raven/Physics/Ragdoll/RagdollPhysicsBridge.h"
 #include "Raven/Physics/Ragdoll/RagdollRuntime.h"
+#include "Raven/Physics/Ragdoll/RagdollJointMotor.h"
 
 namespace Raven
 {
@@ -149,6 +150,12 @@ public:
     // -> SkeletonPose -> 同一Skin Primitive -> CPU Skinning / GPU同期
     //
     // Joint Constraintの補正結果をPhysics側へ戻すことで、表示Poseと次Physics Stepの開始Poseを一致させます。
+    // Physics Step 前に Animation から取得した相対姿勢を値として渡します。
+    [[nodiscard]] JointMotorResult ApplyJointMotorForStep(Scene& scene, std::size_t jointIndex,
+        const RagdollJointMotorSettings& settings, const JointMotorTarget& target);
+    [[nodiscard]] JointMotorResult ApplyJointMotorForStep(Scene& scene, std::size_t jointIndex,
+        const RagdollJointMotorSettings& settings, const SkeletonPose& animationPose);
+
     bool UpdatePhysicsDrivenMesh(
         Scene& scene,
         float deltaTime,

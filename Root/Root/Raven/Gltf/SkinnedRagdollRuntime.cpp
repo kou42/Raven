@@ -459,6 +459,40 @@ bool SkinnedRagdollRuntime::ApplyPose(
     return true;
 }
 
+JointMotorResult SkinnedRagdollRuntime::ApplyJointMotorForStep(Scene& scene, std::size_t jointIndex,
+    const RagdollJointMotorSettings& settings, const JointMotorTarget& target)
+{
+    const auto& joints = m_ConstraintSolver.GetConstraints();
+    if (jointIndex >= joints.size())
+    {
+        return {};
+    }
+    return ApplyRagdollJointMotor(scene, m_PhysicsBridge, joints[jointIndex], settings, target);
+}
+
+JointMotorResult SkinnedRagdollRuntime::ApplyJointMotorForStep(Scene& scene, std::size_t jointIndex,
+    const RagdollJointMotorSettings& settings, const SkeletonPose& animationPose)
+{
+    if (settings.Enabled == false)
+    {
+        JointMotorResult result{};
+        result.IsValid = true;
+        return result;
+    }
+    const auto* pSkeleton = m_Ragdoll.GetSkeleton();
+    const auto& joints = m_ConstraintSolver.GetConstraints();
+    if (pSkeleton == nullptr || jointIndex >= joints.size())
+    {
+        return {};
+    }
+    const auto target = MakeJointMotorTarget(*pSkeleton, animationPose, joints[jointIndex]);
+    if (target.has_value() == false)
+    {
+        return {};
+    }
+    return ApplyRagdollJointMotor(scene, m_PhysicsBridge, joints[jointIndex], settings, *target);
+}
+
 bool SkinnedRagdollRuntime::UpdatePhysicsDrivenMesh(
     Scene& scene,
     float deltaTime,
