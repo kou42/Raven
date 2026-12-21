@@ -1083,6 +1083,17 @@ D:.
     |   |   |   |       RunningStatistics.h
     |   |   |   |       RunningStatistics.inl
     |   |   |   |
+    |   |   |   +---Stochastic
+    |   |   |   |       BrownianMotion.h
+    |   |   |   |       BrownianMotion.inl
+    |   |   |   |       EulerMaruyama.h
+    |   |   |   |       EulerMaruyama.inl
+    |   |   |   |       OrnsteinUhlenbeck.h
+    |   |   |   |       OrnsteinUhlenbeck.inl
+    |   |   |   |       StochasticDifferentialEquation.h
+    |   |   |   |       WienerProcess.h
+    |   |   |   |       WienerProcess.inl
+    |   |   |   |
     |   |   |   +---Approximation
     |   |   |   |       Chebyshev.h
     |   |   |   |       Chebyshev.inl
@@ -1454,6 +1465,10 @@ D:.
     |   |   |   |   |       GridSampling.h
     |   |   |   |   |       GridSampling.cpp
     |   |   |   |   |       README.md
+    |   |   |   |   |
+    |   |   |   |   +---Stochastic
+    |   |   |   |   |       LangevinParticle.cpp
+    |   |   |   |   |       LangevinParticle.h
     |   |   |   |   |
     |   |   |   |   +---Linear
     |   |   |   |   |       GeometricMultigrid.cpp

@@ -1,6 +1,6 @@
 # Raven Stochastic Roadmap — Phase 7
 
-ST00 設計（文書のみ）。ユーザーが ST00 の着手を承認した。ST01〜ST05 は各開始承認後に実装する。
+ST00 は PR #572 でマージ済み。ST01〜ST05 はユーザーの一括承認に基づき実装・検証した。実施記録は §8 を参照。
 根拠は [Master Roadmap](Raven_Computational_Science_Roadmap.md) の Phase 7、CS-S01・S02・S06、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)。数値契約・固定 fixture・判定閾値は [ST00 Baseline](Raven_Stochastic_ST00_Baseline.md) を優先する。
 
 ## 0. 開始条件
@@ -95,3 +95,72 @@ ST00〜ST05 の承認済み Foundation と Application、Baseline の固定試�
 ## 7. ST00 Record
 
 ユーザーが ST00 の設計文書作成と PR を承認。基準 master 上の既存 API と利用箇所を確認し、[ST00 Baseline](Raven_Stochastic_ST00_Baseline.md) に公開契約と固定試験を定義した。独立参照の予備計算は Baseline §7 に記録。製品コードやプロジェクト構成の変更、C++ ビルド・正式テスト・性能測定は本 milestone に含まれない。ST01 以降は各開始承認を得る。
+
+## 8. ST01〜ST05 実施記録
+
+基準 master は PR #572 マージ後の 0eb3859244498226aa26542818fc90c9cee73430。実装・試験・プロジェクト登録を含む検証対象 SHA は `224c9d9a4855c0c5365cfade109413f396c39a95`。Baseline の固定 fixture と閾値を使用した。
+
+| ID | 実装・確認結果 |
+|---|---|
+| ST01 | WienerProcess に固定次元の独立増分、外部増分の合成・状態更新、入力検証、零刻みの扱いを追加。既存 RandomEngine/NormalDistribution を利用 |
+| ST02 | BrownianMotion と OrnsteinUhlenbeck に解析遷移を追加。OU は expm1 によって微小な刻みの分散を安定して計算する。外部標準正規と scalar RNG convenience を提供 |
+| ST03 | ItoModel、固定次元状態、EulerMaruyama を追加。両係数を旧時刻・旧状態で評価し与えられた Wiener 増分を使用。OU と GBM の共通経路強収束・弱偏差を検証 |
+| ST04 | Raven.Runtime の LangevinParticle に OU 速度＋台形位置と EM を追加。外部 Z と ΔW の型の違いを表す StepLangevinExactVelocityTrapezoid、StepLangevinEulerMaruyama の各 API を採用。γh≥2 の EM は入力エラー |
+| ST05 | 専用試験・ベンチマーク、関連回帰、固定 SHA の include audit、プロジェクト登録確認を実施 |
+
+StochasticDifferentialEquation.h は concept と状態宣言のみなので独立した .inl は不要。Math の固定次元値型を Foundation に、物理パラメータと時間積分の選択を Runtime に置いた。状態更新の結果は status と値で返し、RNG は呼び出し側が所有する。
+
+### 8.1 数値検証
+
+Pcg32 seed=20261221、Baseline §2〜5 の stream/時刻/刻み、独立 path 数 65,536（強・弱収束は 32,768）。全試験で失敗数 0。
+
+- Wiener h=.125 の三軸標本分散 .126025/.124447/.124023（理論 .125）、交差共分散 −.000578036/−.0000448102/.000243238（理論 0）。
+- Brownian t=1 の終端標本平均 −.251506、分散 .250728（理論 −.25/.25）。OU 平衡平均 .998807、分散 .0624304（理論 1/.0625）。OU ラグ .5/1 秒の共分散 .0227214/.00812851（理論 .0229925/.00845846）。
+- 強収束、弱偏差（EM−exact の標本平均）と 95% CI 半幅は次表のとおり。解析偏差の符号と閾値は Baseline §4 を使用。
+
+| h | OU RMS | GBM RMS | OU weak mean ± CI half | GBM weak mean ± CI half |
+|---:|---:|---:|---:|---:|
+| 1/8 | .0385733 | .171087 | .0243416 ± .000323998 | −.0142615 ± .00184604 |
+| 1/16 | .0187484 | .117140 | .0120593 ± .000155435 | −.00744271 ± .00126580 |
+| 1/32 | .00925790 | .0818374 | .00597157 ± .0000766012 | −.00387404 ± .000885120 |
+| 1/64 | .00459826 | .0583263 | .00296992 ± .0000380107 | −.00223067 ± .000631080 |
+
+強収束の回帰傾きは OU 1.02233（許容 .8〜1.2）、GBM .517494（許容 .35〜.75）。弱偏差の解析値との照合、および解析偏差の隣接比も合格。
+
+Langevin の基準条件は質量 2 kg、熱エネルギー .5 J、減衰率 2 /s、t=2 s、平衡速度分散 .25 (m/s)²。連続 MSD は .377289 m²。h=.25/.125/.0625 s の台形離散参照 .382518/.378611/.377621 m² に対する実測 .379642/.379942/.377637 m²。連続値に対する離散参照偏差の縮小比は 3.95763/3.98936（許容 3〜5）。3 軸平衡・軸間共分散、確定初期値からの過渡分布、質量・熱エネルギー・減衰率の変更、決定論的退化と不正入力も固定試験で合格した。
+
+### 8.2 ビルド・回帰・性能
+
+Windows x64、Intel Core i9-10900K @ 3.70 GHz、MSVC toolset 14.44.35207。専用試験は /fp:precise、Debug /Od、Release /O2。実行コマンドは以下。
+
+```powershell
+& scripts/build-windows.ps1 -Configuration Debug -SkipBootstrap
+& scripts/build-windows.ps1 -Configuration Release -SkipBootstrap
+& scripts/test-windows-stochastic.ps1 -Configuration Debug
+& scripts/test-windows-stochastic.ps1 -Configuration Release
+```
+
+Application ビルドは両構成 exit 0、compiler/linker warning 0。各構成の新規 4 試験、ベンチマーク、既存 MathStage6Tests、MathStage7Tests、ControlAdvancedTests、GeometrySamplingTests を実行。既存 assert ベース試験は Release でも /UNDEBUG で有効。ログは artifacts/stochastic/{Debug,Release}/build.log、tests.log および artifacts/logs/windows-application-{debug,release}-x64.log。
+
+ベンチマークは単一 CPU thread、h=1/60、seed=20261221 stream501、1万 step warmup、10万 step×5 回。単体再計測値（ns/step、中央値 / 最大）。
+
+| 処理 | Debug | Release |
+|---|---:|---:|
+| Wiener 1D RNG | 115.749 / 119.268 | 24.570 / 24.707 |
+| Wiener 3D RNG | 233.434 / 233.817 | 72.812 / 74.098 |
+| EM 3D 外部増分 | 355.294 / 361.306 | 32.582 / 32.599 |
+| OU 1D 外部 Z | 119.942 / 126.275 | 32.113 / 32.272 |
+| OU 1D RNG | 173.149 / 173.555 | 57.137 / 57.420 |
+| Langevin 3D 外部 Z | 372.211 / 374.778 | 62.485 / 62.505 |
+
+OU 65,536 path ×16 step ensemble は Debug .180129 s（363,829 path/s）、Release .0556799 s（1,177,010 path/s）。集計値型 40 bytes、全処理で計測対象の通常 operator new 呼び出し 0。性能値は当該 CPU・構成の測定値。
+
+### 8.3 依存と残課題
+
+```powershell
+python scripts/audit-cs0-includes.py --commit 224c9d9a4855c0c5365cfade109413f396c39a95 --report artifacts/stochastic/st05-include-audit.md --json artifacts/stochastic/st05-include-audit.json
+```
+
+監査対象 1,576 ファイル、7,213 include、登録欠落・不在登録各 0。Math→Physics、Foundation→Runtime 専有ソース、Foundation→Runtime ProjectReference、ProjectReference 循環はいずれも 0。既存 HandlePool/WeakHandle のファイル循環 1 件は保守候補。Raven 配下の追加 11 ファイルと structure.txt、Items.props、.vcxproj.filters の登録を照合した。
+
+初期採用範囲は独立した CPU 自由粒子の数値実験。GUI/GPU、既存 PhysicsWorld での接触・拘束、並列 RNG、大規模 float ensemble、相関拡散・適応 SDE の実機検証は未実施。後続候補は §5 の STA01〜STA08。初期 Foundation/Application の成果と検証結果は本節に記録した。

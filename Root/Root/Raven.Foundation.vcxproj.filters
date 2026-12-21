@@ -311,6 +311,15 @@
     <ClInclude Include="Raven\Math\Statistics\Regression.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Statistics\RunningStatistics.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Statistics\RunningStatistics.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Stochastic\BrownianMotion.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Stochastic\BrownianMotion.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Stochastic\EulerMaruyama.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Stochastic\EulerMaruyama.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Stochastic\OrnsteinUhlenbeck.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Stochastic\OrnsteinUhlenbeck.inl"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Stochastic\StochasticDifferentialEquation.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Stochastic\WienerProcess.h"><Filter>Raven\Math</Filter></ClInclude>
+    <ClInclude Include="Raven\Math\Stochastic\WienerProcess.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Signal\Convolution.h"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Signal\Convolution.inl"><Filter>Raven\Math</Filter></ClInclude>
     <ClInclude Include="Raven\Math\Signal\Filter.h"><Filter>Raven\Math</Filter></ClInclude>
