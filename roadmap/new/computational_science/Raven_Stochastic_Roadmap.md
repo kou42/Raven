@@ -232,3 +232,111 @@ flowchart TD
 ### 9.5 STA00 実施記録
 
 PR #573 のマージ後 master に対し既存コード、プロジェクト登録、GPU統合試験と既存ロードマップを調査。固定数値契約・試験条件を STA00 Baseline に記録した。今回の成果は設計文書、C++・Shader実装、ビルド、CPU/GPU性能の実測は STA01〜STA08 で行う。
+
+## 10. STA01〜STA08 実施記録
+
+基準 master cdf35f6189ec0bc8a918ca4e8508a511771c5713（PR #574 マージ後）。ユーザーの一括承認により STA01〜STA08 を連続実施。製品コード・GPU統合試験・計測script の SHA は 183657d3b8a58589db766cd4a420a1aa950dc56c、追加 CPU 試験を含む最終検証・依存監査 SHA は 177f30476a35c01758356342a99b80dafc04384c。
+
+| ID | 実装・検証結果 |
+|---|---|
+| STA01 | ScalarMilsteinStep。旧状態の drift・diffusion・derivative 評価、加法 noise の EM 一致、同一細分 Wiener 経路で GBM strong order を確認 |
+| STA02 | BrownianBridgeSplit / SampleBrownianBridge、AdaptiveEulerMaruyama。有限の左優先 stack で棄却子を再使用し、候補予算・最小刻み・評価失敗を区別 |
+| STA03 | MarkovChain の行確率検証・CDF・遷移・伝播・定常分布・周期。既存 GaussianElimination を利用 |
+| STA04 | MetropolisHastingsStep / SampleMetropolisHastings、GaussianRandomWalk、ChainDiagnostics（ESS/MCSE/split R-hat）。対称/非対称 proposal と4 chain 検証 |
+| STA05 | 固定件数 GaussianProcess の RBF kernel、fit、latent/observation 予測、明示 jitter・失敗時の fit 保持。既存 Cholesky/CholeskySolve を利用 |
+| STA06 | CovarianceFactor、CorrelatedIncrement、CorrelatedEulerMaruyamaStep。SPD covariance を因子化し B L を旧状態の EM に渡す |
+| STA07 | StrictImportanceSampling、AntitheticUniform、ControlVariateUniform。既存 MonteCarlo API と失敗契約を維持し、pilot/main に独立 RNG を指定 |
+| STA08 | GPUStochasticEnsemble と GLSL/HLSL shader、既存 RHI 統合試験、CPU/GPU 性能・依存監査。Raven.Graphics に所有 |
+
+Foundation の純粋な値型・アルゴリズムと Graphics の GPU resource 所有を分離した。GPU は Prepare で pipeline・各 chunk の定数 buffer と終端 buffer を準備し、Record で dispatch/barrier を記録する。一度の Record に対応する計画を caller が完了まで保持する。部分記録失敗は結果を公開しない。Shader binary は GPU 統合試験・計測 script の glslc/dxc 経路で生成し、ソースとテストは Visual Studio の既存プロジェクトへ登録した。
+
+### 10.1 数値検証
+
+使用 seed=20261222、STA00 Baseline §2〜9 の stream/試行数/時刻・許容値を使用。以下は x64 Release の代表値（Debug も合格）。
+
+| h | Milstein RMS | EM RMS | Milstein weak bias | 95% CI 半幅 |
+|---:|---:|---:|---:|---:|
+| 1/8 | .0371538 | .104385 | −.00647976 | .00754843 |
+| 1/16 | .0190512 | .0717188 | −.00272716 | .00772714 |
+| 1/32 | .00962198 | .0492154 | −.000792033 | .00781979 |
+| 1/64 | .00486487 | .0343869 | .000152942 | .00786664 |
+
+- STA01 strong slope Milstein .978458（許容 .8〜1.2）、EM .534918（許容 .35〜.75）。初期値2・加法 noise・無効 derivative・零刻みと float を照合。
+- STA02 Bridge 左/右の標本分散 .124119/.372981（理論 .125/.375）、共分散 −.000287783（理論0）。3軸独立性、端点の RNG 不消費、無効分割、棄却予算、最小刻み、定数 drift の増分和を確認。適応 GBM 8192 path は tol=.02 の RMS .0701552・候補中央値4・棄却5208、tol=.005 の RMS .0694700・候補中央値12・棄却40187。tol 間で RNG 消費は異なるため各 path の root 和から exact を計算する。
+- STA03 2状態定常 π0=.6、32 step 終端 .598373（理論 .600000000093）。周期2、吸収・可約・3状態定常分布の試験を確認。
+- STA04 1D normal の pooled mean −.0014613、第二モーメント .99821、ESS合計15764.7、split R-hat 1.00007。2D axes mean 1.00130/−1.00875、中心第二モーメント 1.00101/1.96585、ESS 8654.8/5894.91、R-hat 1.00018/1.00043。対称 proposal acceptance .704〜.709（1D）、.6527〜.6541（2D）。非対称 Hastings 補正、支持外、定数chain、交差モーメントも合格。
+- STA05 16観測・65予測点の RMSE .000100218（許容 .05）、解析1/2観測、学習点分散、遠方 prior、明示 jitter、fit の再試行、float smoke を確認。
+- STA06 h=.125 の2軸共分散 .0743212（理論 .075）、3軸全共分散・長さ1の3×2 SDE・共通増分の一括/逐次更新を確認。非可換 EM の第二モーメント .438862（理論 .4375、16 batch SE .00587419）。PSD・非対称入力は明示拒否。
+- STA07 IS normal tail 推定 .00135581（理論 .001349898）、plain に対する分散比 .00448646（許容≤.1）、重み ESS 6.54397。Antithetic 分散比 .0325319（≤.2）、Control variate .0184100（pilot費用込み≤.2）、β=1.68762。IS の重み ESS は寄与の分散減少と異なる診断であり、極端な重みの集中を記録する。
+
+STA08 の 3 Backend は 4096 counter の整数一致、1/127/128/129 path の固定 Z、65,536 OU、1,048,576 OU と dispatch 分割同一結果、隣接 cross covariance、h=0、σ=0、allocation/Record failure を確認した。CPU Pcg32 double と GPU counter FP32 は独立実験。
+
+| OU 指標 | GPU | CPU Pcg32 double | 理論 |
+|---|---:|---:|---:|
+| 65,536 path terminal mean | .864460 | .864980 | .864664717 |
+| 65,536 path terminal variance | .0609594 | .0610488 | .061355273 |
+| 1,048,576 path terminal mean | .864890 | — | .864664717 |
+| 1,048,576 path terminal variance | .0610860 | — | .061355273 |
+| 1,048,576 path 隣接共分散 | .0000812224 | — | 0 |
+
+CPU counter FP32 経路に対する GPU 65,536 path RMS 4.52296e−7、最大1.43051e−6（許容1e−4/.002）。3 backend で合格。独立同分布を一般の seed/stream 間に対して保証するものではなく、固定 counter workload の統計・再現性を確認した。
+
+### 10.2 ビルド・回帰
+
+Windows x64、Intel Core i9-10900K、MSVC toolset 14.44.35207、Raven 専用CPU試験 /fp:precise（Debug /Od、Release /O2）。RTX 3080、driver 32.0.16.1060、Vulkan SDK 1.4.357.0。
+
+```powershell
+& scripts/build-windows.ps1 -Configuration Debug -SkipBootstrap
+& scripts/build-windows.ps1 -Configuration Release -SkipBootstrap
+& scripts/test-windows-stochastic.ps1 -Configuration Debug
+& scripts/test-windows-stochastic.ps1 -Configuration Release
+& scripts/test-windows-gpu.ps1 -Configuration Debug -SkipBootstrap
+& scripts/test-windows-gpu.ps1 -Configuration Release -SkipBootstrap
+```
+
+各構成で Application と RavenUIGPUTests の最終ビルド exit 0、compiler/linker warning 0。初回 Debug GPU 全体ビルドでは既存 AstroWorldSelfTests の C4244 が観測された。STA CPU 7 suite、新旧 CPU benchmark、既存 ST01〜ST04 4 suite、MathStage6/7・ControlAdvanced・GeometrySampling 4 suite の計17実行対象は両構成 exit 0。GPU 統合 script は両構成 exit 0、OpenGL/Vulkan/DX12 の各 STA08 で failures=0、既存 UI texture 回帰も合格。追加の Compute Smoke と Reduction を各 backend・各構成で計12実行し全て exit 0。
+
+CPU ログ artifacts/stochastic/{Debug,Release}/{build,tests}.log、GPU ログ artifacts/logs/windows-gpu-tests-{debug,release}-x64.log、既存 compute 回帰 artifacts/stochastic/sta08-gpu-regression、Application/統合試験ビルド artifacts/logs/windows-{application,ui-gpu-tests}-{debug,release}-x64.log。
+
+### 10.3 性能測定
+
+CPU 固定 step は seed=20261222 stream691、10,000 warmup、100,000×5回。通常 operator new 計測は下表の全 step で0。
+
+| 処理 | Debug median / max ns | Release median / max ns |
+|---|---:|---:|
+| Milstein external | 122.985 / 124.750 | 9.260 / 10.845 |
+| Bridge RNG | 203.740 / 204.279 | 38.794 / 38.832 |
+| Markov N=2 | 129.511 / 130.408 | 7.699 / 7.707 |
+| Markov N=16 | 157.212 / 158.609 | 18.454 / 19.948 |
+| Correlated EM | 187.559 / 190.637 | 10.261 / 10.278 |
+
+Release の GP fit/predict (μs) は N=16 3.9/.4664、64 83.9/4.583、128 424.4/17.218。fit 値型の sizeof は2344/33832/133160 byte。Adaptive 8192 path .0065274 s、候補評価66492、最大深度20の固定stack。MCMC 4 chain .116514 s、benchmark は chain 1本ずつ保持し post-burn 32768 double=262144 byte、lag 診断の別 vector を使用。IS 131072 sample .0064638 s。
+
+GPU 単独再計測は SHA 183657d3b8a58589db766cd4a420a1aa950dc56c、clean tree で実施した（後続差分はCPU試験のみ）。
+
+```powershell
+& scripts/measure-windows-gpu-compute.ps1 -StochasticOnly -Repeats 1 -OutputDirectory artifacts/stochastic/sta08-gpu-measure-final
+```
+
+64 step、warmup5、30試行のGPU timestamp median/p95 (μs)、完了込みmedian (μs)。readback=0 はGPU常駐、readback=1 は全終端をCPUへ転送。完了込みはテストの frame submit/resize と ticket poll を含む。
+
+| Backend / paths | GPU median / p95 常駐 | GPU median / p95 readback | 完了込み 常駐 / readback |
+|---|---:|---:|---:|
+| OpenGL 65,536 | 28.672 / 29.696 | 29.696 / 30.720 | 19866.9 / 16737.4 |
+| OpenGL 1,048,576 | 2154.50 / 2502.66 | 1773.57 / 1956.86 | 31265.3 / 23199.4 |
+| Vulkan 65,536 | 29.632 / 31.200 | 29.120 / 31.488 | 9971.7 / 9185.5 |
+| Vulkan 1,048,576 | 913.664 / 921.440 | 1059.52 / 2039.33 | 8547.3 / 21367.9 |
+| DX12 65,536 | 26.624 / 27.648 | 26.624 / 27.648 | 16472.8 / 16104.2 |
+| DX12 1,048,576 | 978.944 / 1015.81 | 1055.74 / 1139.71 | 16437.2 / 16272.9 |
+
+CPU FP32 counter 参照は65,536 pathsで72.9〜79.8 ms、1,048,576 pathsで1.159〜1.169 s（経路ごとの係数準備も含む）。同一 GPU 計画で30試行あたり dispatch30、storage barrier30、readback時のみ追加 barrier30。パラメータ upload 32 bytes/dispatch、readback 4 bytes/path、専用 scratch0（RHI内部の staging/driver allocation を除く）。CPU記録時間・転送量・測定器のメタデータ・Shader hash・実行ファイルhash は artifacts/stochastic/sta08-gpu-measure-final/{metadata.json,stochastic.csv,各backendログ}。GPU timestamp と完了込みは異なる指標であり、実運用時の GPU 利用率・フレーム構成に応じて変動する。
+
+### 10.4 登録・依存・未検証範囲
+
+```powershell
+python scripts/audit-cs0-includes.py --commit 177f30476a35c01758356342a99b80dafc04384c --report artifacts/stochastic/sta08-include-audit.md --json artifacts/stochastic/sta08-include-audit.json
+```
+
+C/C++監査対象1598ファイル、7247 include、登録欠落0、不在登録0、Math→Physics0、Foundation→Runtime0、ProjectReference循環0。既存 HandlePool/WeakHandle のファイル循環1。Shader2件を含む Raven 追加24ファイルについて実ファイル、structure.txt、Items.props または Root.vcxproj、対応 filters を照合。Math の新規 include は既存 Math と標準ヘッダー内に収まる。
+
+初期 Advanced 採用範囲を実装し、固定 CPU/GPU 数値試験と関連回帰を完了。多次元 Milstein/Lévy area、適応 SDE の大域誤差保証・任意時刻 bridge tree、GP hyperparameter最適化・動的件数、rank deficient covariance の直接因子化、self-normalized IS、一般GPU SDE/多独立stream・PhysicsWorld統合は後続候補。MCMC診断は有限 lag・split R-hat（rank変換なし）であり、任意の多峰分布の収束保証は行わない。GPU実機は上記1台、異なるベンダー・driverの検証は未実施。STA02 の tol 比較は root 和による各経路の exact 参照を使う。別途の固定深度 bridge tree による tol 間の完全共通経路比較は未実施。既存GPU回帰は UI・Compute Smoke・Reduction を対象とし、他の全 workload の再計測は今回の検証範囲外。
