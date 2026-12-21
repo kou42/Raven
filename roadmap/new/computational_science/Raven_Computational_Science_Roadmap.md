@@ -159,3 +159,5 @@ Phase 6 詳細設計・実装計画: [Control Roadmap](Raven_Control_Roadmap.md)
 Phase 6 Advanced Control: [CTA00 Baseline](Raven_Control_CTA00_Baseline.md) は PR #570 でマージ済み。CTA01〜CTA07 の実装・数値検証・CPU Runtime 回帰・依存確認は [Control Roadmap](Raven_Control_Roadmap.md) §12、未検証範囲は同 §12.5。
 
 Phase 7 詳細設計・実装計画: [Stochastic Roadmap](Raven_Stochastic_Roadmap.md)（ST00 は PR #572 でマージ済み。ST01〜ST05 の実装・数値検証・CPU 回帰・依存監査・性能・未検証事項は同 §8。確定設計は [ST00 Baseline](Raven_Stochastic_ST00_Baseline.md)。Advanced Candidates STA01〜STA08 は後続の検討対象）。
+
+Phase 7 Advanced Stochastic: [詳細計画](Raven_Stochastic_Roadmap.md#9-advanced-実装計画sta00sta08) と [STA00 Baseline](Raven_Stochastic_STA00_Baseline.md) に STA01〜STA08 の契約・対象ファイル・数値試験・GPU 実機検証条件を定義。STA01 以降は開始承認後に実施。
