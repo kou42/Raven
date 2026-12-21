@@ -16,6 +16,20 @@ struct GbmModel
         return true;
     }
 };
+struct ConstantModel
+{
+    bool m_IsValid = true;
+    bool EvaluateDrift(double, const M::DenseVector<double, 1>&, M::DenseVector<double, 1>& a) const
+    {
+        a[0] = 2;
+        return m_IsValid;
+    }
+    bool EvaluateDiffusion(double, const M::DenseVector<double, 1>&, M::DenseMatrix<double, 1>& b) const
+    {
+        b[0][0] = 1;
+        return true;
+    }
+};
 int main()
 {
     T::TestContext test;
@@ -57,6 +71,30 @@ int main()
     }
     test.Check(S::SampleBrownianBridge(vectorRng, vectorParent, -.1).m_Status == S::StochasticStatus::InvalidInput,
                "invalid split");
+    std::array<M::RunningStatistics<double>, 3> axisStats;
+    std::array<T::PairedStatistics, 3> axisPairs;
+    for (std::size_t path = 0; path < 65536; ++path)
+    {
+        const auto parent = S::DrawWienerIncrement<double, 3>(vectorRng, .25);
+        const auto split = S::SampleBrownianBridge(vectorRng, parent.m_Value, .1);
+        const auto& axis = split.m_Value.m_Left.m_DeltaW;
+        test.Check(split.m_Status == S::StochasticStatus::Success, "3D bridge status");
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            axisStats[i].Add(axis[i]);
+        }
+        axisPairs[0].Add(axis[0], axis[1]);
+        axisPairs[1].Add(axis[0], axis[2]);
+        axisPairs[2].Add(axis[1], axis[2]);
+    }
+    for (const auto& stat : axisStats)
+    {
+        T::CheckNormal(test, stat, 0, .1, "3D bridge axis");
+    }
+    for (const auto& pair : axisPairs)
+    {
+        pair.Check(test, 0, .1, .1, "3D bridge independence");
+    }
     std::array<double, 2> errors{};
     std::array<std::size_t, 2> median{};
     for (int k = 0; k < 2; ++k)
@@ -96,5 +134,11 @@ int main()
     test.Check(rejected.m_Status == S::AdaptiveStatus::StepTooSmall && rejected.m_Rejected == 1 &&
                    rejected.m_Value.m_State[0] == 0,
                "rejection and unpublished state");
+    config = {};
+    const auto additive = S::AdaptiveEulerMaruyama<ConstantModel, double, 1, 1>(ConstantModel{}, forced, {0, {1}}, 1., config);
+    test.Check(additive.m_Status == S::AdaptiveStatus::Success && additive.m_Rejected == 0 &&
+        T::Near(additive.m_Value.m_State[0], 3 + additive.m_TotalWiener[0]), "constant drift path sum");
+    const auto failed = S::AdaptiveEulerMaruyama<ConstantModel, double, 1, 1>(ConstantModel{false}, forced, {0, {1}}, 1., config);
+    test.Check(failed.m_Status == S::AdaptiveStatus::EvaluationFailure, "callback failure");
     return test.Finish("StochasticAdaptiveTests");
 }

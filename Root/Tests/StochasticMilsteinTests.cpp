@@ -114,7 +114,8 @@ int main()
         slopeM += (1.5 - i) * std::log2(rms) / 5;
         slopeE += (1.5 - i) * std::log2(rmsEm) / 5;
         std::cout << "Milstein h=" << 1. / (8 << i) << " RMS=" << rms << " EM=" << rmsEm
-                  << " weak_bias=" << *mean[i].GetMean() - std::exp(.3) << '\n';
+                  << " weak_bias=" << *mean[i].GetMean() - std::exp(.3)
+                  << " CI95_half=" << 1.96 * std::sqrt(*mean[i].GetVariance(M::VarianceKind::Sample) / 32768) << '\n';
     }
     std::cout << "Milstein slope=" << slopeM << " EM=" << slopeE << '\n';
     test.Check(slopeM >= .8 && slopeM <= 1.2 && slopeE >= .35 && slopeE <= .75 &&

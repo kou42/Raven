@@ -85,12 +85,21 @@ int main()
     for (int i = 0; i < 65536; ++i)
     {
         M::DenseVector<double, 3> x{};
+        M::DenseVector<double, 2> total{};
         for (int j = 0; j < 8; ++j)
         {
-            const auto next = S::CorrelatedEulerMaruyamaStep(Model{}, j * .125, x, *factor,
-                                                             S::DrawWienerIncrement<double, 2>(paths, .125).m_Value);
+            const auto increment = S::DrawWienerIncrement<double, 2>(paths, .125).m_Value;
+            total[0] += increment.m_DeltaW[0];
+            total[1] += increment.m_DeltaW[1];
+            const auto next = S::CorrelatedEulerMaruyamaStep(Model{}, j * .125, x, *factor, increment);
             test.Check(next.m_Status == S::StochasticStatus::Success, "correlated EM");
             x = next.m_Value.m_State;
+        }
+        const auto direct = S::CorrelatedEulerMaruyamaStep(Model{}, 0., M::DenseVector<double, 3>{}, *factor,
+            S::WienerIncrement<double, 2>{1., total});
+        for (std::size_t axis = 0; axis < 3; ++axis)
+        {
+            test.Check(T::Near(direct.m_Value.m_State[axis], x[axis]), "common correlated path");
         }
         for (int j = 0; j < 3; ++j)
         {
