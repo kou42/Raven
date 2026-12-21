@@ -5,13 +5,12 @@ template <std::floating_point T, std::size_t N, std::size_t M>
 LinearMPCResult<T, M> SolveLinearMPC(const LinearMPCProblem<T, N, M>& problem,
     const DenseVector<T, N>& initial, LinearMPCWorkspace<T, N, M>& workspace, std::size_t limit, T tolerance)
 {
-    using namespace detail;
     LinearMPCResult<T, M> result{};
     const std::size_t horizon = problem.Horizon;
     if (horizon == 0 || horizon > 256 || limit == 0 || std::isfinite(tolerance) == false || tolerance <= 0 ||
-        IsFinite(initial) == false || IsFinite(problem.A) == false || IsFinite(problem.B) == false ||
-        IsFinite(problem.Lower) == false || IsFinite(problem.Upper) == false || IsFinite(problem.StateReference) == false || IsFinite(problem.InputReference) == false ||
-        ValidateSymmetric(problem.Q, false) == false || ValidateSymmetric(problem.R, true) == false || ValidateSymmetric(problem.TerminalQ, false) == false)
+        detail::IsFinite(initial) == false || detail::IsFinite(problem.A) == false || detail::IsFinite(problem.B) == false ||
+        detail::IsFinite(problem.Lower) == false || detail::IsFinite(problem.Upper) == false || detail::IsFinite(problem.StateReference) == false || detail::IsFinite(problem.InputReference) == false ||
+        detail::ValidateSymmetric(problem.Q, false) == false || detail::ValidateSymmetric(problem.R, true) == false || detail::ValidateSymmetric(problem.TerminalQ, false) == false)
     {
         return result;
     }
@@ -24,9 +23,9 @@ LinearMPCResult<T, M> SolveLinearMPC(const LinearMPCProblem<T, N, M>& problem,
         return input;
     };
     const auto fallback = project(problem.InputReference);
-    const auto q = Symmetric(problem.Q);
-    const auto r = Symmetric(problem.R);
-    const auto terminalQ = Symmetric(problem.TerminalQ);
+    const auto q = detail::Symmetric(problem.Q);
+    const auto r = detail::Symmetric(problem.R);
+    const auto terminalQ = detail::Symmetric(problem.TerminalQ);
     result.FirstControl = fallback;
     const auto& previous = workspace.PreviousProblem;
     const bool canWarmStart = previous.has_value() && workspace.Controls.size() == horizon && previous->Horizon == horizon &&
@@ -59,13 +58,13 @@ LinearMPCResult<T, M> SolveLinearMPC(const LinearMPCProblem<T, N, M>& problem,
         cost = 0;
         for (std::size_t k = 0; k < horizon; ++k)
         {
-            const auto x = Subtract(states[k], problem.StateReference);
-            const auto u = Subtract(inputs[k], problem.InputReference);
+            const auto x = detail::Subtract(states[k], problem.StateReference);
+            const auto u = detail::Subtract(inputs[k], problem.InputReference);
             cost += T(.5) * (DenseDot(x, DenseMultiply(q, x)) + DenseDot(u, DenseMultiply(r, u)));
-            states[k + 1] = Add(DenseMultiply(problem.A, states[k]), DenseMultiply(problem.B, inputs[k]));
-            if (IsFinite(states[k + 1]) == false) { return false; }
+            states[k + 1] = detail::Add(DenseMultiply(problem.A, states[k]), DenseMultiply(problem.B, inputs[k]));
+            if (detail::IsFinite(states[k + 1]) == false) { return false; }
         }
-        const auto error = Subtract(states.back(), problem.StateReference);
+        const auto error = detail::Subtract(states.back(), problem.StateReference);
         cost += T(.5) * DenseDot(error, DenseMultiply(terminalQ, error));
         return std::isfinite(cost);
     };
@@ -77,18 +76,18 @@ LinearMPCResult<T, M> SolveLinearMPC(const LinearMPCProblem<T, N, M>& problem,
     for (std::size_t iteration = 0; iteration <= limit; ++iteration)
     {
         result.Iterations = iteration;
-        auto adjoint = DenseMultiply(terminalQ, Subtract(states.back(), problem.StateReference));
+        auto adjoint = DenseMultiply(terminalQ, detail::Subtract(states.back(), problem.StateReference));
         result.ProjectedGradientNorm = 0;
         for (std::size_t k = horizon; k-- > 0;)
         {
-            gradient[k] = Add(DenseMultiply(r, Subtract(controls[k], problem.InputReference)), DenseMultiply(DenseTranspose(problem.B), adjoint));
-            adjoint = Add(DenseMultiply(q, Subtract(states[k], problem.StateReference)), DenseMultiply(DenseTranspose(problem.A), adjoint));
-            if (IsFinite(gradient[k]) == false || IsFinite(adjoint) == false)
+            gradient[k] = detail::Add(DenseMultiply(r, detail::Subtract(controls[k], problem.InputReference)), DenseMultiply(DenseTranspose(problem.B), adjoint));
+            adjoint = detail::Add(DenseMultiply(q, detail::Subtract(states[k], problem.StateReference)), DenseMultiply(DenseTranspose(problem.A), adjoint));
+            if (detail::IsFinite(gradient[k]) == false || detail::IsFinite(adjoint) == false)
             {
                 result.Status = ControlStatus::NumericalFailure;
                 return result;
             }
-            const auto difference = Subtract(controls[k], project(Subtract(controls[k], gradient[k])));
+            const auto difference = detail::Subtract(controls[k], project(detail::Subtract(controls[k], gradient[k])));
             for (T value : difference) { result.ProjectedGradientNorm = std::max(result.ProjectedGradientNorm, std::abs(value)); }
         }
         if (result.ProjectedGradientNorm <= tolerance || iteration == limit)
@@ -108,8 +107,8 @@ LinearMPCResult<T, M> SolveLinearMPC(const LinearMPCProblem<T, N, M>& problem,
             T change = 0;
             for (std::size_t k = 0; k < horizon; ++k)
             {
-                candidate[k] = project(Subtract(controls[k], Scale(gradient[k], alpha)));
-                change += DenseDot(gradient[k], Subtract(candidate[k], controls[k]));
+                candidate[k] = project(detail::Subtract(controls[k], detail::Scale(gradient[k], alpha)));
+                change += DenseDot(gradient[k], detail::Subtract(candidate[k], controls[k]));
             }
             T cost = 0;
             if (evaluate(candidate, cost) && cost <= result.Cost + T(1e-4) * change)

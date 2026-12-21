@@ -1,6 +1,6 @@
 # Raven Control Roadmap — Phase 6
 
-2026-12-20 / CT00〜CT05 実施。ユーザーが CT00 の着手と CT01〜CT05 の一括実施を承認した。Advanced Candidates は個別承認後に進める。
+2026-12-20 / CT00〜CT05 実施。ユーザーが CT00 の着手と CT01〜CT05 の一括実施を承認した。Advanced Candidates CTA00〜CTA07 の実施は §11〜12 を参照。
 根拠は [Master Roadmap](Raven_Computational_Science_Roadmap.md) Phase 6、CS-S01・S02・S06、および [CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md)。
 数値契約と判定条件は [CT00 Baseline](Raven_Control_CT00_Baseline.md) を優先する。
 
@@ -255,3 +255,110 @@ Math milestone は既存 `scripts/test-windows-control.ps1` を延長し関連�
 CTA01〜CTA07 の承認済み Foundation/Application が Baseline の合格条件を満たし、対象コード・テスト・計測・未検証事項・PR の記録が揃った時点で Advanced Control の採用範囲を完了と判定する。CTA00 は設計文書 PR の完了であり、実装・動作の成功を意味しない。各 milestone の完了時に実際の基準 SHA、回帰、数値誤差、性能、差分対象を §11 以降に追記する。
 
 別の需要候補は、一般非対称固有値、連続時間 CARE、EKF/UKF、各種観測ノイズ外れ値処理、SO(3) 幾何学的最適制御、汎用 coupled articulation、状態/出力の硬い制約、nonlinear MPC、Kalman との統合である。これらは具体的な利用先・契約・試験を得てから別途判断する。
+
+
+## 12. CTA01〜CTA07 実施記録
+
+CTA00 の PR #570 をレビュー後に master `95880c0973d9d80100363c3eb6cdb9373e89e96d` へマージ。ユーザーは CTA01〜CTA07 を一括承認し、今回のマイルストーン開始承認を省略するよう指示した。製品コード・主要試験のコミットは `bb8a7f20d8b939ba4fdc18f9ad58455294753ad1`。最終の単体試験には float 小次元回帰も追加した。
+
+### 12.1 実装範囲と設計の確定
+
+| ID | 実装・対象 | 設計・検証結果 |
+|---|---|---|
+| CTA01 | Math/Control/StateSpace.h/.inl | 連続/離散型、状態評価/観測、Euler、ZOH（拡大行列の指数）、SVD rank、離散 Lyapunov 証明。式・解析参照・非正規系・単位円境界・overflow の検証成功 |
+| CTA02 | DiscreteLQR.h/.inl | 有限/無限 Riccati、Cholesky 求解、閉ループ証明、残差・反復数。黄金比のスカラー DARE、有限 horizon の独立凝縮線形系との入力一致、二重積分閉ループ、不可安定化・無効 R・上限を検証 |
+| CTA03 | KalmanFilter.h/.inl | predict/correct、Joseph 共分散、Cholesky による innovation、NIS、欠測。Pcg32(20261220,42) の200サンプル固定雑音（51〜60欠測）で推定精度・共分散契約を確認 |
+| CTA04 | OrientationController.h/.inl | Body→World の姿勢、World 角速度・トルク、SO3Log による最短回転誤差、ノルム飽和。符号、半回転、frame 変換、異常Quaternionと実剛体応答を検証 |
+| CTA05 | Physics/Ragdoll/RagdollJointMotor.h/.cpp、PhysicsWorld::AddTorquePair、Gltf/SkinnedRagdollRuntime の ApplyJointMotorForStep | ReferenceRelativeRotation と Swing/Twist 制限、目標Animation Poseのローカル回転積、親子の反対向きトルク。両 Body の蓄積条件を先に検査し、片側だけにトルクが残ることを防ぐ。既定無効。固定 Step 前の opt-in 呼出を利用側が担い、既存 Step 後の Projection/同期順を利用 |
+| CTA06 | TrajectoryOptimization.h/.inl | TrajectoryMethod::ILQR/DDP の共通 rollout、後退法、正則化、line search、真の adjoint 勾配、再利用Workspace。解析/AD/有限差分、有限 LQR 一致、Pendulum 局所・Swing-up を検証 |
+| CTA07 | LinearMPC.h/.inl | 線形入力箱制約、projected gradient、backtracking、KKT 残差、warm start、feasible/iteration limit の区別・無効入力時に前回解保持。スカラー active-set 解、無拘束 LQR 一致、200ステップ追従、制約変更、性能と割当を検証 |
+
+StateSpace の離散化・解析を同じヘッダーにまとめた。iLQR/DDP は計算の重複を避け TrajectoryOptimization の明示 enum で選択する。新規型は Raven.Foundation、RagdollJointMotor は Raven.Runtime、実行時SelfTestは Root プロジェクトに登録した。数値試験は ControlAdvancedTests.cpp に集約し、性能試験は ControlAdvancedBenchmarks.cpp として既存 control script に追加した。
+
+CTA05 は既存 AddTorque が条件により黙って適用を見送ることを確認したため、PhysicsWorld に両側を事前検証する AddTorquePair を追加した。既存 AddTorque は維持し、Scene に Entity が生存する間だけ Component を借用する。SkinnedRagdollRuntime には Animation Pose/明示 JointMotorTarget の固定 Step 前入口を用意した。
+
+### 12.2 ビルドと回帰
+
+MSVC 14.44.35207 x64、/fp:precise、Debug /Od、Release /O2（Intel Core i9-10900K）。最終 Root.sln Debug/Release とも終了コード0、最終インクリメンタル警告0。作業途中の型・リンクエラーは修正済み。途中の Debug LNK4098 は既存リンク構成に由来し、最終確認では0件だった。
+
+```powershell
+& scripts/build-windows.ps1 -Configuration Debug -SkipBootstrap
+& scripts/build-windows.ps1 -Configuration Release -SkipBootstrap
+& scripts/test-windows-control.ps1 -Configuration Debug
+& scripts/test-windows-control.ps1 -Configuration Release
+& Root/x64/Debug/Root.exe --test-ragdoll-joint-motor
+& Root/x64/Release/Root.exe --test-ragdoll-joint-motor
+& Root/x64/Debug/Root.exe --test-character-velocity-control
+& Root/x64/Release/Root.exe --test-character-velocity-control
+& Root/x64/Debug/Root.exe --test-scene-simulation CharacterCapsule
+& Root/x64/Debug/Root.exe --test-scene-simulation MovingPlatform
+& Root/x64/Debug/Root.exe --test-scene-simulation RagdollRecovery
+& Root/x64/Debug/Root.exe --test-scene-simulation CharacterLocomotion
+& Root/x64/Debug/Root.exe --test-scene-simulation BlendTree
+& Root/x64/Debug/Root.exe --test-rigid-body-mass-properties-regression
+& Root/x64/Debug/Root.exe --test-physics-collision
+```
+
+| 検証 | Debug | Release |
+|---|---|---|
+| ControlPIDTests / CharacterVelocityControlTests | 通過 | 通過 |
+| MathStage2Tests（assert 有効） | 通過 | 通過 |
+| ControlAdvancedTests（double と float 小次元 smoke） | failures=0 | failures=0 |
+| ControlAdvancedBenchmarks | 通過 | 通過 |
+| RagdollJointMotorSelfTests / CharacterVelocityControlSelfTests | 通過 | 通過 |
+| 既存 CharacterCapsule、MovingPlatform、RagdollRecovery、CharacterLocomotion、BlendTree | 5グループ通過 | assert ベースのため Debug を使用 |
+| 既存 Ragdoll/Mass properties と Fluid coupling、Physics collision | 通過 | assert ベースのため Debug を使用 |
+
+### 12.3 実測結果
+
+CTA03 の雑音・欠測実験（Baseline §4）
+
+| 項目 | RMSE |
+|---|---:|
+| 生の位置観測 | 0.224817 m |
+| Kalman 推定位置 | 0.0911227 m |
+| 推定速度（k≥50） | 0.0596278 m/s |
+
+CTA04/CTA05 の Physics 把持なし、3秒の応答。単一球の慣性は0.1、capsule 関節の有効慣性0.005。単体 120/240 Hz と関節・チェーンの定めた閾値を満たした。
+
+| ケース | 終端角度誤差 rad | 終端角速度 rad/s |
+|---|---:|---:|
+| 1Body 30 Hz | 0.000141260 | 0.000431684 |
+| 1Body 60 Hz | 8.88363e-5 | 0.000288094 |
+| 1Body 120 Hz | 6.47406e-5 | 0.000219845 |
+| 1Body 240 Hz | 5.32634e-5 | 0.000186678 |
+| 2Body Joint 120 Hz | 6.47447e-5 | 0.000219858 |
+| 3Body 2Joint | 0.00299786（最大） | 計測対象外 |
+
+3Body 最大 anchor 誤差0m、親子動的 Body の反作用トルク和は許容差内。限界外目標 .8 rad を既存の ±.5 rad に制限し、無効/未バインド入口からはトルクを追加しない。
+
+CTA06 の120step Swing-up（初期費用2456.275807、Baseline の seed、h=.05）
+
+| 手法 | 最終費用 | 反復 | 勾配∞ノルム | Rollout | Dynamics/Cost 導関数評価 |
+|---|---:|---:|---:|---:|---:|
+| iLQR | 594.517 | 9 | 1.97467e-9 | 10 | 1200 |
+| DDP | 594.517 | 49 | 5.96122e-9 | 42 | 6000 |
+
+両方式で有限 LQR の入力列一致、局所 Pendulum 収束と Swing-up 終端条件を通過。DDP の反復数は今回の fixture では iLQR より多い。
+
+CTA07 の入力制限付き200step 閉ループは position=2.22455e-8 m、velocity=1.09919e-8 m/s、最大反復140、全 step 成功・箱制約違反なし。固定状態 [2,0] を再求解する warm 500回（100×5 相当、ウォームアップ3回）の Release 計測。
+
+| Horizon | 中央値 ms | p95 ms | 最大 ms | 最大反復 | 最大 projected residual | 通常の new 回数 | 動的 workspace容量 B |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 10 | 0.0078 | 0.0078 | 0.0170 | 16 | 9.28081e-7 | 0 | 672 |
+| 20 | 0.0137 | 0.0138 | 0.0193 | 15 | 6.34545e-7 | 0 | 1312 |
+| 40 | 0.4723 | 0.5588 | 0.5929 | 121 | 9.53536e-7 | 0 | 2592 |
+
+同じ計測の Debug 中央値は 0.1672 / 0.3031 / 11.433 ms（H=10/20/40）、通常の new 回数0。最初の Debug 計測では std::vector の一時コンテナによる debug iterator proxy 割当が1 solveにつき2回あった。workspace の予約済みベクターをそのまま使うよう修正し、両構成で0を確認した。計測値はこの CPU、fixture、構成の結果。一般的な実時間制約保証や任意の拘束問題への適用性は意味しない。
+
+### 12.4 構成・依存確認
+
+```powershell
+python scripts/audit-cs0-includes.py --commit bb8a7f20d8b939ba4fdc18f9ad58455294753ad1 --report artifacts/control/cta07-include-audit.md --json artifacts/control/cta07-include-audit.json
+```
+
+対象1565ファイル・include 7199件。登録なし0、対応するファイルのない登録0、Math→Physics 0、Foundation→Runtime include/ProjectReference 0、ProjectReference 循環0。既存 HandlePool/WeakHandle のファイル循環1件は今回の対象外。Raven 配下追加16ファイルは structure.txt と正しい Items.props・filters に登録した。
+
+### 12.5 残る検証の境界
+
+製品の7分野の実装、上記の数値・CPU Runtime 検証と両構成ビルドを実施した。CTA05 の GUI 人型 Asset の実機追従・接触中の安定性、実キャラクターにおけるゲイン調整、GPU は未検証。Animation の目標相対姿勢は合成 SkeletonPose と実 Scene Body で確認し、SkinnedRagdollRuntime の opt-in 入口は製品ビルドで確認。既存 Demo に自動有効化する処理は追加していない。CTA06 の全 callback 異常組合せ・非凸四次関数の専用試験や float の全 horizon 比較は未実施。CTA07 の H=3 の箱制約参照は独立した全 active-set 列挙の代わりに、全下限活性解の解析的勾配と厳密凸性から KKT 最適性を照合した。新規 Math は小規模固定次元の CPU 制御。一般の QP、状態拘束、nonlinear MPC、EKF/UKF、最適制御の製品ワークロードへの導入は別の発展候補とする。

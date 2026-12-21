@@ -5,10 +5,9 @@ template <TrajectoryMethod Method, typename Model, std::floating_point T, std::s
 TrajectoryOptimizationResult<T> OptimizeTrajectory(const Model& model, const DenseVector<T, N>& initial,
     TrajectoryOptimizationWorkspace<T, N, M>& workspace, std::size_t maximumIterations, T tolerance)
 {
-    using namespace detail;
     TrajectoryOptimizationResult<T> result{};
     const auto horizon = workspace.Controls.size();
-    if (horizon == 0 || horizon > 256 || maximumIterations == 0 || std::isfinite(tolerance) == false || tolerance <= 0 || IsFinite(initial) == false)
+    if (horizon == 0 || horizon > 256 || maximumIterations == 0 || std::isfinite(tolerance) == false || tolerance <= 0 || detail::IsFinite(initial) == false)
     {
         return result;
     }
@@ -32,8 +31,8 @@ TrajectoryOptimizationResult<T> OptimizeTrajectory(const Model& model, const Den
         for (std::size_t k = 0; k < horizon; ++k)
         {
             T stage = 0;
-            if (IsFinite(controls[k]) == false || model.StageCost(states[k], controls[k], stage) == false ||
-                model.Step(states[k], controls[k], states[k + 1]) == false || IsFinite(states[k + 1]) == false)
+            if (detail::IsFinite(controls[k]) == false || model.StageCost(states[k], controls[k], stage) == false ||
+                model.Step(states[k], controls[k], states[k + 1]) == false || detail::IsFinite(states[k + 1]) == false)
             {
                 return false;
             }
@@ -70,7 +69,7 @@ TrajectoryOptimizationResult<T> OptimizeTrajectory(const Model& model, const Den
         result.Regularization = regularization;
         DenseVector<T, N> terminalGradient{};
         DenseMatrix<T, N> terminalHessian{};
-        if (model.TerminalDerivatives(workspace.States.back(), terminalGradient, terminalHessian) == false || IsFinite(terminalGradient) == false || IsFinite(terminalHessian) == false)
+        if (model.TerminalDerivatives(workspace.States.back(), terminalGradient, terminalHessian) == false || detail::IsFinite(terminalGradient) == false || detail::IsFinite(terminalHessian) == false)
         {
             result.Status = ControlStatus::EvaluationFailure;
             return result;
@@ -87,8 +86,8 @@ TrajectoryOptimizationResult<T> OptimizeTrajectory(const Model& model, const Den
                 result.Status = ControlStatus::EvaluationFailure;
                 return result;
             }
-            if (IsFinite(d.Fx) == false || IsFinite(d.Fu) == false || IsFinite(d.Lx) == false ||
-                IsFinite(d.Lu) == false || IsFinite(d.Lxx) == false || IsFinite(d.Luu) == false || IsFinite(d.Lux) == false)
+            if (detail::IsFinite(d.Fx) == false || detail::IsFinite(d.Fu) == false || detail::IsFinite(d.Lx) == false ||
+                detail::IsFinite(d.Lu) == false || detail::IsFinite(d.Lxx) == false || detail::IsFinite(d.Luu) == false || detail::IsFinite(d.Lux) == false)
             {
                 result.Status = ControlStatus::NumericalFailure;
                 return result;
@@ -97,16 +96,16 @@ TrajectoryOptimizationResult<T> OptimizeTrajectory(const Model& model, const Den
             {
                 for (std::size_t i = 0; i < N; ++i)
                 {
-                    if (IsFinite(d.Fxx[i]) == false || IsFinite(d.Fuu[i]) == false || IsFinite(d.Fux[i]) == false)
+                    if (detail::IsFinite(d.Fxx[i]) == false || detail::IsFinite(d.Fuu[i]) == false || detail::IsFinite(d.Fux[i]) == false)
                     {
                         result.Status = ControlStatus::NumericalFailure;
                         return result;
                     }
                 }
             }
-            const auto gradient = Add(d.Lu, DenseMultiply(DenseTranspose(d.Fu), adjoint));
-            adjoint = Add(d.Lx, DenseMultiply(DenseTranspose(d.Fx), adjoint));
-            if (IsFinite(gradient) == false || IsFinite(adjoint) == false)
+            const auto gradient = detail::Add(d.Lu, DenseMultiply(DenseTranspose(d.Fu), adjoint));
+            adjoint = detail::Add(d.Lx, DenseMultiply(DenseTranspose(d.Fx), adjoint));
+            if (detail::IsFinite(gradient) == false || detail::IsFinite(adjoint) == false)
             {
                 result.Status = ControlStatus::NumericalFailure;
                 return result;
@@ -130,30 +129,30 @@ TrajectoryOptimizationResult<T> OptimizeTrajectory(const Model& model, const Den
         for (std::size_t k = horizon; k-- > 0;)
         {
             const auto& d = workspace.Derivatives[k];
-            const auto qx = Add(d.Lx, DenseMultiply(DenseTranspose(d.Fx), vx));
-            const auto qu = Add(d.Lu, DenseMultiply(DenseTranspose(d.Fu), vx));
-            auto qxx = Add(d.Lxx, DenseMultiply(DenseMultiply(DenseTranspose(d.Fx), vxx), d.Fx));
-            auto quu = Add(d.Luu, DenseMultiply(DenseMultiply(DenseTranspose(d.Fu), vxx), d.Fu));
-            auto qux = Add(d.Lux, DenseMultiply(DenseMultiply(DenseTranspose(d.Fu), vxx), d.Fx));
+            const auto qx = detail::Add(d.Lx, DenseMultiply(DenseTranspose(d.Fx), vx));
+            const auto qu = detail::Add(d.Lu, DenseMultiply(DenseTranspose(d.Fu), vx));
+            auto qxx = detail::Add(d.Lxx, DenseMultiply(DenseMultiply(DenseTranspose(d.Fx), vxx), d.Fx));
+            auto quu = detail::Add(d.Luu, DenseMultiply(DenseMultiply(DenseTranspose(d.Fu), vxx), d.Fu));
+            auto qux = detail::Add(d.Lux, DenseMultiply(DenseMultiply(DenseTranspose(d.Fu), vxx), d.Fx));
             if constexpr (Method == TrajectoryMethod::DDP)
             {
                 for (std::size_t i = 0; i < N; ++i)
                 {
-                    qxx = Add(qxx, Scale(d.Fxx[i], vx[i]));
-                    quu = Add(quu, Scale(d.Fuu[i], vx[i]));
-                    qux = Add(qux, Scale(d.Fux[i], vx[i]));
+                    qxx = detail::Add(qxx, detail::Scale(d.Fxx[i], vx[i]));
+                    quu = detail::Add(quu, detail::Scale(d.Fuu[i], vx[i]));
+                    qux = detail::Add(qux, detail::Scale(d.Fux[i], vx[i]));
                 }
             }
-            const auto regularized = Add(Symmetric(quu), Scale(DenseIdentity<T, M>(), regularization));
+            const auto regularized = detail::Add(detail::Symmetric(quu), detail::Scale(DenseIdentity<T, M>(), regularization));
             const auto factor = Cholesky(regularized);
-            const auto feedback = SolveSPD(regularized, Scale(qux, T(-1)));
+            const auto feedback = detail::SolveSPD(regularized, detail::Scale(qux, T(-1)));
             if (factor.has_value() == false || feedback.has_value() == false)
             {
                 valid = false;
                 break;
             }
-            const auto feedforward = CholeskySolve(*factor, Scale(qu, T(-1)));
-            if (feedforward.has_value() == false || IsFinite(*feedforward) == false)
+            const auto feedforward = CholeskySolve(*factor, detail::Scale(qu, T(-1)));
+            if (feedforward.has_value() == false || detail::IsFinite(*feedforward) == false)
             {
                 valid = false;
                 break;
@@ -163,8 +162,8 @@ TrajectoryOptimizationResult<T> OptimizeTrajectory(const Model& model, const Den
             const auto kt = DenseTranspose(*feedback);
             const auto quuK = DenseMultiply(quu, *feedback);
             const auto quuk = DenseMultiply(quu, *feedforward);
-            vx = Add(Add(qx, DenseMultiply(kt, Add(qu, quuk))), DenseMultiply(DenseTranspose(qux), *feedforward));
-            vxx = Symmetric(Add(Add(qxx, DenseMultiply(kt, Add(quuK, qux))), DenseMultiply(DenseTranspose(qux), *feedback)));
+            vx = detail::Add(detail::Add(qx, DenseMultiply(kt, detail::Add(qu, quuk))), DenseMultiply(DenseTranspose(qux), *feedforward));
+            vxx = detail::Symmetric(detail::Add(detail::Add(qxx, DenseMultiply(kt, detail::Add(quuK, qux))), DenseMultiply(DenseTranspose(qux), *feedback)));
             linearChange += DenseDot(qu, *feedforward);
             quadraticChange += T(.5) * DenseDot(*feedforward, quuk);
         }
@@ -179,12 +178,12 @@ TrajectoryOptimizationResult<T> OptimizeTrajectory(const Model& model, const Den
                 bool trialValid = true;
                 for (std::size_t k = 0; k < horizon; ++k)
                 {
-                    const auto delta = Subtract(workspace.TrialStates[k], workspace.States[k]);
+                    const auto delta = detail::Subtract(workspace.TrialStates[k], workspace.States[k]);
                     auto& input = workspace.TrialControls[k];
-                    input = Add(workspace.Controls[k], Add(Scale(workspace.Feedforward[k], alpha), DenseMultiply(workspace.Feedback[k], delta)));
+                    input = detail::Add(workspace.Controls[k], detail::Add(detail::Scale(workspace.Feedforward[k], alpha), DenseMultiply(workspace.Feedback[k], delta)));
                     T stage = 0;
-                    if (IsFinite(input) == false || model.StageCost(workspace.TrialStates[k], input, stage) == false ||
-                        model.Step(workspace.TrialStates[k], input, workspace.TrialStates[k + 1]) == false || IsFinite(workspace.TrialStates[k + 1]) == false)
+                    if (detail::IsFinite(input) == false || model.StageCost(workspace.TrialStates[k], input, stage) == false ||
+                        model.Step(workspace.TrialStates[k], input, workspace.TrialStates[k + 1]) == false || detail::IsFinite(workspace.TrialStates[k + 1]) == false)
                     {
                         trialValid = false;
                         break;

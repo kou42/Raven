@@ -155,3 +155,5 @@ Phase 4 詳細設計・実装計画: [DEC Roadmap](Raven_DEC_Roadmap.md)（DE00�
 Phase 5 詳細設計・実装計画: [Continuum Roadmap](Raven_Continuum_Roadmap.md)（CM00〜CM05 実施済み、Phase 5 完了（完了の定義は同 Roadmap §7。時間積分と時間刻みの収束は Advanced Candidates で扱う）。確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md)、CM01〜CM05 の記録と回帰・計測・未検証範囲は同 Roadmap §9〜§13。Advanced Candidates は計画 CA00 を [CA00 Baseline](Raven_Continuum_CA00_Baseline.md) と同 §6・§14 に記録。CA01 以降は個別の開始承認後に実施）。
 
 Phase 6 詳細設計・実装計画: [Control Roadmap](Raven_Control_Roadmap.md)（CT00 は PR #568 でマージ済み。CT01〜CT05 の実装・検証記録は同 §9〜§10。確定設計は [CT00 Baseline](Raven_Control_CT00_Baseline.md)。Advanced Candidates CTA01〜CTA07 は個別承認後に実施）。
+
+Phase 6 Advanced Control: [CTA00 Baseline](Raven_Control_CTA00_Baseline.md) は PR #570 でマージ済み。CTA01〜CTA07 の実装・数値検証・CPU Runtime 回帰・依存確認は [Control Roadmap](Raven_Control_Roadmap.md) §12、未検証範囲は同 §12.5。

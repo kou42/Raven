@@ -24,9 +24,9 @@ void operator delete(void* pMemory, std::size_t) noexcept { std::free(pMemory); 
 
 int main()
 {
-    using namespace Raven::math;
-    using namespace Raven::math::control;
-    LinearMPCProblem<double, 2, 1> problem{};
+    namespace Math = Raven::math;
+    namespace Control = Raven::math::control;
+    Control::LinearMPCProblem<double, 2, 1> problem{};
     problem.A = {{{1, .1}, {0, 1}}};
     problem.B = {{{.005}, {.1}}};
     problem.Q = {{{4, 0}, {0, 1}}};
@@ -37,11 +37,11 @@ int main()
     for (std::size_t horizon : {10u, 20u, 40u})
     {
         problem.Horizon = horizon;
-        LinearMPCWorkspace<double, 2, 1> workspace{};
-        const DenseVector<double, 2> x{2, 0};
+        Control::LinearMPCWorkspace<double, 2, 1> workspace{};
+        const Math::DenseVector<double, 2> x{2, 0};
         for (int k = 0; k < 3; ++k)
         {
-            if (SolveLinearMPC(problem, x, workspace).IsFeasible == false) { return 1; }
+            if (Control::SolveLinearMPC(problem, x, workspace).IsFeasible == false) { return 1; }
         }
         std::array<double, 500> samples{};
         double maxResidual = 0;
@@ -50,15 +50,15 @@ int main()
         for (double& elapsed : samples)
         {
             const auto start = std::chrono::steady_clock::now();
-            const auto result = SolveLinearMPC(problem, x, workspace);
+            const auto result = Control::SolveLinearMPC(problem, x, workspace);
             elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-            if (result.IsFeasible == false || result.Status != ControlStatus::Success) { return 1; }
+            if (result.IsFeasible == false || result.Status != Control::ControlStatus::Success) { return 1; }
             maxResidual = std::max(maxResidual, result.ProjectedGradientNorm);
             maxIterations = std::max(maxIterations, result.Iterations);
         }
         const auto allocations = g_Allocations - before;
-        const auto workspaceBytes = (workspace.Controls.capacity() + workspace.Trial.capacity() + workspace.Candidate.capacity() + workspace.Gradient.capacity()) * sizeof(DenseVector<double, 1>) +
-            (workspace.States.capacity() + workspace.TrialStates.capacity()) * sizeof(DenseVector<double, 2>);
+        const auto workspaceBytes = (workspace.Controls.capacity() + workspace.Trial.capacity() + workspace.Candidate.capacity() + workspace.Gradient.capacity()) * sizeof(Math::DenseVector<double, 1>) +
+            (workspace.States.capacity() + workspace.TrialStates.capacity()) * sizeof(Math::DenseVector<double, 2>);
         std::sort(samples.begin(), samples.end());
         std::cout << "MPC H=" << horizon << " median_ms=" << samples[250] << " p95_ms=" << samples[474]
             << " max_ms=" << samples.back() << " iterations=" << maxIterations << " residual=" << maxResidual
