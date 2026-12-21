@@ -164,3 +164,71 @@ python scripts/audit-cs0-includes.py --commit 224c9d9a4855c0c5365cfade109413f396
 監査対象 1,576 ファイル、7,213 include、登録欠落・不在登録各 0。Math→Physics、Foundation→Runtime 専有ソース、Foundation→Runtime ProjectReference、ProjectReference 循環はいずれも 0。既存 HandlePool/WeakHandle のファイル循環 1 件は保守候補。Raven 配下の追加 11 ファイルと structure.txt、Items.props、.vcxproj.filters の登録を照合した。
 
 初期採用範囲は独立した CPU 自由粒子の数値実験。GUI/GPU、既存 PhysicsWorld での接触・拘束、並列 RNG、大規模 float ensemble、相関拡散・適応 SDE の実機検証は未実施。後続候補は §5 の STA01〜STA08。初期 Foundation/Application の成果と検証結果は本節に記録した。
+
+## 9. Advanced 実装計画（STA00〜STA08）
+
+STA00 の着手をユーザーが承認。調査基準 master 1049daf014a7742f490799abaae77a627b41b400（PR #573 マージ済み）。初期採用範囲 ST01〜ST05 の CPU 実装・テスト結果を §8 に記録済み。Advanced の公開契約・固定 fixture・事前判定閾値は [STA00 Baseline](Raven_Stochastic_STA00_Baseline.md) を優先する。以下のファイル名は実装時の予定であり、STA00 では文書のみ変更する。
+
+### 9.1 既存資産・変更理由
+
+| 既存資産（Root/Root/Raven 内） | 利用方針 |
+|---|---|
+| Math/Stochastic/WienerProcess、EulerMaruyama、StochasticDifferentialEquation | 独立 Wiener 増分、ItoModel、status と旧状態評価を維持。Milstein、Bridge、適応、多変量を追加する |
+| Math/Stochastic/OrnsteinUhlenbeck、BrownianMotion | exact 参照と GPU OU 係数の計算を共用 |
+| Math/Random/RandomEngine、RandomDistribution、WeightedRandom | Pcg32、Random01、SampleNormal と重み付き抽選の既存契約を照合。Markov は遷移行列を検証・準備し、固定1回の一様乱数で CDF を照会する |
+| Math/Numerical/LinearAlgebra/DenseMatrix | DenseMatrixRect、DenseMultiply、GaussianElimination、Cholesky、CholeskySolve を再利用。厳密対称・SPD の既存 Cholesky を変更せず、入力側で検証する |
+| Math/Statistics/RunningStatistics、DescriptiveStatistics | 独立標本の集計に再利用。MCMC の自己相関・ESS は時系列診断を追加 |
+| Math/Sampling/MonteCarlo | 既存 ImportanceSamplingIntegrate の invalid pdf に対する零寄与の契約を保ち、厳格な失敗診断と分散削減を追加 |
+| Renderer/Compute/GPUComputeResources、GPUParallelReduction、Renderer/RHI/RHICompute、RHIExplicitComputeFrame、RHISceneFrameLifecycle、RHIShaderBinaryLoader | GPU リソース・pipeline・encoder・explicit frame・同期・Shader 読み込みを再利用。GPU の計算責務は Graphics に置く |
+| Physics/Numerical/Execution/GPUGridPoisson | Prepare と Record の分離、部分記録失敗、readback の既存実装例として参照 |
+| Root/Tests/GPUParallelReductionIntegrationTests.cpp、Root.vcxproj、scripts/test-windows-gpu.ps1 | 既存 OpenGL/Vulkan/DX12 の統合試験と Shader ビルドを利用 |
+| [GPU Compute Foundation Roadmap](../Raven_GPU_Compute_Foundation_Roadmap.md) | C0〜C9 の既存 resource/sync/計測の契約を継承。GPU 実機の能力と性能は STA08 で再検証 |
+
+Foundation の固定次元 API を優先する。MCMC は chain と診断、GP は固定件数の学習、適応 SDE は bounded stack、GPU は Renderer の prepared resource に所有権を持たせる。CPU から Renderer/Physics に依存する構成は禁止。STA08 の Application は独立 OU ensemble とし、既存 PhysicsWorld の更新順・衝突・熱浴統合は別の Application 候補とする。
+
+### 9.2 依存順と承認範囲
+
+```mermaid
+flowchart TD
+    ST[ST01〜ST05 完了] --> A[STA00 設計]
+    A --> B[STA01 Milstein]
+    B --> C[STA02 Bridge / Adaptive EM]
+    A --> D[STA03 Markov]
+    D --> E[STA04 MCMC]
+    A --> F[STA05 GP]
+    F --> G[STA06 相関 SDE]
+    A --> H[STA07 分散削減]
+    C --> I[STA08 GPU OU ensemble / 全体監査]
+    E --> I
+    G --> I
+    H --> I
+```
+
+実装順序は STA01→STA08。STA03〜STA07 は数学上の必須依存が少ないが、共通 status と統計診断の整合・回帰範囲確認を順次行う。STA02 は固定 EM に Bridge を重ねる設計なので Milstein の多次元一般化を前提にしない。STA05/06 は同じ Cholesky を利用するが GP fit を相関 noise の前提にしない。STA08 は他の CPU solver を GPU 化する計画ではなく、既存 OU に限定した GPU 実験と全体回帰を担当する。
+
+### 9.3 実装対象と手順
+
+パスは Raven 配下基準、Root/Tests と scripts はリポジトリ基準。各 STA01〜STA07 は test-windows-stochastic.ps1 を更新し新規 suite を登録する。追加 Math は Raven.Foundation.Items.props/.vcxproj.filters、Renderer は Raven.Graphics.Items.props/.vcxproj.filters、Shader と GPU test は既存 Root.vcxproj/.filters と生成スクリプトに従う。Raven 新規ファイルと structure.txt を同じ PR で更新する。
+
+| ID | 対象ファイル（予定） | 実装順序・公開境界 | 完了条件・既知リスク |
+|---|---|---|---|
+| STA00 | 本書、Raven_Stochastic_STA00_Baseline.md、Master Roadmap | PR #573 マージ確認、現状 API/依存、各 fixture の定義、文書相互参照 | 差分・数式・閾値を静的照合。実機・C++は未実施 |
+| STA01 | Math/Stochastic/Milstein.h/.inl、Root/Tests/StochasticMilsteinTests.cpp | scalar derivative concept→外部増分 step→既存 EM と共通経路→性能 | Baseline §2、強次数・退化・callback失敗。非可換拡散への誤適用、ΔW² の overflow |
+| STA02 | Math/Stochastic/BrownianBridge.h/.inl、AdaptiveEulerMaruyama.h/.inl、Root/Tests/StochasticAdaptiveTests.cpp | bridge分割→stack管理→step doubling→reject/retry→終了理由 | §3、子共分散・経路保存・tol実測・予算終了。丸めによる時間停滞、棄却時のRNG再抽選 |
+| STA03 | Math/Stochastic/MarkovChain.h/.inl、Root/Tests/StochasticMarkovTests.cpp | 行確率検証→CDF→外部u/engine step→分布伝播→到達性/周期→定常方程式 | §4、解析π・多段遷移・吸収/周期・可約。行/列の転置、零確率の境界 |
+| STA04 | Math/Stochastic/MetropolisHastings.h/.inl、Math/Statistics/ChainDiagnostics.h/.inl、Root/Tests/StochasticMCMCTests.cpp | log acceptance→対称/非対称proposal→固定chain実行→burn-in/acceptance→ESS/MCSE/R-hat | §5、複数chainと解析分布、Hastings補正。underflow、自己相関、定数chain・support外 |
+| STA05 | Math/Stochastic/GaussianProcess.h/.inl、Root/Tests/StochasticGaussianProcessTests.cpp | kernel→covariance組立→fit→latent/observation予測→失敗時fit保持 | §6、解析1/2観測・補間RMSE・重複点。SPD劣化、noise/jitterの混同、負分散 |
+| STA06 | Math/Stochastic/CorrelatedNoise.h/.inl、CorrelatedEulerMaruyama.h/.inl、Root/Tests/StochasticCorrelatedTests.cpp | SPD検証・因子準備→transform→有効拡散 adapter→既存 EM→多次元試験 | §7、共分散・rectangular B・非可換EM。独立増分二重変換、PSD退化、次元順 |
+| STA07 | Math/Sampling/VarianceReduction.h/.inl、Root/Tests/StochasticVarianceReductionTests.cpp | strict weighted estimator→log weight診断→antithetic→独立pilot control variate→公平な評価数比較 | §8、解析積分・費用込み分散比・ESS。support欠落、重み爆発、同標本pilotによる偏り |
+| STA08 | Renderer/Compute/GPUStochasticEnsemble.h/.cpp、Assets/Shaders/Compute/StochasticOU.comp/.hlsl、Root/Tests/GPUStochasticIntegrationTests.cpp、DenseSDFGPUIntegrationTests.cpp（RunComputeTest 接続）、UIFontTextureGPUIntegrationTests.cpp（runner 分岐）、Root/Tests/StochasticAdvancedBenchmarks.cpp、scripts/test-windows-stochastic.ps1、scripts/test-windows-gpu.ps1、scripts/measure-windows-gpu-compute.ps1（Shader生成・計測） | CPU counter参照→GPU pipeline/準備→dispatch/readback→統計・境界→3 backend→性能→全体監査 | §9・§11、counter一致・OU分布・分割再現・寿命・CPU/GPU回帰。shader transcendental差、capability、frame同期、readback費用 |
+
+### 9.4 ビルド・完了判定
+
+- STA01〜STA07 の各マイルストーンで MSVC x64 Debug/Release Application incremental build、専用 CPU 試験および ST00〜ST05/既存 Math/Control/Sampling 回帰を実施する。STA08 は同 CPU suite に加え GPU test runner の Debug/Release、OpenGL/Vulkan/DX12 の実機確認を実施する。
+- STA00 Baseline §2〜9 の固定数値契約、§11 の性能とログ要件に従う。成果は各 PR に記録し、結果による閾値の変更は根拠と承認を必要とする。実機環境がない場合は未検証と報告する。
+- STA08 終了時、全追加ファイルと登録、固定 SHA include audit、禁止依存0、ProjectReference循環0、既存循環、CPU/GPU性能、各 milestone の未検証事項をまとめる。STA01〜STA08 の採用範囲が全て合格した時点で Phase 7 Advanced を完了とする。
+- 各マイルストーンの開始前に目的・対象ファイル・実行予定の試験・完了条件・リスクを提示し承認を得る。開始承認の範囲を超える変更は再承認を求める。
+
+### 9.5 STA00 実施記録
+
+PR #573 のマージ後 master に対し既存コード、プロジェクト登録、GPU統合試験と既存ロードマップを調査。固定数値契約・試験条件を STA00 Baseline に記録した。今回の成果は設計文書、C++・Shader実装、ビルド、CPU/GPU性能の実測は STA01〜STA08 で行う。
