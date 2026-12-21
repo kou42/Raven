@@ -1525,6 +1525,7 @@ bool RunOpenGLComputeGPUIntegrationTests();
 
 bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse);
 bool RunReductionGPUIntegrationTests(Raven::RHIBackend backend);
+bool RunStochasticGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunAMRDiffusionIntegrationTests(Raven::RHIBackend backend);
 bool RunAMRGridResourceIntegrationTests(Raven::RHIBackend backend);
 bool RunSparseGridResourceIntegrationTests(Raven::RHIBackend backend);
@@ -1545,7 +1546,7 @@ int main(int argc, char** argv)
         std::string_view(argv[1]).starts_with("--amr-diffusion=") ||
         std::string_view(argv[1]).starts_with("--scan=") || std::string_view(argv[1]).starts_with("--compaction=") ||
         std::string_view(argv[1]).starts_with("--radix=") || std::string_view(argv[1]).starts_with("--histogram=") ||
-        std::string_view(argv[1]).starts_with("--grid=") || std::string_view(argv[1]).starts_with("--indirect=")))
+        std::string_view(argv[1]).starts_with("--grid=") || std::string_view(argv[1]).starts_with("--indirect=") || std::string_view(argv[1]).starts_with("--stochastic=")))
     {
         const auto argument = std::string_view(argv[1]);
         const bool sparse = argument.starts_with("--sparse-sdf=");
@@ -1606,6 +1607,10 @@ int main(int argc, char** argv)
         if (argument.starts_with("--indirect="))
         {
             return RunIndirectGPUIntegrationTests(selected) ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        if (argument.starts_with("--stochastic="))
+        {
+            return RunStochasticGPUIntegrationTests(selected) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
         const bool passed = argument.starts_with("--reduction=") ? RunReductionGPUIntegrationTests(selected) :
             RunDenseSDFGPUIntegrationTests(selected, sparse);

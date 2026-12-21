@@ -142,7 +142,27 @@ if ($RequireFontAtlas -and $outputText -match '\[SKIP\] GPU Font Atlas') {
     throw "GPU Font Atlas coverage was required but skipped. See $testLog"
 }
 
+# STA08: compile the same shader on the two explicit backends, then run the
+# existing backend-selecting runner with its shader-relative working directory.
+$shaderDirectory = Join-Path $RepoRoot 'Root/Root/Raven/Assets/Shaders/Compute'
+$shaderOutput = (New-Item -ItemType Directory -Force -Path (Join-Path $RepoRoot 'Root/Tests/x64/ComputeShaders')).FullName
+& (Join-Path $env:VULKAN_SDK 'Bin/glslc.exe') (Join-Path $shaderDirectory 'StochasticOU.comp') -o (Join-Path $shaderOutput 'StochasticOU.spv')
+if ($LASTEXITCODE -ne 0) { throw 'Stochastic GLSL compilation failed.' }
+& (Join-Path $env:VULKAN_SDK 'Bin/dxc.exe') -WX -T cs_6_0 -E CSMain (Join-Path $shaderDirectory 'StochasticOU.hlsl') -Fo (Join-Path $shaderOutput 'StochasticOU.dxil')
+if ($LASTEXITCODE -ne 0) { throw 'Stochastic HLSL compilation failed.' }
+Push-Location (Join-Path $RepoRoot 'Root/Root')
+try {
+    foreach ($backend in @('opengl','vulkan','dx12')) {
+        $stochasticOutput = @(& $testExecutable "--stochastic=$backend" 2>&1)
+        $stochasticExit = $LASTEXITCODE
+        $stochasticOutput | Add-Content -LiteralPath $testLog -Encoding utf8
+        $stochasticOutput | ForEach-Object { Write-Host $_ }
+        if ($stochasticExit -ne 0 -or ($stochasticOutput -join [Environment]::NewLine) -notmatch '\[PASS\] GPU Stochastic OU') {
+            throw "Stochastic GPU test failed for $backend (exit=$stochasticExit). See $testLog"
+        }
+    }
+} finally {
+    Pop-Location
+}
 Write-Host "GPU integration tests passed."
 Write-Host "Test log: $testLog"
-
-

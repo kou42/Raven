@@ -17,6 +17,14 @@ $langevin = "`"$source\Physics\Numerical\Stochastic\LangevinParticle.cpp`""
 # GeometrySampling の既存 compile/link 構成（test-windows-math.ps1）を利用します。
 $sampling = (@('Geometry\Core\GeometryResult.cpp', 'Geometry\Core\PolygonList.cpp', 'Geometry\Topology\HalfEdgeMesh.cpp', 'Geometry\Topology\QuadEdgeMesh.cpp', 'Geometry\Topology\TopologyConversion.cpp', 'Geometry\Topology\TopologyValidation.cpp', 'Math\Precision\RobustPredicate.cpp', 'Geometry\Delaunay\TriangleConnectivity2D.cpp', 'Geometry\Voronoi\BoundedVoronoi2D.cpp', 'Geometry\Voronoi\FortuneVoronoi2D.cpp', 'Geometry\Voronoi\VoronoiPolygon2D.cpp', 'Geometry\Voronoi\VoronoiQueries2D.cpp', 'Geometry\Sampling\Sampling.cpp') | ForEach-Object { "`"$source\$_`"" }) -join ' '
 $tests = [ordered]@{
+    'StochasticMilsteinTests' = ''
+    'StochasticAdaptiveTests' = ''
+    'StochasticMarkovTests' = ''
+    'StochasticMCMCTests' = ''
+    'StochasticGaussianProcessTests' = ''
+    'StochasticCorrelatedTests' = ''
+    'StochasticVarianceReductionTests' = ''
+    'StochasticAdvancedBenchmarks' = ''
     'StochasticWienerTests' = ''
     'StochasticProcessTests' = ''
     'StochasticSDETests' = ''

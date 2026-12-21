@@ -308,6 +308,7 @@
     <Filter Include="Tests"><UniqueIdentifier>{20c1a50f-c218-459b-9046-47f022082aab}</UniqueIdentifier></Filter>
     <ClCompile Include="..\Tests\OpenGLComputeGPUIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClCompile Include="..\Tests\GPUParallelReductionIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
+    <ClCompile Include="..\Tests\GPUStochasticIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClCompile Include="..\Tests\GPUExclusiveScanIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClInclude Include="..\Tests\ComputeSmokeReference.h"><Filter>Tests</Filter></ClInclude>
   </ItemGroup>
@@ -324,12 +325,14 @@
     <Filter Include="Raven\Assets\Shaders"><UniqueIdentifier>{397c438f-d05c-4f20-bca7-71dbc4f0473d}</UniqueIdentifier></Filter>
     <Filter Include="Raven\Assets\Shaders\Compute" />
     <None Include="Raven\Assets\Shaders\Compute\Reduction.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\StochasticOU.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\FourierFft.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\AMRDiffusion1D.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\GridPoisson.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\AMRDiffusion1D.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\GridPoisson.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\Reduction.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\StochasticOU.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\Scan.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\Scan.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\RadixSort.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>

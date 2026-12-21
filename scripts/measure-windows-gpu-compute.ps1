@@ -2,7 +2,8 @@
 param(
     [ValidateRange(1, 20)]
     [int]$Repeats = 3,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [switch]$StochasticOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,12 +23,16 @@ function Build-ComputeShader([string]$Source, [string]$Name, [string[]]$Defines)
     if ($LASTEXITCODE -ne 0) { throw "$Name DXIL compilation failed." }
 }
 
-foreach ($width in 64, 128, 256) {
-    Build-ComputeShader Scan "Scan-$width" "-DSCAN_WORKGROUP_SIZE=$width"
+if (-not $StochasticOnly) {
+    foreach ($width in 64, 128, 256) {
+        Build-ComputeShader Scan "Scan-$width" "-DSCAN_WORKGROUP_SIZE=$width"
+    }
+    Build-ComputeShader Histogram Histogram
+    Build-ComputeShader RadixSort RadixSort
+    Build-ComputeShader RadixSort RadixSort-Mask '-DRAVEN_RADIX_MASK=1'
+} else {
+    Build-ComputeShader StochasticOU StochasticOU
 }
-Build-ComputeShader Histogram Histogram
-Build-ComputeShader RadixSort RadixSort
-Build-ComputeShader RadixSort RadixSort-Mask '-DRAVEN_RADIX_MASK=1'
 
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $build ('gpu-compute-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
@@ -39,7 +44,7 @@ $changes = @(& git -C $repo status --porcelain)
 if ($LASTEXITCODE -ne 0) { throw 'Could not read the Git working tree.' }
 $controllers = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Select-Object Name, DriverVersion)
 $shaderHashes = @(Get-ChildItem -LiteralPath $shaderOutput -File |
-    Where-Object Name -Match '^(Scan-(64|128|256)|Histogram|RadixSort(-Mask)?)\.(spv|dxil)$' |
+    Where-Object Name -Match '^(Scan-(64|128|256)|Histogram|RadixSort(-Mask)?|StochasticOU)\.(spv|dxil)$' |
     Get-FileHash | Select-Object @{Name = 'Name'; Expression = { Split-Path $_.Path -Leaf }}, Hash)
 [ordered]@{
     commit = $commit
@@ -63,6 +68,28 @@ $previousRadixMask = $env:RAVEN_RADIX_MASK_BENCHMARK
 $env:RAVEN_RADIX_MASK_BENCHMARK = '1'
 Push-Location (Join-Path $repo 'Root/Root')
 try {
+    if ($StochasticOnly) {
+        $stochasticRows = foreach ($run in 1..$Repeats) {
+            foreach ($backend in 'opengl', 'vulkan', 'dx12') {
+                $log = Join-Path $output "$run-$backend-stochastic.log"
+                & $exe "--stochastic=$backend" *> $log
+                if ($LASTEXITCODE -ne 0) { throw "Stochastic GPU test failed. See $log." }
+                $records = @(Select-String -LiteralPath $log -Pattern "^STA08 $backend paths=")
+                if ($records.Count -ne 4) { throw "Unexpected stochastic benchmark count in $log." }
+                foreach ($record in $records) {
+                    $row = [ordered]@{ run = $run; backend = $backend }
+                    foreach ($token in ($record.Line -split ' ' | Select-Object -Skip 2)) {
+                        $key, $value = $token -split '=', 2
+                        $row[$key] = $value
+                    }
+                    [pscustomobject]$row
+                }
+            }
+        }
+        $stochasticRows | Export-Csv -LiteralPath (Join-Path $output 'stochastic.csv')
+        Write-Output $output
+        return
+    }
     $rows = foreach ($run in 1..$Repeats) {
         foreach ($backend in 'opengl', 'vulkan', 'dx12') {
             foreach ($workload in 'scan', 'radix', 'histogram') {
