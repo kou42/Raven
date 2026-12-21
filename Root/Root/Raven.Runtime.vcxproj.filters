@@ -34,6 +34,7 @@
     <Filter Include="Raven\Physics\Numerical\AMR" />
     <Filter Include="Raven\Physics\Numerical\Transport" />
     <Filter Include="Raven\Physics\Numerical\Interpolation" />
+    <Filter Include="Raven\Physics\Numerical\Stochastic" />
     <Filter Include="Raven\Physics\Numerical\Transport\Scheme" />
     <Filter Include="Raven\Physics\Numerical\Linear" />
     <Filter Include="Raven\Physics\Numerical\Execution" />
@@ -377,6 +378,8 @@
     <ClInclude Include="Raven\Physics\Numerical\Interpolation\Interpolation.h"><Filter>Raven\Physics\Numerical\Interpolation</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Interpolation\Interpolation.cpp"><Filter>Raven\Physics\Numerical\Interpolation</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Interpolation\GridSampling.h"><Filter>Raven\Physics\Numerical\Interpolation</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Numerical\Stochastic\LangevinParticle.h"><Filter>Raven\Physics\Numerical\Stochastic</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Numerical\Stochastic\LangevinParticle.cpp"><Filter>Raven\Physics\Numerical\Stochastic</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Interpolation\GridSampling.cpp"><Filter>Raven\Physics\Numerical\Interpolation</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.h"><Filter>Raven\Physics\Numerical\Transport\Scheme</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.cpp"><Filter>Raven\Physics\Numerical\Transport\Scheme</Filter></ClCompile>

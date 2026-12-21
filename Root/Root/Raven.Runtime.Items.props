@@ -129,6 +129,8 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Interpolation\Interpolation.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Interpolation\Interpolation.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Interpolation\GridSampling.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\Stochastic\LangevinParticle.h" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\Stochastic\LangevinParticle.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Interpolation\GridSampling.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.cpp" />

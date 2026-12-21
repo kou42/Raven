@@ -283,6 +283,15 @@
     <RavenFoundationHeader Include="Raven\Math\Statistics\Regression.inl" />
     <RavenFoundationHeader Include="Raven\Math\Statistics\RunningStatistics.h" />
     <RavenFoundationHeader Include="Raven\Math\Statistics\RunningStatistics.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Stochastic\BrownianMotion.h" />
+    <RavenFoundationHeader Include="Raven\Math\Stochastic\BrownianMotion.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Stochastic\EulerMaruyama.h" />
+    <RavenFoundationHeader Include="Raven\Math\Stochastic\EulerMaruyama.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Stochastic\OrnsteinUhlenbeck.h" />
+    <RavenFoundationHeader Include="Raven\Math\Stochastic\OrnsteinUhlenbeck.inl" />
+    <RavenFoundationHeader Include="Raven\Math\Stochastic\StochasticDifferentialEquation.h" />
+    <RavenFoundationHeader Include="Raven\Math\Stochastic\WienerProcess.h" />
+    <RavenFoundationHeader Include="Raven\Math\Stochastic\WienerProcess.inl" />
     <RavenFoundationHeader Include="Raven\Math\Signal\Convolution.h" />
     <RavenFoundationHeader Include="Raven\Math\Signal\Convolution.inl" />
     <RavenFoundationHeader Include="Raven\Math\Signal\Filter.h" />
