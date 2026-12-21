@@ -63,6 +63,47 @@ void PhysicsWorld::AddTorque(Scene& scene, Entity entity, const math::Vec3& torq
     rigidBody->Torque += torque;
 }
 
+bool PhysicsWorld::AddTorquePair(Scene& scene, Entity parent, Entity child, const math::Vec3& childTorque)
+{
+    if (parent == child || IsFiniteCenterOfMassVector(childTorque) == false)
+    {
+        return false;
+    }
+    auto* pParent = TryGetAliveRigidBody(scene, parent);
+    auto* pChild = TryGetAliveRigidBody(scene, child);
+    auto canApply = [&](Entity entity, const RigidBodyComponent* pBody, const math::Vec3& torque) {
+        if (pBody == nullptr)
+        {
+            return false;
+        }
+        if (pBody->Type != BodyType::Dynamic)
+        {
+            return true;
+        }
+        return pBody->InverseMass > 0.0f &&
+            ((UsesShapeCenter(pBody) == false && pBody->IsCenterOfMassBlocked() == false) ||
+             IsCenterOfMassBodyAvailable(scene, entity, pBody)) &&
+            IsFiniteCenterOfMassVector(pBody->Torque + torque);
+    };
+    const math::Vec3 parentTorque = childTorque * -1.0f;
+    if (canApply(parent, pParent, parentTorque) == false || canApply(child, pChild, childTorque) == false)
+    {
+        return false;
+    }
+    // 片側の検証失敗で他方だけに反作用が残ることを防ぎます。
+    if (pParent->Type == BodyType::Dynamic)
+    {
+        WakeRigidBody(*pParent);
+        pParent->Torque += parentTorque;
+    }
+    if (pChild->Type == BodyType::Dynamic)
+    {
+        WakeRigidBody(*pChild);
+        pChild->Torque += childTorque;
+    }
+    return true;
+}
+
 void PhysicsWorld::AddImpulseAtPoint(Scene& scene, Entity entity, const math::Vec3& impulse,
     const math::Vec3& worldPoint)
 {

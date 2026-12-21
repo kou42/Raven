@@ -852,6 +852,18 @@ D:.
     |   |   |   +---Control
     |   |   |   |       PIDController.h
     |   |   |   |       PIDController.inl
+    |   |   |   |       StateSpace.h
+    |   |   |   |       StateSpace.inl
+    |   |   |   |       DiscreteLQR.h
+    |   |   |   |       DiscreteLQR.inl
+    |   |   |   |       KalmanFilter.h
+    |   |   |   |       KalmanFilter.inl
+    |   |   |   |       OrientationController.h
+    |   |   |   |       OrientationController.inl
+    |   |   |   |       TrajectoryOptimization.h
+    |   |   |   |       TrajectoryOptimization.inl
+    |   |   |   |       LinearMPC.h
+    |   |   |   |       LinearMPC.inl
     |   |   |       MathEasing.h
     |   |   |       MathEasing.inl
     |   |   |       MathPredicate.h
@@ -1491,6 +1503,8 @@ D:.
     |   |   |   |       RagdollAnimationVelocity.cpp
     |   |   |   |       RagdollConstraintSolver.cpp
     |   |   |   |       RagdollConstraintSolver.h
+    |   |   |   |       RagdollJointMotor.cpp
+    |   |   |   |       RagdollJointMotor.h
     |   |   |   |       RagdollPhysicsBridge.cpp
     |   |   |   |       RagdollPhysicsBridge.h
     |   |   |   |       RagdollRuntime.cpp
@@ -1575,6 +1589,8 @@ D:.
     |   |   |   |       PhysicsSimulationWorldSelfTests.cpp
     |   |   |   |       PhysicsSimulationWorldSelfTests.h
     |   |   |   |       RagdollAnimationVelocitySelfTests.cpp
+    |   |   |   |       RagdollJointMotorSelfTests.cpp
+    |   |   |   |       RagdollJointMotorSelfTests.h
     |   |   |   |       RigidBodyMassPropertiesSelfTests.cpp
     |   |   |   |       RigidBodyMassPropertiesSelfTests.h
     |   |   |   |       SoftBodyIntegratedStepSelfTests.cpp

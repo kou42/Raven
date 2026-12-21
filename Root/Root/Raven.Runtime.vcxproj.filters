@@ -450,6 +450,8 @@
     <ClCompile Include="Raven\Physics\Ragdoll\RagdollAnimationVelocity.cpp"><Filter>Raven\Physics\Ragdoll</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Ragdoll\RagdollConstraintSolver.cpp"><Filter>Raven\Physics\Ragdoll</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Ragdoll\RagdollConstraintSolver.h"><Filter>Raven\Physics\Ragdoll</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Ragdoll\RagdollJointMotor.h"><Filter>Raven\Physics\Ragdoll</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Ragdoll\RagdollJointMotor.cpp"><Filter>Raven\Physics\Ragdoll</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Ragdoll\RagdollPhysicsBridge.cpp"><Filter>Raven\Physics\Ragdoll</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Ragdoll\RagdollPhysicsBridge.h"><Filter>Raven\Physics\Ragdoll</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Ragdoll\RagdollRuntime.cpp"><Filter>Raven\Physics\Ragdoll</Filter></ClCompile>

@@ -17,6 +17,8 @@ $tests = [ordered]@{
     'CharacterVelocityControlTests' = "`"$repo\Root\Root\Raven\Character\CharacterHorizontalVelocityControl.cpp`""
     'ControlBenchmarks' = "`"$repo\Root\Root\Raven\Character\CharacterHorizontalVelocityControl.cpp`""
     'MathStage2Tests' = ''
+    'ControlAdvancedTests' = ''
+    'ControlAdvancedBenchmarks' = ''
 }
 $batch = @('@echo off', "call `"$vcvars`" >nul", 'if errorlevel 1 exit /b %errorlevel%', 'type nul > build.log', 'type nul > tests.log')
 foreach ($name in $tests.Keys) {
