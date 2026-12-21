@@ -193,6 +193,8 @@ D:.
     |   |   |   |   |       RadixSort.comp
     |   |   |   |   |       RadixSort.hlsl
     |   |   |   |   |       Reduction.comp
+    |   |   |   |   |       StochasticOU.comp
+    |   |   |   |   |       StochasticOU.hlsl
     |   |   |   |   |       Reduction.hlsl
     |   |   |   |   |       Scan.comp
     |   |   |   |   |       FourierFft.comp
@@ -1052,6 +1054,8 @@ D:.
     |   |   |   |       Scrambling.inl
     |   |   |   |       MonteCarlo.h
     |   |   |   |       MonteCarlo.inl
+    |   |   |   |       VarianceReduction.inl
+    |   |   |   |       VarianceReduction.h
     |   |   |   |       PoissonDisk.h
     |   |   |   |       PoissonDisk.inl
     |   |   |   |       StratifiedSampling.h
@@ -1082,6 +1086,8 @@ D:.
     |   |   |   |       Regression.inl
     |   |   |   |       RunningStatistics.h
     |   |   |   |       RunningStatistics.inl
+    |   |   |   |       ChainDiagnostics.inl
+    |   |   |   |       ChainDiagnostics.h
     |   |   |   |
     |   |   |   +---Stochastic
     |   |   |   |       BrownianMotion.h
@@ -1093,6 +1099,22 @@ D:.
     |   |   |   |       StochasticDifferentialEquation.h
     |   |   |   |       WienerProcess.h
     |   |   |   |       WienerProcess.inl
+    |   |   |   |       Milstein.inl
+    |   |   |   |       Milstein.h
+    |   |   |   |       MetropolisHastings.inl
+    |   |   |   |       MetropolisHastings.h
+    |   |   |   |       MarkovChain.inl
+    |   |   |   |       MarkovChain.h
+    |   |   |   |       GaussianProcess.inl
+    |   |   |   |       GaussianProcess.h
+    |   |   |   |       CorrelatedNoise.inl
+    |   |   |   |       CorrelatedNoise.h
+    |   |   |   |       CorrelatedEulerMaruyama.inl
+    |   |   |   |       CorrelatedEulerMaruyama.h
+    |   |   |   |       BrownianBridge.inl
+    |   |   |   |       BrownianBridge.h
+    |   |   |   |       AdaptiveEulerMaruyama.inl
+    |   |   |   |       AdaptiveEulerMaruyama.h
     |   |   |   |
     |   |   |   +---Approximation
     |   |   |   |       Chebyshev.h
@@ -1798,6 +1820,8 @@ D:.
     |   |   |   |       GPUIndirectArguments.h
     |   |   |   |       GPUParallelReduction.cpp
     |   |   |   |       GPUParallelReduction.h
+    |   |   |   |       GPUStochasticEnsemble.cpp
+    |   |   |   |       GPUStochasticEnsemble.h
     |   |   |   |       GPUFourierTransform.cpp
     |   |   |   |       GPUFourierTransform.h
     |   |   |   |       GPURadixSort.cpp
