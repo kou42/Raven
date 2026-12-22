@@ -1,6 +1,6 @@
 # Raven Advanced Signal Roadmap — Phase 8
 
-SG00 はユーザー承認済み。Phase 7 Advanced の PR #575 マージ後 master bfa3413b2b7d1a9d9492e9a79b70c9a5f0152422 を調査基準とする。[Master Roadmap](Raven_Computational_Science_Roadmap.md) の Phase 8 と CS0 の採用方針に従う。API契約・数式・固定入力・事前閾値は [SG00 Baseline](Raven_Advanced_Signal_SG00_Baseline.md) を優先する。SG01〜SG06 の実装は開始承認後に行う。
+SG00 は PR #576 でマージ済み。SG01〜SG06 は一括承認に基づき実装・検証した。実施記録は §7。Phase 7 Advanced の PR #575 マージ後 master bfa3413b2b7d1a9d9492e9a79b70c9a5f0152422 を調査基準とする。[Master Roadmap](Raven_Computational_Science_Roadmap.md) の Phase 8 と CS0 の採用方針に従う。API契約・数式・固定入力・事前閾値は [SG00 Baseline](Raven_Advanced_Signal_SG00_Baseline.md) を優先する。SG01〜SG06 の当初計画と実施記録を本書に記載する。
 
 ## 1. 目的と既存資産
 
@@ -80,3 +80,102 @@ SG01〜SG06 の完了後、利用側の必要条件と性能測定を基に再�
 ## 6. SG00 実施記録
 
 PR #575 マージ後の master で既存 Math/Signal、AudioService、プロジェクト登録、既存 Math テストを確認。Baseline で FIR/IIR、rational rate・境界・遅延・stream状態、Application、回帰・性能の契約を定義した。独立計算の予備値は Baseline §8 を参照。今回の差分は設計文書。SG01〜SG06 は承認後に実装・正式検証を行う。
+
+## 7. SG01〜SG06 実施記録
+
+基準 master 3214f4f14c165d84a03d3812ea233880b9544c5a（PR #576 マージ後）。ユーザーの一括承認により SG01〜SG06 を実施。製品実装・専用試験・登録・計測 script の検証対象 SHA は dce2014d47b976ec9ed6c581ad13844a355d8b04、SG02/05 追加試験と最終監査 SHA は 2460e6c7b8a7434b7678fa22f059a90338185acf。
+
+| ID | 実装・結果 |
+|---|---|
+| SG01 | FIRDesign、FIRFilter。Blackman/Hann/Hamming/Rectangular、LP/HP/BP、周波数応答、因果 ring、群遅延、in-place |
+| SG02 | Biquad、IIRDesign、SOSFilter。量子化後の Jury stability、Butterworth 2/4/6/8、DF-II-T、候補状態の成功時 commit |
+| SG03 | RationalResamplerPlan、ResampleOffline。整数既約比、phase table、出力数、左右 zero padding、同率 identity fast path |
+| SG04 | StreamingResampler、InterleavedSignalProcessor。有限 ring、consumed/produced/NeedOutput、Finish/Drain、各 channel の成功確認後に frame 単位 commit |
+| SG05 | SignalProcessingPipeline。FIR/SOS と resampler を組み合わせ、2ch信号を処理。下流が消費した frame だけ上流 filter を commit。時刻・遅延とスケール付き RMS/gain 診断 |
+| SG06 | 専用 script、CPU 5 suite、既存 Math 2 suite、性能計測、固定 SHA include audit、プロジェクト登録照合 |
+
+Math/Signal の新規20ファイルは Raven.Foundation 所有。各 plan/processor は係数・state を所有し、caller の span を保持しない。固定レート mono の span entry は長さ任意のオフライン区間を受け付け、interleaved/streaming の Write は4096 frame 上限。可変rate Write は入力空でも保留出力が生成可能なら出力を進める。有限入力区間の count は ceil(NL/M)。FIR の256 sampleなどの block 内で見かけ上の出力時刻を移動させず、IIR と resampler の遅延の責務を区別する。
+
+### 7.1 数値検証
+
+SG00 Baseline の seed20261223、stream701〜706、固定入力と事前閾値を使用。MSVC x64 Debug/Release とも全専用 suite の failures=0。
+
+| 129 tap Blackman, Fs=48000 | Guard pass gain の範囲 | 最大 stop gain |
+|---|---:|---:|
+| LP fc=6000 | .999967–1.00003 | .0000321840 |
+| HP fc=6000 | .999977–1.00003 | .0000334310 |
+| BP 5000–10000 | .999944–1.00020 | .0000391267 |
+
+4097点の応答、対称性・zero phase、impulse、DC、Convolve と4096 sample の一致、float 設計を確認。N=3 では Blackman の両端が0となって HP/BP の設計が退化するため、3 tap の共通参照試験は Rectangular、129/4095は Blackman を使用した。129 tap の群遅延は64 samples（1.333333 ms at 48kHz）。Butterworth LP/HP の2/4/6/8次で4kHz gain .70710678（解析1/√2）。direct form I、impulse/DC/noise、20Hz/23900Hz の8次 double/float stress の有限性と設計時安定性を確認。
+
+| Rate 変換 | 入力/評価周波数 | gain |
+|---|---|---:|
+| 48→16 kHz | 1k→1k | 1.00001 |
+| 48→16 kHz | 10k→6k alias | .00000885657 |
+| 32→48 kHz | 10k→10k | 1.00000 |
+| 32→48 kHz | 10k→22k image | .0000212630 |
+| 48→44.1 kHz | 18k→18k | .999894 |
+| 48→44.1 kHz | 23.5k→20.6k alias | .0000113402 |
+
+SG03 の48k→44.1k→48k、1kHz往復の interior RMS 1.33744e−7（許容.002）。4 rate比、同率、空・短入力、末端impulse/zero padding、独立 sinc 和、整数出力数・容量/overflow、floatを確認した。SG04 の 1/7/64/257/4096 block、出力容量0/1/13/257、2/8ch、Finish/Drain/Reset、無音ch隔離、失敗 frame の state/output 保持・再試行を検証。R=64 の ring は129入力 frames。
+
+SG05 は48kHz、96,000入力 frames、2ch、16kHzへ32,000 output frames。端512 framesを除いた定常区間の結果。
+
+| 経路・ch | 目的tone gain | alias gain（元の妨害toneを基準） | SNR改善 dB |
+|---|---:|---:|---:|
+| FIR ch0 | .999991 | 5.29009e−11 | 205.522 |
+| FIR ch1 | .999994 | 2.67892e−11 | 211.392 |
+| IIR ch0 | .999999 | 1.31676e−7 | 137.610 |
+| IIR ch1 | 1.00001 | 3.27357e−8 | 149.700 |
+
+ここで SNR は決定論的多音入力の目的tone fit に対する残差（倍精度・端除去）の診断値。一般音声に対する SNR 改善保証ではない。Gaussian σ=.05 の独立ノイズ fixture の実測入力RMS .0500984、FIR後 .0247243、IIR後 .0207022。線形分解誤差と block 分割時の offline 参照一致、RMS診断・Reset を確認。追加の位相試験は FIR の64 sample遅延、IIR の解析応答位相と比較し、4経路とも誤差の絶対値 2.49e−14 rad 以下（許容1e−6 rad）。
+
+### 7.2 ビルド・回帰
+
+Windows x64、MSVC toolset 14.44.35207、Intel Core i9-10900K。専用試験 /fp:precise、Debug /Od、Release /O2（既存 assert テスト /UNDEBUG）。
+
+```powershell
+& scripts/build-windows.ps1 -Configuration Debug -SkipBootstrap
+& scripts/build-windows.ps1 -Configuration Release -SkipBootstrap
+& scripts/test-windows-advanced-signal.ps1 -Configuration Debug
+& scripts/test-windows-advanced-signal.ps1 -Configuration Release
+```
+
+Application 両構成 exit0、compiler/linker warning0。AdvancedSignalFIRTests、AdvancedSignalIIRTests、AdvancedSignalResamplerTests、AdvancedSignalStreamingTests、AdvancedSignalPipelineTests、AdvancedSignalBenchmarks、MathStage7Tests、MathExpansionPhase5Tests の計8対象/構成が成功、専用 script の compilation warning0。追加の SG02 極端cutoff impulse と SG05 位相試験は同一 MSVC flags で個別再コンパイル・実行し両構成 exit0、warning0（artifacts/advanced-signal/{Debug,Release}/sg-extra-{build,tests}.log）。ログは artifacts/advanced-signal/{Debug,Release}/{build,tests}.log および artifacts/logs/windows-application-{debug,release}-x64.log。
+
+### 7.3 性能
+
+seed20261223 stream706、100,000 samples/回×5、10,000 sample warmup。固定 rate は single sample state update、rational/pipeline は48,000 frames/回×5、10 block warmup。固定 rate の ns/sample（median/max）。
+
+| 処理 | Debug | Release | 保持配列 bytes |
+|---|---:|---:|---:|
+| FIR 33 | 246.315 / 247.605 | 23.340 / 23.684 | 528 |
+| FIR 129 | 884.330 / 906.301 | 94.428 / 94.735 | 2064 |
+| FIR 513 | 3388.93 / 3402.78 | 403.768 / 407.882 | 8208 |
+| FIR 4095 | 26343 / 26717.5 | 3293.26 / 3297.97 | 65520 |
+| SOS 1 | 117.564 / 120.032 | 5.650 / 5.713 | 72 |
+| SOS 2 | 181.300 / 182.281 | 8.882 / 9.787 | 144 |
+| SOS 4 | 314.276 / 316.656 | 14.807 / 15.429 | 288 |
+
+2ch block256 の rate/pipeline（ns/input frame median/max、Release output frame median）。
+
+| 処理 | Debug input | Release input | Release ns/output |
+|---|---:|---:|---:|
+| 1/3 | 1293.54 / 1294.81 | 342.790 / 343.723 | 1028.37 |
+| 3/2 | 4661.57 / 4673.49 | 1466.39 / 1488.40 | 977.592 |
+| 147/160 | 2990.69 / 2995.91 | 900.367 / 901.442 | 979.991 |
+| 160/147 | 3482.72 / 3524.76 | 1063.03 / 1065.45 | 976.652 |
+| FIR pipeline 1/3 | 3669.60 / 3807.55 | 607.831 / 609.442 | 1823.49 |
+| SOS pipeline 1/3 | 2318.43 / 2326.25 | 433.971 / 436.685 | 1301.91 |
+
+1/3・2ch の Release block=1/64/256/1024/4096 の input median は401.038/343.908/342.790/342.644/342.569 ns。Release の準備時間は FIR 129 4.5 μs、4095 123.4 μs、SOS4 1.4 μs、1/3 resampler 4.5 μs、147/160=460.6 μs、160/147=519.6 μs。2ch resampler の保持配列は1/3=3096 B、3/2=5160 B、147/160=153768 B、160/147=167184 B（caller入出力を除く）。全固定step、rate、pipeline の処理区間の通常 operator new 計測は0。準備時 allocation、全mono/2ch、block、checksum、最大値は各構成 tests.log に記録。計測時の CPU 負荷による変動を含み、実時間 deadline は別の検証対象。
+
+### 7.4 依存・残課題
+
+```powershell
+python scripts/audit-cs0-includes.py --commit 2460e6c7b8a7434b7678fa22f059a90338185acf --report artifacts/advanced-signal/sg06-include-audit.md --json artifacts/advanced-signal/sg06-include-audit.json
+```
+
+C/C++監査対象1618ファイル、7286 include、登録欠落0、不在登録0、Math→Physics0、Foundation→Runtime0、ProjectReference循環0。既存 HandlePool/WeakHandle のファイル循環1。新規 Math/Signal の include は Math/Signal と標準ライブラリ内。追加20ファイル、Items.props/.vcxproj.filters と structure.txt を照合。新規 API・CPU初期 Application の採用範囲を完了した。
+
+実機音声 callback・AudioService/Animation/Ocean 接続、GPU、SIMD高速化、FFT overlap-add、動的係数更新、可変ratio は未実施。今回の長さ上限・率上限・固定LP/HP/BP・偶数Butterworthの範囲は Baseline に従う。後続は §5 の SGA01〜SGA08 と Phase 9 の採用点を再評価する。
