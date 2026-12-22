@@ -1074,6 +1074,26 @@ D:.
     |   |   |   |       FourierND.inl
     |   |   |   |       OrthonormalTransforms.h
     |   |   |   |       OrthonormalTransforms.inl
+    |   |   |   |       StreamingResampler.inl
+    |   |   |   |       StreamingResampler.h
+    |   |   |   |       SOSFilter.inl
+    |   |   |   |       SOSFilter.h
+    |   |   |   |       SignalResult.inl
+    |   |   |   |       SignalResult.h
+    |   |   |   |       SignalProcessingPipeline.inl
+    |   |   |   |       SignalProcessingPipeline.h
+    |   |   |   |       RationalResampler.inl
+    |   |   |   |       RationalResampler.h
+    |   |   |   |       InterleavedSignalProcessor.inl
+    |   |   |   |       InterleavedSignalProcessor.h
+    |   |   |   |       IIRDesign.inl
+    |   |   |   |       IIRDesign.h
+    |   |   |   |       FIRFilter.inl
+    |   |   |   |       FIRFilter.h
+    |   |   |   |       FIRDesign.inl
+    |   |   |   |       FIRDesign.h
+    |   |   |   |       Biquad.inl
+    |   |   |   |       Biquad.h
     |   |   |   |
     |   |   |   +---Statistics
     |   |   |   |       DescriptiveStatistics.h
