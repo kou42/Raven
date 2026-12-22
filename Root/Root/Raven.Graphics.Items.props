@@ -80,6 +80,7 @@
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUParallelReduction.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUStochasticEnsemble.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUFourierTransform.cpp" />
+    <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUFFTConvolution.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\ClearBackendDemo.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\IExplicitSceneRuntime.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIExplicitComputeFrame.cpp" />
@@ -191,6 +192,7 @@
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUParallelReduction.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUStochasticEnsemble.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUFourierTransform.h" />
+    <RavenGraphicsHeader Include="Raven\Renderer\Compute\GPUFFTConvolution.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIExplicitComputeFrame.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIExplicitSceneSpecification.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIFrameLifecycle.h" />

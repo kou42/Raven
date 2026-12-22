@@ -164,5 +164,32 @@ try {
 } finally {
     Pop-Location
 }
+foreach ($shaderName in @('FourierFft','FourierMultiply')) {
+    & (Join-Path $env:VULKAN_SDK 'Bin/glslc.exe') (Join-Path $shaderDirectory "$shaderName.comp") -o (Join-Path $shaderOutput "$shaderName.spv")
+    if ($LASTEXITCODE -ne 0) { throw "Signal GLSL compilation failed: $shaderName" }
+    & (Join-Path $env:VULKAN_SDK 'Bin/dxc.exe') -WX -T cs_6_0 -E CSMain (Join-Path $shaderDirectory "$shaderName.hlsl") -Fo (Join-Path $shaderOutput "$shaderName.dxil")
+    if ($LASTEXITCODE -ne 0) { throw "Signal HLSL compilation failed: $shaderName" }
+}
+Push-Location (Join-Path $RepoRoot 'Root/Root')
+try {
+    foreach ($backend in @('opengl','vulkan','dx12')) {
+        $signalOutput = @(& $testExecutable "--signal=$backend" 2>&1)
+        $signalExit = $LASTEXITCODE
+        $signalOutput | Add-Content -LiteralPath $testLog -Encoding utf8
+        $signalOutput | ForEach-Object { Write-Host $_ }
+        if ($signalExit -ne 0 -or ($signalOutput -join [Environment]::NewLine) -notmatch '\[PASS\] GPU Advanced Signal') {
+            throw "Advanced Signal GPU test failed for $backend (exit=$signalExit). See $testLog"
+        }
+    }
+    $animationOutput = @(& $testExecutable --animation-signal 2>&1)
+    $animationExit = $LASTEXITCODE
+    $animationOutput | Add-Content -LiteralPath $testLog -Encoding utf8
+    $animationOutput | ForEach-Object { Write-Host $_ }
+    if ($animationExit -ne 0 -or ($animationOutput -join [Environment]::NewLine) -notmatch 'AnimationSignalBakeIntegrationTests failures=0') {
+        throw "Animation Signal bake test failed (exit=$animationExit). See $testLog"
+    }
+} finally {
+    Pop-Location
+}
 Write-Host "GPU integration tests passed."
 Write-Host "Test log: $testLog"

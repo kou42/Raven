@@ -4,7 +4,7 @@
 
 namespace Raven
 {
-// OpenGL の固定長・バッチ FFT。各バッファ要素は std430 の vec2（実部、虚部）です。
+// 固定長・バッチ FFT。各バッファ要素は 8 byte の実部、虚部です。
 // 入力バッファを上書きします。バッチ間の領域は分離され、計画は準備した Encoder に属します。
 class GPUFourierTransform
 {
@@ -20,8 +20,12 @@ public:
 private:
     Ref<GPUComputeResources> m_Resources;
     Ref<RHIComputePipeline> m_Pipeline;
-    Ref<RHIComputeResource> m_Parameters;
-    std::uint32_t m_Batches = 0;
+    struct Pass
+    {
+        Ref<RHIComputeResource> m_Parameters;
+        std::uint32_t m_Groups = 0;
+    };
+    std::vector<Pass> m_Passes;
     std::size_t m_RequiredBytes = 0;
 };
 }

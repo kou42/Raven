@@ -13,6 +13,14 @@ $flags = '/nologo /std:c++latest /utf-8 /EHsc /W4 /permissive- /DNOMINMAX /fp:pr
 if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
 else { $flags += ' /Od /Zi /MTd /D_DEBUG' }
 $tests = [ordered]@{
+    'AdvancedSignalOptimalFIRTests' = ''
+    'AdvancedSignalIIRDesignTests' = ''
+    'AdvancedSignalRateTests' = ''
+    'AdvancedSignalSpectralTests' = ''
+    'AdvancedSignalWaveletTests' = ''
+    'AdvancedSignalConvolutionTests' = ''
+    'AdvancedSignalBatchedFftTests' = ''
+    'AdvancedSignalAdvancedBenchmarks' = ''
     'AdvancedSignalFIRTests' = ''
     'AdvancedSignalIIRTests' = ''
     'AdvancedSignalResamplerTests' = ''
@@ -33,6 +41,10 @@ foreach ($name in $tests.Keys) {
     $batch += ".\$name.exe >> tests.log 2>&1"
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
 }
+$batch += "cl $flags /DRAVEN_SIMD_FORCE_SCALAR /I`"$repo\Root\Root`" `"$repo\Root\Tests\AdvancedSignalBatchedFftTests.cpp`" /Fe:AdvancedSignalBatchedFftScalarTests.exe >> build.log 2>&1"
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
+$batch += '.\AdvancedSignalBatchedFftScalarTests.exe >> tests.log 2>&1'
+$batch += 'if errorlevel 1 exit /b %errorlevel%'
 $batch += 'exit /b 0'
 $batchPath = Join-Path $output 'advanced-signal-tests.cmd'
 Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem

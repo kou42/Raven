@@ -309,6 +309,8 @@
     <ClCompile Include="..\Tests\OpenGLComputeGPUIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClCompile Include="..\Tests\GPUParallelReductionIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClCompile Include="..\Tests\GPUStochasticIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
+    <ClCompile Include="..\Tests\GPUSignalIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
+    <ClCompile Include="..\Tests\AnimationSignalBakeIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClCompile Include="..\Tests\GPUExclusiveScanIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClInclude Include="..\Tests\ComputeSmokeReference.h"><Filter>Tests</Filter></ClInclude>
   </ItemGroup>
@@ -327,6 +329,9 @@
     <None Include="Raven\Assets\Shaders\Compute\Reduction.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\StochasticOU.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\FourierFft.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\FourierFft.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\FourierMultiply.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
+    <None Include="Raven\Assets\Shaders\Compute\FourierMultiply.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\AMRDiffusion1D.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\GridPoisson.comp"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
     <None Include="Raven\Assets\Shaders\Compute\AMRDiffusion1D.hlsl"><Filter>Raven\Assets\Shaders\Compute</Filter></None>
