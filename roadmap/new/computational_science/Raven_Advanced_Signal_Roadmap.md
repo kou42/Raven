@@ -179,3 +179,69 @@ python scripts/audit-cs0-includes.py --commit 2460e6c7b8a7434b7678fa22f059a90338
 C/C++監査対象1618ファイル、7286 include、登録欠落0、不在登録0、Math→Physics0、Foundation→Runtime0、ProjectReference循環0。既存 HandlePool/WeakHandle のファイル循環1。新規 Math/Signal の include は Math/Signal と標準ライブラリ内。追加20ファイル、Items.props/.vcxproj.filters と structure.txt を照合。新規 API・CPU初期 Application の採用範囲を完了した。
 
 実機音声 callback・AudioService/Animation/Ocean 接続、GPU、SIMD高速化、FFT overlap-add、動的係数更新、可変ratio は未実施。今回の長さ上限・率上限・固定LP/HP/BP・偶数Butterworthの範囲は Baseline に従う。後続は §5 の SGA01〜SGA08 と Phase 9 の採用点を再評価する。
+
+## 8. Advanced Candidates 詳細実装計画（SGA00〜SGA08）
+
+SGA00 の着手をユーザーが承認。基準 master ecd2b5156a1462feb770ffa92c3623dcffeab491（PR #577 マージ済み）。SG01〜SG06 の採用範囲・実測は §7。Advanced の数値契約、固定入力と閾値は [SGA00 Baseline](Raven_Advanced_Signal_SGA00_Baseline.md) を優先する。SGA01〜SGA08 は開始承認後に実装する。
+
+### 8.1 既存資産と採用先
+
+| 既存資産 | 再利用・追加方針 |
+|---|---|
+| Math/Signal/FIRDesign、FIRFilter、SignalResult | 既存 windowed sinc、係数順・ring・status。Kaiser と Remez の設計を追加し既存 processor を共用 |
+| Math/Signal/Biquad、IIRDesign、SOSFilter | 既存 Butterworth、normalized SOS、IsStableBiquad、EvaluateSOSResponse、準備・state commit を再利用 |
+| Math/Signal/RationalResampler、StreamingResampler、SignalProcessingPipeline | 既存 fixed rate、count、lookahead、左右zero padding、consumed/produced/Drainを維持。Lanczos と variable/multistage の仕様を追加 |
+| Math/Signal/Fourier、FftPlan、FourierND | FftPlan は radix-2/Bluestein、real FFT と caller scratch、Scalar/Simd。STFT は対称窓・完全segment・無補正。Welch scaling と FFT convolution を追加 |
+| Math/Signal/OrthonormalTransforms | Haar と DCT。既存係数順を確認し Daubechies DWT の境界・level・完全再構成を追加 |
+| Math/Numerical/LinearAlgebra/DenseMatrix | 小規模 dense pivot solve。Remez の可変サイズの数値条件・workspaceと照合 |
+| Math/SIMD/SimdConfig、FftPlan::HasSimd | 既存 SSE2 と force scalar、CPU feature検出を利用。重複FFT実装を増やさない |
+| Renderer/Compute/GPUFourierTransform、GPUComputeResources、RHICompute、Assets/Shaders/Compute/FourierFft.comp | 現在の OpenGL in-place 1〜256 FFT、local128、shared vec2[256]、caller buffer・barrier。既存APIを維持し HLSL/SPIR-V と3backend、分割batch、spectral multiplyを追加 |
+| Root/Tests/OpenGLComputeGPUIntegrationTests.cpp、GPUStochasticIntegrationTests.cpp、DenseSDFGPUIntegrationTests.cpp、UIFontTextureGPUIntegrationTests.cpp | GPU FFT の既存OpenGL試験、STA08 の3backend test runner、shader loader、timestamp、CPU照合と同期経路 |
+| Animation/AnimationTrack.h、AnimationClip.h/.cpp | AnimationCurve は keyとStep/Linear、QuaternionはSlerp、端clamp。Clipはデータ所有、Animatorは再生状態を所有。SGA08は単一Transform Positionのoffline bakeを採用しRuntime Sampleで検証 |
+| Audio/AudioService、Core/Application | Audio backend lifecycleは存在するがPCM callback公開契約がない。実音声接続は用途・device要件確定後の候補 |
+
+### 8.2 実装順と責務
+
+```mermaid
+flowchart TD
+    A[SGA00 設計] --> B[SGA01 高度 FIR]
+    A --> C[SGA02 高度 IIR]
+    B --> D[SGA03 Lanczos / variable / multistage]
+    A --> E[SGA04 Welch / Cross Spectrum]
+    A --> F[SGA05 Daubechies DWT]
+    B --> G[SGA06 FFT convolution]
+    E --> G
+    G --> H[SGA07 SIMD / GPU FFT]
+    D --> I[SGA08 Animation bake / 総合検証]
+    C --> I
+    F --> I
+    H --> I
+```
+
+Motion bake は初期対象を単一 Transform の position に絞る。AnimationCurve / AnimationClip をRuntimeで評価し、DSPはFoundationのまま使用する。sample時刻・端clamp・中心整列・回転/scaleの所有を明示し既存再生入口へ出力する。GPU FFT は既存 Graphics RHI の所有・同期と shader load 経路に従う。SGA02 の特殊関数、SGA01 の反復解法は Foundation 内の設計時演算であり失敗を明示する。
+
+### 8.3 マイルストーン対象・実装手順・完了条件
+
+対象パスは Raven 配下基準（Root/Tests、scriptsはリポジトリ基準）。ファイル名は予定。各マイルストーン開始前に対象・目的・実行するビルド/テスト・リスクと完了条件を提示する。
+
+| ID | 対象ファイル（予定） | 実装順序 | 完了条件・リスク |
+|---|---|---|---|
+| SGA00 | 本書、Raven_Advanced_Signal_SGA00_Baseline.md、Master Roadmap | 最新master/既存API・依存・数値契約→固定fixture→文書照合 | 文書PR、C++・GPU実測は未実施 |
+| SGA01 | Math/Signal/KaiserFIRDesign.h/.inl、EquirippleFIRDesign.h/.inl、Root/Tests/AdvancedSignalOptimalFIRTests.cpp | I0/β/次数推定→window/検証→Remez exchange・alternation診断→既存FIRFilter | Baseline §2、pass/stop指定、固定grid、交互性・失敗、既存FIR回帰。条件悪化、狭い遷移域、収束 |
+| SGA02 | Math/Signal/AdvancedIIRDesign.h/.inl、EllipticPrototype.h/.inl（必要な特殊関数）、Root/Tests/AdvancedSignalIIRDesignTests.cpp | Chebyshev ZPK→elliptic degree/AGM/Jacobi→prewarp/BLT→SOS→notch/peaking | §3、解析応答・pole・gain・stress、float。共役pair、極近接、特殊関数反復、量子化 |
+| SGA03 | Math/Signal/LanczosResampler.h/.inl、VariableRateResampler.h/.inl、MultistageResampler.h/.inl、Root/Tests/AdvancedSignalRateTests.cpp | fixed kernel→整数phase→variable scheduleとbound→multistage count/trim→既存stream契約 | §4、alias/image、時刻、部分出力、chunk不変。phase wrap、cutoff、累積時刻overflow、段間余剰 |
+| SGA04 | Math/Signal/SpectralEstimation.h/.inl、Root/Tests/AdvancedSignalSpectralTests.cpp | prepared segment FFT→one-sided PSD→Welch→cross phase/coherence→独立参照 | §5、Parseval、ENBW、DC/Nyquist/odd、Gaussian power、zero-energy。窓補正、共役向き、単位 |
+| SGA05 | Math/Signal/WaveletTransform.h/.inl、Root/Tests/AdvancedSignalWaveletTests.cpp | db2/db4 QMF→periodic level→transpose inverse→係数順/energy→denoise実験 | §6、完全再構成、境界、Haar回帰、float。係数向き、level長、位相・周期端 |
+| SGA06 | Math/Signal/FFTConvolution.h/.inl、OverlapConvolution.h/.inl、PartitionedConvolution.h/.inl、Root/Tests/AdvancedSignalConvolutionTests.cpp | FFT full→OLA/OLS→uniform partitions→bounded stream/drain→direct参照・latency | §7、全長・末尾・chunk、長いFIR性能、確保0。padding、inverse正規化、overlap、spectrum history |
+| SGA07 | Math/Signal/BatchedFft.h/.inl、Renderer/Compute/GPUFourierTransform.h/.cpp、GPUFFTConvolution.h/.cpp、Assets/Shaders/Compute/FourierFft.comp/.hlsl、FourierMultiply.comp/.hlsl、Root/Tests/AdvancedSignalBatchedFftTests.cpp、GPUSignalIntegrationTests.cpp、AdvancedSignalAdvancedBenchmarks.cpp、既存GPU runner/測定script | CPU batch/Scalar/Simd→既存 GPU FFT portable shader→split dispatch→FFT multiply/IFFT→3backend readback/計測 | §8、CPU/GPU数値、実機3backend、capacity/障害・寿命、CPU fallback。shared sync、layout、実機driver、転送費用 |
+| SGA08 | Animation/AnimationSignalBake.h/.cpp、Root/Tests/AnimationSignalBakeIntegrationTests.cpp、既存GPU/Runtime test runner・scripts/test-windows-advanced-signal.ps1、実績・Master Roadmap記録 | clip source評価→端padding・DSP→target時刻key生成→Runtime Sample→Animation/Scene回帰→全体検証・監査 | §9〜10、61keys、alias、位置・端時刻、rotation/scale、source保持、実測。float時刻、Step、duration、既存clip所有 |
+
+追加 Math は Raven.Foundation.Items.props/.vcxproj.filters の Raven\Math、Graphics は Raven.Graphics.Items.props/.vcxproj.filters の Compute、Animation は Raven.Runtime.Items.props/.vcxproj.filters の Animation の既存 filter。Shader・GPU/Runtime 統合test は Root.vcxproj/.filters の既存 test 条件に登録する。structure.txt を実ファイルと同時に更新。CPU script は SGA01 から順次 suite を登録する。GPU script は SGA07 で3backend と Shader 生成、SGA08 で採用ApplicationのCPU/Runtime試験を追加する。
+
+### 8.4 ビルド・終了条件
+
+SGA01〜SGA06 は MSVC x64 Application Debug/Release incremental build と専用CPU suite、既存SG01〜SG06・MathStage7/MathExpansionPhase5 回帰。SGA07 は Scalar/Simd・force scalarの追加検証、GPU統合runner Debug/Release、OpenGL/Vulkan/DX12の実機、既存Compute/SG/STA08回帰と性能。SGA08 はRuntimeのAnimation Clip/Curve/Scene関連回帰、SGA01〜SGA07の採用範囲、CPU/GPU実績と固定SHA依存監査をまとめる。性能条件と未検証時の扱いは Baseline §10。閾値の変更は根拠と承認を得る。PRに結果・差分対象・既知リスクを残し、採用範囲完了後に Phase 9 を再評価する。
+
+### 8.5 SGA00 実施記録
+
+PR #577 マージ後の master で既存 DSP、GPUFourierTransform、AnimationCurve/AnimationClip、AudioService、テスト登録を確認し、本節と SGA00 Baseline に詳細方針を定義した。Kaiserの次数推定とdense grid、db4係数の直交性を独立予備計算で照合（Baseline §11）。今回の変更は設計文書。正式C++・GPU実機試験、数値確認、性能測定は各実装時に行う。
