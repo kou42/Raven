@@ -166,8 +166,23 @@ int main()
                                                      S::DesignButterworth<double>(config.m_IIR).m_Value, 48000, f)
                                                      .m_Value)
                                       : 1.;
+            double sine = 0;
+            double cosine = 0;
+            // 端512を除く区間は両 tone の整数周期なので、直交射影で位相を独立測定できます。
+            for (std::size_t i = 512; i < out.size() - 512; ++i)
+            {
+                const double angle = 2 * std::numbers::pi * f * static_cast<double>(i) / 16000;
+                sine += out[i] * std::sin(angle);
+                cosine += out[i] * std::cos(angle);
+            }
+            const double phase = std::atan2(cosine, sine);
+            const double expectedPhase = useIIR ? std::arg(S::EvaluateSOSResponse<double>(
+                S::DesignButterworth<double>(config.m_IIR).m_Value, 48000, f).m_Value) :
+                -2 * std::numbers::pi * f * 64 / 48000;
+            const double phaseError = std::remainder(phase - expectedPhase, 2 * std::numbers::pi);
+            test.Check(std::abs(phaseError) <= 1e-6, "pipeline phase and latency");
             std::cout << "Pipeline IIR=" << useIIR << " ch=" << channel << " gain=" << gain << " alias=" << rejected
-                      << " SNR improvement dB=" << improvement << '\n';
+                      << " SNR improvement dB=" << improvement << " phase_error=" << phaseError << '\n';
             test.Check(T::Near(gain, ref, .01, 0) && rejected <= .002 && improvement >= 35, "application response");
         }
         auto noise = T::Noise(input.size(), 705);

@@ -87,6 +87,15 @@ int main()
                 test.Check(result.m_Status == S::SignalStatus::Success && std::abs(result.m_Value) < 10,
                            "extreme finite");
             }
+            filter.Reset();
+            for (int i = 0; i < 131072; ++i)
+            {
+                const auto result = filter.Process(i == 0 ? 1. : 0.);
+                test.Check(result.m_Status == S::SignalStatus::Success && std::abs(result.m_Value) < 10,
+                    "extreme impulse");
+            }
+            const double doubleCutoff = std::abs(S::EvaluateSOSResponse<double>(d.m_Value, 48000, cutoff).m_Value);
+            test.Check(T::Near(doubleCutoff, std::sqrt(.5), 1e-7, 0), "extreme double cutoff");
             const auto f = S::DesignButterworth<float>({48000, cutoff, 8, kind});
             std::cout << "IIR extreme cutoff=" << cutoff << " kind=" << static_cast<int>(kind)
                       << " float status=" << static_cast<int>(f.m_Status) << '\n';
@@ -100,6 +109,15 @@ int main()
                     test.Check(result.m_Status == S::SignalStatus::Success && std::abs(result.m_Value) < 10,
                                "float bounded");
                 }
+                floatFilter.Reset();
+                for (int i = 0; i < 131072; ++i)
+                {
+                    const auto result = floatFilter.Process(i == 0 ? 1.f : 0.f);
+                    test.Check(result.m_Status == S::SignalStatus::Success && std::abs(result.m_Value) < 10,
+                        "extreme float impulse");
+                }
+                const double floatCutoff = std::abs(S::EvaluateSOSResponse<float>(f.m_Value, 48000, cutoff).m_Value);
+                test.Check(T::Near(floatCutoff, std::sqrt(.5), 0, .05), "extreme float cutoff");
             }
             else
             {
