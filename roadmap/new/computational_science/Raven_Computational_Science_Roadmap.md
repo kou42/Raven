@@ -164,4 +164,4 @@ Phase 7 Advanced Stochastic: [詳細計画](Raven_Stochastic_Roadmap.md#9-advanc
 
 Phase 8 詳細設計・実装計画: [Advanced Signal Roadmap](Raven_Advanced_Signal_Roadmap.md)、[SG00 Baseline](Raven_Advanced_Signal_SG00_Baseline.md)。SG01〜SG06 の FIR/IIR、rational resampling、streaming、2ch計測信号 Application、CPU検証と性能条件を定義。SG00 は PR #576 でマージ済み。SG01〜SG06 の実装・CPU検証・性能・依存監査・未検証事項は同 Roadmap §7。
 
-Phase 8 Advanced Signal: [詳細実装計画](Raven_Advanced_Signal_Roadmap.md) §8、[SGA00 Baseline](Raven_Advanced_Signal_SGA00_Baseline.md)。SGA01〜SGA08 の高度FIR/IIR、rate変換、Welch/DWT、FFT畳み込み、CPU/GPU高速化と Animation Application の契約・固定試験を定義。実装は開始承認後に実施。
+Phase 8 Advanced Signal: [詳細実装計画](Raven_Advanced_Signal_Roadmap.md) §8、[SGA00 Baseline](Raven_Advanced_Signal_SGA00_Baseline.md)。SGA01〜SGA08 の高度FIR/IIR、rate変換、Welch/DWT、FFT畳み込み、CPU/GPU高速化と Animation Application の契約・固定試験を定義。SGA01〜SGA08 の実装・検証・性能実績および追加検証事項は同 Roadmap §9。

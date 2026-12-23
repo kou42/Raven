@@ -245,3 +245,91 @@ SGA01〜SGA06 は MSVC x64 Application Debug/Release incremental build と専用
 ### 8.5 SGA00 実施記録
 
 PR #577 マージ後の master で既存 DSP、GPUFourierTransform、AnimationCurve/AnimationClip、AudioService、テスト登録を確認し、本節と SGA00 Baseline に詳細方針を定義した。Kaiserの次数推定とdense grid、db4係数の直交性を独立予備計算で照合（Baseline §11）。今回の変更は設計文書。正式C++・GPU実機試験、数値確認、性能測定は各実装時に行う。
+
+## 9. SGA01〜SGA08 実施記録
+
+実装・測定の基準コミットは `adb38c3d9de6489d3c60c9f0ff02dbd39b0b6e07`。SGA00（PR #578）の master を起点とした一括実装。既存 Math/Signal、FftPlan、Graphics RHI、AnimationClip/Curve の契約を利用した。
+
+| ID | 実装・主要検証結果 |
+|---|---|
+| SGA01 | Kaiser FIR と Remez equiripple LP/HP/BP 設計。63 tap の pass偏差 .00134667、stop .000937839。狭帯域487 tap は .0000938441/.0000991293。Remez は7/9/10反復、独立応答のpeak .00120519/.00117739/.000936088 |
+| SGA02 | Chebyshev I/II・elliptic LP/HP、notch/peaking、SOS設計。Rp1 dB の pass最小 .891251、Rs40 dB の stop最大 .01。ellipticの4/6次、Chebyshev独立多項式、float stressを確認 |
+| SGA03 | Lanczos、Q32.32 variable rate、multistage。48→16 kHz の alias .000627331、variable rate の出力47521、RMS 1.48155e-7、chunk/backpressure一致 |
+| SGA04 | periodogram、Welch、cross spectrum/coherence。白色雑音power .251527（期待 .25）、511 segment、ENBW 6.02353 Hz、独立列coherence .00313593。DC/Nyquist/oddとcross phaseを確認 |
+| SGA05 | Haar/db2/db4 periodic DWT、caller scratch、転置逆変換。db4 N4096 RMS約5.99e-16、db2約7.66e-16、denoise RMS .0997346→.0321561 |
+| SGA06 | offline FFT、OLA/OLS/uniform partitioned streaming、drain。直接和との誤差≤1.6e-15（M1/33/129/513/4095）。M16384/65536 のRMS 7.14e-18/3.25e-18。処理中確保0 |
+| SGA07 | BatchedFft、既存 Scalar/Simd、GLSL/HLSL FFTとGPU畳み込み、OpenGL/Vulkan/DX12、分割dispatch。N256 batch4096 FFT相対RMS約2.66e-7、逆変換RMS約2.25e-7、畳み込み相対RMS 5.48e-7〜5.53e-7 |
+| SGA08 | AnimationSignalBake。120→30 Hzで241→61 keys、位置RMS 8.52324e-5、最大 .000163158、gain 1.00016、alias 7.73753e-6、位相誤差3.22e-16 rad。Runtime Sample、端、線形、duration0、Step拒否、rotation/scaleおよびsource保持を確認 |
+
+### 9.1 ビルド・テスト・依存
+
+環境 Windows x64、Intel Core i9-10900K、MSVC 14.51.36231（CPU専用suite）、RTX 3080 driver 32.0.16.1060、Vulkan SDK 1.4.357.0。
+
+| 検証 | Debug | Release |
+|---|---|---|
+| scripts/build-windows.ps1 -SkipBootstrap | exit 0 | exit 0 |
+| scripts/test-windows-advanced-signal.ps1（新規7 suite・benchmark・既存8 suite・force scalar） | 17/17 | 17/17 |
+| scripts/test-windows-gpu.ps1 -SkipBootstrap（既存UI/Compute/STA08、SGA07、Animation） | exit 0 | exit 0 |
+| 最終 GPU runner の Animation、3backend compute/reduction 追加回帰 | 7/7 | 7/7 |
+| 最終 FIR suite 再ビルド・実行 | exit 0 | exit 0 |
+
+Applicationビルドは両構成warning 0。途中のテスト変数shadowingとfloat変換warningを修正し最終対象再ビルドwarning 0。Debug GPU初回のLNK4098は最終incremental runnerビルドで再現せずwarning 0。Applicationビルド後の差分は参照されない新規転送用ヘッダの削除・登録整理のみ。固定SHA include audit は1646 C/C++ファイル、7333 include、97 conditional、missing/unregistered 0、Math→Physics 0、Foundation→Runtime 0、ProjectReference循環0。既存 HandlePool/WeakHandle ファイル循環1。追加31 Ravenファイルをstructure.txt、実ファイル、Items.props/Root.vcxprojとfiltersに照合済み。
+
+### 9.2 CPU 性能
+
+Release、seed 20261224 stream860、各workloadを1回warmupして5試行（Baselineの10000 sample/10 block固定warmupとは異なる）。単位 μs、各行はmedian/max。設計時確保は許容し、prepared処理の確保を別測定した。
+
+| workload | median | max |
+|---|---:|---:|
+| Kaiser design | 4012.8 | 4060.6 |
+| Remez design | 722.7 | 732 |
+| Elliptic design | 20.1 | 20.4 |
+| Lanczos N48000 1/3 | 1486.7 | 1492.4 |
+| Welch N256 / N1024 | 1345.2 / 1597.9 | 1389.6 / 1609.6 |
+| DWT N256 / 4096 / 65536 | 11.5 / 182.3 / 2958.2 | 11.7 / 183.3 / 2970 |
+| Partitioned M33 / 513 / 4095 | 2324.7 / 2471.6 / 3444.7 | 2344.1 / 2503.5 / 3469.5 |
+| Partitioned M16384 / 65536 | 8087.7 / 40278.4 | 8095.9 / 40528.8 |
+| FFT N256×256 Scalar / Simd | 594.3 / 469.9 | 598.9 / 472.2 |
+| FFT N256×4096 Scalar / Simd | 9960.6 / 7728.1 | 10018 / 7981.2 |
+| FFT N1024×256 Scalar / Simd | 2803.6 / 2163.4 | 2844.9 / 2182.8 |
+| FFT N1024×4096 Scalar / Simd | 48185.8 / 38237.2 | 48665.6 / 38372.9 |
+
+Lanczos、DWT、partitioned は5試行のprepared処理確保0。Welchは呼出し準備・結果を含め5試行40回確保、segmentごとの確保0。Animation bake の追加試験はRelease 70.5 μs、Debug 907.6 μs。CPU FFTはforwardのみ。
+
+### 9.3 GPU 性能
+
+同じ固定SHAのclean worktreeで `scripts/measure-windows-gpu-compute.ps1 -SignalOnly -Repeats 1` を実施。N256、warmup5、30試行、forward+inverse pair。GPU timestamp median/p95、CPU記録時間、完了込み時間の単位はμs。readback列の1は全出力取得。readback bytesは30試行の総量（256/4096/65536 batchでそれぞれ15728640/251658240/4026531840 bytes）。CPU forward単独との直接速度比は算出しない。
+
+| backend | batch | readback | GPU median | GPU p95 | CPU record | complete |
+|---|---:|---:|---:|---:|---:|---:|
+| opengl | 256 | 0 | 15.36 | 16.384 | 87.8 | 17675.2 |
+| opengl | 256 | 1 | 16.384 | 17.408 | 127.1 | 14196.6 |
+| opengl | 4096 | 0 | 729.088 | 812.032 | 140.6 | 25062 |
+| opengl | 4096 | 1 | 714.752 | 736.256 | 77.4 | 30528 |
+| opengl | 65536 | 0 | 12952.6 | 13884.4 | 66.4 | 18222.6 |
+| opengl | 65536 | 1 | 1112.06 | 1747.97 | 56.1 | 66341.2 |
+| vulkan | 256 | 0 | 134.688 | 136.96 | 15.7 | 10722.5 |
+| vulkan | 256 | 1 | 136.256 | 147.744 | 17.9 | 8614 |
+| vulkan | 4096 | 0 | 5644.29 | 5914.02 | 15.6 | 11267.9 |
+| vulkan | 4096 | 1 | 5425.34 | 5852.48 | 20.4 | 38287.8 |
+| vulkan | 65536 | 0 | 94618.1 | 95535.4 | 20 | 102260 |
+| vulkan | 65536 | 1 | 95775.4 | 99674.3 | 21.2 | 548214 |
+| dx12 | 256 | 0 | 17.408 | 18.432 | 68 | 16568.5 |
+| dx12 | 256 | 1 | 18.432 | 18.432 | 70.4 | 16482.7 |
+| dx12 | 4096 | 0 | 88.064 | 89.088 | 99.8 | 16637 |
+| dx12 | 4096 | 1 | 237.568 | 754.688 | 96.1 | 16158.3 |
+| dx12 | 65536 | 0 | 3080.19 | 3172.35 | 148.6 | 16775.5 |
+| dx12 | 65536 | 1 | 11558.9 | 11711.5 | 98.2 | 81995 |
+
+完了込み時間・GPU timestampは同期、readback、driverの影響を含む実機観測。特にOpenGLの65536 batchはreadback有無でGPU timestampが大きく異なるため、単一測定から一般的な優劣を決めない。GPU FFT/convolutionの対象adapterは今回のRTX 3080のみ。
+
+### 9.4 実装範囲と追加検証事項
+
+- Lanczosとmultistageはprepared offline、variable-rateは事前定義した有限schedule。任意のlive rate変更は今後の候補。
+- Welchは呼出しごとの準備と結果確保を伴う。DWTの境界はperiodic。
+- OLA/OLS/partitionedは共通のStreamingFFTConvolutionで提供。GPU畳み込みは長さ256以下の独立circular FFT（linearはcallerがzero pad）。長いpartitionedのGPU化は今後の候補。
+- Animationの対象は単一Transform positionのoffline bake。実音声deviceやOceanへの接続は対象外。
+- 専用suiteおよび既存回帰は合格した。Baselineに列挙した全パラメータ組合せ・最大長/floatストレスの網羅、全CPU計測条件、GPUの分割/非分割bitwise比較、人工的なGPU allocation/Record失敗注入、他adapter、Scene実行全体のlifecycleは未検証。分割dispatchはmaxGroups=7でCPU参照との数値一致を確認した。
+- 生ログはローカルの artifacts/advanced-signal/{Debug,Release}/、sga08-regression/、sga07-gpu-final/（signal.csv、metadata.json、3backend log）、artifacts/logs/windows-application-*.log、windows-gpu-tests-*.log、artifacts/advanced-signal/sga08-include-audit.{md,json} に保存。metadataに実行ファイルとshader SHA256を記録した。
+
+次はPhase 9の対象用途・契約・既存Math基盤を再評価する。
