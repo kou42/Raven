@@ -66,3 +66,125 @@ EI00 → EI01、EI02、EI07、EI08。EI02 → EI03、EI04。EI01 → EI04。EI03
 ## 6. EI00 実施記録
 
 PR #579 の merge SHA 616ed935db16b13d64d876b1dd759915624f10ca を取得。structure.txt、8 Phase の詳細ロードマップ・既存 Baseline、既存 test/measure/audit script、主要 Application のファイル・Runtime CLI を照合した。固定SHA include audit は1646ファイル、7333 include（97 conditional）、未登録・欠落0、Math→Physics 0、Foundation→Runtime 0、ProjectReference循環0、既存非同名ファイル循環1。詳細は Baseline §12。今回の成果は文書と静的確認であり、正式 build・test・性能測定は EI01〜10 で実施する。
+
+## 7. EI01〜EI10 実施記録
+
+PR #580 merge SHA b07ecef41f8a35b45af1ffd005c1216067e28b15 を起点とした一括承認作業。Phase 1〜8 の既存採用APIへ追加の統合fixtureを接続し、独立参照と通常Runtime入口を検証した。製品アルゴリズム本体の変更は無く、追加テストは既存runnerを再利用した。EI09 の集約runnerは PowerShell 7 を使用し、独立プロセス・終了コード・marker・timeout・構成・ログ・GPU backend・測定CSV・固定SHA監査を集約する。選択的な起動と全体起動はsummaryのFullSelectionで判別する。
+
+### 7.1 追加検証と計算結果
+
+| ID | 検証内容 |
+|---|---|
+| EI01 | EI101の7node forest、EI102の重複/範囲外/複数親/自己loop/3-cycle、EI103のchain/balanced 1/1024/16384、2回走査と頂点一意性。既存Graph/glTFとScene回帰。Release EI103 16384頂点の2回走査1295.3/738.1 μs |
+| EI02 | EI201 GMRES/BiCGSTABの既知非対称3×3、EI202 MINRES対称不定値、EI203 LSQR/LSMR長方形と転置内積、EI204 Lanczos/Arnoldiの対角固有値8。既存transport、solver/前処理・破綻・性能suite |
+| EI03 | EI301解析2変数二次関数のNewton-CG、既存CVT/LBFGS/trust region/scaling、ContinuumHyperelasticの既存有限差分 |
+| EI04 | 既存DE/DA suiteの位相・境界・Hodge・表面/体積PDE。circumcentric 4/8/16/32のL2 1.1154e-2→1.9670e-4（既存ログを参照）、barycentric 9.6819e-3→1.4773e-4 |
+| EI05 | EI501単位tetの静止データ、集中質量1000/24 kg/節点、総質量1000/6 kg。既存材料・組立・自重・動的・非線形・matrix-free・locking。自重m1質量40kg、重力392.4N、反力相対差1.28e-13、残差8.62e-13。m2/4の既存PCG反復上限は引き続き記録対象 |
+| EI06 | CT/CTA既存suiteとEI604全27 active-set独立求解、MPC費用差≤1e-6。Character/Ragdoll motorのheadless明示試験、DebugのAnimation/Character Animation。MPC終端位置2.22455e-8、速度1.09919e-8 |
+| EI07 | ST/STA既存CPU/GPU、GPUの独立prepare/readback再初期化3回（129 paths、同一seed/backend）、3backendの統計参照と測定 |
+| EI08 | SG/SGA既存CPU/GPU。EI803の通常/分割dispatchをCPU参照に加えて直接比較し、全3backend・両構成でrelative差0、bitwise一致。EI804 test-only encoderのallocation/途中dispatch失敗、再prepare/公開結果契約。EI805 AnimatorのLoop、終端、所有解除、Scene AnimationSystemでのTransform反映、Entity削除後のclip期限切れ。Animation 241→61、RMS 8.52324e-5、最大 .000163158、gain1.00016、alias7.73753e-6、位相3.22e-16 |
+| EI09 | 統合runner、build/CPU/GPU/Scene/Math/依存の再検証。既存suiteと追加fixtureを別の実行単位で実施した |
+| EI10 | [利用ガイド](Raven_Engine_Integration_Usage.md) と本実績、Masterへの進捗反映。下記の残課題を含めてレビューへ提出 |
+
+### 7.2 GPU性能
+
+Windows x64、RTX 3080、driver 32.0.16.1060。fixed commit e799e88bcb6ebfd7b1a8de89a2a20ca9f3128c05、clean tree、Release実行ファイルSHA256 BFA2FB7C879272F5D68D71DC2D78088AAA52208FE81B382A7253AE99E854E946。各3外部run、30内部試行/条件（warmup5）、確率過程36行、Signal54行。下表は外部3runのGPU median、p95、完了込み時間それぞれの中央値（μs）。readback列の0はresident、1は全readback。
+
+| backend | OU paths | readback | GPU median | p95 | complete |
+|---|---:|---:|---:|---:|---:|
+| opengl | 65536 | 0 | 28.672 | 29.696 | 31078.1 |
+| opengl | 65536 | 1 | 82.944 | 92.160 | 30740.8 |
+| opengl | 1048576 | 0 | 1966.080 | 3687.420 | 31129.3 |
+| opengl | 1048576 | 1 | 1368.060 | 3654.660 | 30684.5 |
+| vulkan | 65536 | 0 | 31.552 | 35.744 | 8759.8 |
+| vulkan | 65536 | 1 | 32.160 | 36.320 | 8369.5 |
+| vulkan | 1048576 | 0 | 913.280 | 914.368 | 8315.5 |
+| vulkan | 1048576 | 1 | 1032.610 | 1066.080 | 22576.3 |
+| dx12 | 65536 | 0 | 27.616 | 27.648 | 16478.4 |
+| dx12 | 65536 | 1 | 27.488 | 27.648 | 16313.9 |
+| dx12 | 1048576 | 0 | 809.984 | 835.584 | 16416.1 |
+| dx12 | 1048576 | 1 | 912.384 | 947.200 | 16245.0 |
+
+N256 FFT forward+inverse pair。
+
+| backend | batch | readback | GPU median | p95 | complete |
+|---|---:|---:|---:|---:|---:|
+| opengl | 256 | 0 | 16.384 | 16.384 | 31045.1 |
+| opengl | 256 | 1 | 17.408 | 47.104 | 15655.9 |
+| opengl | 4096 | 0 | 193.536 | 209.920 | 31122.6 |
+| opengl | 4096 | 1 | 236.544 | 770.048 | 30576.0 |
+| opengl | 65536 | 0 | 1514.500 | 15709.200 | 31110.7 |
+| opengl | 65536 | 1 | 1507.330 | 4006.910 | 75234.8 |
+| vulkan | 256 | 0 | 135.872 | 147.520 | 9031.1 |
+| vulkan | 256 | 1 | 135.744 | 144.864 | 8249.3 |
+| vulkan | 4096 | 0 | 4913.890 | 5698.460 | 11782.1 |
+| vulkan | 4096 | 1 | 4912.960 | 6073.470 | 37588.1 |
+| vulkan | 65536 | 0 | 86220.300 | 95537.400 | 93888.2 |
+| vulkan | 65536 | 1 | 86065.800 | 92369.100 | 516320.0 |
+| dx12 | 256 | 0 | 17.408 | 18.432 | 16662.1 |
+| dx12 | 256 | 1 | 17.408 | 18.432 | 16572.9 |
+| dx12 | 4096 | 0 | 88.064 | 89.088 | 16674.9 |
+| dx12 | 4096 | 1 | 181.248 | 184.320 | 16319.9 |
+| dx12 | 65536 | 0 | 1998.850 | 2171.900 | 16676.2 |
+| dx12 | 65536 | 1 | 2157.570 | 3880.960 | 73092.8 |
+
+### 7.3 CPU性能（Release）
+
+同一i9-10900Kで既存各Phaseベンチを再実行した。SGAの5回中央値/最大、prepared処理確保数は次の通り（μs）。
+
+| workload | median | max | allocations |
+|---|---:|---:|---:|
+| Kaiser | 4030.9 | 4105 | 25 |
+| Remez | 721.8 | 734.7 | 490 |
+| Elliptic | 19.9 | 20.3 | 30 |
+| Lanczos 1/3 N48000 | 1495.5 | 1512.1 | 0 |
+| Welch N256 | 1360.5 | 1373.7 | 40 |
+| Welch N1024 | 1627.9 | 1650.9 | 40 |
+| DWT db4 N4096 | 183.7 | 184.7 | 0 |
+| DWT db4 N65536 | 2987.2 | 3009.6 | 0 |
+| Partitioned M4095 | 3687.8 | 3750.9 | 0 |
+| Partitioned M16384 | 8202 | 8426.5 | 0 |
+| Partitioned M65536 | 42049.1 | 44535 | 0 |
+| Batch N256×4096 scalar | 11156 | 11666.1 | 0 |
+| Batch N256×4096 SIMD | 9361.6 | 9472.4 | 0 |
+| Batch N1024×4096 scalar | 50593.1 | 52096.5 | 0 |
+| Batch N1024×4096 SIMD | 40412.9 | 43027.2 | 0 |
+
+SGA07の旧測定よりN256×4096 scalar/SIMDの中央値が約12%/21%増加した。今回の初回測定は他のCPU suite・ビルドが並行しており、独立の同条件基準再ビルドとの対比較は未実施。製品ソース・既存benchmarkソースは基準masterと同一であり、処理中確保0の契約は維持した。GPU timestampについても前Phaseの単一runと今回の3run、測定中の負荷条件が異なるため、旧値との単純比較は参考とする。特にOpenGLの大batchのp95はばらつきがある。両CPU/GPUの回帰閾値はBaseline §11の再計測条件を適用し、条件差が残る場合は判定保留として記録する。
+
+
+並行検証終了後、同一ReleaseのAdvancedSignalAdvancedBenchmarks.exeを3回追加実行（全exit0、各workload内部5回）。N256×4096 scalarの中央値は9966.1/10201.5/9766.0 μs、SIMDは7887.5/7658.7/7518.1 μs。旧SGA値9960.6/7728.1 μsとの差は全再測定で10%以内、prepared確保0。N1024×256 scalarは2805.8/2793.1/2743.6 μs、SIMDは2161.5/2157.5/2115.6 μs。初回の負荷交錯時の時間増加は追加測定で再現しなかった。全測定は artifacts/engine-integration/signal-cpu-repeat-{1,2,3}.log に保存した。基準用の別checkout・GPUの全条件3組の同条件対比較は未実施であり、性能回帰の厳格判定保留を維持する。
+
+### 7.4 ビルド・機能回帰
+
+| suite | Debug | Release |
+|---|---|---|
+| Application | exit0 / warning0 | exit0 / warning0 |
+| Graph | exit0 | exit0 |
+| Advanced Numerical | exit0 | exit0 |
+| Large Scale Optimization | exit0 | exit0 |
+| DEC | exit0 | exit0 |
+| Continuum | exit0 | exit0 |
+| Control | exit0 | exit0 |
+| Stochastic | exit0 | exit0 |
+| Advanced Signal（force scalar含む） | exit0 | exit0 |
+| GPU scripts（OpenGL/Vulkan/DX12、既存UI） | exit0 | exit0 |
+| GPU stochastic追加再初期化3backend | 3/3 | 3/3 |
+| GPU runnerのScene/Animation追加試験 | exit0 | exit0 |
+| Headless motor・Character velocity | 2/2 | 2/2 |
+| Headless Animation/Character Animation | 2/2 | Debug専用 |
+| Scene regression | exit0（11 Runtime checks＋2 standalone） | 既存Debug script |
+| LinearSolverBenchmark / AllocationBenchmark | 2/2 | 2/2 |
+| Math通常script | 39/39数値テスト exit0、旧Voronoi以降のDebug性能は中止 | exit0（全benchmark含む） |
+
+追加fixtureは該当の既存テスト翻訳単位を両構成で再ビルドし、数値検証（GMRES、BiCGSTAB、MINRES、LS、Eigen、NewtonCG、Graph、Control）を全てexit0で確認。GPU runnerの追加変更後はAnimation/Scene両構成、さらにGPU stochastic全6実行を完了。Applicationの初回並行ビルドでMSBuild tlog/ログ競合warning/失敗が発生したため、個別の最終ビルドで両構成exit0・warning0を確認した。GPUのアダプター取得にsandbox制限が発生し、実環境で再試験した。Windows PowerShell 5.1では一部の正常なstderr診断がNativeCommandErrorを生じたため、PowerShell 7でScene・GPUを再実行した。
+
+Debugの従来Math通常scriptは全数値テストを終了後、旧GeometryVoronoiの10万点性能測定が長時間継続した。Release通常scriptで全Math性能を取得済み、Phase別CPU性能は両構成の既存suiteで確認済みのため、Debug旧Geometry性能の残りは中止し、39件の数値テストの終了コードを個別に再取得し全件exit0。既存scriptに任意の -TestsOnly オプションを追加し、EI09の集約runnerはDebugでこれを使用する。通常呼出しの全ベンチ実行は維持。EI00 Baseline §2の実行条件に対する変更であり、数値fixture/精度は維持した。
+
+### 7.5 依存・結果保存・残課題
+
+固定実装SHA b3482cb569edec5329d6d17ba5796ded95f23b00の静的include監査は1646 C/C++、7333 include（97 conditional）、未登録0、対象欠落0、Math→Physics 0、Foundation→Runtime 0、ProjectReference循環0、既存HandlePool/WeakHandle循環1。基準masterとの差分はRoot/Testsとscript/roadmapのみ。Raven製品ファイル構成/Visual Studio登録の変更なし。従ってstructure.txtとfiltersの新規追加は不要。
+
+生ログは artifacts/engine-integration/、各Phaseの artifacts/<phase>/{Debug,Release}/、artifacts/math/、artifacts/logs/ に保存。GPUの全明細は measure-stochastic/stochastic.csv、measure-signal/signal.csv、metadata.json、全backend log。集約runnerの選択実行（runner-smoke、runner-control、runner-release-geometry）と別プロセスで実施したPhase suite/追加fixtureを併用した。全対象を単一の集約runner起動で実行することは未検証。最終使用ガイドの入口を該当既存APIおよび実行ログと照合した。
+
+既存人型AssetのGUI接触中の10秒操作試験（EI605）、別vendor GPU、人工的なGPU command途中失敗後の実GPUキューの破棄/再提出は未実施。EI804はtest-only encoderでallocation/partial recordの結果公開・再prepareを検証した。Scene/Animationは合成clipの通常AnimationSystem経路を実際に利用した。既存m2/m4 PCG上限、各Phaseの未採用アルゴリズム、長いGPU partitioned convolution、実音声/PhysicsWorldへの新規統合は各既存契約・発展候補として扱う。性能の厳密な同条件基準再ビルド比較は保留。従ってEI10文書・PR提出まで実施し、採用範囲の数値・機能回帰は上記結果を根拠とする。性能回帰の同条件比較とEI605の保留はPhase 9の厳格な全gate完了判定に残る。

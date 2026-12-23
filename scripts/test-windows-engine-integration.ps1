@@ -105,7 +105,11 @@ foreach ($config in $Configuration) {
         }
     }
     if ($Phase -contains 'EI09') {
-        Invoke-Check 'math' $config 'test-windows-math.ps1' @('-Configuration',$config) "$config passed"
+        $mathArguments = @('-Configuration',$config)
+        if ($config -eq 'Debug') {
+            $mathArguments += '-TestsOnly'
+        }
+        Invoke-Check 'math' $config 'test-windows-math.ps1' $mathArguments "$config passed"
     }
     if ($config -eq 'Debug' -and @($Phase | Where-Object { $_ -in 'EI01','EI06','EI08','EI09' }).Count -gt 0) {
         Invoke-Check 'scene' $config 'test-windows-scene.ps1' @('-SkipBuild','-SkipBootstrap') 'Scene regression tests passed.'

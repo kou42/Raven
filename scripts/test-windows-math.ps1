@@ -3,9 +3,13 @@ param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug',
     [switch]$Strict,
     [switch]$LinearSolverBenchmark,
-    [switch]$LinearSolverAllocationBenchmark
+    [switch]$LinearSolverAllocationBenchmark,
+    [switch]$TestsOnly
 )
 $ErrorActionPreference = 'Stop'
+if ($TestsOnly -and ($LinearSolverBenchmark -or $LinearSolverAllocationBenchmark)) {
+    throw 'TestsOnly cannot be used with a solver benchmark option.'
+}
 if ($LinearSolverBenchmark -and $LinearSolverAllocationBenchmark) {
     throw 'Select one linear solver benchmark per invocation.'
 }
@@ -235,71 +239,78 @@ $batch = @(
     'GeometryVolumetricTests.exe >> tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
     $strictLines
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'MathStage8Benchmarks.exe > benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathTensorBenchmarks.cpp`" /Fe:MathTensorBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'MathTensorBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryTopologyBenchmarks.cpp`" $geometrySources /Fe:GeometryTopologyBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryTopologyBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryConvexHullBenchmarks.cpp`" $convexHullSources /Fe:GeometryConvexHullBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryConvexHullBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryDelaunayBenchmarks.cpp`" $delaunaySources /Fe:GeometryDelaunayBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryDelaunayBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVoronoiBenchmarks.cpp`" $voronoiSources /Fe:GeometryVoronoiBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryVoronoiBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryWeightedBenchmarks.cpp`" $weightedSources /Fe:GeometryWeightedBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryWeightedBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryMeshingBenchmarks.cpp`" $meshingSources /Fe:GeometryMeshingBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryMeshingBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometrySamplingBenchmarks.cpp`" $samplingSources /Fe:GeometrySamplingBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometrySamplingBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometrySpatialBenchmarks.cpp`" $spatialSources `"$repo\Root\Root\Raven\Physics\Collision\StaticMeshTriangleBVH.cpp`" /Fe:GeometrySpatialBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometrySpatialBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryTetrahedralBenchmarks.cpp`" $tetrahedralSources /Fe:GeometryTetrahedralBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryTetrahedralBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVoronoi3DBenchmarks.cpp`" $voronoi3DSources /Fe:GeometryVoronoi3DBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryVoronoi3DBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryProcessingBenchmarks.cpp`" $processingSources /Fe:GeometryProcessingBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryProcessingBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryAdvancedBenchmarks.cpp`" $advancedSources /Fe:GeometryAdvancedBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryAdvancedBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryImplicitBenchmarks.cpp`" $implicitSources /Fe:GeometryImplicitBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryImplicitBenchmarks.exe >> benchmarks.log 2>&1'
-    'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVolumetricBenchmarks.cpp`" $volumetricSources /Fe:GeometryVolumetricBenchmarks.exe >> build.log 2>&1"
-    'if errorlevel 1 exit /b %errorlevel%'
-    'GeometryVolumetricBenchmarks.exe >> benchmarks.log 2>&1'
-    'exit /b %errorlevel%'
 )
+if ($TestsOnly) {
+    # Debugの全数値回帰を実行する。大規模Geometryの時間計測はReleaseで行う。
+    $batch += 'exit /b 0'
+} else {
+    $batch += @(
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathStage8Benchmarks.cpp`" $stage8Sources /Fe:MathStage8Benchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'MathStage8Benchmarks.exe > benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\MathTensorBenchmarks.cpp`" /Fe:MathTensorBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'MathTensorBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryTopologyBenchmarks.cpp`" $geometrySources /Fe:GeometryTopologyBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryTopologyBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryConvexHullBenchmarks.cpp`" $convexHullSources /Fe:GeometryConvexHullBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryConvexHullBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryDelaunayBenchmarks.cpp`" $delaunaySources /Fe:GeometryDelaunayBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryDelaunayBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVoronoiBenchmarks.cpp`" $voronoiSources /Fe:GeometryVoronoiBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryVoronoiBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryWeightedBenchmarks.cpp`" $weightedSources /Fe:GeometryWeightedBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryWeightedBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryMeshingBenchmarks.cpp`" $meshingSources /Fe:GeometryMeshingBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryMeshingBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometrySamplingBenchmarks.cpp`" $samplingSources /Fe:GeometrySamplingBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometrySamplingBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometrySpatialBenchmarks.cpp`" $spatialSources `"$repo\Root\Root\Raven\Physics\Collision\StaticMeshTriangleBVH.cpp`" /Fe:GeometrySpatialBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometrySpatialBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryTetrahedralBenchmarks.cpp`" $tetrahedralSources /Fe:GeometryTetrahedralBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryTetrahedralBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVoronoi3DBenchmarks.cpp`" $voronoi3DSources /Fe:GeometryVoronoi3DBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryVoronoi3DBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryProcessingBenchmarks.cpp`" $processingSources /Fe:GeometryProcessingBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryProcessingBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryAdvancedBenchmarks.cpp`" $advancedSources /Fe:GeometryAdvancedBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryAdvancedBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryImplicitBenchmarks.cpp`" $implicitSources /Fe:GeometryImplicitBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryImplicitBenchmarks.exe >> benchmarks.log 2>&1'
+        'if errorlevel 1 exit /b %errorlevel%'
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometryVolumetricBenchmarks.cpp`" $volumetricSources /Fe:GeometryVolumetricBenchmarks.exe >> build.log 2>&1"
+        'if errorlevel 1 exit /b %errorlevel%'
+        'GeometryVolumetricBenchmarks.exe >> benchmarks.log 2>&1'
+        'exit /b %errorlevel%'
+    )
+}
 if ($LinearSolverBenchmark) {
     $benchmarkArguments = if ($Configuration -eq 'Debug') { ' --check-counts' } else { '' }
     $batch = @(
@@ -343,7 +354,7 @@ try {
         Get-Content 'build.log' | Select-String 'error|warning' | Select-Object -First 30
     }
     Get-Content 'tests.log'
-    if (Test-Path 'benchmarks.log') { Get-Content 'benchmarks.log' }
+    if (-not $TestsOnly -and (Test-Path 'benchmarks.log')) { Get-Content 'benchmarks.log' }
     if ($result -ne 0) { throw "Math verification failed (exit=$result). Logs: $output" }
     Write-Output "Math $Configuration passed. Logs: $output"
 }

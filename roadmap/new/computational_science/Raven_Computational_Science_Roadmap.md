@@ -166,4 +166,4 @@ Phase 8 詳細設計・実装計画: [Advanced Signal Roadmap](Raven_Advanced_Si
 
 Phase 8 Advanced Signal: [詳細実装計画](Raven_Advanced_Signal_Roadmap.md) §8、[SGA00 Baseline](Raven_Advanced_Signal_SGA00_Baseline.md)。SGA01〜SGA08 の高度FIR/IIR、rate変換、Welch/DWT、FFT畳み込み、CPU/GPU高速化と Animation Application の契約・固定試験を定義。SGA01〜SGA08 の実装・検証・性能実績および追加検証事項は同 Roadmap §9。
 
-Phase 9 詳細設計・実装計画: [Engine Integration Roadmap](Raven_Engine_Integration_Roadmap.md)、[EI00 Baseline](Raven_Engine_Integration_EI00_Baseline.md)。PR #579 マージ後の master 616ed935db16b13d64d876b1dd759915624f10ca を基準に EI01〜EI10 の統合検証、性能・依存監査、利用例・完了条件を定義。EI00 は設計と静的確認を実施。EI01 以降は開始承認後に着手する。
+Phase 9 詳細設計・実装計画: [Engine Integration Roadmap](Raven_Engine_Integration_Roadmap.md)、[EI00 Baseline](Raven_Engine_Integration_EI00_Baseline.md)。PR #579 マージ後の master 616ed935db16b13d64d876b1dd759915624f10ca を基準に EI01〜EI10 の統合検証、性能・依存監査、利用例・完了条件を定義。EI00 は PR #580 でマージ済み。EI01〜EI10 は一括承認に基づく統合fixture・横断runner・CPU/GPU/Runtime検証・性能測定・依存監査・利用ガイドを同Roadmap §7に記録。厳格な全gateに対する残課題、未検証条件と完了判定も同節を参照。
