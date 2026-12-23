@@ -14,6 +14,19 @@ using namespace Raven::math::testing;
 namespace
 {
 std::size_t g_AllocationCount = 0;
+void TestIntegrationIndefinite()
+{
+    auto op = MakeDense<double>(3);
+    op.m_Values = {2, 0, 0, 0, -3, 0, 0, 0, 4};
+    const std::vector<double> rhs = {2, -6, 12};
+    const std::vector<double> expected = {1, 2, 3};
+    std::vector<double> solution(3, 0);
+    Raven::math::MinresWorkspace<double> workspace;
+    const auto result = Raven::math::SolveMatrixFreeMINRES<double>(op, rhs, solution, workspace, MakeOptions(1e-10));
+    Check(result.m_Status == Raven::math::MatrixFreeStatus::Converged &&
+        TrueRelativeResidual(op, rhs, solution) <= 1e-10 &&
+        MaxDifference(solution, expected) <= 1e-9, "EI202 manufactured indefinite system");
+}
 
 // 固有値を指定した対称行列 A = Q·diag(λ)·Q（Q = I − 2uuᵀ/‖u‖² は対称直交の Householder 鏡映）です。
 // 固有値の絶対値を [1, 10] に置くことで条件数を 10 以下にし、不定値でも LU 参照と精度よく比べられるようにします。
@@ -503,6 +516,7 @@ void operator delete(void* pMemory, std::size_t) noexcept
 
 int main()
 {
+    TestIntegrationIndefinite();
     TestIndefiniteAgainstLU<8>();
     TestIndefiniteAgainstLU<16>();
     TestResidualIsMonotone();

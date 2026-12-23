@@ -183,3 +183,7 @@ EI01〜09の各PR、fixture結果、実行SHA、ビルド、性能、依存の�
 ## 14. EI00 の結果
 
 基準SHAのmerge確認、線形解EI201〜203と体積EI501の独立手計算、既存パス・コマンド・Baselineリンクの照合、§12の静的include監査を実行。正式C++ build、GPU実行、性能測定はEI01〜10で行う。
+
+## 15. EI09 実行時の補足（EI01〜EI10）
+
+Debugの通常Math scriptは39件の数値テスト終了後に既存10万点Voronoi計測が長時間継続した。Release通常scriptは全数値・全ベンチ終了。Debugでは39件全ての終了コード0を個別再実行で確認し、既存scriptの任意 -TestsOnly による発生条件と既存テスト列を照合した。Debugの残りの旧Geometry性能測定は未実施。EI09集約runnerのDebug通常Mathは -TestsOnly で全数値テストを実行し、Releaseで従来通り全性能測定を実行する。Phase別・LinearSolverのDebug/Release検証は別途実施した。性能基準の数値・各Phase数値閾値は維持。実績と残る検証事項は [Engine Integration Roadmap §7](Raven_Engine_Integration_Roadmap.md) を参照。

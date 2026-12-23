@@ -52,6 +52,30 @@ double CellVolume(const TetMeshData& mesh, const ContinuumTetCell& cell)
 
 // (a) 一軸引張: 角柱 [0, L] × [0, 1] × [0, 1]。x = 0 面で u_x = 0、x = L 面で u_x = δ。横方向の剛体モード（y・z 並進、x 軸回り回転）は
 // 原点の u_y = u_z = 0 と (0, 1, 0) の u_z = 0 の 3 自由度だけで除きます。厳密解 u = (δx / L, −νδy / L, −νδz / L) はこの拘束を満たします。
+void TestIntegrationUnitTetMass()
+{
+    Geometry::VolumeAsset asset;
+    asset.m_Mesh.m_Points = {MathDVec3(0, 0, 0), MathDVec3(1, 0, 0),
+        MathDVec3(0, 1, 0), MathDVec3(0, 0, 1)};
+    asset.m_Mesh.m_Cells = {{0, 1, 2, 3}};
+    asset.m_MetersPerUnit = 1;
+    asset.m_DensityKgPerM3 = {1000};
+    asset.m_CellRegions = {0};
+    const auto rest = Geometry::BuildVolumeRestData(asset);
+    Check(rest.HasValue(), "EI501 unit tet rest");
+    if (rest.HasValue() == false)
+    {
+        return;
+    }
+    Check(rest->m_NodeMass.size() == 4, "EI501 four masses");
+    double total = 0;
+    for (double mass : rest->m_NodeMass)
+    {
+        Check(std::abs(mass - 1000.0 / 24.0) <= 1e-10 * (1000.0 / 24.0), "EI501 lumped mass");
+        total += mass;
+    }
+    Check(std::abs(total - 1000.0 / 6.0) <= 1e-10 * (1000.0 / 6.0), "EI501 total mass");
+}
 void TestUniaxialTension()
 {
     constexpr std::uint32_t n0 = 8;
@@ -402,6 +426,7 @@ void TestSelfWeight()
 
 int main()
 {
+    ContinuumTest::TestIntegrationUnitTetMass();
     ContinuumTest::TestUniaxialTension();
     ContinuumTest::TestManufacturedForcing();
     ContinuumTest::TestManufacturedConvergence();

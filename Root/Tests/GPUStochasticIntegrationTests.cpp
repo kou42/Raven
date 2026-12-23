@@ -198,6 +198,26 @@ bool RunStochasticCases(Raven::RHIDevice& device, const char* pBackend, Raven::R
     }
     config.m_Output = R::GPUStochasticOutput::Terminal;
     config.m_Stream = 682;
+    // EI705: 同一seedと構成で毎回独立にprepare/submit/readback/破棄し、
+    // 同一backendにおける再初期化と資源寿命の結果を比較する。
+    {
+        auto repeatConfig = config;
+        repeatConfig.m_PathCount = 129;
+        Sample previous;
+        if (Execute(*encoder, pFrame, resources, caps, shader, repeatConfig, true, previous) == false)
+        {
+            return false;
+        }
+        for (int run = 1; run < 3; ++run)
+        {
+            Sample current;
+            if (Execute(*encoder, pFrame, resources, caps, shader, repeatConfig, true, current) == false)
+            {
+                return false;
+            }
+            test.Check(current.m_Words == previous.m_Words, "EI705 independent prepare/readback repeat");
+        }
+    }
     config.m_PathCount = 65536;
     if (Execute(*encoder, pFrame, resources, caps, shader, config, true, sample) == false)
     {

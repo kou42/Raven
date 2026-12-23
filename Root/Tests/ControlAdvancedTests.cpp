@@ -6,6 +6,8 @@
 #include "Raven/Math/Random/RandomDistribution.h"
 #include "Raven/Math/AutomaticDifferentiation/AutoDifferentiation.h"
 
+#include <array>
+#include <limits>
 #include <iostream>
 #include <numbers>
 
@@ -369,6 +371,75 @@ void TestMPC()
     // 下限3個が活性、勾配=(3,1.5,.5) の凸二次問題なのでこの解は大域最小です。
     Check(active.Status == Control::ControlStatus::Success && Near(active.Cost, 4.25) &&
         simple.Controls[0][0] == -.5 && simple.Controls[1][0] == -.5 && simple.Controls[2][0] == -.5, "active-set scalar reference");
+    // EI604: 3変数の箱制約を全27 active-setで独立に検証する。
+    // 固定変数の行を単位行に置き換え、自由変数の勾配=0とKKT符号を検査する。
+    const Math::DenseMatrix<double, 3> hessian{{{5, 3, 2}, {3, 4, 2}, {2, 2, 3}}};
+    const Math::DenseVector<double, 3> linear{8, 6, 4};
+    double referenceCost = std::numeric_limits<double>::infinity();
+    std::size_t feasibleCandidates = 0;
+    for (int code = 0; code < 27; ++code)
+    {
+        std::array<int, 3> state{};
+        int encoded = code;
+        auto system = hessian;
+        Math::DenseVector<double, 3> rhs{};
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            state[i] = encoded % 3;
+            encoded /= 3;
+            rhs[i] = -linear[i];
+            if (state[i] != 1)
+            {
+                for (std::size_t j = 0; j < 3; ++j)
+                {
+                    system[i][j] = i == j ? 1.0 : 0.0;
+                }
+                rhs[i] = state[i] == 0 ? -.5 : .5;
+            }
+        }
+        const auto candidate = Math::GaussianElimination(system, rhs);
+        if (candidate.has_value() == false)
+        {
+            continue;
+        }
+        bool isKkt = true;
+        for (std::size_t i = 0; i < 3; ++i)
+        {
+            double gradient = linear[i];
+            for (std::size_t j = 0; j < 3; ++j)
+            {
+                gradient += hessian[i][j] * (*candidate)[j];
+            }
+            isKkt = isKkt && (*candidate)[i] >= -.5 - 1e-10 && (*candidate)[i] <= .5 + 1e-10;
+            if (state[i] == 0)
+            {
+                isKkt = isKkt && gradient >= -1e-10;
+            }
+            else if (state[i] == 2)
+            {
+                isKkt = isKkt && gradient <= 1e-10;
+            }
+            else
+            {
+                isKkt = isKkt && std::abs(gradient) <= 1e-10;
+            }
+        }
+        if (isKkt)
+        {
+            ++feasibleCandidates;
+            double position = 2;
+            double cost = 0;
+            for (double control : *candidate)
+            {
+                cost += .5 * (position * position + control * control);
+                position += control;
+            }
+            cost += position * position;
+            referenceCost = std::min(referenceCost, cost);
+        }
+    }
+    Check(feasibleCandidates > 0 && std::abs(active.Cost - referenceCost) <= 1e-6,
+        "EI604 independent 27 active-set MPC reference");
     const auto model = MakeDoubleIntegrator();
     Control::LinearMPCProblem<double, 2, 1> problem{};
     problem.A = model.A;

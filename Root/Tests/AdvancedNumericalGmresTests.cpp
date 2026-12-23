@@ -233,6 +233,20 @@ void TestNonsymmetricAgainstLU()
     Check(mismatch == 0, "nonsymmetric: matches LU reference for all restarts");
 }
 
+void TestIntegrationManufacturedSystem()
+{
+    auto matrix = MakeDense<double>(3);
+    matrix.m_Values = {4, 1, 0, -1, 3, 1, 0, -1, 2};
+    const std::vector<double> rhs = {2, -4, 8};
+    const std::vector<double> expected = {1, -2, 3};
+    std::vector<double> solution(3, 0);
+    Raven::math::GmresWorkspace<double> workspace;
+    const auto result = Raven::math::SolveMatrixFreeGMRES<double>(
+        matrix, rhs, solution, workspace, MakeOptions(1e-10, 3));
+    Check(result.m_Status == Raven::math::MatrixFreeStatus::Converged &&
+        TrueRelativeResidual(matrix, rhs, solution) <= 1e-10 &&
+        MaxDifference(solution, expected) <= 1e-9, "EI201 manufactured non-symmetric system");
+}
 void TestFullGmresTerminatesWithinDimension()
 {
     // restart >= n では restart なしの GMRES となり、厳密算術では n ステップ以内に終了します。
@@ -623,6 +637,7 @@ int main()
 {
     TestNonsymmetricAgainstLU<8>();
     TestNonsymmetricAgainstLU<16>();
+    TestIntegrationManufacturedSystem();
     TestFullGmresTerminatesWithinDimension();
     TestHappyBreakdown();
     TestSymmetricMatchesCG();

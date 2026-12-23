@@ -1,4 +1,7 @@
 #include "Raven/Animation/AnimationSignalBake.h"
+#include "Raven/Animation/Animator.h"
+#include "Raven/Animation/AnimationSystem.h"
+#include "Raven/Scene/Scene.h"
 #include "Raven/Math/Numerical/LinearAlgebra/DenseMatrix.h"
 #include "AdvancedSignalTestSupport.h"
 #include <chrono>
@@ -77,6 +80,54 @@ bool RunAnimationSignalBakeIntegrationTests()
         const double phase = std::atan2((*fit)[1], (*fit)[0]);
         std::cout << "Animation gain=" << gain << " alias=" << alias << " phase=" << phase << '\n';
         test.Check(T::Near(gain, 1, .02, 0) && alias <= .005 && std::abs(phase) <= .01, "animation spectral response");
+    }
+    // EI805: Animator の通常再生入口へ baked clip を渡す。
+    // Stop は参照を保持するので、明示的な clip 解除で所有権が解放されることも確認する。
+    {
+        auto clip = std::make_shared<Raven::AnimationClip>(baked.m_Value);
+        std::weak_ptr<Raven::AnimationClip> lifetime = clip;
+        Raven::Animator animator;
+        animator.SetLoop(false);
+        animator.Play(clip);
+        clip.reset();
+        test.Check(lifetime.expired() == false, "EI805 animator owns baked clip");
+        animator.Update(.5f);
+        const auto expected = baked.m_Value.Sample(.5f);
+        test.Check(T::Near(animator.GetCurrentTime(), .5, 1e-6, 0) &&
+            T::Near(animator.GetCurrentPose().Position.x, expected.Position.x, 1e-6, 0),
+            "EI805 animation runtime sample");
+        animator.Update(2.f);
+        test.Check(animator.IsFinished() && T::Near(animator.GetCurrentTime(), 2, 1e-6, 0),
+            "EI805 non-loop endpoint");
+        animator.Stop();
+        animator.SetLoop(true);
+        animator.Play(lifetime.lock());
+        animator.Update(2.5f);
+        test.Check(T::Near(animator.GetCurrentTime(), .5, 1e-6, 0), "EI805 looping time");
+        animator.Play(nullptr);
+        test.Check(lifetime.expired(), "EI805 clip released");
+    }
+    // Scene側の通常AnimationSystemも、baked clipのPoseをEntityのTransformへ反映する。
+    {
+        Raven::Scene scene;
+        auto entity = scene.CreateEntity("EI805 baked position");
+        auto clip = std::make_shared<Raven::AnimationClip>(baked.m_Value);
+        std::weak_ptr<Raven::AnimationClip> lifetime = clip;
+        auto& component = entity.AddComponent<Raven::AnimatorComponent>();
+        component.Instance = std::make_shared<Raven::Animator>();
+        component.Instance->SetLoop(true);
+        component.Instance->Play(clip);
+        clip.reset();
+        Raven::AnimationSystem::Update(scene, .125f);
+        const auto& transform = entity.GetComponent<Raven::TransformComponent>();
+        const auto expected = baked.m_Value.Sample(.125f);
+        test.Check(T::Near(transform.Position.x, expected.Position.x, 1e-6, 0) &&
+            T::Near(transform.Position.y, expected.Position.y, 1e-6, 0) &&
+            T::Near(transform.Position.z, expected.Position.z, 1e-6, 0) && transform.Scale.x == 2,
+            "EI805 Scene transform receives baked pose");
+        scene.DestroyEntity(entity);
+        test.Check(lifetime.expired(), "EI805 Scene deletion releases clip");
+        Raven::AnimationSystem::Update(scene, .125f);
     }
     source.GetTransformTrack().PositionKeys.SetInterpolation(Raven::AnimationInterpolation::Step);
     test.Check(Raven::BakeAnimationPosition(source, {}).m_Status == S::SignalStatus::InvalidInput, "step rejected");
