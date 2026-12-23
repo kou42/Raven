@@ -266,6 +266,30 @@ struct Solvers
 
 // ---- 転置作用の契約: SparseMatrix::ApplyTranspose ----
 
+void TestIntegrationRectangularSystem()
+{
+    DenseRectOperator<double> op{3, 2, {1, 0, 0, 2, 1, 1}};
+    const std::vector<double> rhs = {1, 4, 3};
+    const std::vector<double> expected = {1, 2};
+    Solvers solvers;
+    for (const auto method : {Method::Lsqr, Method::Lsmr})
+    {
+        std::vector<double> solution(2, 0);
+        const auto result = solvers.Solve(method, op, rhs, solution, Raven::math::LeastSquaresOptions<double>{});
+        std::vector<double> observed(3, 0);
+        Check(op.Apply(solution, observed) == true && result.m_Status == Raven::math::MatrixFreeStatus::Converged &&
+            MaxDifference(solution, expected) <= 1e-9 && MaxDifference(observed, rhs) <= 1e-9,
+            "EI203 rectangular manufactured system");
+    }
+    const std::vector<double> x = {2, -3};
+    const std::vector<double> y = {1, 4, -2};
+    std::vector<double> ax(3, 0);
+    std::vector<double> aty(2, 0);
+    Check(op.Apply(x, ax) && op.ApplyTranspose(y, aty), "EI203 transpose actions");
+    const double left = ax[0] * y[0] + ax[1] * y[1] + ax[2] * y[2];
+    const double right = x[0] * aty[0] + x[1] * aty[1];
+    Check(std::abs(left - right) <= 1e-12, "EI203 transpose inner product");
+}
 void TestSparseTranspose()
 {
     // COO から転置した CSR の Apply と一致し（同じ加算順ではないため差 1e-14）、⟨A·x, y⟩ = ⟨x, Aᵀ·y⟩（相対 1e-14）です。
@@ -777,6 +801,7 @@ void operator delete(void* pMemory, std::size_t) noexcept
 
 int main()
 {
+    TestIntegrationRectangularSystem();
     TestSparseTranspose();
     RunMethod(Method::Lsqr);
     RunMethod(Method::Lsmr);

@@ -13,6 +13,51 @@ namespace
 namespace R = Raven;
 namespace M = Raven::math;
 using Clock = std::chrono::steady_clock;
+class SignalFailureEncoder final : public R::RHIComputeCommandEncoder
+{
+public:
+    R::Ref<R::RHIComputePipeline> CreatePipeline(const R::RHIComputePipelineSpecification&) override
+    {
+        return R::CreateRef<R::RHIComputePipeline>();
+    }
+    R::Ref<R::RHIComputeResource> CreateStorageBuffer(std::size_t, const void*) override
+    {
+        ++m_AllocationAttempts;
+        if (m_AllocationAttempts == m_FailAllocation)
+        {
+            return nullptr;
+        }
+        return R::CreateRef<R::RHIComputeResource>();
+    }
+    R::Ref<R::RHIComputeResource> CreateStorageImage3D(const R::RHIComputeExtent&) override
+    {
+        return nullptr;
+    }
+    bool Dispatch(const R::Ref<R::RHIComputePipeline>&, std::span<const R::RHIComputeBinding>,
+                  const R::RHIComputeExtent&) override
+    {
+        ++m_DispatchAttempts;
+        return m_DispatchAttempts != m_FailDispatch;
+    }
+    bool Barrier(R::RHIComputeConsumer) override
+    {
+        return true;
+    }
+    R::Ref<R::RHIComputeReadback> RequestBufferReadback(const R::Ref<R::RHIComputeResource>&, std::size_t,
+                                                        std::size_t) override
+    {
+        return nullptr;
+    }
+    bool CanPrepareResources() const override
+    {
+        return true;
+    }
+    std::size_t m_AllocationAttempts = 0;
+    std::size_t m_FailAllocation = 2;
+    std::size_t m_DispatchAttempts = 0;
+    std::size_t m_FailDispatch = 2;
+};
+
 bool Submit(R::RHIComputeCommandEncoder& encoder, R::RHISceneFrameLifecycle* pFrame,
             const R::RHIComputeCommandEncoder::FrameRecorder& work)
 {
@@ -76,6 +121,28 @@ bool RunSignalCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISc
     }
     const auto caps = device.QueryComputeCapabilities();
     auto resources = R::CreateRef<R::GPUComputeResources>(encoder, caps);
+    // EI804: test-only encoder で allocation と途中 dispatch の失敗を再現する。
+    // 実GPUに不完全なcommandを送らず、公開結果と再準備の契約を確認する。
+    {
+        auto failureEncoder = R::CreateRef<SignalFailureEncoder>();
+        auto failureResources = R::CreateRef<R::GPUComputeResources>(failureEncoder, caps);
+        const std::vector<float> input(32, .25f);
+        const std::vector<float> kernel(32, .5f);
+        R::GPUFFTConvolution failed;
+        test.Check(failed.Prepare(failureResources, caps, fft, multiply, 16, 1, input, kernel) == false &&
+            failed.GetResult() == nullptr, "EI804 allocation failure");
+        failureEncoder->m_FailAllocation = 0;
+        test.Check(failed.Prepare(failureResources, caps, fft, multiply, 16, 1, input, kernel),
+            "EI804 prepare again after failed allocation");
+        test.Check(failed.Record(*failureEncoder) == false && failed.GetResult() == nullptr,
+            "EI804 partial dispatch failure hides result");
+        test.Check(failed.Record(*failureEncoder) == false, "EI804 partial command cannot be retried");
+        failureEncoder->m_FailDispatch = 0;
+        R::GPUFFTConvolution recovered;
+        test.Check(recovered.Prepare(failureResources, caps, fft, multiply, 16, 1, input, kernel) &&
+            recovered.Record(*failureEncoder) && recovered.GetResult() != nullptr,
+            "EI804 fresh plan after failure");
+    }
     for (std::uint32_t length : {1u, 2u, 64u, 128u, 256u})
     {
         for (std::uint32_t batches : {1u, 7u, 129u, 4096u})
@@ -105,6 +172,32 @@ bool RunSignalCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISc
                     [=](auto& commands) { return forward->Record(commands, data); }, actual))
             {
                 return false;
+            }
+            // EI803: 同じ入力を通常dispatchでも実行し、分割境界でのbatch干渉を直接比較する。
+            if (length == 256 && batches == 129)
+            {
+                auto ordinaryData = encoder->CreateStorageBuffer(values.size() * sizeof(float), values.data());
+                auto ordinary = R::CreateRef<R::GPUFourierTransform>();
+                std::vector<float> reference(values.size());
+                if (ordinaryData == nullptr || ordinary->Prepare(resources, caps, fft, length, batches, false) == false ||
+                    Capture(*encoder, pFrame, ordinaryData, values.size() * sizeof(float),
+                        [=](auto& commands) { return ordinary->Record(commands, ordinaryData); }, reference) == false)
+                {
+                    return false;
+                }
+                double difference = 0;
+                double referencePower = 0;
+                for (std::size_t i = 0; i < reference.size(); ++i)
+                {
+                    const double error = static_cast<double>(actual[i]) - reference[i];
+                    difference += error * error;
+                    referencePower += static_cast<double>(reference[i]) * reference[i];
+                }
+                const double relativeDifference = std::sqrt(difference / std::max(referencePower, 1e-20));
+                const bool isBitwiseEqual = std::memcmp(actual.data(), reference.data(), actual.size() * sizeof(float)) == 0;
+                test.Check(relativeDifference <= 5e-5, "EI803 split/ordinary FFT");
+                std::cout << "EI803 " << pBackend << " relative=" << relativeDifference
+                          << " bitwise=" << isBitwiseEqual << '\n';
             }
             const auto plan = M::FftPlan<float>::Create(length);
             std::vector<std::complex<float>> line(length), scratch(plan->GetScratchSize());

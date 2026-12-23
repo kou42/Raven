@@ -42,6 +42,19 @@ void TestNonsymmetricAgainstLU()
     Check(mismatch == 0, "nonsymmetric: matches LU reference");
 }
 
+void TestIntegrationManufacturedSystem()
+{
+    auto op = MakeDense<double>(3);
+    op.m_Values = {4, 1, 0, -1, 3, 1, 0, -1, 2};
+    const std::vector<double> rhs = {2, -4, 8};
+    const std::vector<double> expected = {1, -2, 3};
+    std::vector<double> solution(3, 0);
+    Raven::math::BiCGStabWorkspace<double> workspace;
+    const auto result = Raven::math::SolveMatrixFreeBiCGSTAB<double>(op, rhs, solution, workspace, MakeOptions(1e-10));
+    Check(result.m_Status == Raven::math::MatrixFreeStatus::Converged &&
+        TrueRelativeResidual(op, rhs, solution) <= 1e-10 &&
+        MaxDifference(solution, expected) <= 1e-9, "EI201 manufactured BiCGSTAB");
+}
 void TestSymmetricMatchesCG()
 {
     // SPD 行列（Bᵀ·B + n·I）では BiCGSTAB と既存 MatrixFree CG が同じ解に収束します。
@@ -335,6 +348,7 @@ int main()
 {
     TestNonsymmetricAgainstLU<8>();
     TestNonsymmetricAgainstLU<16>();
+    TestIntegrationManufacturedSystem();
     TestSymmetricMatchesCG();
     TestSparseNonsymmetric();
     TestZeroAndInitialSolution();

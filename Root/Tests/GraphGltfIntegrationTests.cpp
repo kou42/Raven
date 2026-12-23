@@ -269,6 +269,26 @@ bool SnapshotUnchanged(const NodeHierarchy& hierarchy, const std::vector<NodeSna
 }
 
 // 空の階層（nodes なし）: 頂点 0、順序は空で成功、global 行列も空。
+void TestIntegrationForest()
+{
+    NodeHierarchy hierarchy;
+    const std::string json = R"json({"asset":{"version":"2.0"},"nodes":[{"children":[1,2]},{"children":[3]},{"children":[4]},{},{},{"children":[6]},{}]})json";
+    if (BuildHierarchy(json, hierarchy) == false)
+    {
+        Check(false, "EI101 build");
+        return;
+    }
+    const NodeHierarchyGraphView view(hierarchy);
+    const auto first = Raven::graph::BreadthFirstSearch(view, 0);
+    const auto second = Raven::graph::BreadthFirstSearch(view, 5);
+    const auto order = Raven::graph::TopologicalSort(view);
+    Check(view.GetVertexCount() == 7 && first.HasValue() && second.HasValue() &&
+        first->m_Order == std::vector<Raven::graph::VertexIndex>{0, 1, 2, 3, 4} &&
+        second->m_Order == std::vector<Raven::graph::VertexIndex>{5, 6}, "EI101 forest components");
+    Check(order.HasValue() && order->m_Order == std::vector<Raven::graph::VertexIndex>{0, 5, 1, 2, 6, 3, 4},
+        "EI101 parent-before-child");
+    Check(GlobalsMatchExisting(hierarchy), "EI101 global transforms");
+}
 void TestEmptyHierarchy()
 {
     NodeHierarchy hierarchy;
@@ -532,6 +552,7 @@ void TestRandomForests()
 
 int main()
 {
+    TestIntegrationForest();
     TestEmptyHierarchy();
     TestMixedForest();
     TestDeepBackwardChain();
