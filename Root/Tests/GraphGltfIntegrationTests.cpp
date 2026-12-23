@@ -17,6 +17,7 @@
 #include "Raven/Math/MathMatrix.h"
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -289,6 +290,77 @@ void TestIntegrationForest()
         "EI101 parent-before-child");
     Check(GlobalsMatchExisting(hierarchy), "EI101 global transforms");
 }
+void TestIntegrationInvalidHierarchies()
+{
+    const std::vector<std::string> invalid = {
+        R"([{"children":[1,1]},{}])",
+        R"([{"children":[2]},{}])",
+        R"([{"children":[2]},{"children":[2]},{}])",
+        R"([{"children":[0]}])",
+        R"([{"children":[1]},{"children":[2]},{"children":[0]}])"
+    };
+    for (const auto& nodes : invalid)
+    {
+        Raven::Gltf::JsonValue root;
+        std::string error;
+        NodeHierarchy hierarchy;
+        const std::string json = R"({"asset":{"version":"2.0"},"nodes":)" + nodes + "}";
+        Check(Raven::Gltf::JsonParser::Parse(json, root, &error) &&
+            NodeHierarchy::BuildFromJson(root, hierarchy, &error) == false, "EI102 invalid forest rejected");
+    }
+}
+
+void TestIntegrationForestScale()
+{
+    for (const std::size_t count : {1u, 1024u, 16384u})
+    {
+        for (const bool isBalanced : {false, true})
+        {
+            std::string json = R"({"asset":{"version":"2.0"},"nodes":[)";
+            for (std::size_t index = 0; index < count; ++index)
+            {
+                if (index != 0)
+                {
+                    json += ",";
+                }
+                const std::size_t i = count - 1 - index;
+                const std::size_t left = isBalanced ? 2 * i + 1 : i + 1;
+                json += "{";
+                if (left < count)
+                {
+                    json += R"("children":[)" + std::to_string(count - 1 - left);
+                    if (isBalanced && left + 1 < count)
+                    {
+                        json += "," + std::to_string(count - 2 - left);
+                    }
+                    json += "]";
+                }
+                json += "}";
+            }
+            json += "]}";
+            NodeHierarchy hierarchy;
+            if (BuildHierarchy(json, hierarchy) == false)
+            {
+                Check(false, "EI103 hierarchy build");
+                continue;
+            }
+            const NodeHierarchyGraphView view(hierarchy);
+            const auto start = std::chrono::steady_clock::now();
+            const auto first = Raven::graph::BreadthFirstSearch(view, static_cast<Raven::graph::VertexIndex>(count - 1));
+            const auto second = Raven::graph::BreadthFirstSearch(view, static_cast<Raven::graph::VertexIndex>(count - 1));
+            const auto elapsed = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+            Check(first.HasValue() && second.HasValue() && first->m_Order.size() == count &&
+                first->m_Order == second->m_Order, "EI103 repeatable traversal");
+            if (first.HasValue())
+            {
+                auto sorted = first->m_Order;
+                std::sort(sorted.begin(), sorted.end());
+                Check(std::adjacent_find(sorted.begin(), sorted.end()) == sorted.end(), "EI103 one visit per vertex");
+            }
+            std::printf("EI103 count=%zu balanced=%d traversal_pair_us=%.3f\n", count, isBalanced, elapsed);
+        }
+    }
+}
 void TestEmptyHierarchy()
 {
     NodeHierarchy hierarchy;
@@ -553,6 +625,8 @@ void TestRandomForests()
 int main()
 {
     TestIntegrationForest();
+    TestIntegrationInvalidHierarchies();
+    TestIntegrationForestScale();
     TestEmptyHierarchy();
     TestMixedForest();
     TestDeepBackwardChain();

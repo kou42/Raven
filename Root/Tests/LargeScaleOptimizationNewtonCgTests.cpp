@@ -350,6 +350,23 @@ double ErrorFromOne(std::span<const double> x)
 
 // ---- 既知解・参照 ----
 
+void TestIntegrationQuadratic()
+{
+    DiagonalQuadratic<double> problem(2, 2);
+    problem.m_Diagonal = {2, 8};
+    problem.m_Center = {0, 0};
+    std::vector<double> solution{4, -3};
+    Raven::math::NewtonCgWorkspace<double> workspace;
+    Raven::math::NewtonCgOptions<double> options;
+    options.m_Base.m_Tolerance = 1e-10;
+    const auto result = Raven::math::MinimizeNewtonCG<double>(
+        problem, problem, std::span<double>(solution), workspace, options);
+    std::vector<double> gradient(2);
+    double value = 0;
+    Check(problem.Evaluate(solution, value, gradient) && result.m_Status == Status::Converged &&
+        value <= 1e-10 && std::max(std::abs(gradient[0]), std::abs(gradient[1])) <= 1e-6,
+        "EI301 quadratic value and gradient");
+}
 void TestQuadraticOneIteration()
 {
     // 強制項の上限を 1e−12 にすると、内側 CG は distinct = 3 個の固有値に対して 3 反復でほぼ厳密に解き、外側は 1 反復で終わります。
@@ -780,6 +797,7 @@ void operator delete(void* pMemory, const std::nothrow_t&) noexcept
 
 int main()
 {
+    TestIntegrationQuadratic();
     TestQuadraticOneIteration();
     TestRosenbrock();
     CompareFixedNewton<8>();

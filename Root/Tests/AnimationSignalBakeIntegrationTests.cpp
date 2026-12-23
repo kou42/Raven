@@ -1,5 +1,7 @@
 #include "Raven/Animation/AnimationSignalBake.h"
 #include "Raven/Animation/Animator.h"
+#include "Raven/Animation/AnimationSystem.h"
+#include "Raven/Scene/Scene.h"
 #include "Raven/Math/Numerical/LinearAlgebra/DenseMatrix.h"
 #include "AdvancedSignalTestSupport.h"
 #include <chrono>
@@ -104,6 +106,28 @@ bool RunAnimationSignalBakeIntegrationTests()
         test.Check(T::Near(animator.GetCurrentTime(), .5, 1e-6, 0), "EI805 looping time");
         animator.Play(nullptr);
         test.Check(lifetime.expired(), "EI805 clip released");
+    }
+    // Scene側の通常AnimationSystemも、baked clipのPoseをEntityのTransformへ反映する。
+    {
+        Raven::Scene scene;
+        auto entity = scene.CreateEntity("EI805 baked position");
+        auto clip = std::make_shared<Raven::AnimationClip>(baked.m_Value);
+        std::weak_ptr<Raven::AnimationClip> lifetime = clip;
+        auto& component = entity.AddComponent<Raven::AnimatorComponent>();
+        component.Instance = std::make_shared<Raven::Animator>();
+        component.Instance->SetLoop(true);
+        component.Instance->Play(clip);
+        clip.reset();
+        Raven::AnimationSystem::Update(scene, .125f);
+        const auto& transform = entity.GetComponent<Raven::TransformComponent>();
+        const auto expected = baked.m_Value.Sample(.125f);
+        test.Check(T::Near(transform.Position.x, expected.Position.x, 1e-6, 0) &&
+            T::Near(transform.Position.y, expected.Position.y, 1e-6, 0) &&
+            T::Near(transform.Position.z, expected.Position.z, 1e-6, 0) && transform.Scale.x == 2,
+            "EI805 Scene transform receives baked pose");
+        scene.DestroyEntity(entity);
+        test.Check(lifetime.expired(), "EI805 Scene deletion releases clip");
+        Raven::AnimationSystem::Update(scene, .125f);
     }
     source.GetTransformTrack().PositionKeys.SetInterpolation(Raven::AnimationInterpolation::Step);
     test.Check(Raven::BakeAnimationPosition(source, {}).m_Status == S::SignalStatus::InvalidInput, "step rejected");

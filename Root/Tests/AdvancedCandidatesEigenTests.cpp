@@ -851,8 +851,30 @@ void operator delete(void* pMemory, std::size_t) noexcept
     std::free(pMemory);
 }
 
+void TestIntegrationDiagonalSpectrum()
+{
+    auto op = MakeDense<double>(4);
+    op.m_Values = {1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 4, 0, 0, 0, 0, 8};
+    std::vector<double> values(1);
+    std::vector<double> vectors(4);
+    Raven::math::LanczosWorkspace<double> lanczos;
+    const auto symmetric = Raven::math::SolveLanczosEigen<double>(
+        op, values, vectors, lanczos, MakeLanczosOptions(LanczosTarget::Largest, 1e-10));
+    Check(symmetric.m_Status == Raven::math::MatrixFreeStatus::Converged &&
+        symmetric.m_MaxRelativeResidual <= 1e-8 && std::abs(values[0] - 8) <= 1e-8,
+        "EI204 Lanczos diagonal spectrum");
+    std::vector<std::complex<double>> complexValues(1);
+    std::vector<std::complex<double>> complexVectors(4);
+    Raven::math::ArnoldiWorkspace<double> arnoldi;
+    const auto general = Raven::math::SolveArnoldiEigen<double>(
+        op, complexValues, complexVectors, arnoldi, MakeArnoldiOptions(ArnoldiTarget::LargestMagnitude, 1e-10));
+    Check(general.m_Status == Raven::math::MatrixFreeStatus::Converged &&
+        general.m_MaxRelativeResidual <= 1e-8 && std::abs(complexValues[0] - 8.0) <= 1e-8,
+        "EI204 Arnoldi diagonal spectrum");
+}
 int main()
 {
+    TestIntegrationDiagonalSpectrum();
     TestLanczosKnownSpectrum();
     TestLanczosRestarts();
     TestLanczosMultiplicity();

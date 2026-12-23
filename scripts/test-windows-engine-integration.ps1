@@ -4,7 +4,8 @@ param(
     [ValidateSet('EI01','EI02','EI03','EI04','EI05','EI06','EI07','EI08','EI09')][string[]]$Phase = @('EI01','EI02','EI03','EI04','EI05','EI06','EI07','EI08','EI09'),
     [string]$OutputDirectory,
     [switch]$SkipBuild,
-    [switch]$SkipPerformance
+    [switch]$SkipPerformance,
+    [ValidateRange(1, 1440)][int]$TimeoutMinutes = 120
 )
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw "Run with PowerShell 7 (pwsh)." }
@@ -20,26 +21,60 @@ $changes = @(& git -C $repo status --porcelain)
 if ($LASTEXITCODE -ne 0) { throw 'Cannot determine modifications.' }
 $results = [System.Collections.Generic.List[object]]::new()
 function Invoke-Check {
-    param([string]$Name, [string]$Config, [string]$Script, [string[]]$Arguments, [string]$Marker)
+    param([string]$Name, [string]$Config, [string]$Script, [string[]]$Arguments, [string]$Marker, [switch]$Native)
     $log = Join-Path $output "$Name-$Config.log"
+    $errorLog = Join-Path $output "$Name-$Config.stderr.log"
     $start = Get-Date
     $exitCode = -1
     $status = 'blocked'
     try {
-        # 独立プロセスを用いて、子scriptのexitや環境変数変更を親へ伝播させない。
-        & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $Script) @Arguments *> $log
-        $exitCode = $LASTEXITCODE
-        $status = 'failed'
-        if ($exitCode -eq 0 -and (Test-Path -LiteralPath $log) -and
+        # 子プロセスと出力を独立させ、timeoutでも他のsuiteを継続する。
+        $info = [System.Diagnostics.ProcessStartInfo]::new()
+        $info.FileName = if ($Native) { $Script } else { (Get-Process -Id $PID).Path }
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardOutput = $true
+        $info.RedirectStandardError = $true
+        $info.WorkingDirectory = if ($Native) { Join-Path $repo 'Root/Root' } else { $repo }
+        if (-not $Native) {
+            foreach ($arg in '-NoProfile','-ExecutionPolicy','Bypass','-File',(Join-Path $PSScriptRoot $Script)) {
+                $info.ArgumentList.Add($arg)
+            }
+        }
+        foreach ($arg in $Arguments) { $info.ArgumentList.Add($arg) }
+        $process = [System.Diagnostics.Process]::new()
+        $process.StartInfo = $info
+        $stdout = [System.IO.File]::Create($log)
+        $stderr = [System.IO.File]::Create($errorLog)
+        try {
+            if (-not $process.Start()) { throw "Unable to start $Name" }
+            $stdoutTask = $process.StandardOutput.BaseStream.CopyToAsync($stdout)
+            $stderrTask = $process.StandardError.BaseStream.CopyToAsync($stderr)
+            if ($process.WaitForExit($TimeoutMinutes * 60000)) {
+                $exitCode = $process.ExitCode
+                $status = 'failed'
+            } else {
+                $status = 'timeout'
+                $process.Kill($true)
+                $process.WaitForExit()
+            }
+            $stdoutTask.GetAwaiter().GetResult()
+            $stderrTask.GetAwaiter().GetResult()
+        } finally {
+            $stdout.Dispose()
+            $stderr.Dispose()
+            $process.Dispose()
+        }
+        if ($exitCode -eq 0 -and
             ([string]::IsNullOrEmpty($Marker) -or (Select-String -LiteralPath $log -SimpleMatch $Marker -Quiet))) {
             $status = 'passed'
         }
     } catch {
-        $_ | Out-File -LiteralPath $log -Append
+        $_ | Out-File -LiteralPath $errorLog -Append
     }
     $results.Add([pscustomobject]@{
         Name = $Name; Configuration = $Config; Status = $status; ExitCode = $exitCode
-        Seconds = ((Get-Date) - $start).TotalSeconds; Log = $log
+        Seconds = ((Get-Date) - $start).TotalSeconds; Log = $log; ErrorLog = $errorLog
     })
     $results | Export-Csv -LiteralPath (Join-Path $output 'results.csv') -NoTypeInformation -Encoding UTF8
     Write-Host "$Name $Config $status exit=$exitCode"
@@ -75,6 +110,15 @@ foreach ($config in $Configuration) {
     if ($config -eq 'Debug' -and @($Phase | Where-Object { $_ -in 'EI01','EI06','EI08','EI09' }).Count -gt 0) {
         Invoke-Check 'scene' $config 'test-windows-scene.ps1' @('-SkipBuild','-SkipBootstrap') 'Scene regression tests passed.'
     }
+    if (@($Phase | Where-Object { $_ -in 'EI06','EI08','EI09' }).Count -gt 0) {
+        $nativeApp = Join-Path $repo "Root/x64/$config/Root.exe"
+        Invoke-Check 'ragdoll-motor' $config $nativeApp @('--test-ragdoll-joint-motor') 'Ragdoll joint motor self-tests passed.' -Native
+        Invoke-Check 'character-velocity' $config $nativeApp @('--test-character-velocity-control') 'Character velocity control self-tests passed.' -Native
+        if ($config -eq 'Debug') {
+            Invoke-Check 'animation-runtime' $config $nativeApp @('--test-animation-runtime') 'Animation runtime self-tests passed:' -Native
+            Invoke-Check 'character-animation' $config $nativeApp @('--test-character-animation') 'Character animation self-tests passed:' -Native
+        }
+    }
     if (@($Phase | Where-Object { $_ -in 'EI07','EI08','EI09' }).Count -gt 0) {
         Invoke-Check 'gpu' $config 'test-windows-gpu.ps1' @('-Configuration',$config,'-SkipBootstrap') 'GPU integration tests passed.'
     }
@@ -98,20 +142,38 @@ $gpuRows = foreach ($result in $results | Where-Object { $_.Name -eq 'gpu' }) {
     }
 }
 $gpuRows | Export-Csv -LiteralPath (Join-Path $output 'gpu-backends.csv') -NoTypeInformation -Encoding UTF8
+$auditStatus = 'not-selected'
+if ($Phase -contains 'EI09') {
+    $auditLog = Join-Path $output 'include-audit.log'
+    $auditJson = Join-Path $output 'include-audit.json'
+    & python (Join-Path $PSScriptRoot 'audit-cs0-includes.py') --commit $revision --report (Join-Path $output 'include-audit.md') --json $auditJson *> $auditLog
+    $auditStatus = 'failed'
+    if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $auditJson)) {
+        $audit = Get-Content -LiteralPath $auditJson -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
+        $violations = @($audit.rules.Values | Where-Object { $_.direct.Count -ne 0 -or $_.path.Count -ne 0 })
+        if ($violations.Count -eq 0 -and $audit.project_cycles.Count -eq 0) {
+            $auditStatus = 'passed'
+        }
+    }
+}
+$measurementStatus = 'passed'
+foreach ($result in $results | Where-Object Name -in 'SignalOnly','StochasticOnly') {
+    $csv = if ($result.Name -eq 'SignalOnly') { 'signal.csv' } else { 'stochastic.csv' }
+    $expectedCount = if ($result.Name -eq 'SignalOnly') { 54 } else { 36 }
+    $csvPath = Join-Path (Join-Path $output $result.Name) $csv
+    if (-not (Test-Path -LiteralPath $csvPath) -or @(Import-Csv -LiteralPath $csvPath).Count -ne $expectedCount) {
+        $measurementStatus = 'failed'
+    }
+}
+$isSuccessful = (@($gpuRows | Where-Object Status -ne 'passed').Count -eq 0 -and
+    @($results | Where-Object Status -ne 'passed').Count -eq 0 -and
+    $auditStatus -ne 'failed' -and $measurementStatus -ne 'failed')
 [pscustomobject]@{
     Commit = $revision; Changes = $changes; Configurations = $Configuration; Phases = $Phase
     SkipBuild = [bool]$SkipBuild; SkipPerformance = [bool]$SkipPerformance
     FullSelection = ($Configuration.Count -eq 2 -and $Phase -contains 'EI09' -and -not $SkipBuild -and -not $SkipPerformance)
-    Results = $results
+    Succeeded = $isSuccessful; Audit = $auditStatus; Measurements = $measurementStatus
+    Results = $results; GPUBackends = @($gpuRows)
 } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $output 'summary.json') -Encoding UTF8
-if ($Phase -contains 'EI09') {
-    $auditLog = Join-Path $output 'include-audit.log'
-    & python (Join-Path $PSScriptRoot 'audit-cs0-includes.py') --commit $revision --report (Join-Path $output 'include-audit.md') --json (Join-Path $output 'include-audit.json') *> $auditLog
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "Dependency audit failed. See $auditLog"
-        exit 1
-    }
-}
-if (@($gpuRows | Where-Object Status -ne 'passed').Count -gt 0 -or
-    @($results | Where-Object Status -ne 'passed').Count -gt 0) { exit 1 }
+if (-not $isSuccessful) { exit 1 }
 exit 0
