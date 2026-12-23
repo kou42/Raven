@@ -5,6 +5,7 @@ layout(std430, binding = 1) readonly buffer Plan {
     uint count;
     uint levels;
     uint inverseTransform;
+    uint batchBase;
 };
 
 shared vec2 line[256];
@@ -12,7 +13,7 @@ shared vec2 line[256];
 void main()
 {
     const uint lane = gl_LocalInvocationID.x;
-    const uint offset = gl_WorkGroupID.x * count;
+    const uint offset = (batchBase + gl_WorkGroupID.x) * count;
     if (offset + count > uint(values.length()))
     {
         return;

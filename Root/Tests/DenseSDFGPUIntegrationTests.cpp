@@ -344,6 +344,7 @@ bool LoadSDFTestShader(Raven::RHIBackend backend, bool sparse, Raven::RHICompute
 bool RunSparseSDFCases(Raven::RHIDevice& device, const char* backend, Raven::RHISceneFrameLifecycle* frame);
 bool RunReductionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunStochasticCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
+bool RunSignalCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunAMRDiffusionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunAMRGridResourceCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
 bool RunSparseGridResourceCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame);
@@ -405,6 +406,11 @@ bool RunComputeTest(Raven::RHIBackend backend, const char* pName, ComputeTestCas
 bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse)
 {
     return RunComputeTest(backend, sparse ? "Sparse SDF" : "Dense SDF", sparse ? RunSparseSDFCases : RunCases);
+}
+
+bool RunSignalGPUIntegrationTests(Raven::RHIBackend backend)
+{
+    return RunComputeTest(backend, "GPU Advanced Signal", RunSignalCases);
 }
 
 bool RunStochasticGPUIntegrationTests(Raven::RHIBackend backend)

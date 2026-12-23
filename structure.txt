@@ -71,6 +71,8 @@ D:.
     |   |   +---Animation
     |   |   |   |   AnimationClip.cpp
     |   |   |   |   AnimationClip.h
+    |   |   |   |   AnimationSignalBake.cpp
+    |   |   |   |   AnimationSignalBake.h
     |   |   |   |   AnimationKeyframe.h
     |   |   |   |   AnimationRuntimeDebug.cpp
     |   |   |   |   AnimationRuntimeDebug.h
@@ -198,6 +200,9 @@ D:.
     |   |   |   |   |       Reduction.hlsl
     |   |   |   |   |       Scan.comp
     |   |   |   |   |       FourierFft.comp
+    |   |   |   |   |       FourierFft.hlsl
+    |   |   |   |   |       FourierMultiply.comp
+    |   |   |   |   |       FourierMultiply.hlsl
     |   |   |   |   |       Scan.hlsl
     |   |   |   |   |       StreamCompaction.comp
     |   |   |   |   |       StreamCompaction.hlsl
@@ -1074,6 +1079,30 @@ D:.
     |   |   |   |       FourierND.inl
     |   |   |   |       OrthonormalTransforms.h
     |   |   |   |       OrthonormalTransforms.inl
+    |   |   |   |       WaveletTransform.inl
+    |   |   |   |       WaveletTransform.h
+    |   |   |   |       VariableRateResampler.inl
+    |   |   |   |       VariableRateResampler.h
+    |   |   |   |       SpectralEstimation.inl
+    |   |   |   |       SpectralEstimation.h
+    |   |   |   |       PartitionedConvolution.inl
+    |   |   |   |       PartitionedConvolution.h
+    |   |   |   |       MultistageResampler.inl
+    |   |   |   |       MultistageResampler.h
+    |   |   |   |       LanczosResampler.inl
+    |   |   |   |       LanczosResampler.h
+    |   |   |   |       KaiserFIRDesign.inl
+    |   |   |   |       KaiserFIRDesign.h
+    |   |   |   |       FFTConvolution.inl
+    |   |   |   |       FFTConvolution.h
+    |   |   |   |       EquirippleFIRDesign.inl
+    |   |   |   |       EquirippleFIRDesign.h
+    |   |   |   |       EllipticPrototype.inl
+    |   |   |   |       EllipticPrototype.h
+    |   |   |   |       BatchedFft.inl
+    |   |   |   |       BatchedFft.h
+    |   |   |   |       AdvancedIIRDesign.inl
+    |   |   |   |       AdvancedIIRDesign.h
     |   |   |   |       StreamingResampler.inl
     |   |   |   |       StreamingResampler.h
     |   |   |   |       SOSFilter.inl
@@ -1844,6 +1873,8 @@ D:.
     |   |   |   |       GPUStochasticEnsemble.h
     |   |   |   |       GPUFourierTransform.cpp
     |   |   |   |       GPUFourierTransform.h
+    |   |   |   |       GPUFFTConvolution.cpp
+    |   |   |   |       GPUFFTConvolution.h
     |   |   |   |       GPURadixSort.cpp
     |   |   |   |       GPURadixSort.h
     |   |   |   |       GPUStreamCompaction.cpp

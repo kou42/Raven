@@ -1526,6 +1526,8 @@ bool RunOpenGLComputeGPUIntegrationTests();
 bool RunDenseSDFGPUIntegrationTests(Raven::RHIBackend backend, bool sparse);
 bool RunReductionGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunStochasticGPUIntegrationTests(Raven::RHIBackend backend);
+bool RunSignalGPUIntegrationTests(Raven::RHIBackend backend);
+bool RunAnimationSignalBakeIntegrationTests();
 bool RunAMRDiffusionIntegrationTests(Raven::RHIBackend backend);
 bool RunAMRGridResourceIntegrationTests(Raven::RHIBackend backend);
 bool RunSparseGridResourceIntegrationTests(Raven::RHIBackend backend);
@@ -1539,6 +1541,10 @@ bool RunIndirectGPUIntegrationTests(Raven::RHIBackend backend);
 
 int main(int argc, char** argv)
 {
+    if (argc == 2 && std::string_view(argv[1]) == "--animation-signal")
+    {
+        return RunAnimationSignalBakeIntegrationTests() ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
     if (argc == 2 && (std::string_view(argv[1]).starts_with("--dense-sdf=") ||
         std::string_view(argv[1]).starts_with("--sparse-sdf=") || std::string_view(argv[1]).starts_with("--reduction=") ||
         std::string_view(argv[1]).starts_with("--poisson=") || std::string_view(argv[1]).starts_with("--sparse-grid-resources=") ||
@@ -1546,7 +1552,7 @@ int main(int argc, char** argv)
         std::string_view(argv[1]).starts_with("--amr-diffusion=") ||
         std::string_view(argv[1]).starts_with("--scan=") || std::string_view(argv[1]).starts_with("--compaction=") ||
         std::string_view(argv[1]).starts_with("--radix=") || std::string_view(argv[1]).starts_with("--histogram=") ||
-        std::string_view(argv[1]).starts_with("--grid=") || std::string_view(argv[1]).starts_with("--indirect=") || std::string_view(argv[1]).starts_with("--stochastic=")))
+        std::string_view(argv[1]).starts_with("--grid=") || std::string_view(argv[1]).starts_with("--indirect=") || std::string_view(argv[1]).starts_with("--stochastic=") || std::string_view(argv[1]).starts_with("--signal=")))
     {
         const auto argument = std::string_view(argv[1]);
         const bool sparse = argument.starts_with("--sparse-sdf=");
@@ -1607,6 +1613,10 @@ int main(int argc, char** argv)
         if (argument.starts_with("--indirect="))
         {
             return RunIndirectGPUIntegrationTests(selected) ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
+        if (argument.starts_with("--signal="))
+        {
+            return RunSignalGPUIntegrationTests(selected) ? EXIT_SUCCESS : EXIT_FAILURE;
         }
         if (argument.starts_with("--stochastic="))
         {

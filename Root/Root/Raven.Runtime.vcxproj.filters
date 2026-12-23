@@ -79,7 +79,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Animation\AnimationClip.cpp"><Filter>Raven\Animation</Filter></ClCompile>
+    <ClCompile Include="Raven\Animation\AnimationSignalBake.cpp"><Filter>Raven\Animation</Filter></ClCompile>
     <ClInclude Include="Raven\Animation\AnimationClip.h"><Filter>Raven\Animation</Filter></ClInclude>
+    <ClInclude Include="Raven\Animation\AnimationSignalBake.h"><Filter>Raven\Animation</Filter></ClInclude>
     <ClInclude Include="Raven\Animation\AnimationKeyframe.h"><Filter>Raven\Animation</Filter></ClInclude>
     <ClCompile Include="Raven\Animation\AnimationRuntimeDebug.cpp"><Filter>Raven\Animation</Filter></ClCompile>
     <ClInclude Include="Raven\Animation\AnimationRuntimeDebug.h"><Filter>Raven\Animation</Filter></ClInclude>
