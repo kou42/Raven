@@ -333,6 +333,8 @@ bool RagdollRuntime::SetBodyState(
     body->Rotation = state.Rotation.Normalized();
     body->LinearVelocity = state.LinearVelocity;
     body->AngularVelocity = state.AngularVelocity;
+    body->SceneInverseMass = state.SceneInverseMass;
+    body->WorldInverseInertia = state.WorldInverseInertia;
     return true;
 }
 

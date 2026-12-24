@@ -37,11 +37,11 @@ void RC00Trace(const char* stage)
 """ + test
 step = "        scene.GetPhysicsWorld().Step(scene, dt);"
 test = insert_after(test, step, "        hook = {};")
-test = test.replace(step, "        hook = [&](const char* stage) { trace(step, stage, false); };\n" + step)
+test = test.replace(step, "        hook = [&](const char* stage) { trace(step, stage); };\n" + step)
 test += """
 int main()
 {
-    return RunRealAssetContactCompletionTests(true) ? 0 : 1;
+    return RunRealAssetContactCompletionTests(true, 60, false) ? 0 : 1;
 }
 """
 (output / "Trace.cpp").write_text(test, encoding="utf-8")

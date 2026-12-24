@@ -1528,7 +1528,7 @@ bool RunReductionGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunStochasticGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunSignalGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunAnimationSignalBakeIntegrationTests();
-bool RunRealAssetContactCompletionTests(bool isGravityDiagnostic);
+bool RunRealAssetContactCompletionTests(bool isGravityDiagnostic, int hz = 60, bool isMatrix = false);
 bool RunGpuRecoveryCompletionTests();
 bool RunAMRDiffusionIntegrationTests(Raven::RHIBackend backend);
 bool RunAMRGridResourceIntegrationTests(Raven::RHIBackend backend);
@@ -1550,6 +1550,18 @@ int main(int argc, char** argv)
     if (argc == 2 && std::string_view(argv[1]) == "--integration-asset-contact")
     {
         return RunRealAssetContactCompletionTests(false) ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--integration-asset-matrix")
+    {
+        bool passed = true;
+        for (int hz : {30, 60, 120})
+        {
+            for (bool gravity : {false, true})
+            {
+                passed = RunRealAssetContactCompletionTests(gravity, hz, true) && passed;
+            }
+        }
+        return passed ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (argc == 2 && std::string_view(argv[1]) == "--integration-asset-gravity")
     {

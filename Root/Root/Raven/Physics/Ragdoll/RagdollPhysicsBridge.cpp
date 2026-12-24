@@ -1,7 +1,13 @@
 // Raven/Physics/Ragdoll/RagdollPhysicsBridge.cpp
 #include "Raven/Physics/Ragdoll/RagdollPhysicsBridge.h"
 
+#include <algorithm>
 #include <cmath>
+#include "Raven/Physics/RigidBodyDynamics.h"
+#include "Raven/Physics/Collision/Capsule.h"
+#include "Raven/Physics/Collision/CollisionDetection.h"
+#include "Raven/Physics/Ragdoll/RagdollConstraintSolver.h"
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -110,7 +116,7 @@ bool RagdollPhysicsBridge::CreateBodies(
 
         TransformComponent& transform = entity.GetComponent<TransformComponent>();
         transform.Position = bodyState.Position;
-        transform.Rotation = bodyState.Rotation.Normalized().ToEulerXYZ();
+        transform.Rotation = ph::PhysicsEulerFromOrientation(bodyState.Rotation.Normalized());
 
         RigidBodyComponent& rigidBody = entity.AddComponent<RigidBodyComponent>();
         rigidBody.SetBodyType(BodyType::Dynamic);
@@ -120,6 +126,9 @@ bool RagdollPhysicsBridge::CreateBodies(
         rigidBody.Orientation = bodyState.Rotation.Normalized();
         rigidBody.OrientationInitialized = true;
         rigidBody.UseGravity = true;
+        // 連結剛体の高速な回転が投影を繰り返すのを抑える。減衰率の単位は 1/s。
+        constexpr float angularDampingPerSecond = 2.0f;
+        rigidBody.AngularDamping = angularDampingPerSecond;
         rigidBody.AllowSleep = false;
         rigidBody.IsSleeping = false;
 
@@ -262,8 +271,12 @@ bool RagdollPhysicsBridge::SyncRagdollToPhysics(
             return SetError(errorMessage, "Ragdoll Physics Entityの必須Componentがありません");
         }
 
+        if (rigidBody->Type != BodyType::Dynamic)
+        {
+            continue;
+        }
         transform->Position = bodyState->Position;
-        transform->Rotation = bodyState->Rotation.Normalized().ToEulerXYZ();
+        transform->Rotation = ph::PhysicsEulerFromOrientation(bodyState->Rotation.Normalized());
         rigidBody->Orientation = bodyState->Rotation.Normalized();
         rigidBody->OrientationInitialized = true;
         rigidBody->IsSleeping = false;
@@ -315,12 +328,12 @@ bool RagdollPhysicsBridge::SyncPhysicsToRagdoll(
         state.Position = transform->Position;
         state.Rotation = rigidBody->OrientationInitialized
             ? rigidBody->Orientation.Normalized()
-            : math::Quat::FromEulerXYZ(
-                transform->Rotation.x,
-                transform->Rotation.y,
-                transform->Rotation.z).Normalized();
+            : ph::PhysicsOrientationFromEuler(transform->Rotation);
         state.LinearVelocity = rigidBody->LinearVelocity;
         state.AngularVelocity = rigidBody->AngularVelocity;
+        state.SceneInverseMass = rigidBody->Type == BodyType::Dynamic ? rigidBody->InverseMass : 0.0f;
+        const auto* pCollider = scene.TryGetComponent<ColliderComponent>(binding.BodyEntity.GetIndex());
+        state.WorldInverseInertia = ph::ComputeWorldInverseInertia(transform, rigidBody, pCollider);
 
         if (ragdoll.SetBodyState(binding.Bone, state, errorMessage) == false)
         {
@@ -329,6 +342,253 @@ bool RagdollPhysicsBridge::SyncPhysicsToRagdoll(
     }
 
     return true;
+}
+
+namespace
+{
+// 前Stepで外側にあった面を使う。深い貫入で最短脱出面が裏側に変わるのを防ぐ。
+// 線分両端の投影を使い、回転による端点の移動も考慮する。
+bool FindCrossedFace(const ph::OBB& box, const ph::Capsule& previous,
+    const ph::Capsule& current, math::Vec3& normal, float& depth)
+{
+    float bestGap = std::numeric_limits<float>::max();
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        for (float sign : {-1.0f, 1.0f})
+        {
+            const auto outward = box.Axis[axis] * sign;
+            const auto gap = [&](const ph::Capsule& capsule)
+            {
+                return std::min(math::Vec3::Dot(capsule.SegmentA - box.Center, outward),
+                    math::Vec3::Dot(capsule.SegmentB - box.Center, outward))
+                    - capsule.Radius - box.HalfExtents[axis];
+            };
+            const float before = gap(previous);
+            const float after = gap(current);
+            if (before < -0.002f || after > 0.0f || before >= bestGap)
+            {
+                continue;
+            }
+            const float fraction = std::clamp(before / std::max(before - after, 1.0e-8f), 0.0f, 1.0f);
+            const auto a = box.ToLocalPoint(previous.SegmentA + (current.SegmentA - previous.SegmentA) * fraction);
+            const auto b = box.ToLocalPoint(previous.SegmentB + (current.SegmentB - previous.SegmentB) * fraction);
+            bool overlaps = true;
+            for (int other = 0; other < 3; ++other)
+            {
+                if (other == axis)
+                {
+                    continue;
+                }
+                const float extent = box.HalfExtents[other] + current.Radius;
+                if (std::min(a[other], b[other]) > extent || std::max(a[other], b[other]) < -extent)
+                {
+                    overlaps = false;
+                }
+            }
+            if (overlaps)
+            {
+                bestGap = before;
+                normal = outward;
+                depth = -after;
+            }
+        }
+    }
+    return bestGap < std::numeric_limits<float>::max();
+}
+
+void ProjectContact(RagdollBodyState& state, const ph::Capsule& capsule,
+    const math::Vec3& normal, float depth, float friction)
+{
+    // 微小な接触余裕を残し、次Stepでも通常の摩擦・接触キャッシュを利用できるようにする。
+    constexpr float contactSlop = 0.0005f;
+    const float correction = std::max(depth - contactSlop, 0.0f);
+    state.Position += normal * correction;
+    const auto endpoint = math::Vec3::Dot(capsule.SegmentA, normal) < math::Vec3::Dot(capsule.SegmentB, normal)
+        ? capsule.SegmentA : capsule.SegmentB;
+    const auto arm = endpoint - normal * capsule.Radius - (state.Position - normal * correction);
+    const auto spin = math::Vec3::Cross(arm, normal);
+    const auto response = state.WorldInverseInertia * spin;
+    const float effective = state.SceneInverseMass + math::Vec3::Dot(spin, response);
+    const float incoming = math::Vec3::Dot(state.LinearVelocity + math::Vec3::Cross(state.AngularVelocity, arm), normal);
+    if (incoming < 0.0f && effective > 1.0e-12f)
+    {
+        const float impulse = -incoming / effective;
+        state.LinearVelocity += normal * (impulse * state.SceneInverseMass);
+        state.AngularVelocity += response * impulse;
+        // 投影で新たに生じた接触にも、法線インパルスに応じた摩擦を適用する。
+        const auto velocity = state.LinearVelocity + math::Vec3::Cross(state.AngularVelocity, arm);
+        const auto tangent = velocity - normal * math::Vec3::Dot(velocity, normal);
+        const float speed = tangent.Length();
+        if (speed > 1.0e-6f)
+        {
+            const auto direction = tangent / speed;
+            const auto torque = math::Vec3::Cross(arm, direction);
+            const auto angular = state.WorldInverseInertia * torque;
+            const float mass = state.SceneInverseMass + math::Vec3::Dot(torque, angular);
+            const float amount = std::min(speed / mass, friction * impulse);
+            state.LinearVelocity -= direction * (amount * state.SceneInverseMass);
+            state.AngularVelocity -= angular * amount;
+        }
+    }
+}
+}
+
+bool RagdollPhysicsBridge::SolveAfterPhysics(Scene& scene, RagdollRuntime& ragdoll,
+    const RagdollConstraintSolver& solver, const RagdollConstraintSolverSettings& settings,
+    std::string* errorMessage, RagdollContactStatistics* pStatistics) const
+{
+    RagdollContactStatistics statistics{};
+    // 前回の同期姿勢はこの呼び出し内だけ保持する。破棄済みEntityの接触履歴を持ち越さない。
+    const auto previous = ragdoll.GetBodies();
+    if (SyncPhysicsToRagdoll(scene, ragdoll, errorMessage) == false)
+    {
+        return false;
+    }
+    // 候補は呼び出し中だけ保持し、各反復で現在のカプセル姿勢を再評価する。
+    std::vector<Entity> obstacles;
+    for (auto [entity, transform, collider] : scene.View<TransformComponent, ColliderComponent>())
+    {
+        if (collider.IsTrigger || (collider.Type != ColliderType::Box && collider.Type != ColliderType::Plane))
+        {
+            continue;
+        }
+        const auto* pBody = scene.TryGetComponent<RigidBodyComponent>(entity.GetIndex());
+        if (pBody == nullptr || pBody->Type == BodyType::Static)
+        {
+            obstacles.push_back(entity);
+        }
+    }
+    auto iteration = settings;
+    iteration.Iterations = 1;
+    // 接触を挟むと鎖の上流へ誤差が戻るため、関節のみの反復より多く解く。
+    constexpr std::size_t contactPassMultiplier = 6;
+    constexpr float contactTolerance = 0.0006f;
+    const std::size_t passes = settings.Iterations * contactPassMultiplier;
+    // 固定支持では競合する拘束が同じ姿勢に収束しても接触補正量が残る。
+    // 反復間の差も調べ、同じ解を繰り返し計算しない。
+    auto last = previous;
+    const bool isStationary = std::all_of(previous.begin(), previous.end(), [](const RagdollBodyState& state)
+    {
+        return state.LinearVelocity.LengthSq() == 0.0f && state.AngularVelocity.LengthSq() == 0.0f;
+    });
+    bool converged = false;
+    for (std::size_t pass = 0; pass < passes; ++pass)
+    {
+        statistics.Iterations = pass + 1;
+        statistics.LastCorrection = 0.0f;
+        if (solver.Solve(ragdoll, iteration, errorMessage) == false)
+        {
+            return false;
+        }
+        for (const auto& old : previous)
+        {
+            auto* pState = ragdoll.FindBody(old.Bone);
+            if (pState == nullptr)
+            {
+                return SetError(errorMessage, "Ragdoll Bodyが見つかりません");
+            }
+            if (pState->SceneInverseMass <= 0.0f)
+            {
+                continue;
+            }
+            auto entity = FindEntity(old.Bone);
+            const auto* pShape = scene.TryGetComponent<ColliderComponent>(entity.GetIndex());
+            if (pShape == nullptr)
+            {
+                return SetError(errorMessage, "Ragdoll Colliderが見つかりません");
+            }
+            const auto& shape = *pShape;
+            if (shape.IsTrigger)
+            {
+                continue;
+            }
+            TransformComponent pose{};
+            pose.Position = old.Position;
+            pose.Rotation = ph::PhysicsEulerFromOrientation(old.Rotation);
+            ph::Capsule start{};
+            if (ph::ComputeCapsule(pose, shape, start) == false)
+            {
+                continue;
+            }
+            pose.Rotation = ph::PhysicsEulerFromOrientation(pState->Rotation);
+            for (auto other : obstacles)
+            {
+                if (scene.GetPhysicsWorld().IsCollisionPairIgnored(entity, other))
+                {
+                    continue;
+                }
+                const auto& transform = other.GetComponent<TransformComponent>();
+                const auto& collider = other.GetComponent<ColliderComponent>();
+                pose.Position = pState->Position;
+                ph::Capsule current{};
+                if (ph::ComputeCapsule(pose, shape, current) == false)
+                {
+                    continue;
+                }
+                const float friction = std::sqrt(std::max(0.0f, shape.StaticFriction * collider.StaticFriction));
+                ph::ContactManifold contact{};
+                math::Vec3 normal{};
+                float depth = 0.0f;
+                if (collider.Type == ColliderType::Box)
+                {
+                    ph::OBB box{};
+                    if (ph::ComputeBoxOBB(transform, collider, box)
+                        && FindCrossedFace(box, start, current, normal, depth))
+                    {
+                        statistics.LastCorrection = std::max(statistics.LastCorrection, depth);
+                        ProjectContact(*pState, current, normal, depth, friction);
+                        continue;
+                    }
+                    if (ph::GenerateCapsuleBoxManifold(entity, pose, shape, other, transform, collider, contact) == false)
+                    {
+                        continue;
+                    }
+                }
+                else if (ph::GenerateCapsulePlaneManifold(entity, pose, shape, other, transform, collider, contact) == false)
+                {
+                    continue;
+                }
+                statistics.LastCorrection = std::max(statistics.LastCorrection, contact.Points[0].Penetration);
+                ProjectContact(*pState, current, -contact.Normal, contact.Points[0].Penetration, friction);
+            }
+        }
+        statistics.MaxCorrection = std::max(statistics.MaxCorrection, statistics.LastCorrection);
+        // 関節のみの既定反復を確保し、接触の追加補正が十分小さければ終了する。
+        if (statistics.Iterations < settings.Iterations)
+        {
+            continue;
+        }
+        converged = statistics.LastCorrection <= contactTolerance;
+        if (converged == false && isStationary)
+        {
+            converged = true;
+            const auto& current = ragdoll.GetBodies();
+            for (std::size_t index = 0; index < current.size(); ++index)
+            {
+                const auto& state = current[index];
+                const auto& old = last[index];
+                const auto rotation = (state.Rotation * old.Rotation.Inversed()).Normalized();
+                const math::Vec3 rotationDelta{rotation.x, rotation.y, rotation.z};
+                if (state.LinearVelocity.LengthSq() != 0.0f || state.AngularVelocity.LengthSq() != 0.0f
+                    || (state.Position - old.Position).LengthSq() > 1.0e-12f
+                    || rotationDelta.LengthSq() > 1.0e-12f)
+                {
+                    converged = false;
+                }
+                last[index] = state;
+            }
+        }
+        if (converged)
+        {
+            break;
+        }
+    }
+    statistics.IsExhausted = passes > 0 && converged == false;
+    if (pStatistics != nullptr)
+    {
+        *pStatistics = statistics;
+    }
+    return SyncRagdollToPhysics(scene, ragdoll, true, errorMessage);
 }
 
 } // namespace Raven

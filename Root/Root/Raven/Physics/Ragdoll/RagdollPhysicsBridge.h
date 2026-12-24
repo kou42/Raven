@@ -11,6 +11,8 @@ namespace Raven
 {
 
 class Scene;
+class RagdollConstraintSolver;
+struct RagdollConstraintSolverSettings;
 
 // ============================================================================
 // RagdollPhysicsBodyBinding
@@ -41,6 +43,14 @@ struct RagdollPhysicsBodyBinding
 //
 // ColliderはRagdollBodyDefinition::Radius / HalfLengthをCapsuleへ直接渡します。
 // Capsuleの長軸はBoneローカル+Yで、Transform / RigidBody Orientationの回転に追従します。
+struct RagdollContactStatistics
+{
+    std::size_t Iterations = 0;
+    float MaxCorrection = 0.0f;
+    float LastCorrection = 0.0f;
+    bool IsExhausted = false;
+};
+
 class RagdollPhysicsBridge
 {
 public:
@@ -68,6 +78,12 @@ public:
         const Scene& scene,
         RagdollRuntime& ragdoll,
         std::string* errorMessage = nullptr) const;
+
+    // 固定Step直後に一度だけ呼ぶ。関節と静的接触を交互に解き、最後にまとめて同期する。
+    // 前回同期した姿勢を面判定に使うため、直前にSyncPhysicsToRagdollを重ねて呼ばない。
+    bool SolveAfterPhysics(Scene& scene, RagdollRuntime& ragdoll,
+        const RagdollConstraintSolver& solver, const RagdollConstraintSolverSettings& settings,
+        std::string* errorMessage = nullptr, RagdollContactStatistics* pStatistics = nullptr) const;
 
     bool IsCreated() const
     {

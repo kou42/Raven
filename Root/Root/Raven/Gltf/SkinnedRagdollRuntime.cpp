@@ -514,22 +514,8 @@ bool SkinnedRagdollRuntime::UpdatePhysicsDrivenMesh(
     // PhysicsWorld -> Ragdoll -> Constraint -> PhysicsWorld -> Skeleton
     // ========================================================================
     // Scene::OnUpdatePhysics()が固定Stepで重力・Collision・Contact Solverを実行した後に呼びます。
-    // Joint Constraintは現在RagdollBodyState上のProjection Solverなので、結果をPhysics Entityへ
-    // 戻して次の固定Step開始状態とSkeleton表示状態を一致させることが重要です。
-    if (SyncPhysicsToRagdoll(scene, errorMessage) == false)
-    {
-        return false;
-    }
-
-    // Physicsの衝突・重力で更新されたBodyを、Joint接続と可動域を満たすPoseへ補正します。
-    if (SolveConstraints(settings, errorMessage) == false)
-    {
-        return false;
-    }
-
-    // ConstraintはPosition / Orientationを補正しますが、現在はAngular Impulse Solverではありません。
-    // Physicsの衝突で得た速度は維持したいのでsyncVelocities=falseで姿勢だけ戻します。
-    if (SyncRagdollToPhysics(scene, false, errorMessage) == false)
+    // 接触を再評価し、関節インパルスを含む姿勢と速度を一度だけ書き戻す。
+    if (m_PhysicsBridge.SolveAfterPhysics(scene, m_Ragdoll, m_ConstraintSolver, settings, errorMessage) == false)
     {
         return false;
     }
