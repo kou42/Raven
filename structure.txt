@@ -1642,6 +1642,8 @@ D:.
     |   |   |   +---Solver
     |   |   |   |       ContactSolver.cpp
     |   |   |   |       ContactSolver.h
+    |   |   |   |       JointVelocitySolver.cpp
+    |   |   |   |       JointVelocitySolver.h
     |   |   |   |       SolverTemporaryAllocationCounter.h
     |   |   |   |
     |   |   |   +---Spatial

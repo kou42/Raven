@@ -250,6 +250,260 @@ bool CheckJointPair(float mass, R::BodyType parentType, R::BodyType childType)
         && relative.Length() < 1.0e-5f);
 }
 
+struct SurfaceCase
+{
+    const char* pName = "";
+    R::ColliderType Type = R::ColliderType::Box;
+    float SlopeRadians = 0.0f;
+    bool IsRolling = false;
+    R::math::Vec3 Velocity{};
+    float HalfWidth = 20.0f;
+};
+
+// 親子2体を重力下で3秒動かし、支持中の静止と滑走、斜面、離脱後の自由運動、再接触を確認する。
+// 面の法線方向に並べて置き、斜面でも水平面と同じ初期接触にする。
+bool CheckSurfaceMotion(const SurfaceCase& surface, int hz)
+{
+    constexpr float gravity = 9.81f;
+    constexpr float dynamicFriction = 0.5f;
+    R::Skeleton skeleton;
+    R::Bone parent{};
+    parent.Name = "base";
+    skeleton.AddBone(parent);
+    R::Bone child{};
+    child.Name = "tip";
+    child.Parent = 0;
+    child.BindLocalTransform.Translation = {0, .6f, 0};
+    skeleton.AddBone(child);
+    R::RagdollDefinition definition;
+    definition.Bodies = {{"base", 3, .1f, .2f}, {"tip", 1, .1f, .2f}};
+    definition.Joints = {{"base", "tip"}};
+    R::SkeletonPose pose;
+    pose.ResetToBindPose(skeleton);
+    R::RagdollRuntime ragdoll;
+    R::RagdollConstraintSolver solver;
+    R::RagdollPhysicsBridge bridge;
+    R::Scene scene;
+    if (ragdoll.Build(skeleton, definition) == false || ragdoll.CaptureAnimationPose(pose) == false
+        || solver.Initialize(ragdoll) == false || bridge.CreateBodies(scene, ragdoll) == false)
+    {
+        return false;
+    }
+    // X軸まわりに傾けた面の法線、斜面の下り方向、面に沿った水平方向。
+    const auto tilt = R::math::Quat::FromAxisAngle({1, 0, 0}, surface.SlopeRadians);
+    const auto normal = tilt.Rotate({0, 1, 0});
+    const auto downhill = tilt.Rotate({0, 0, 1});
+    auto floor = scene.CreateEntity("surface");
+    auto& shape = floor.AddComponent<R::ColliderComponent>();
+    shape.Type = surface.Type;
+    shape.HalfExtents = {20, .1f, surface.HalfWidth};
+    shape.PlaneNormal = normal;
+    shape.StaticFriction = 0.7f;
+    shape.DynamicFriction = dynamicFriction;
+    auto& floorTransform = floor.GetComponent<R::TransformComponent>();
+    floorTransform.Rotation = R::ph::PhysicsEulerFromOrientation(tilt);
+    if (surface.Type == R::ColliderType::Box)
+    {
+        floorTransform.Position = normal * -.1f;
+    }
+    // 長軸を斜面の下り方向へ寝かせ、面から1 mm浮かせる。転がりでは長軸を水平に置く。
+    const auto lying = surface.IsRolling ? R::math::Quat::FromAxisAngle({0, 0, 1}, -1.57079633f)
+        : R::math::Quat::FromAxisAngle({1, 0, 0}, 1.57079633f);
+    const auto rotation = (tilt * lying).Normalized();
+    const R::math::Vec3 along = rotation.Rotate({0, 1, 0});
+    for (R::BoneIndex index = 0; index < 2; ++index)
+    {
+        auto entity = bridge.FindEntity(index);
+        auto& transform = entity.GetComponent<R::TransformComponent>();
+        transform.Position = normal * .101f + along * (.6f * static_cast<float>(index));
+        transform.Rotation = R::ph::PhysicsEulerFromOrientation(rotation);
+        auto& body = entity.GetComponent<R::RigidBodyComponent>();
+        body.Orientation = rotation;
+        body.LinearVelocity = surface.Velocity;
+    }
+    if (bridge.SyncPhysicsToRagdoll(scene, ragdoll) == false)
+    {
+        return false;
+    }
+    scene.GetPhysicsWorld().SetGravity({0, -gravity, 0});
+    const auto center = [&]()
+    {
+        return bridge.FindEntity(0).GetComponent<R::TransformComponent>().Position * .75f
+            + bridge.FindEntity(1).GetComponent<R::TransformComponent>().Position * .25f;
+    };
+    const auto momentum = [&]()
+    {
+        return bridge.FindEntity(0).GetComponent<R::RigidBodyComponent>().LinearVelocity * .75f
+            + bridge.FindEntity(1).GetComponent<R::RigidBodyComponent>().LinearVelocity * .25f;
+    };
+    const auto start = center();
+    const float dt = 1.0f / static_cast<float>(hz);
+    float maximumGain = 0.0f;
+    float maximumAirChange = 0.0f;
+    bool hasLeft = false;
+    for (int step = 0; step < 3 * hz; ++step)
+    {
+        const auto before = momentum();
+        scene.GetPhysicsWorld().Step(scene, dt);
+        if (bridge.SolveAfterPhysics(scene, ragdoll, solver, {}) == false)
+        {
+            return false;
+        }
+        const auto after = momentum();
+        float gap = std::numeric_limits<float>::max();
+        for (const auto& binding : bridge.GetBindings())
+        {
+            auto entity = binding.BodyEntity;
+            R::ph::Capsule capsule{};
+            if (R::ph::ComputeCapsule(entity.GetComponent<R::TransformComponent>(),
+                    entity.GetComponent<R::ColliderComponent>(), capsule) == false)
+            {
+                return false;
+            }
+            gap = std::min({gap, R::math::Vec3::Dot(capsule.SegmentA, normal) - capsule.Radius,
+                R::math::Vec3::Dot(capsule.SegmentB, normal) - capsule.Radius});
+        }
+        if (surface.HalfWidth > 10.0f && gap < -.001f)
+        {
+            std::cerr << surface.pName << " penetration=" << gap << '\n';
+            return false;
+        }
+        // 面から十分離れている間は摩擦が残らず、水平速度が変わらない。
+        const float damping = bridge.FindEntity(0).GetComponent<R::RigidBodyComponent>().LinearDamping;
+        const auto change = after - before / (1.0f + damping * dt);
+        if (gap > .05f)
+        {
+            hasLeft = true;
+            maximumAirChange = std::max(maximumAirChange, std::hypot(change.x, change.z));
+        }
+        maximumGain = std::max(maximumGain, after.Length() - before.Length() - gravity * dt);
+    }
+    const auto travel = center() - start;
+    const float speed = momentum().Length();
+    std::cout << "RC15 " << surface.pName << " hz=" << hz << " travel=" << travel.Length() << " speed=" << speed
+        << " air_change=" << maximumAirChange << " gain=" << maximumGain << '\n';
+    if (maximumAirChange > 1.0e-5f || maximumGain > 1.0e-3f)
+    {
+        return false;
+    }
+    if (surface.HalfWidth <= 10.0f)
+    {
+        // 床端の外へ出た剛体は落下を続け、上面へ引き戻されない。
+        return travel.y < -5.0f;
+    }
+    if (surface.Velocity.y > 0.0f)
+    {
+        return hasLeft && speed < .05f;
+    }
+    if (surface.IsRolling)
+    {
+        // 円柱が滑らずに転がるときの解析値。角減衰2 /sを含め、1.5 v' = g sin(角度) - v を解く。
+        const float terminal = gravity * std::sin(surface.SlopeRadians);
+        const float expected = terminal * (1.0f - std::exp(-2.0f));
+        return std::abs(R::math::Vec3::Dot(momentum(), downhill) - expected) < expected * .05f;
+    }
+    if (surface.SlopeRadians > .7f)
+    {
+        // 静止摩擦の範囲外。動摩擦による加速度の解析値と比べる。
+        const float acceleration = gravity * (std::sin(surface.SlopeRadians) - dynamicFriction * std::cos(surface.SlopeRadians));
+        const float expected = acceleration * 3.0f;
+        return std::abs(R::math::Vec3::Dot(momentum(), downhill) - expected) < expected * .05f;
+    }
+    const float initialSpeed = surface.Velocity.Length();
+    if (initialSpeed > 0.0f)
+    {
+        // 長軸方向の滑走。動摩擦だけで止まる距離と比べる。
+        const float expected = initialSpeed * initialSpeed / (2.0f * dynamicFriction * gravity);
+        return speed < .05f && std::abs(travel.Length() - expected) < expected * .15f;
+    }
+    return travel.Length() < .005f && speed < .01f;
+}
+
+// 関節の登録がBodyの破棄で外れ、同じSceneで作り直しても古いEntityが残らないことを確認する。
+bool CheckJointRegistration()
+{
+    R::Skeleton skeleton;
+    R::Bone parent{};
+    parent.Name = "parent";
+    skeleton.AddBone(parent);
+    R::Bone child{};
+    child.Name = "child";
+    child.Parent = 0;
+    child.BindLocalTransform.Translation = {0, .5f, 0};
+    skeleton.AddBone(child);
+    R::RagdollDefinition definition;
+    definition.Bodies = {{"parent", 1, .1f, .2f}, {"child", 1, .1f, .2f}};
+    definition.Joints = {{"parent", "child"}};
+    R::SkeletonPose pose;
+    pose.ResetToBindPose(skeleton);
+    R::Scene scene;
+    auto& world = scene.GetPhysicsWorld();
+    for (int round = 0; round < 2; ++round)
+    {
+        R::RagdollRuntime ragdoll;
+        R::RagdollConstraintSolver solver;
+        R::RagdollPhysicsBridge bridge;
+        if (ragdoll.Build(skeleton, definition) == false || ragdoll.CaptureAnimationPose(pose) == false
+            || solver.Initialize(ragdoll) == false || bridge.CreateBodies(scene, ragdoll) == false
+            || world.GetJointVelocityConstraints().empty() == false)
+        {
+            return false;
+        }
+        for (int step = 0; step < 2; ++step)
+        {
+            world.Step(scene, 1.0f / 60.0f);
+            if (bridge.SolveAfterPhysics(scene, ragdoll, solver, {}) == false
+                || world.GetJointVelocityConstraints().size() != 1)
+            {
+                return false;
+            }
+        }
+        if (round == 0)
+        {
+            bridge.DestroyBodies(scene);
+        }
+        else
+        {
+            // Bridgeを通さずに破棄された場合も、次のStepで取り除く。
+            scene.QueueDestroyEntity(bridge.FindEntity(1));
+        }
+        scene.FlushDestroyedEntities();
+        world.Step(scene, 1.0f / 60.0f);
+        if (world.GetJointVelocityConstraints().empty() == false)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool CheckSurfaceMotions()
+{
+    constexpr auto box = R::ColliderType::Box;
+    constexpr auto plane = R::ColliderType::Plane;
+    const SurfaceCase cases[] = {
+        {"rest-box", box}, {"rest-plane", plane},
+        {"slope20-box", box, .35f}, {"slope20-plane", plane, .35f},
+        {"slope45-box", box, .7854f}, {"slope45-plane", plane, .7854f},
+        {"roll-box", box, .35f, true}, {"roll-plane", plane, .35f, true},
+        {"slide-box", box, 0.0f, false, {0, 0, 2}}, {"recontact-box", box, 0.0f, false, {0, 3, .5f}},
+        {"edge-box", box, 0.0f, false, {0, 0, 3}, .8f}
+    };
+    bool passed = true;
+    for (int hz : {30, 60, 120})
+    {
+        for (const auto& surface : cases)
+        {
+            if (CheckSurfaceMotion(surface, hz) == false)
+            {
+                std::cerr << "RC15 surface motion failed: " << surface.pName << " hz=" << hz << '\n';
+                passed = false;
+            }
+        }
+    }
+    return passed;
+}
+
 bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
     const R::AnimationClip& walk, bool isMotorEnabled, bool isGravityDiagnostic, int hz, bool isMatrix)
 {
@@ -266,6 +520,10 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
     float maxNormalWork = 0.0f;
     float maxFrictionWork = 0.0f;
     float maxAnchorResidual = 0.0f;
+    float maxCenterSpeed = 0.0f;
+    double initialEnergy = 0.0;
+    double minimumEnergy = 0.0;
+    double energyRise = 0.0;
     float maxPenetrationResidual = 0.0f;
     float maxAngularSpeed = 0;
     float maxFinalSpeed = 0;
@@ -395,6 +653,30 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
     {
         std::printf("RC00 columns motor step phase bone x y z vx vy vz bottomMinusFloorTop topMinusFloorBottom contacts normalY\n");
     }
+    // 重力位置・並進・回転エネルギーの和。motor無効では、位置補正を含めて増え続けないことを確認する。
+    const auto measureEnergy = [&]()
+    {
+        double energy = 0.0;
+        for (const auto& binding : bridge.GetBindings())
+        {
+            auto entity = binding.BodyEntity;
+            const auto& body = entity.GetComponent<R::RigidBodyComponent>();
+            const auto& position = entity.GetComponent<R::TransformComponent>().Position;
+            const auto inverse = R::ph::ComputeLocalInverseInertia(&body, &entity.GetComponent<R::ColliderComponent>());
+            const auto spin = body.Orientation.Inversed().Rotate(body.AngularVelocity);
+            energy += body.Mass * (0.5 * body.LinearVelocity.LengthSq() + 9.81 * (position.y - floorTop));
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                if (inverse[axis][axis] > 0.0f)
+                {
+                    energy += 0.5 * spin[axis] * spin[axis] / inverse[axis][axis];
+                }
+            }
+        }
+        return energy;
+    };
+    initialEnergy = measureEnergy();
+    minimumEnergy = initialEnergy;
     for (int step = 0; step < steps; ++step)
     {
         const auto& clip = step >= clipSteps && step < 2 * clipSteps ? walk : idle;
@@ -411,7 +693,7 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
                 return false;
             }
             // 実装の既存有効/無効切替を使用する。Asset固有の最適ゲインを主張しない。
-            const R::RagdollJointMotorSettings settings{isMotorEnabled, {2.0f, .4f, 4.0f}};
+            const R::RagdollJointMotorSettings settings{isMotorEnabled, {2.0f, .4f, 4.0f}, dt};
             const auto motor = R::ApplyRagdollJointMotor(scene, bridge, joint, settings, *target);
             if (motor.IsValid == false || motor.IsApplied != isMotorEnabled)
             {
@@ -470,6 +752,9 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
         worldTimes.push_back(std::chrono::duration<double, std::micro>(worldEnd - start).count());
         totalTimes.push_back(std::chrono::duration<double, std::micro>(end - start).count());
         trace(step, "synced");
+        const double energy = measureEnergy();
+        energyRise = std::max(energyRise, energy - minimumEnergy);
+        minimumEnergy = std::min(minimumEnergy, energy);
         for (const auto& binding : bridge.GetBindings())
         {
             auto entity = binding.BodyEntity;
@@ -501,12 +786,15 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
             maxMissing = std::max(maxMissing, ++consecutiveMissing);
         }
         R::math::Vec3 center{};
+        R::math::Vec3 centerVelocity{};
         for (const auto& state : ragdoll.GetBodies())
         {
             const float mass = bridge.FindEntity(state.Bone).GetComponent<R::RigidBodyComponent>().Mass;
             center += state.Position * mass;
+            centerVelocity += state.LinearVelocity * mass;
         }
         center = center / massSum;
+        maxCenterSpeed = std::max(maxCenterSpeed, (centerVelocity / massSum).Length());
         const auto travel = center - initialCenter;
         maxCenterTravel = std::max(maxCenterTravel, std::hypot(travel.x, travel.z));
         for (const auto& state : ragdoll.GetBodies())
@@ -600,6 +888,8 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
     std::cout << "RC10 box=" << boxQueries << " fallback=" << fallbackQueries
         << " anchor=" << maxAnchorResidual << " incoming=" << maxVelocityResidual
         << " penetration=" << maxPenetrationResidual << '\n';
+    std::cout << "RC16 center_speed=" << maxCenterSpeed << " energy_start_j=" << initialEnergy
+        << " energy_min_j=" << minimumEnergy << " energy_rise_j=" << energyRise << '\n';
     std::cout << "RC05 first=" << firstContact << " first_world=" << firstWorldContact << " missing=" << maxMissing
         << " penetration=" << maxPenetration << " below=" << passedThrough << " reversed=" << reversed
         << " iterations=" << iterations << " exhausted=" << exhausted << " residual=" << maxResidual
@@ -618,7 +908,8 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
     std::cout << "EI605 bounded=" << isBounded << '\n';
     const bool isStable = maxNormalWork <= 1.0e-5f && maxFrictionWork <= 1.0e-5f && contactSteps > 0 && std::isfinite(maxAnchor) && std::isfinite(maxAngle)
         && maxAnchor <= .05f && maxDistance <= 2.0f && maxFinalSpeed <= 2.0f
-        && maxPenetration <= .01f && passedThrough == 0 && reversed == 0;
+        && maxPenetration <= .01f && passedThrough == 0 && reversed == 0
+        && (isGravityDiagnostic == false || isMotorEnabled || energyRise <= .05 * initialEnergy);
     std::cout << "RC05 stable=" << isStable << '\n';
     return isStable && (isMatrix || isBounded);
 }
@@ -638,7 +929,8 @@ bool RunRealAssetContactCompletionTests(bool isGravityDiagnostic, int hz, bool i
         || CheckJointPair(1, dynamic, dynamic) == false
         || CheckJointPair(10, dynamic, dynamic) == false || CheckJointPair(1, fixed, dynamic) == false
         || CheckJointPair(1, dynamic, fixed) == false || CheckJointPair(1, fixed, fixed) == false
-        || CheckJointPair(1, Raven::BodyType::Kinematic, dynamic) == false)
+        || CheckJointPair(1, Raven::BodyType::Kinematic, dynamic) == false
+        || CheckJointRegistration() == false || CheckSurfaceMotions() == false)
     {
         std::cerr << "RC contact regression failed\n";
         return false;

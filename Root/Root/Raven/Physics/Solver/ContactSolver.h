@@ -1,6 +1,7 @@
 ﻿#pragma once
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "Raven/Physics/Contact.h"
@@ -40,6 +41,16 @@ void SolveContactManifolds(
     std::vector<ContactManifold>& manifolds,
     float dt,
     const ContactSolverSettings& settings = ContactSolverSettings{});
+
+// 関節など、ほかの拘束と交互に接触の速度を解く。1反復ごとにsolveOthersを先に呼び、falseを返したら終了する。
+// 累積インパルスを引き継ぎ、Warm Startと位置補正は行わない。姿勢と慣性は最初に一度だけ求めるため、
+// solveOthersの中で姿勢やSceneの構造を変えない。
+void SolveContactVelocities(
+    Scene& scene,
+    const std::vector<ContactManifold*>& manifolds,
+    const ContactSolverSettings& settings,
+    std::uint32_t iterations,
+    const std::function<bool()>& solveOthers);
 
 // 単一マニホールド版のユーティリティ。主にテスト/デバッグ用途です。
 void SolveContactManifold(

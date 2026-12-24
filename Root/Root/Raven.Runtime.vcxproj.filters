@@ -504,7 +504,9 @@
     <ClCompile Include="Raven\Physics\SoftBody\XPBDVolumeConstraint.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\SoftBody\XPBDVolumeConstraint.h"><Filter>Raven\Physics\SoftBody</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Solver\ContactSolver.cpp"><Filter>Raven\Physics\Solver</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Solver\JointVelocitySolver.cpp"><Filter>Raven\Physics\Solver</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Solver\ContactSolver.h"><Filter>Raven\Physics\Solver</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Solver\JointVelocitySolver.h"><Filter>Raven\Physics\Solver</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Solver\SolverTemporaryAllocationCounter.h"><Filter>Raven\Physics\Solver</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Spatial\LongRangeOctree.cpp"><Filter>Raven\Physics\Spatial</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Spatial\LongRangeOctree.h"><Filter>Raven\Physics\Spatial</Filter></ClInclude>

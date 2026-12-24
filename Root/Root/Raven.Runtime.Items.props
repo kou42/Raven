@@ -206,6 +206,7 @@
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyVolumeStep.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\XPBDVolumeConstraint.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Solver\ContactSolver.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Solver\JointVelocitySolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Spatial\LongRangeOctree.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\GridTemperatureField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\TemperatureField.cpp" />
@@ -506,6 +507,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\XPBDDistanceConstraint.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\XPBDVolumeConstraint.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Solver\ContactSolver.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Solver\JointVelocitySolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Solver\SolverTemporaryAllocationCounter.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Spatial\LongRangeOctree.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\GridTemperatureField.h" />

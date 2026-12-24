@@ -537,6 +537,44 @@ void SolveContactManifolds(
     }
 }
 
+void SolveContactVelocities(Scene& scene, const std::vector<ContactManifold*>& manifolds,
+    const ContactSolverSettings& settings, std::uint32_t iterations, const std::function<bool()>& solveOthers)
+{
+    struct PreparedContact
+    {
+        ContactManifold* pManifold = nullptr;
+        SolverBodies Bodies{};
+        math::Vec3 Normal{};
+    };
+    std::vector<PreparedContact> contacts;
+    contacts.reserve(manifolds.size());
+    for (auto* pManifold : manifolds)
+    {
+        PreparedContact contact{};
+        contact.pManifold = pManifold;
+        if (pManifold->IsTrigger == false && GetSolverBodies(scene, *pManifold, contact.Bodies)
+            && GetNormal(*pManifold, contact.Normal))
+        {
+            contacts.push_back(contact);
+        }
+    }
+    for (std::uint32_t iteration = 0; iteration < iterations; ++iteration)
+    {
+        if (solveOthers() == false)
+        {
+            return;
+        }
+        for (auto& contact : contacts)
+        {
+            auto& manifold = *contact.pManifold;
+            for (std::size_t index = 0; index < manifold.PointCount; ++index)
+            {
+                SolvePointVelocityConstraint(contact.Bodies, manifold, manifold.Points[index], contact.Normal, settings);
+            }
+        }
+    }
+}
+
 void SolveContactManifold(Scene& scene, ContactManifold& manifold, float dt)
 {
     std::vector<ContactManifold> one{ manifold };
