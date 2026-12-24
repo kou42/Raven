@@ -1,6 +1,7 @@
 #include "Raven/Physics/Ragdoll/RagdollJointMotor.h"
 #include "Raven/Math/Rotation/QuaternionOperations.h"
 #include "Raven/Physics/PhysicsWorld.h"
+#include "Raven/Physics/RigidBodyDynamics.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven
@@ -54,6 +55,7 @@ JointMotorResult ApplyRagdollJointMotor(Scene& scene, const RagdollPhysicsBridge
     const auto* pParentTransform = scene.TryGetComponent<TransformComponent>(parent.GetIndex());
     const auto* pChildTransform = scene.TryGetComponent<TransformComponent>(child.GetIndex());
     if (pParent == nullptr || pChild == nullptr || pParentTransform == nullptr || pChildTransform == nullptr ||
+        std::isfinite(settings.FixedDeltaTime) == false || settings.FixedDeltaTime < 0.0f ||
         std::isfinite(joint.SwingLimitRadians) == false || joint.SwingLimitRadians < 0 ||
         std::isfinite(joint.TwistMinRadians) == false || std::isfinite(joint.TwistMaxRadians) == false || joint.TwistMinRadians > joint.TwistMaxRadians)
     {
@@ -95,6 +97,37 @@ JointMotorResult ApplyRagdollJointMotor(Scene& scene, const RagdollPhysicsBridge
     if (result.Control.Status != math::control::ControlStatus::Success)
     {
         return result;
+    }
+    if (settings.FixedDeltaTime > 0.0f)
+    {
+        // Step後の相対角速度 w' = w + dt * A * torque と角度誤差 e - dt * w' を使って解く。
+        // Aは親子の世界逆慣性の和。固定側はゼロになるため、動く側の応答だけを見込む。
+        const float dt = settings.FixedDeltaTime;
+        const auto response = ph::ComputeWorldInverseInertia(pParentTransform, pParent,
+            scene.TryGetComponent<ColliderComponent>(parent.GetIndex())) + ph::ComputeWorldInverseInertia(pChildTransform,
+            pChild, scene.TryGetComponent<ColliderComponent>(child.GetIndex()));
+        const auto system = math::Mat3::Identity()
+            + response * (dt * (settings.Controller.Kd + settings.Controller.Kp * dt));
+        const auto inverse = system.Inverse();
+        const auto velocityError = parentRotation.Rotate(target.RelativeAngularVelocity)
+            - (pChild->AngularVelocity - pParent->AngularVelocity);
+        if (inverse.has_value() == false)
+        {
+            result.Control.Status = math::control::ControlStatus::NumericalFailure;
+            return result;
+        }
+        const auto torque = *inverse * (result.Control.RawTorqueWorld + velocityError * (settings.Controller.Kp * dt));
+        const float magnitude = torque.Length();
+        if (std::isfinite(magnitude) == false)
+        {
+            result.Control.Status = math::control::ControlStatus::NumericalFailure;
+            return result;
+        }
+        // 従来と同じノルム上限を、解いた後のトルクへ適用する。
+        result.Control.RawTorqueWorld = torque;
+        result.Control.IsSaturated = magnitude > settings.Controller.MaximumTorque;
+        result.Control.AppliedTorqueWorld = result.Control.IsSaturated
+            ? torque * (settings.Controller.MaximumTorque / magnitude) : torque;
     }
     result.IsValid = scene.GetPhysicsWorld().AddTorquePair(scene, parent, child, result.Control.AppliedTorqueWorld);
     result.IsApplied = result.IsValid && (pParent->Type == BodyType::Dynamic || pChild->Type == BodyType::Dynamic);

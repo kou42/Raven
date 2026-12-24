@@ -9,6 +9,9 @@ struct RagdollJointMotorSettings
 {
     bool Enabled = false;
     math::control::OrientationControllerConfig<float> Controller{};
+    // 固定Stepの秒数。正の値ならStep後の角速度を見込んだ半陰的なPDを使う。
+    // 0は従来の陽的なPD。軽い剛体では Kd * dt / 慣性 が2を超えると角速度が反転して増える。
+    float FixedDeltaTime = 0.0f;
 };
 
 struct JointMotorTarget

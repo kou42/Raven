@@ -59,6 +59,113 @@ bool RunSingleBodyMotorTest()
     return true;
 }
 
+// 実Asset試験の足と同じ寸法・質量と固定ゲインで、軽い剛体のmotorが時間刻みによらず収束することを確認する。
+// 陽的なPDは Kd * dt / 慣性 が2を超えると発散するため、30 / 60 Hzの結果を比較用に表示する。
+bool RunLightBodyMotorTest(float parentMass, bool isParentFixed, float initialSpeed, int hz, bool isImplicit)
+{
+    Skeleton skeleton;
+    Bone parentBone{};
+    parentBone.Name = "Shin";
+    parentBone.Parent = InvalidBoneIndex;
+    skeleton.AddBone(parentBone);
+    Bone childBone{};
+    childBone.Name = "Foot";
+    childBone.Parent = 0;
+    childBone.BindLocalTransform.Translation = {0, .6f, 0};
+    skeleton.AddBone(childBone);
+    RagdollDefinition definition{};
+    definition.Bodies = {{"Shin", parentMass, .065f, .08f}, {"Foot", 1, .065f, .08f}};
+    RagdollJointDefinition jointDefinition{};
+    jointDefinition.ParentBoneName = "Shin";
+    jointDefinition.ChildBoneName = "Foot";
+    definition.Joints.push_back(jointDefinition);
+    SkeletonPose pose;
+    pose.ResetToBindPose(skeleton);
+    RagdollRuntime ragdoll;
+    RagdollConstraintSolver solver;
+    RagdollPhysicsBridge bridge;
+    Scene scene;
+    if (ragdoll.Build(skeleton, definition) == false || ragdoll.CaptureAnimationPose(pose) == false ||
+        solver.Initialize(ragdoll) == false || bridge.CreateBodies(scene, ragdoll) == false)
+    {
+        return false;
+    }
+    Entity parent = bridge.FindEntity(0);
+    Entity child = bridge.FindEntity(1);
+    auto& parentBody = parent.GetComponent<RigidBodyComponent>();
+    auto& childBody = child.GetComponent<RigidBodyComponent>();
+    parentBody.UseGravity = false;
+    childBody.UseGravity = false;
+    if (isParentFixed)
+    {
+        parentBody.SetBodyType(BodyType::Static);
+    }
+    childBody.AngularVelocity = {0, initialSpeed, 0};
+    const float dt = 1.0f / static_cast<float>(hz);
+    const auto& joint = solver.GetConstraints().front();
+    const RagdollJointMotorSettings settings{true, {2.0f, .4f, 4.0f}, isImplicit ? dt : 0.0f};
+    const JointMotorTarget target{math::Quat::FromAxisAngle({0, 1, 0}, .3f), {}};
+    float maximumTorqueSum = 0.0f;
+    int reversals = 0;
+    float previousSpeed = initialSpeed;
+    for (int step = 0; step < 3 * hz; ++step)
+    {
+        const auto motor = ApplyRagdollJointMotor(scene, bridge, joint, settings, target);
+        if (motor.IsValid == false || motor.Control.AppliedTorqueWorld.Length() > 4.0f * 1.00001f)
+        {
+            return false;
+        }
+        // motorの内力は親子の角運動量の和を変えない。固定側にはトルクを残さない。
+        const auto torque = isParentFixed ? parentBody.Torque : parentBody.Torque + childBody.Torque;
+        maximumTorqueSum = std::max(maximumTorqueSum, torque.Length());
+        scene.GetPhysicsWorld().Step(scene, dt);
+        const float speed = childBody.AngularVelocity.y - parentBody.AngularVelocity.y;
+        if (speed * previousSpeed < 0.0f && std::abs(speed) > .01f)
+        {
+            ++reversals;
+        }
+        previousSpeed = speed;
+    }
+    const auto relative = parentBody.Orientation.Conjugate() * childBody.Orientation;
+    const auto error = math::lie::SO3Log(target.RelativeRotation * relative.Conjugate());
+    if (error.has_value() == false)
+    {
+        return false;
+    }
+    std::cout << "Ragdoll light motor mass_ratio=" << parentMass << " fixed=" << isParentFixed << " hz=" << hz
+        << " implicit=" << isImplicit << " initial_omega=" << initialSpeed << " error_rad=" << error->Length()
+        << " omega=" << std::abs(previousSpeed) << " reversals=" << reversals << '\n';
+    if (maximumTorqueSum > 4.0e-5f)
+    {
+        return false;
+    }
+    return isImplicit == false || (error->Length() < .01f && std::abs(previousSpeed) < .05f);
+}
+
+bool RunLightBodyMotorTests()
+{
+    for (bool isImplicit : {false, true})
+    {
+        for (int hz : {30, 60, 120})
+        {
+            for (float parentMass : {1.0f, 3.0f})
+            {
+                for (bool isParentFixed : {false, true})
+                {
+                    for (float initialSpeed : {0.0f, 5.0f})
+                    {
+                        if (RunLightBodyMotorTest(parentMass, isParentFixed, initialSpeed, hz, isImplicit) == false)
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return true;
+}
+
 bool RunChainMotorTest()
 {
     Skeleton skeleton;
@@ -261,6 +368,7 @@ bool RunRagdollJointMotorSelfTests()
         return false;
     }
     std::cout << "Ragdoll joint inertia=" << inertia << " angle_rad=" << error->Length() << " omega=" << childBody.AngularVelocity.Length() << '\n';
-    return error->Length() <= .02f && childBody.AngularVelocity.Length() <= .05f && RunSingleBodyMotorTest() && RunChainMotorTest();
+    return error->Length() <= .02f && childBody.AngularVelocity.Length() <= .05f && RunSingleBodyMotorTest() && RunChainMotorTest()
+        && RunLightBodyMotorTests();
 }
 }
