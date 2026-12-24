@@ -39,3 +39,13 @@ PowerShell 7（pwsh）でrepo rootへ移動して実行する。Visual Studio C+
 CPUの再利用可能なworkspaceやFFT planは準備後に入力ごと再利用し、同じ可変状態を並列に共有しない。GPUの提出済みcommandとRHI資源の寿命はfence完了まで保持し、失敗したRecordの結果を後続処理へ渡さない。AnimationClipをAnimatorで再生する場合はshared ownershipを利用し、Loop/時刻・出力keyをRuntime契約に合わせる。
 
 既存採用条件・閾値・未検証範囲と最新実績は [Engine Integration Roadmap](Raven_Engine_Integration_Roadmap.md) と [Master Roadmap](Raven_Computational_Science_Roadmap.md) を参照する。
+
+## 追加検証の再現
+
+GPUテストをビルドし、shaderを生成した後、リポジトリの `Root/Root` から以下を実行する。Debugの場合は実行ファイルの構成名を変更する。
+
+    ../x64/Release/RavenUIGPUTests.exe --integration-gpu-recovery
+    ../x64/Release/RavenUIGPUTests.exe --integration-asset-contact
+    ../x64/Release/RavenUIGPUTests.exe --integration-asset-gravity
+
+先頭2件はGPU scriptで実行する。最後のコマンドは自由重力下の診断用で、現状は速度・位置の上限超過によりexit 1となる。対象の設定と実測値は [Engine Integration Roadmap §8](Raven_Engine_Integration_Roadmap.md) を参照。
