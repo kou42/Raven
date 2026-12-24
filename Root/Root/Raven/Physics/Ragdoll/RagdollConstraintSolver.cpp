@@ -302,23 +302,53 @@ bool RagdollConstraintSolver::SolvePositionConstraint(
     const math::Vec3 childAnchor = child->Position
         + child->Rotation.Normalized().Rotate(constraint.ChildLocalAnchor);
 
+    // 位置投影による変位を速度へ変換せず、アンカーの相対速度だけを解く。
+    if (parent->SceneInverseMass >= 0.0f && child->SceneInverseMass >= 0.0f)
+    {
+        const auto ra = parentAnchor - parent->Position;
+        const auto rb = childAnchor - child->Position;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            math::Vec3 direction{};
+            direction[axis] = 1.0f;
+            const auto angularA = math::Vec3::Cross(ra, direction);
+            const auto angularB = math::Vec3::Cross(rb, direction);
+            const auto responseA = parent->WorldInverseInertia * angularA;
+            const auto responseB = child->WorldInverseInertia * angularB;
+            const float effectiveMass = parent->SceneInverseMass + child->SceneInverseMass
+                + math::Vec3::Dot(angularA, responseA) + math::Vec3::Dot(angularB, responseB);
+            if (effectiveMass <= 1.0e-12f)
+            {
+                continue;
+            }
+            const auto velocityA = parent->LinearVelocity + math::Vec3::Cross(parent->AngularVelocity, ra);
+            const auto velocityB = child->LinearVelocity + math::Vec3::Cross(child->AngularVelocity, rb);
+            const float impulse = math::Vec3::Dot(velocityB - velocityA, direction) / effectiveMass;
+            parent->LinearVelocity += direction * (impulse * parent->SceneInverseMass);
+            child->LinearVelocity -= direction * (impulse * child->SceneInverseMass);
+            parent->AngularVelocity += responseA * impulse;
+            child->AngularVelocity -= responseB * impulse;
+        }
+    }
     const math::Vec3 error = childAnchor - parentAnchor;
     if (error.LengthSq() <= 1.0e-12f || stiffness <= 0.0f)
     {
         return true;
     }
 
-    const float inverseMassSum = constraint.ParentInverseMass + constraint.ChildInverseMass;
+    const float parentMass = parent->SceneInverseMass < 0.0f ? constraint.ParentInverseMass : parent->SceneInverseMass;
+    const float childMass = child->SceneInverseMass < 0.0f ? constraint.ChildInverseMass : child->SceneInverseMass;
+    const float inverseMassSum = parentMass + childMass;
     if (inverseMassSum <= 1.0e-12f)
     {
-        return SetError(errorMessage, "Ragdoll Position ConstraintのInverseMass合計が0です");
+        return true;
     }
 
     // Parent / Childの質量比で同じAnchor誤差を分担します。
     // 重い胴体より軽い腕・脚の方が大きく移動するため、Ragdoll全体の重心が暴れにくくなります。
     const math::Vec3 correction = error * stiffness;
-    parent->Position += correction * (constraint.ParentInverseMass / inverseMassSum);
-    child->Position -= correction * (constraint.ChildInverseMass / inverseMassSum);
+    parent->Position += correction * (parentMass / inverseMassSum);
+    child->Position -= correction * (childMass / inverseMassSum);
     return true;
 }
 
@@ -380,9 +410,45 @@ bool RagdollConstraintSolver::SolveAngularConstraint(
     const math::Quat targetChildRotation =
         (parentRotation * targetRelative).Normalized();
 
-    // 現段階ではRagdollBodyStateに慣性Tensorが無いため、角度補正はChild側へ適用します。
-    // PhysicsWorld統合時にはContact Solverと同様にWorld Inertiaを使い、Parent/Childへ角Impulseを
-    // 分配します。ここではConstraint意味論とSwing/Twist制限を先に確立します。
+    // 可動域の外へ向かう相対角速度だけを止める。姿勢を戻すたびに同じ回転が
+    // 再発すると、アンカーの移動が接触面に対して繰り返し仕事をしてしまう。
+    if (parent->SceneInverseMass >= 0.0f && child->SceneInverseMass >= 0.0f)
+    {
+        const auto excess = (childRotation * targetChildRotation.Inversed()).Normalized();
+        const math::Vec3 vector{excess.x, excess.y, excess.z};
+        if (vector.LengthSq() > 1.0e-12f)
+        {
+            const auto axis = vector.Normalized() * (excess.w < 0.0f ? -1.0f : 1.0f);
+            const auto responseA = parent->WorldInverseInertia * axis;
+            const auto responseB = child->WorldInverseInertia * axis;
+            const float effective = math::Vec3::Dot(axis, responseA + responseB);
+            const float speed = math::Vec3::Dot(axis, child->AngularVelocity - parent->AngularVelocity);
+            if (effective > 1.0e-12f && speed > 0.0f)
+            {
+                parent->AngularVelocity += responseA * (speed / effective);
+                child->AngularVelocity -= responseB * (speed / effective);
+            }
+        }
+    }
+    if (child->SceneInverseMass == 0.0f)
+    {
+        if (parent->SceneInverseMass > 0.0f)
+        {
+            const auto targetParent = (childRotation * targetRelative.Inversed()).Normalized();
+            parent->Rotation = math::Quat::Slerp(parentRotation, targetParent, stiffness).Normalized();
+        }
+        return true;
+    }
+    // 両側が動的なら軽い側を多く動かし、親の回転に伴うアンカー変位を分散する。
+    if (parent->SceneInverseMass > 0.0f && child->SceneInverseMass > 0.0f)
+    {
+        const float ratio = parent->SceneInverseMass / (parent->SceneInverseMass + child->SceneInverseMass);
+        const auto targetParent = (childRotation * targetRelative.Inversed()).Normalized();
+        parent->Rotation = math::Quat::Slerp(parentRotation, targetParent, stiffness * ratio).Normalized();
+        child->Rotation = math::Quat::Slerp(childRotation, targetChildRotation, stiffness * (1.0f - ratio)).Normalized();
+        return true;
+    }
+    // アンカー速度の補正はSolvePositionConstraintで両側に分配します。
     child->Rotation = math::Quat::Slerp(
         childRotation,
         targetChildRotation,

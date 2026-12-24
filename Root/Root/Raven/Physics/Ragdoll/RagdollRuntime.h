@@ -51,6 +51,10 @@ struct RagdollBodyState
 
     math::Vec3 LinearVelocity{ 0.0f, 0.0f, 0.0f };
     math::Vec3 AngularVelocity{ 0.0f, 0.0f, 0.0f };
+
+    // Scene未接続時は定義の質量を使う。0は固定、負値は未同期を表す。
+    float SceneInverseMass = -1.0f;
+    math::Mat3 WorldInverseInertia{};
 };
 
 class RagdollRuntime

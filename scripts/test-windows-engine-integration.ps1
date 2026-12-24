@@ -5,6 +5,7 @@ param(
     [string]$OutputDirectory,
     [switch]$SkipBuild,
     [switch]$SkipPerformance,
+    [switch]$RagdollContactMatrix,
     [ValidateRange(1, 1440)][int]$TimeoutMinutes = 120
 )
 $ErrorActionPreference = 'Stop'
@@ -122,6 +123,10 @@ foreach ($config in $Configuration) {
             Invoke-Check 'animation-runtime' $config $nativeApp @('--test-animation-runtime') 'Animation runtime self-tests passed:' -Native
             Invoke-Check 'character-animation' $config $nativeApp @('--test-character-animation') 'Character animation self-tests passed:' -Native
         }
+    }
+    if ($RagdollContactMatrix) {
+        $runner = Join-Path $repo "Root/x64/$config/RavenUIGPUTests.exe"
+        Invoke-Check 'ragdoll-contact-matrix' $config $runner @('--integration-asset-matrix') 'RC05 stable=1' -Native
     }
     if (@($Phase | Where-Object { $_ -in 'EI07','EI08','EI09' }).Count -gt 0) {
         Invoke-Check 'gpu' $config 'test-windows-gpu.ps1' @('-Configuration',$config,'-SkipBootstrap') 'GPU integration tests passed.'

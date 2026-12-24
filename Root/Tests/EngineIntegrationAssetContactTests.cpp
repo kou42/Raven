@@ -2,10 +2,13 @@
 #include "Raven/Gltf/AnimationImporter.h"
 #include "Raven/Physics/Ragdoll/RagdollJointMotor.h"
 #include "Raven/Physics/PhysicsWorld.h"
+#include "Raven/Physics/RigidBodyDynamics.h"
 #include "Raven/Physics/Collision/Capsule.h"
+#include "Raven/Physics/Collision/CollisionDetection.h"
 #include "Raven/Scene/Scene.h"
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <iostream>
 #include <cstdio>
 #include <limits>
@@ -16,10 +19,143 @@ namespace
 {
 namespace R = Raven;
 
-bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
-    const R::AnimationClip& walk, bool isMotorEnabled, bool isGravityDiagnostic)
+// 同じBoxでも内部の中心線が下面寄りなら最短脱出面が変わる。
+bool CheckContactFaces()
 {
-    constexpr float dt = 1.0f / 60.0f;
+    R::ColliderComponent capsule{};
+    capsule.Type = R::ColliderType::Capsule;
+    capsule.HalfLength = .08f;
+    capsule.Radius = .065f;
+    R::ColliderComponent floor{};
+    floor.Type = R::ColliderType::Box;
+    floor.HalfExtents = {10, .1f, 10};
+    R::TransformComponent pose{};
+    R::TransformComponent surface{};
+    R::ph::ContactManifold contact{};
+    const auto checkBox = [&](float y, float normalY)
+    {
+        pose.Position = {0, y, 0};
+        return R::ph::GenerateCapsuleBoxManifold({}, pose, capsule, {}, surface, floor, contact)
+            && contact.Normal.y == normalY;
+    };
+    if (checkBox(.19f, -1.0f) == false || checkBox(-.09f, 1.0f) == false || checkBox(-.19f, 1.0f) == false)
+    {
+        return false;
+    }
+    pose.Position = {10.03f, 0, 0};
+    if (R::ph::GenerateCapsuleBoxManifold({}, pose, capsule, {}, surface, floor, contact) == false
+        || contact.Normal.x > -.99f)
+    {
+        return false;
+    }
+    // 上面を保ったまま厚くする。Planeは片側だけを支持する。
+    floor.HalfExtents.y = .5f;
+    surface.Position.y = -.4f;
+    if (checkBox(-.09f, -1.0f) == false)
+    {
+        return false;
+    }
+    floor.Type = R::ColliderType::Plane;
+    surface.Position.y = .1f;
+    return R::ph::GenerateCapsulePlaneManifold({}, pose, capsule, {}, surface, floor, contact)
+        && contact.Normal.y == -1.0f;
+}
+
+bool CheckJointPair(float mass, R::BodyType parentType, R::BodyType childType)
+{
+    R::Skeleton skeleton;
+    R::Bone parent{};
+    parent.Name = "parent";
+    skeleton.AddBone(parent);
+    R::Bone child{};
+    child.Name = "child";
+    child.Parent = 0;
+    child.BindLocalTransform.Translation = {0, .5f, 0};
+    skeleton.AddBone(child);
+    R::RagdollDefinition definition;
+    definition.Bodies = {{"parent", 1, .1f, .2f}, {"child", 1, .1f, .2f}};
+    definition.Joints = {{"parent", "child"}};
+    R::SkeletonPose pose;
+    pose.ResetToBindPose(skeleton);
+    R::RagdollRuntime ragdoll;
+    R::RagdollConstraintSolver solver;
+    R::RagdollPhysicsBridge bridge;
+    R::Scene scene;
+    if (ragdoll.Build(skeleton, definition) == false || ragdoll.CaptureAnimationPose(pose) == false
+        || solver.Initialize(ragdoll) == false || bridge.CreateBodies(scene, ragdoll) == false)
+    {
+        return false;
+    }
+    auto a = bridge.FindEntity(0);
+    auto b = bridge.FindEntity(1);
+    auto& bodyA = a.GetComponent<R::RigidBodyComponent>();
+    auto& bodyB = b.GetComponent<R::RigidBodyComponent>();
+    bodyA.SetBodyType(parentType);
+    bodyB.SetBodyType(childType);
+    bodyB.SetMass(mass);
+    auto& transformA = a.GetComponent<R::TransformComponent>();
+    auto& transformB = b.GetComponent<R::TransformComponent>();
+    transformB.Position.y += .1f;
+    const auto beforeA = transformA.Position;
+    const auto beforeB = transformB.Position;
+    if (parentType == R::BodyType::Dynamic)
+    {
+        bodyA.AngularVelocity = {0, 0, 1};
+    }
+    if (childType == R::BodyType::Dynamic)
+    {
+        bodyB.LinearVelocity = {0, 1, 0};
+    }
+    const auto momentum = bodyA.LinearVelocity + bodyB.LinearVelocity * mass;
+    if (bridge.SolveAfterPhysics(scene, ragdoll, solver, {}) == false)
+    {
+        return false;
+    }
+    const auto deltaA = transformA.Position - beforeA;
+    const auto deltaB = transformB.Position - beforeB;
+    if ((parentType != R::BodyType::Dynamic && deltaA.LengthSq() != 0)
+        || (childType != R::BodyType::Dynamic && deltaB.LengthSq() != 0))
+    {
+        return false;
+    }
+    if (parentType == R::BodyType::Dynamic && childType == R::BodyType::Dynamic)
+    {
+        if ((deltaA + deltaB * mass).Length() > 1.0e-5f
+            || (bodyA.LinearVelocity + bodyB.LinearVelocity * mass - momentum).Length() > 1.0e-5f)
+        {
+            return false;
+        }
+    }
+    const auto anchor = bodyA.Orientation.Rotate(solver.GetConstraints().front().ParentLocalAnchor);
+    const auto relative = bodyB.LinearVelocity - bodyA.LinearVelocity - R::math::Vec3::Cross(bodyA.AngularVelocity, anchor);
+    const bool fixed = parentType != R::BodyType::Dynamic && childType != R::BodyType::Dynamic;
+    return fixed || ((transformB.Position - transformA.Position - anchor).Length() < 1.0e-5f
+        && relative.Length() < 1.0e-5f);
+}
+
+bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
+    const R::AnimationClip& walk, bool isMotorEnabled, bool isGravityDiagnostic, int hz, bool isMatrix)
+{
+    const float dt = 1.0f / static_cast<float>(hz);
+    const int steps = 30 * hz;
+    const int clipSteps = 10 * hz;
+    float maxPenetration = 0;
+    float maxAngularSpeed = 0;
+    float maxFinalSpeed = 0;
+    float maxContactSpeed = 0;
+    int consecutiveMissing = 0;
+    int maxMissing = 0;
+    int reversed = 0;
+    int passedThrough = 0;
+    int firstContact = -1;
+    int firstWorldContact = -1;
+    std::size_t iterations = 0;
+    int exhausted = 0;
+    float maxResidual = 0.0f;
+    std::vector<double> worldTimes;
+    std::vector<double> totalTimes;
+    worldTimes.reserve(steps);
+    totalTimes.reserve(steps);
     R::RagdollDefinition definition;
     definition.Bodies = {
         {"pelvis", 8.f, .14f, .14f},
@@ -50,12 +186,11 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
     }
     // 支持fixtureではpelvisを固定して脚のmotor接触を分離する。自由重力診断では拘束しない。
     const auto pelvisIndex = skeleton.FindBone("pelvis");
-    const auto* pPelvis = ragdoll.FindBody(pelvisIndex);
-    if (pPelvis == nullptr)
+    if (ragdoll.FindBody(pelvisIndex) == nullptr)
     {
         return false;
     }
-    const auto anchoredPelvis = *pPelvis;
+
     if (isGravityDiagnostic == false)
     {
         bridge.FindEntity(pelvisIndex).GetComponent<R::RigidBodyComponent>().SetBodyType(R::BodyType::Static);
@@ -85,9 +220,9 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
     // 実AssetのIdle/Walk/Idle目標を各10秒で切り替える。身体の並進はPhysicsが所有する。
     // RC00: 既存の判定を維持し、自由重力時のみ処理境界ごとの状態を記録する。
     const float floorTop = floor.GetComponent<R::TransformComponent>().Position.y + collider.HalfExtents.y;
-    const auto trace = [&](int step, const char* pStage, bool isProjected)
+    const auto trace = [&](int step, const char* pStage)
     {
-        if (isGravityDiagnostic == false)
+        if (isGravityDiagnostic == false || isMatrix)
         {
             return;
         }
@@ -96,15 +231,9 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
             auto entity = binding.BodyEntity;
             const auto& body = entity.GetComponent<R::RigidBodyComponent>();
             const auto& shape = entity.GetComponent<R::ColliderComponent>();
-            const auto* pState = ragdoll.FindBody(binding.Bone);
-            auto transform = entity.GetComponent<R::TransformComponent>();
-            if (isProjected)
-            {
-                transform.Position = pState->Position;
-                transform.Rotation = pState->Rotation.Normalized().ToEulerXYZ();
-            }
+            const auto& transform = entity.GetComponent<R::TransformComponent>();
             const auto& position = transform.Position;
-            const auto velocity = isProjected ? pState->LinearVelocity : body.LinearVelocity;
+            const auto& velocity = body.LinearVelocity;
             R::ph::Capsule capsule;
             if (R::ph::ComputeCapsule(transform, shape, capsule) == false)
             {
@@ -130,14 +259,14 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
                 bottom - floorTop, top - (floorTop - 2 * collider.HalfExtents.y), contacts, normalY);
         }
     };
-    if (isGravityDiagnostic)
+    if (isGravityDiagnostic && isMatrix == false)
     {
         std::printf("RC00 columns motor step phase bone x y z vx vy vz bottomMinusFloorTop topMinusFloorBottom contacts normalY\n");
     }
-    for (int step = 0; step < 1800; ++step)
+    for (int step = 0; step < steps; ++step)
     {
-        const auto& clip = step >= 600 && step < 1200 ? walk : idle;
-        const float time = std::fmod(static_cast<float>(step % 600) * dt, clip.GetDuration());
+        const auto& clip = step >= clipSteps && step < 2 * clipSteps ? walk : idle;
+        const float time = std::fmod(static_cast<float>(step % clipSteps) * dt, clip.GetDuration());
         if (clip.Sample(skeleton, time, animated) == false)
         {
             return false;
@@ -164,30 +293,74 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
                 maxAngle = std::max(maxAngle, motor.Control.ErrorWorld.Length());
             }
         }
-        trace(step, "before", false);
+        trace(step, "before");
+        const auto start = std::chrono::steady_clock::now();
         scene.GetPhysicsWorld().Step(scene, dt);
-        trace(step, "world", false);
+        const auto worldEnd = std::chrono::steady_clock::now();
+        trace(step, "world");
+        bool hasContact = false;
         for (const auto& contact : scene.GetPhysicsWorld().GetContactManifolds())
         {
             if ((contact.A == floor || contact.B == floor) && contact.IsTrigger == false)
             {
-                ++contactSteps;
-                break;
+                hasContact = true;
+                if (firstWorldContact < 0)
+                {
+                    firstWorldContact = step;
+                }
+                const float normalY = contact.A == floor ? -contact.Normal.y : contact.Normal.y;
+                if (normalY > 0.0f)
+                {
+                    ++reversed;
+                }
             }
         }
-        if (bridge.SyncPhysicsToRagdoll(scene, ragdoll, &error) == false ||
-            solver.Solve(ragdoll, {}, &error) == false)
+        R::RagdollContactStatistics statistics{};
+        const R::RagdollConstraintSolverSettings settings{};
+        if (bridge.SolveAfterPhysics(scene, ragdoll, solver, settings, &error, &statistics) == false)
         {
             return false;
         }
-        trace(step, "projected", true);
-        if ((isGravityDiagnostic == false && ragdoll.SetBodyState(pelvisIndex, anchoredPelvis, &error) == false) ||
-            bridge.SyncRagdollToPhysics(scene, ragdoll, false, &error) == false)
+        const auto end = std::chrono::steady_clock::now();
+        iterations += statistics.Iterations;
+        maxResidual = std::max(maxResidual, statistics.LastCorrection);
+        if (statistics.IsExhausted)
         {
-            std::cerr << "step " << step << ": " << error << '\n';
-            return false;
+            ++exhausted;
         }
-        trace(step, "synced", false);
+        worldTimes.push_back(std::chrono::duration<double, std::micro>(worldEnd - start).count());
+        totalTimes.push_back(std::chrono::duration<double, std::micro>(end - start).count());
+        trace(step, "synced");
+        for (const auto& binding : bridge.GetBindings())
+        {
+            auto entity = binding.BodyEntity;
+            R::ph::Capsule capsule{};
+            if (R::ph::ComputeCapsule(entity.GetComponent<R::TransformComponent>(),
+                    entity.GetComponent<R::ColliderComponent>(), capsule) == false)
+            {
+                return false;
+            }
+            const float gap = std::min(capsule.SegmentA.y, capsule.SegmentB.y) - capsule.Radius - floorTop;
+            maxPenetration = std::max(maxPenetration, -gap);
+            hasContact = hasContact || gap <= 0.0005f;
+            if (std::max(capsule.SegmentA.y, capsule.SegmentB.y) + capsule.Radius < floorTop - 0.2f)
+            {
+                ++passedThrough;
+            }
+        }
+        if (hasContact)
+        {
+            ++contactSteps;
+            consecutiveMissing = 0;
+            if (firstContact < 0)
+            {
+                firstContact = step;
+            }
+        }
+        else if (firstContact >= 0)
+        {
+            maxMissing = std::max(maxMissing, ++consecutiveMissing);
+        }
         for (const auto& state : ragdoll.GetBodies())
         {
             const float speed = state.LinearVelocity.Length();
@@ -197,6 +370,15 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
                 return false;
             }
             maxSpeed = std::max(maxSpeed, speed);
+            maxAngularSpeed = std::max(maxAngularSpeed, state.AngularVelocity.Length());
+            if (firstContact >= 0)
+            {
+                maxContactSpeed = std::max(maxContactSpeed, speed);
+            }
+            if (step >= steps - 5 * hz)
+            {
+                maxFinalSpeed = std::max(maxFinalSpeed, speed);
+            }
             maxDistance = std::max(maxDistance, state.Position.Length());
         }
         for (const auto& joint : solver.GetConstraints())
@@ -252,20 +434,54 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
         }
     }
     std::cout << "EI605 " << (isGravityDiagnostic ? "free-gravity" : "supported-zero-gravity")
-        << " motor=" << isMotorEnabled << " steps=1800 contacts=" << contactSteps
+        << " motor=" << isMotorEnabled << " hz=" << hz << " steps=" << steps << " contacts=" << contactSteps
         << " applied=" << applied << " saturated=" << saturated << " limited=" << limited
         << " max_angle_rad=" << maxAngle << " max_anchor_m=" << maxAnchor
         << " max_speed_m_s=" << maxSpeed << " max_distance_m=" << maxDistance << '\n';
     // このfixtureは接触時の有限性に加え、支持条件の速度・位置・関節誤差も検査する。
     // 自由落下ケースは観測された長時間ドリフトを明示する診断で、製品の歩行モデルとは独立する。
+    const auto report = [](const char* label, std::vector<double> samples)
+    {
+        std::sort(samples.begin(), samples.end());
+        std::cout << ' ' << label << "_median_us=" << samples[samples.size() / 2]
+            << ' ' << label << "_p95_us=" << samples[(samples.size() * 95 - 1) / 100];
+    };
+    std::cout << "RC05 first=" << firstContact << " first_world=" << firstWorldContact << " missing=" << maxMissing
+        << " penetration=" << maxPenetration << " below=" << passedThrough << " reversed=" << reversed
+        << " iterations=" << iterations << " exhausted=" << exhausted << " residual=" << maxResidual
+        << " angular=" << maxAngularSpeed << " post=" << maxContactSpeed << " final=" << maxFinalSpeed;
+    if (isMatrix)
+    {
+        if (firstWorldContact >= 0 && firstWorldContact < 20)
+        {
+            report("early", {totalTimes.begin() + firstWorldContact, totalTimes.begin() + 20});
+        }
+        report("world", worldTimes);
+        report("total", totalTimes);
+    }
+    std::cout << '\n';
     const bool isBounded = maxDistance <= 2.0f && maxSpeed <= 2.0f && maxAnchor <= .05f;
     std::cout << "EI605 bounded=" << isBounded << '\n';
-    return contactSteps > 0 && std::isfinite(maxAnchor) && std::isfinite(maxAngle) && isBounded;
+    const bool isStable = contactSteps > 0 && std::isfinite(maxAnchor) && std::isfinite(maxAngle)
+        && maxAnchor <= .05f && maxDistance <= 2.0f && maxFinalSpeed <= 2.0f
+        && maxPenetration <= .01f && passedThrough == 0 && reversed == 0;
+    std::cout << "RC05 stable=" << isStable << '\n';
+    return isStable && (isMatrix || isBounded);
 }
 }
 
-bool RunRealAssetContactCompletionTests(bool isGravityDiagnostic)
+bool RunRealAssetContactCompletionTests(bool isGravityDiagnostic, int hz, bool isMatrix)
 {
+    constexpr auto dynamic = Raven::BodyType::Dynamic;
+    constexpr auto fixed = Raven::BodyType::Static;
+    if (CheckContactFaces() == false || CheckJointPair(1, dynamic, dynamic) == false
+        || CheckJointPair(10, dynamic, dynamic) == false || CheckJointPair(1, fixed, dynamic) == false
+        || CheckJointPair(1, dynamic, fixed) == false || CheckJointPair(1, fixed, fixed) == false
+        || CheckJointPair(1, Raven::BodyType::Kinematic, dynamic) == false)
+    {
+        std::cerr << "RC01-RC03 regression failed\n";
+        return false;
+    }
     const std::string path = "Raven/Assets/Models/Human/UAL1_Standard.glb";
     std::string error;
     std::vector<Raven::Gltf::ImportedSkin> skins;
@@ -288,8 +504,8 @@ bool RunRealAssetContactCompletionTests(bool isGravityDiagnostic)
         return false;
     }
     std::cout << "EI605 asset bones=" << skin.SkeletonData.GetBoneCount() << " clips=" << clips.size() << '\n';
-    const bool disabled = RunContact(skin.SkeletonData, idle->Clip, walk->Clip, false, isGravityDiagnostic);
-    const bool enabled = RunContact(skin.SkeletonData, idle->Clip, walk->Clip, true, isGravityDiagnostic);
+    const bool disabled = RunContact(skin.SkeletonData, idle->Clip, walk->Clip, false, isGravityDiagnostic, hz, isMatrix);
+    const bool enabled = RunContact(skin.SkeletonData, idle->Clip, walk->Clip, true, isGravityDiagnostic, hz, isMatrix);
     const bool passed = disabled && enabled;
     std::cout << "EI605 asset contact failures=" << (passed ? 0 : 1) << '\n';
     return passed;
