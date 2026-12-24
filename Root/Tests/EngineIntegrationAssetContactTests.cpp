@@ -2,10 +2,12 @@
 #include "Raven/Gltf/AnimationImporter.h"
 #include "Raven/Physics/Ragdoll/RagdollJointMotor.h"
 #include "Raven/Physics/PhysicsWorld.h"
+#include "Raven/Physics/Collision/Capsule.h"
 #include "Raven/Scene/Scene.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <cstdio>
 #include <limits>
 #include <string>
 #include <vector>
@@ -81,6 +83,57 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
     R::SkeletonPose animated;
     R::SkeletonPose reconstructed;
     // 実AssetのIdle/Walk/Idle目標を各10秒で切り替える。身体の並進はPhysicsが所有する。
+    // RC00: 既存の判定を維持し、自由重力時のみ処理境界ごとの状態を記録する。
+    const float floorTop = floor.GetComponent<R::TransformComponent>().Position.y + collider.HalfExtents.y;
+    const auto trace = [&](int step, const char* pStage, bool isProjected)
+    {
+        if (isGravityDiagnostic == false)
+        {
+            return;
+        }
+        for (const auto& binding : bridge.GetBindings())
+        {
+            auto entity = binding.BodyEntity;
+            const auto& body = entity.GetComponent<R::RigidBodyComponent>();
+            const auto& shape = entity.GetComponent<R::ColliderComponent>();
+            const auto* pState = ragdoll.FindBody(binding.Bone);
+            auto transform = entity.GetComponent<R::TransformComponent>();
+            if (isProjected)
+            {
+                transform.Position = pState->Position;
+                transform.Rotation = pState->Rotation.Normalized().ToEulerXYZ();
+            }
+            const auto& position = transform.Position;
+            const auto velocity = isProjected ? pState->LinearVelocity : body.LinearVelocity;
+            R::ph::Capsule capsule;
+            if (R::ph::ComputeCapsule(transform, shape, capsule) == false)
+            {
+                continue;
+            }
+            const float bottom = std::min(capsule.SegmentA.y, capsule.SegmentB.y) - capsule.Radius;
+            const float top = std::max(capsule.SegmentA.y, capsule.SegmentB.y) + capsule.Radius;
+            float normalY = 0;
+            int contacts = 0;
+            for (const auto& contact : scene.GetPhysicsWorld().GetContactManifolds())
+            {
+                if (contact.IsTrigger == false && ((contact.A == entity && contact.B == floor) ||
+                    (contact.B == entity && contact.A == floor)))
+                {
+                    ++contacts;
+                    normalY = contact.A == entity ? contact.Normal.y : -contact.Normal.y;
+                }
+            }
+            // 法線はカプセルから床への向き。接触情報は直近のStepで生成されたもの。
+            std::printf("RC00 %d %d %s %s %.9g %.9g %.9g %.9g %.9g %.9g %.9g %.9g %d %.9g\n",
+                isMotorEnabled, step, pStage, skeleton.GetBone(binding.Bone).Name.c_str(),
+                position.x, position.y, position.z, velocity.x, velocity.y, velocity.z,
+                bottom - floorTop, top - (floorTop - 2 * collider.HalfExtents.y), contacts, normalY);
+        }
+    };
+    if (isGravityDiagnostic)
+    {
+        std::printf("RC00 columns motor step phase bone x y z vx vy vz bottomMinusFloorTop topMinusFloorBottom contacts normalY\n");
+    }
     for (int step = 0; step < 1800; ++step)
     {
         const auto& clip = step >= 600 && step < 1200 ? walk : idle;
@@ -111,7 +164,9 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
                 maxAngle = std::max(maxAngle, motor.Control.ErrorWorld.Length());
             }
         }
+        trace(step, "before", false);
         scene.GetPhysicsWorld().Step(scene, dt);
+        trace(step, "world", false);
         for (const auto& contact : scene.GetPhysicsWorld().GetContactManifolds())
         {
             if ((contact.A == floor || contact.B == floor) && contact.IsTrigger == false)
@@ -121,13 +176,18 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
             }
         }
         if (bridge.SyncPhysicsToRagdoll(scene, ragdoll, &error) == false ||
-            solver.Solve(ragdoll, {}, &error) == false ||
-            (isGravityDiagnostic == false && ragdoll.SetBodyState(pelvisIndex, anchoredPelvis, &error) == false) ||
+            solver.Solve(ragdoll, {}, &error) == false)
+        {
+            return false;
+        }
+        trace(step, "projected", true);
+        if ((isGravityDiagnostic == false && ragdoll.SetBodyState(pelvisIndex, anchoredPelvis, &error) == false) ||
             bridge.SyncRagdollToPhysics(scene, ragdoll, false, &error) == false)
         {
             std::cerr << "step " << step << ": " << error << '\n';
             return false;
         }
+        trace(step, "synced", false);
         for (const auto& state : ragdoll.GetBodies())
         {
             const float speed = state.LinearVelocity.Length();
