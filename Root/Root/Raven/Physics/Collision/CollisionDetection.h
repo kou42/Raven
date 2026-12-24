@@ -7,6 +7,7 @@ namespace Raven::ph
 {
 
 struct Capsule;
+struct OBB;
 
 // Sphere-Sphere:
 // 中心距離と半径和から接触判定し、1接触点マニホールドを生成します。
@@ -89,6 +90,16 @@ bool GenerateCapsulePlaneManifold(
 
 // Capsule-Box:
 // Capsule中心線分とOBBの最近接点を求め、Capsule半径との距離で接触判定します。
+// 計算済み形状を使う経路。接触の規約はTransform版と共通。
+bool GenerateCapsuleBoxManifold(
+    Entity capsuleEntity,
+    const Capsule& capsule,
+    const ColliderComponent& capsuleCollider,
+    Entity boxEntity,
+    const OBB& box,
+    const ColliderComponent& boxCollider,
+    ContactManifold& outManifold);
+
 bool GenerateCapsuleBoxManifold(
     Entity capsuleEntity,
     const TransformComponent& capsuleTransform,

@@ -11,6 +11,18 @@ namespace Raven
 namespace
 {
 
+// 投影で姿勢が変わるたびに世界逆慣性も同じ回転で移す。
+void SetProjectedRotation(RagdollBodyState& body, const math::Quat& rotation)
+{
+    if (body.SceneInverseMass > 0.0f)
+    {
+        const auto delta = (rotation * body.Rotation.Inversed()).Normalized();
+        const auto basis = delta.ToMat3();
+        body.WorldInverseInertia = basis * body.WorldInverseInertia * basis.Transposed();
+    }
+    body.Rotation = rotation;
+}
+
 constexpr float Pi = 3.14159265358979323846f;
 constexpr float TwoPi = Pi * 2.0f;
 
@@ -261,19 +273,20 @@ bool RagdollConstraintSolver::Solve(
     {
         for (const RagdollJointConstraint& constraint : m_Constraints)
         {
-            if (SolvePositionConstraint(
+            // 角度制限で姿勢と角速度が変わるため、更新後のアンカーで速度を解く。
+            if (SolveAngularConstraint(
                     ragdoll,
                     constraint,
-                    positionStiffness,
+                    angularStiffness,
                     errorMessage) == false)
             {
                 return false;
             }
 
-            if (SolveAngularConstraint(
+            if (SolvePositionConstraint(
                     ragdoll,
                     constraint,
-                    angularStiffness,
+                    positionStiffness,
                     errorMessage) == false)
             {
                 return false;
@@ -435,7 +448,7 @@ bool RagdollConstraintSolver::SolveAngularConstraint(
         if (parent->SceneInverseMass > 0.0f)
         {
             const auto targetParent = (childRotation * targetRelative.Inversed()).Normalized();
-            parent->Rotation = math::Quat::Slerp(parentRotation, targetParent, stiffness).Normalized();
+            SetProjectedRotation(*parent, math::Quat::Slerp(parentRotation, targetParent, stiffness).Normalized());
         }
         return true;
     }
@@ -444,8 +457,8 @@ bool RagdollConstraintSolver::SolveAngularConstraint(
     {
         const float ratio = parent->SceneInverseMass / (parent->SceneInverseMass + child->SceneInverseMass);
         const auto targetParent = (childRotation * targetRelative.Inversed()).Normalized();
-        parent->Rotation = math::Quat::Slerp(parentRotation, targetParent, stiffness * ratio).Normalized();
-        child->Rotation = math::Quat::Slerp(childRotation, targetChildRotation, stiffness * (1.0f - ratio)).Normalized();
+        SetProjectedRotation(*parent, math::Quat::Slerp(parentRotation, targetParent, stiffness * ratio).Normalized());
+        SetProjectedRotation(*child, math::Quat::Slerp(childRotation, targetChildRotation, stiffness * (1.0f - ratio)).Normalized());
         return true;
     }
     // アンカー速度の補正はSolvePositionConstraintで両側に分配します。
