@@ -9,6 +9,7 @@
 #include "Raven/Physics/Collision/BroadPhase.h"
 #include "Raven/Physics/Field/GravityField.h"
 #include "Raven/Physics/Solver/ContactSolver.h"
+#include "Raven/Physics/Solver/JointVelocitySolver.h"
 #include "Raven/Scene/Components.h"
 
 namespace Raven
@@ -199,6 +200,15 @@ public:
     void ClearIgnoreCollisionPairs() { m_BroadPhase.ClearIgnorePairs(); }
 
     // ========================================================================
+    // Joint Velocity Constraint API
+    // ========================================================================
+    // 登録した関節は、位置積分の直前に接触と一緒に速度を解きます。登録がなければ従来の処理のままです。
+    // 同じ親子の組は上書きします。Entityは値で保持し、破棄済みの組は次のStepで取り除きます。
+    void SetJointVelocityConstraint(const JointVelocityConstraint& constraint);
+    void RemoveJointVelocityConstraintsForEntity(Entity entity);
+    const std::vector<JointVelocityConstraint>& GetJointVelocityConstraints() const { return m_JointVelocityConstraints; }
+
+    // ========================================================================
     // 剛体制御用API
     // ========================================================================
     // Force / Torque は次の Step まで蓄積され、Impulse は呼び出した瞬間に速度へ反映されます。
@@ -282,6 +292,7 @@ private:
     void DetectCollisions(Scene& scene);
     void RestorePersistentContacts(Scene& scene);
     void SolveCollisions(Scene& scene, float dt);
+    void SolveJoints(Scene& scene, float dt);
     void UpdateSolverDebugStatisticsAfterSolve();
     void UpdateSleeping(Scene& scene, float dt);
     void ClearForces(Scene& scene);
@@ -301,6 +312,7 @@ private:
     PhysicsFrameAllocatorStatistics m_FrameAllocatorStatistics{};
     std::vector<ContactManifold> m_Manifolds;
     std::vector<ContactManifold> m_PreviousManifolds;
+    std::vector<JointVelocityConstraint> m_JointVelocityConstraints;
 };
 
 } // namespace ph

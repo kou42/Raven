@@ -210,6 +210,7 @@ void RagdollPhysicsBridge::DestroyBodies(Scene& scene)
         // BroadPhase側にも孤立Pairの自動掃除がありますが、Bridgeが生成した設定は
         // Bridge自身で片付けることでLifetimeの責務を明確にします。
         physicsWorld.RemoveIgnoreCollisionPairsForEntity(binding.BodyEntity);
+        physicsWorld.RemoveJointVelocityConstraintsForEntity(binding.BodyEntity);
 
         if (scene.IsEntityAlive(binding.BodyEntity))
         {
@@ -346,10 +347,50 @@ bool RagdollPhysicsBridge::SyncPhysicsToRagdoll(
 
 namespace
 {
+// カプセルの中心線のうち、面の範囲内にある部分で最も低い点を求める。
+// 床端からはみ出した端点で高さを測ると、面が外側へ続いているように支えてしまうため。
+bool FindLowestPointOnFace(const ph::OBB& box, const ph::Capsule& capsule, int axis,
+    const math::Vec3& outward, math::Vec3& point)
+{
+    const auto a = box.ToLocalPoint(capsule.SegmentA);
+    const auto b = box.ToLocalPoint(capsule.SegmentB);
+    float begin = 0.0f;
+    float end = 1.0f;
+    for (int other = 0; other < 3; ++other)
+    {
+        if (other == axis)
+        {
+            continue;
+        }
+        const float extent = box.HalfExtents[other];
+        const float delta = b[other] - a[other];
+        if (std::abs(delta) <= 1.0e-8f)
+        {
+            if (std::abs(a[other]) > extent)
+            {
+                return false;
+            }
+            continue;
+        }
+        const float first = (-extent - a[other]) / delta;
+        const float second = (extent - a[other]) / delta;
+        begin = std::max(begin, std::min(first, second));
+        end = std::min(end, std::max(first, second));
+    }
+    if (begin > end)
+    {
+        return false;
+    }
+    const auto direction = capsule.SegmentB - capsule.SegmentA;
+    point = capsule.SegmentA + direction * (math::Vec3::Dot(direction, outward) > 0.0f ? begin : end);
+    return true;
+}
+
 // 前Stepで外側にあった面を使う。深い貫入で最短脱出面が裏側に変わるのを防ぐ。
-// 線分両端の投影を使い、回転による端点の移動も考慮する。
+// 面の範囲内にある中心線の最下点を使い、回転による端点の移動も考慮する。
+// 面の範囲外だけで接する辺・角の接触は、通常のCapsule–Box判定に任せる。
 bool FindCrossedFace(const ph::OBB& box, const ph::Capsule& previous,
-    const ph::Capsule& current, math::Vec3& normal, float& depth)
+    const ph::Capsule& current, math::Vec3& normal, float& depth, math::Vec3& contactPoint)
 {
     float bestGap = std::numeric_limits<float>::max();
     for (int axis = 0; axis < 3; ++axis)
@@ -357,40 +398,40 @@ bool FindCrossedFace(const ph::OBB& box, const ph::Capsule& previous,
         for (float sign : {-1.0f, 1.0f})
         {
             const auto outward = box.Axis[axis] * sign;
-            const auto gap = [&](const ph::Capsule& capsule)
+            const auto gap = [&](const ph::Capsule& capsule, const math::Vec3& point)
             {
-                return std::min(math::Vec3::Dot(capsule.SegmentA - box.Center, outward),
-                    math::Vec3::Dot(capsule.SegmentB - box.Center, outward))
-                    - capsule.Radius - box.HalfExtents[axis];
+                return math::Vec3::Dot(point - box.Center, outward) - capsule.Radius - box.HalfExtents[axis];
             };
-            const float before = gap(previous);
-            const float after = gap(current);
+            // 線分上の点の高さは両端の間に収まる。両端だけで不成立と分かる面は、範囲の計算を省く。
+            // 余裕は丸め誤差で判定が変わらないためのもの。
+            constexpr float margin = 1.0e-3f;
+            if (std::min(gap(current, current.SegmentA), gap(current, current.SegmentB)) > margin
+                || std::max(gap(previous, previous.SegmentA), gap(previous, previous.SegmentB)) < -0.002f - margin)
+            {
+                continue;
+            }
+            math::Vec3 point{};
+            if (FindLowestPointOnFace(box, current, axis, outward, point) == false)
+            {
+                continue;
+            }
+            const float after = gap(current, point);
+            // 前Stepで面の範囲外にいた場合は、端点の高さで外側にあったかを判断する。
+            math::Vec3 oldPoint{};
+            if (FindLowestPointOnFace(box, previous, axis, outward, oldPoint) == false)
+            {
+                oldPoint = math::Vec3::Dot(previous.SegmentA, outward) < math::Vec3::Dot(previous.SegmentB, outward)
+                    ? previous.SegmentA : previous.SegmentB;
+            }
+            const float before = gap(previous, oldPoint);
             if (before < -0.002f || after > 0.0f || before >= bestGap)
             {
                 continue;
             }
-            const float fraction = std::clamp(before / std::max(before - after, 1.0e-8f), 0.0f, 1.0f);
-            const auto a = box.ToLocalPoint(previous.SegmentA + (current.SegmentA - previous.SegmentA) * fraction);
-            const auto b = box.ToLocalPoint(previous.SegmentB + (current.SegmentB - previous.SegmentB) * fraction);
-            bool overlaps = true;
-            for (int other = 0; other < 3; ++other)
-            {
-                if (other == axis)
-                {
-                    continue;
-                }
-                const float extent = box.HalfExtents[other] + current.Radius;
-                if (std::min(a[other], b[other]) > extent || std::max(a[other], b[other]) < -extent)
-                {
-                    overlaps = false;
-                }
-            }
-            if (overlaps)
-            {
-                bestGap = before;
-                normal = outward;
-                depth = -after;
-            }
+            bestGap = before;
+            normal = outward;
+            depth = -after;
+            contactPoint = point - outward * current.Radius;
         }
     }
     return bestGap < std::numeric_limits<float>::max();
@@ -422,14 +463,12 @@ struct ProjectedBody
 
 // 接触点に作用するインパルスの法線・接線成分は同じStep内で累積する。
 // 通常の接触解決分は既に速度に含まれるため、差分だけを適用する。
-void ProjectContact(RagdollBodyState& state, const ph::Capsule& capsule,
+void ProjectContact(RagdollBodyState& state, const math::Vec3& contactPoint,
     const math::Vec3& normal, float depth, ContactPair& pair, RagdollContactStatistics& statistics)
 {
     constexpr float contactSlop = 0.0005f;
     const float correction = std::max(depth - contactSlop, 0.0f);
-    const auto endpoint = math::Vec3::Dot(capsule.SegmentA, normal) < math::Vec3::Dot(capsule.SegmentB, normal)
-        ? capsule.SegmentA : capsule.SegmentB;
-    const auto arm = endpoint - normal * capsule.Radius - state.Position;
+    const auto arm = contactPoint - state.Position;
     state.Position += normal * correction;
     statistics.LastCorrection = std::max(statistics.LastCorrection, depth);
     statistics.PenetrationResidual = std::max(statistics.PenetrationResidual, depth - correction);
@@ -505,9 +544,10 @@ void ResolvePair(ProjectedBody& body, ContactPair& pair, RagdollContactStatistic
         ++statistics.BoxQueries;
         math::Vec3 normal{};
         float depth = 0.0f;
-        if (FindCrossedFace(pair.Box, body.Start, current, normal, depth))
+        math::Vec3 contactPoint{};
+        if (FindCrossedFace(pair.Box, body.Start, current, normal, depth, contactPoint))
         {
-            ProjectContact(state, current, normal, depth, pair, statistics);
+            ProjectContact(state, contactPoint, normal, depth, pair, statistics);
             return;
         }
         ++statistics.FallbackQueries;
@@ -528,7 +568,24 @@ void ResolvePair(ProjectedBody& body, ContactPair& pair, RagdollContactStatistic
         pair.HasContact = false;
         return;
     }
-    ProjectContact(state, current, -contact.Normal, contact.Points[0].Penetration, pair, statistics);
+    const auto normal = -contact.Normal;
+    // 面で寝ている場合は低い側の端点を使う。Boxの外へ出た端点では支えられないため、判定が返した接触点を使う。
+    const auto endpoint = math::Vec3::Dot(current.SegmentA, normal) < math::Vec3::Dot(current.SegmentB, normal)
+        ? current.SegmentA : current.SegmentB;
+    auto contactPoint = endpoint - normal * current.Radius;
+    if (pair.pCollider->Type == ColliderType::Box)
+    {
+        const auto local = pair.Box.ToLocalPoint(contactPoint);
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            if (std::abs(local[axis]) > pair.Box.HalfExtents[axis] + 0.002f)
+            {
+                contactPoint = contact.Points[0].Position;
+                break;
+            }
+        }
+    }
+    ProjectContact(state, contactPoint, normal, contact.Points[0].Penetration, pair, statistics);
 }
 
 bool HasConverged(const RagdollRuntime& ragdoll, const RagdollConstraintSolver& solver,
@@ -704,6 +761,21 @@ bool RagdollPhysicsBridge::SolveAfterPhysics(Scene& scene, RagdollRuntime& ragdo
     if (pStatistics != nullptr)
     {
         *pStatistics = statistics;
+    }
+    // SolverのInitializeで基準姿勢が変わることがあるため、毎回現在の定義で上書きする。
+    for (const auto& joint : solver.GetConstraints())
+    {
+        ph::JointVelocityConstraint constraint{};
+        constraint.Parent = FindEntity(joint.ParentBone);
+        constraint.Child = FindEntity(joint.ChildBone);
+        constraint.ParentLocalAnchor = joint.ParentLocalAnchor;
+        constraint.ChildLocalAnchor = joint.ChildLocalAnchor;
+        constraint.ReferenceRelativeRotation = joint.ReferenceRelativeRotation;
+        constraint.TwistAxisLocal = joint.TwistAxisLocal;
+        constraint.SwingLimitRadians = joint.SwingLimitRadians;
+        constraint.TwistMinRadians = joint.TwistMinRadians;
+        constraint.TwistMaxRadians = joint.TwistMaxRadians;
+        scene.GetPhysicsWorld().SetJointVelocityConstraint(constraint);
     }
     return SyncRagdollToPhysics(scene, ragdoll, true, errorMessage);
 }

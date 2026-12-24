@@ -139,6 +139,36 @@ if (-not $SkipPerformance -and $Configuration -contains 'Release') {
         }
     }
 }
+# 行列の終了コードはRC05の判定だけを表す。全期間の速度を含む既存判定は条件別に集計し、未達を隠さない。
+$ragdollRows = foreach ($result in $results | Where-Object { $_.Name -eq 'ragdoll-contact-matrix' }) {
+    $case = $null
+    $stable = $null
+    $bounded = $null
+    foreach ($line in Get-Content -LiteralPath $result.Log) {
+        if ($line -match '^EI605 (free-gravity|supported-zero-gravity) motor=(\d) hz=(\d+) .*max_anchor_m=(\S+) max_speed_m_s=(\S+) max_distance_m=(\S+)') {
+            $case = [ordered]@{
+                Configuration = $result.Configuration; Condition = $Matches[1]; Motor = $Matches[2]; Hz = $Matches[3]
+                Anchor = $Matches[4]; MaximumSpeed = $Matches[5]; MaximumDistance = $Matches[6]
+            }
+        } elseif ($line -match '^EI605 bounded=(\d)') {
+            $bounded = $Matches[1]
+        } elseif ($line -match '^RC05 stable=(\d)' -and $null -ne $case) {
+            $stable = $Matches[1]
+            [pscustomobject]($case + [ordered]@{ Bounded = $bounded; Stable = $stable })
+            $case = $null
+        }
+    }
+}
+$ragdollStatus = 'not-selected'
+if ($RagdollContactMatrix) {
+    $ragdollRows | Export-Csv -LiteralPath (Join-Path $output 'ragdoll-contact.csv') -NoTypeInformation -Encoding UTF8
+    $stableCount = @($ragdollRows | Where-Object Stable -eq '1').Count
+    $boundedCount = @($ragdollRows | Where-Object Bounded -eq '1').Count
+    $expectedRagdollCount = 12 * $Configuration.Count
+    $ragdollStatus = if ($stableCount -ne $expectedRagdollCount) { 'failed' }
+        elseif ($boundedCount -ne $expectedRagdollCount) { 'speed-limit-unmet' } else { 'passed' }
+    Write-Host "ragdoll-contact stable=$stableCount/$expectedRagdollCount bounded=$boundedCount/$expectedRagdollCount $ragdollStatus"
+}
 $gpuRows = foreach ($result in $results | Where-Object { $_.Name -eq 'gpu' }) {
     foreach ($backend in 'opengl','vulkan','dx12') {
         foreach ($family in 'Stochastic OU','Advanced Signal') {
@@ -176,12 +206,13 @@ foreach ($result in $results | Where-Object Name -in 'SignalOnly','StochasticOnl
 }
 $isSuccessful = (@($gpuRows | Where-Object Status -ne 'passed').Count -eq 0 -and
     @($results | Where-Object Status -ne 'passed').Count -eq 0 -and
+    $ragdollStatus -ne 'failed' -and
     $auditStatus -ne 'failed' -and $measurementStatus -ne 'failed')
 [pscustomobject]@{
     Commit = $revision; Changes = $changes; Configurations = $Configuration; Phases = $Phase
     SkipBuild = [bool]$SkipBuild; SkipPerformance = [bool]$SkipPerformance
     FullSelection = ($Configuration.Count -eq 2 -and $Phase -contains 'EI09' -and -not $SkipBuild -and -not $SkipPerformance)
-    Succeeded = $isSuccessful; Audit = $auditStatus; Measurements = $measurementStatus
+    Succeeded = $isSuccessful; RagdollContact = $ragdollStatus; RagdollCases = @($ragdollRows); Audit = $auditStatus; Measurements = $measurementStatus
     Results = $results; GPUBackends = @($gpuRows)
 } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $output 'summary.json') -Encoding UTF8
 if (-not $isSuccessful) { exit 1 }

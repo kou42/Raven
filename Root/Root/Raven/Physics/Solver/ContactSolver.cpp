@@ -463,27 +463,38 @@ void SolvePointVelocityConstraint(
     ApplyImpulseAtPoint(bodies, point.Position, newTangentImpulse - oldTangentImpulse);
 }
 
-// 速度制約フェーズ: 1マニホールド内の全接触点を反復解法で更新します。
-void SolveVelocityConstraint(
-    Scene& scene,
-    ContactManifold& manifold,
-    const ContactSolverSettings& settings)
+// 速度反復は位置と姿勢を変えないため、剛体の情報と法線は反復の前に一度だけ求めます。
+struct PreparedContact
+{
+    ContactManifold* pManifold = nullptr;
+    SolverBodies Bodies{};
+    math::Vec3 Normal{};
+};
+
+void PrepareContact(Scene& scene, ContactManifold& manifold, std::vector<PreparedContact>& contacts)
 {
     if (manifold.IsTrigger || manifold.PointCount == 0)
     {
         return;
     }
-
-    SolverBodies bodies{};
-    math::Vec3 normal{};
-    if (GetSolverBodies(scene, manifold, bodies) == false || GetNormal(manifold, normal) == false)
+    PreparedContact contact{};
+    contact.pManifold = &manifold;
+    if (GetSolverBodies(scene, manifold, contact.Bodies) && GetNormal(manifold, contact.Normal))
     {
-        return;
+        contacts.push_back(contact);
     }
+}
 
-    for (std::size_t i = 0; i < manifold.PointCount; ++i)
+// 速度制約フェーズ: 全マニホールドの全接触点を1回ずつ更新します。
+void SolveVelocityConstraints(std::vector<PreparedContact>& contacts, const ContactSolverSettings& settings)
+{
+    for (auto& contact : contacts)
     {
-        SolvePointVelocityConstraint(bodies, manifold, manifold.Points[i], normal, settings);
+        auto& manifold = *contact.pManifold;
+        for (std::size_t index = 0; index < manifold.PointCount; ++index)
+        {
+            SolvePointVelocityConstraint(contact.Bodies, manifold, manifold.Points[index], contact.Normal, settings);
+        }
     }
 }
 
@@ -514,13 +525,16 @@ void SolveContactManifolds(
     {
         RAVEN_PROFILE_SCOPE("Physics.ContactSolver.VelocityIterations");
         const uint32_t velocityIterations = std::max(settings.VelocityIterations, 1u);
+        std::vector<PreparedContact> contacts;
+        contacts.reserve(manifolds.size());
+        for (ContactManifold& manifold : manifolds)
+        {
+            PrepareContact(scene, manifold, contacts);
+        }
         // Gauss-Seidel反復: 新しい速度を即時反映しながら順次収束させます。
         for (uint32_t iteration = 0; iteration < velocityIterations; ++iteration)
         {
-            for (ContactManifold& manifold : manifolds)
-            {
-                SolveVelocityConstraint(scene, manifold, settings);
-            }
+            SolveVelocityConstraints(contacts, settings);
         }
     }
     {
@@ -534,6 +548,25 @@ void SolveContactManifolds(
                 SolvePositionConstraint(scene, manifold, settings);
             }
         }
+    }
+}
+
+void SolveContactVelocities(Scene& scene, const std::vector<ContactManifold*>& manifolds,
+    const ContactSolverSettings& settings, std::uint32_t iterations, const std::function<bool()>& solveOthers)
+{
+    std::vector<PreparedContact> contacts;
+    contacts.reserve(manifolds.size());
+    for (auto* pManifold : manifolds)
+    {
+        PrepareContact(scene, *pManifold, contacts);
+    }
+    for (std::uint32_t iteration = 0; iteration < iterations; ++iteration)
+    {
+        if (solveOthers() == false)
+        {
+            return;
+        }
+        SolveVelocityConstraints(contacts, settings);
     }
 }
 

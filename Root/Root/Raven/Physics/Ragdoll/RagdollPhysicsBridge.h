@@ -88,6 +88,7 @@ public:
 
     // 固定Step直後に一度だけ呼ぶ。関節と静的接触を交互に解き、最後にまとめて同期する。
     // 前回同期した姿勢を面判定に使うため、直前にSyncPhysicsToRagdollを重ねて呼ばない。
+    // 関節をPhysicsWorldへ登録し、次のStepから位置積分前の速度も関節に合わせる。登録はDestroyBodiesで外す。
     bool SolveAfterPhysics(Scene& scene, RagdollRuntime& ragdoll,
         const RagdollConstraintSolver& solver, const RagdollConstraintSolverSettings& settings,
         std::string* errorMessage = nullptr, RagdollContactStatistics* pStatistics = nullptr) const;

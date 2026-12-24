@@ -1096,6 +1096,40 @@ void PhysicsWorld::SolveCollisions(Scene& scene, float dt)
     UpdateSolverDebugStatisticsAfterSolve();
 }
 
+void PhysicsWorld::SetJointVelocityConstraint(const JointVelocityConstraint& constraint)
+{
+    for (auto& current : m_JointVelocityConstraints)
+    {
+        if (current.Parent == constraint.Parent && current.Child == constraint.Child)
+        {
+            current = constraint;
+            return;
+        }
+    }
+    m_JointVelocityConstraints.push_back(constraint);
+}
+
+void PhysicsWorld::RemoveJointVelocityConstraintsForEntity(Entity entity)
+{
+    std::erase_if(m_JointVelocityConstraints, [&](const JointVelocityConstraint& constraint)
+        { return constraint.Parent == entity || constraint.Child == entity; });
+}
+
+// 接触を解いた後、関節と接触の速度を同じ姿勢で解き直します。
+void PhysicsWorld::SolveJoints(Scene& scene, float dt)
+{
+    if (m_JointVelocityConstraints.empty())
+    {
+        return;
+    }
+    RAVEN_PROFILE_SCOPE("Physics.SolveJoints");
+    // 登録元が解除せずにEntityを破棄した場合も、再利用されたIndexを古い関節で動かさない。
+    std::erase_if(m_JointVelocityConstraints, [&](const JointVelocityConstraint& constraint)
+        { return scene.IsEntityAlive(constraint.Parent) == false || scene.IsEntityAlive(constraint.Child) == false; });
+    SolveJointVelocities(scene, *this, m_JointVelocityConstraints, m_Manifolds, m_SolverSettings, dt);
+    UpdateSolverDebugStatisticsAfterSolve();
+}
+
 // ソルバーの結果をデバッグしやすい統計情報としてまとめます。
 // --------------------------------------------------------------------------------
 // Solver後の最大Impulseをデバッグ統計へ反映します。
@@ -1312,13 +1346,15 @@ void PhysicsWorld::Step(Scene& scene, float dt)
     // 2) Damping適用
     // 3) Collision Detection
     // 4) Contact Solver
-    // 5) Position/Orientation積分
-    // 6) Sleeping更新
-    // 7) Force/Torqueクリア
+    // 5) 登録済みの関節と接触の速度を連立して解く
+    // 6) Position/Orientation積分
+    // 7) Sleeping更新
+    // 8) Force/Torqueクリア
     ApplyForces(scene, dt);
     IntegrateVelocities(scene, dt);
     DetectCollisions(scene);
     SolveCollisions(scene, dt);
+    SolveJoints(scene, dt);
     IntegratePositions(scene, dt);
     UpdateSleeping(scene, dt);
     ClearForces(scene);
