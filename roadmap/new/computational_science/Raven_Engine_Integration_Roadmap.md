@@ -250,3 +250,5 @@ GPU timestampは両ビルドとも変動が大きい。完了込み時間は約1
 固定SHAの依存監査は1646ファイル、7333 include、未登録・欠落0、禁止依存0、ProjectReference循環0、既存HandlePool/WeakHandle循環1。追加テスト2件はRoot.vcxprojのRavenUIGPUTest条件とfiltersのTestsへ登録。Raven配下の構成に差分はない。
 
 CS-S09の採用済みApplication、数値回帰、利用ガイド、性能記録、依存監査をもってPhase 9およびComputational Science Roadmapの採用範囲を完了とする。EI605のGUI操作、他vendor、全条件の独立性能対比較、集約runnerの単一完走は未確認。自由重力下の人型Ragdollは追加診断で明確に未達。採用済みのCharacter水平速度制御と関節motorの個別契約に対する検証結果は§7を参照。自由Ragdollの製品採用を判断する前に、通常重力下での床接触、関節投影、速度同期を個別に検証し、§8.3の診断を再実行する。これらを含む全条件の合格判定は保留する。
+
+自由重力の追跡調査は [RC00 Baseline](Raven_Ragdoll_Contact_RC00_Baseline.md) と [RC01〜RC06 実装計画](Raven_Ragdoll_Contact_Roadmap.md) を参照。
