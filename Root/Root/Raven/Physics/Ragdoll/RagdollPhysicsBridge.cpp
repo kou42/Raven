@@ -402,6 +402,14 @@ bool FindCrossedFace(const ph::OBB& box, const ph::Capsule& previous,
             {
                 return math::Vec3::Dot(point - box.Center, outward) - capsule.Radius - box.HalfExtents[axis];
             };
+            // 線分上の点の高さは両端の間に収まる。両端だけで不成立と分かる面は、範囲の計算を省く。
+            // 余裕は丸め誤差で判定が変わらないためのもの。
+            constexpr float margin = 1.0e-3f;
+            if (std::min(gap(current, current.SegmentA), gap(current, current.SegmentB)) > margin
+                || std::max(gap(previous, previous.SegmentA), gap(previous, previous.SegmentB)) < -0.002f - margin)
+            {
+                continue;
+            }
             math::Vec3 point{};
             if (FindLowestPointOnFace(box, current, axis, outward, point) == false)
             {
