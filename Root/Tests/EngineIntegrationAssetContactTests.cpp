@@ -904,7 +904,10 @@ bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
         report("total", totalTimes);
     }
     std::cout << '\n';
-    const bool isBounded = maxDistance <= 2.0f && maxSpeed <= 2.0f && maxAnchor <= .05f;
+    // 立位から倒れる間の速度は、刻みを240〜960 Hzまで細かくしても約3 m/sに達する。
+    // 自由重力の全期間は3.5 m/sを上限とし、静止後はisStableの最終5秒2 m/sで判定する。
+    const float speedLimit = isGravityDiagnostic ? 3.5f : 2.0f;
+    const bool isBounded = maxDistance <= 2.0f && maxSpeed <= speedLimit && maxAnchor <= .05f;
     std::cout << "EI605 bounded=" << isBounded << '\n';
     const bool isStable = maxNormalWork <= 1.0e-5f && maxFrictionWork <= 1.0e-5f && contactSteps > 0 && std::isfinite(maxAnchor) && std::isfinite(maxAngle)
         && maxAnchor <= .05f && maxDistance <= 2.0f && maxFinalSpeed <= 2.0f
