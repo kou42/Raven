@@ -252,3 +252,7 @@ GPU timestampは両ビルドとも変動が大きい。完了込み時間は約1
 CS-S09の採用済みApplication、数値回帰、利用ガイド、性能記録、依存監査をもってPhase 9およびComputational Science Roadmapの採用範囲を完了とする。EI605のGUI操作、他vendor、全条件の独立性能対比較、集約runnerの単一完走は未確認。自由重力下の人型Ragdollは追加診断で明確に未達。採用済みのCharacter水平速度制御と関節motorの個別契約に対する検証結果は§7を参照。自由Ragdollの製品採用を判断する前に、通常重力下での床接触、関節投影、速度同期を個別に検証し、§8.3の診断を再実行する。これらを含む全条件の合格判定は保留する。
 
 自由重力の追跡調査は [RC00 Baseline](Raven_Ragdoll_Contact_RC00_Baseline.md) と [RC01〜RC06 実装計画](Raven_Ragdoll_Contact_Roadmap.md) を参照。
+
+RC06の判定は自由重力での採用保留。実装 `6860acefc4febca2c0653ac112929cf39998ac14` の
+30 / 60 / 120 Hz試験で床の完全通過と法線反転はゼロ。速度、移動距離、反復コストの未達が残る。
+[RC06の条件別結果と性能比較](Raven_Ragdoll_Contact_Roadmap.md#rc06-判定と残課題) に詳細を記録した。
