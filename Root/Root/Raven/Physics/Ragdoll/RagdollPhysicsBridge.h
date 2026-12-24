@@ -49,6 +49,13 @@ struct RagdollContactStatistics
     float MaxCorrection = 0.0f;
     float LastCorrection = 0.0f;
     bool IsExhausted = false;
+    std::size_t BoxQueries = 0;
+    std::size_t FallbackQueries = 0;
+    float AnchorResidual = 0.0f;
+    float VelocityResidual = 0.0f;
+    float PenetrationResidual = 0.0f;
+    float MaxFrictionWork = 0.0f;
+    float MaxNormalWork = 0.0f;
 };
 
 class RagdollPhysicsBridge

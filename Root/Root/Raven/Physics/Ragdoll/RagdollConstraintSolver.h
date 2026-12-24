@@ -25,6 +25,9 @@ struct RagdollConstraintSolverSettings
 
     // Swing/Twist超過分を1反復で何割補正するか。
     float AngularStiffness = 0.7f;
+
+    // 接触を伴う場合の上限。0ならIterationsの6倍を使い、最大48回に制限する。
+    std::size_t ContactIterationLimit = 0u;
 };
 
 struct RagdollJointConstraint

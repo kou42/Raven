@@ -343,6 +343,30 @@ bool GenerateCapsuleBoxManifold(
         return false;
     }
 
+    return GenerateCapsuleBoxManifold(capsuleEntity, capsule, capsuleCollider,
+        boxEntity, box, boxCollider, outManifold);
+}
+
+bool GenerateCapsuleBoxManifold(
+    Entity capsuleEntity,
+    const Capsule& capsule,
+    const ColliderComponent& capsuleCollider,
+    Entity boxEntity,
+    const OBB& box,
+    const ColliderComponent& boxCollider,
+    ContactManifold& outManifold)
+{
+    // OBBの各軸への投影で分離が確定する場合だけ、最近接点の探索を省く。
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const float a = math::Vec3::Dot(capsule.SegmentA - box.Center, box.Axis[axis]);
+        const float b = math::Vec3::Dot(capsule.SegmentB - box.Center, box.Axis[axis]);
+        const float limit = box.HalfExtents[axis] + capsule.Radius + 1.0e-5f;
+        if (std::min(a, b) > limit || std::max(a, b) < -limit)
+        {
+            return false;
+        }
+    }
     math::Vec3 capsulePoint{};
     math::Vec3 boxPoint{};
     ClosestPointsSegmentOBB(
