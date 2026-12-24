@@ -462,10 +462,11 @@ bool RagdollConstraintSolver::SolveAngularConstraint(
         return true;
     }
     // アンカー速度の補正はSolvePositionConstraintで両側に分配します。
-    child->Rotation = math::Quat::Slerp(
+    // 親が固定の場合も、回転後の姿勢に合わせて子の世界逆慣性を更新する。
+    SetProjectedRotation(*child, math::Quat::Slerp(
         childRotation,
         targetChildRotation,
-        stiffness).Normalized();
+        stiffness).Normalized());
 
     return true;
 }
