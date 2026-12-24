@@ -1,0 +1,236 @@
+#include "Raven/Gltf/SkinImporter.h"
+#include "Raven/Gltf/AnimationImporter.h"
+#include "Raven/Physics/Ragdoll/RagdollJointMotor.h"
+#include "Raven/Physics/PhysicsWorld.h"
+#include "Raven/Scene/Scene.h"
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace
+{
+namespace R = Raven;
+
+bool RunContact(const R::Skeleton& skeleton, const R::AnimationClip& idle,
+    const R::AnimationClip& walk, bool isMotorEnabled, bool isGravityDiagnostic)
+{
+    constexpr float dt = 1.0f / 60.0f;
+    R::RagdollDefinition definition;
+    definition.Bodies = {
+        {"pelvis", 8.f, .14f, .14f},
+        {"thigh_l", 4.f, .09f, .15f}, {"calf_l", 3.f, .075f, .15f}, {"foot_l", 1.f, .065f, .08f},
+        {"thigh_r", 4.f, .09f, .15f}, {"calf_r", 3.f, .075f, .15f}, {"foot_r", 1.f, .065f, .08f}
+    };
+    definition.Joints = {
+        {"pelvis", "thigh_l"}, {"thigh_l", "calf_l"}, {"calf_l", "foot_l"},
+        {"pelvis", "thigh_r"}, {"thigh_r", "calf_r"}, {"calf_r", "foot_r"}
+    };
+    R::SkeletonPose initial;
+    if (idle.Sample(skeleton, 0.f, initial) == false)
+    {
+        return false;
+    }
+    R::RagdollRuntime ragdoll;
+    R::RagdollConstraintSolver solver;
+    R::RagdollPhysicsBridge bridge;
+    R::Scene scene;
+    std::string error;
+    if (ragdoll.Build(skeleton, definition, &error) == false ||
+        ragdoll.CaptureAnimationPose(initial, &error) == false ||
+        solver.Initialize(ragdoll, &error) == false ||
+        bridge.CreateBodies(scene, ragdoll, "EI605Asset", &error) == false)
+    {
+        std::cerr << "setup: " << error << '\n';
+        return false;
+    }
+    // 支持fixtureではpelvisを固定して脚のmotor接触を分離する。自由重力診断では拘束しない。
+    const auto pelvisIndex = skeleton.FindBone("pelvis");
+    const auto* pPelvis = ragdoll.FindBody(pelvisIndex);
+    if (pPelvis == nullptr)
+    {
+        return false;
+    }
+    const auto anchoredPelvis = *pPelvis;
+    if (isGravityDiagnostic == false)
+    {
+        bridge.FindEntity(pelvisIndex).GetComponent<R::RigidBodyComponent>().SetBodyType(R::BodyType::Static);
+    }
+    float minY = std::numeric_limits<float>::max();
+    for (const auto& state : ragdoll.GetBodies())
+    {
+        minY = std::min(minY, state.Position.y);
+    }
+    auto floor = scene.CreateEntity("EI605Floor");
+    floor.GetComponent<R::TransformComponent>().Position = {0, minY - (isGravityDiagnostic ? .35f : .14f), 0};
+    floor.AddComponent<R::RigidBodyComponent>().SetBodyType(R::BodyType::Static);
+    auto& collider = floor.AddComponent<R::ColliderComponent>();
+    collider.Type = R::ColliderType::Box;
+    collider.HalfExtents = {10, .1f, 10};
+    scene.GetPhysicsWorld().SetGravity({0, isGravityDiagnostic ? -9.81f : 0.f, 0});
+    std::size_t contactSteps = 0;
+    std::size_t saturated = 0;
+    std::size_t limited = 0;
+    std::size_t applied = 0;
+    float maxAngle = 0;
+    float maxAnchor = 0;
+    float maxSpeed = 0;
+    float maxDistance = 0;
+    R::SkeletonPose animated;
+    R::SkeletonPose reconstructed;
+    // 実AssetのIdle/Walk/Idle目標を各10秒で切り替える。身体の並進はPhysicsが所有する。
+    for (int step = 0; step < 1800; ++step)
+    {
+        const auto& clip = step >= 600 && step < 1200 ? walk : idle;
+        const float time = std::fmod(static_cast<float>(step % 600) * dt, clip.GetDuration());
+        if (clip.Sample(skeleton, time, animated) == false)
+        {
+            return false;
+        }
+        for (const auto& joint : solver.GetConstraints())
+        {
+            const auto target = R::MakeJointMotorTarget(skeleton, animated, joint);
+            if (target.has_value() == false)
+            {
+                return false;
+            }
+            // 実装の既存有効/無効切替を使用する。Asset固有の最適ゲインを主張しない。
+            const R::RagdollJointMotorSettings settings{isMotorEnabled, {2.0f, .4f, 4.0f}};
+            const auto motor = R::ApplyRagdollJointMotor(scene, bridge, joint, settings, *target);
+            if (motor.IsValid == false || motor.IsApplied != isMotorEnabled)
+            {
+                return false;
+            }
+            if (motor.IsApplied)
+            {
+                ++applied;
+                saturated += motor.Control.IsSaturated ? 1u : 0u;
+                limited += motor.IsTargetLimited ? 1u : 0u;
+                maxAngle = std::max(maxAngle, motor.Control.ErrorWorld.Length());
+            }
+        }
+        scene.GetPhysicsWorld().Step(scene, dt);
+        for (const auto& contact : scene.GetPhysicsWorld().GetContactManifolds())
+        {
+            if ((contact.A == floor || contact.B == floor) && contact.IsTrigger == false)
+            {
+                ++contactSteps;
+                break;
+            }
+        }
+        if (bridge.SyncPhysicsToRagdoll(scene, ragdoll, &error) == false ||
+            solver.Solve(ragdoll, {}, &error) == false ||
+            (isGravityDiagnostic == false && ragdoll.SetBodyState(pelvisIndex, anchoredPelvis, &error) == false) ||
+            bridge.SyncRagdollToPhysics(scene, ragdoll, false, &error) == false)
+        {
+            std::cerr << "step " << step << ": " << error << '\n';
+            return false;
+        }
+        for (const auto& state : ragdoll.GetBodies())
+        {
+            const float speed = state.LinearVelocity.Length();
+            if (std::isfinite(state.Position.LengthSq()) == false || std::isfinite(speed) == false ||
+                std::isfinite(state.AngularVelocity.LengthSq()) == false || std::isfinite(state.Rotation.LengthSq()) == false)
+            {
+                return false;
+            }
+            maxSpeed = std::max(maxSpeed, speed);
+            maxDistance = std::max(maxDistance, state.Position.Length());
+        }
+        for (const auto& joint : solver.GetConstraints())
+        {
+            const auto* pParent = ragdoll.FindBody(joint.ParentBone);
+            const auto* pChild = ragdoll.FindBody(joint.ChildBone);
+            if (pParent == nullptr || pChild == nullptr)
+            {
+                return false;
+            }
+            const auto parentAnchor = pParent->Position + pParent->Rotation.Rotate(joint.ParentLocalAnchor);
+            const auto childAnchor = pChild->Position + pChild->Rotation.Rotate(joint.ChildLocalAnchor);
+            const float anchorError = (parentAnchor - childAnchor).Length();
+            if (std::isfinite(anchorError) == false)
+            {
+                return false;
+            }
+            maxAnchor = std::max(maxAnchor, anchorError);
+        }
+        reconstructed = animated;
+        if (ragdoll.ApplyToSkeletonPose(reconstructed, 1.0f, &error) == false)
+        {
+            std::cerr << "pose " << step << ": " << error << '\n';
+            return false;
+        }
+    }
+    // 復帰時はAnimationからのPoseへ戻し、古い速度履歴を明示的に破棄する。
+    ragdoll.ResetAnimationVelocityHistory();
+    if (idle.Sample(skeleton, 0.f, reconstructed) == false ||
+        ragdoll.SampleAnimationPose(reconstructed, dt, &error) == false)
+    {
+        return false;
+    }
+    for (const auto& state : ragdoll.GetBodies())
+    {
+        if (state.LinearVelocity.LengthSq() != 0 || state.AngularVelocity.LengthSq() != 0)
+        {
+            return false;
+        }
+    }
+    std::vector<R::Entity> entities;
+    for (const auto& binding : bridge.GetBindings())
+    {
+        entities.push_back(binding.BodyEntity);
+    }
+    bridge.DestroyBodies(scene);
+    scene.FlushDestroyedEntities();
+    for (const auto& entity : entities)
+    {
+        if (scene.IsEntityAlive(entity))
+        {
+            return false;
+        }
+    }
+    std::cout << "EI605 " << (isGravityDiagnostic ? "free-gravity" : "supported-zero-gravity")
+        << " motor=" << isMotorEnabled << " steps=1800 contacts=" << contactSteps
+        << " applied=" << applied << " saturated=" << saturated << " limited=" << limited
+        << " max_angle_rad=" << maxAngle << " max_anchor_m=" << maxAnchor
+        << " max_speed_m_s=" << maxSpeed << " max_distance_m=" << maxDistance << '\n';
+    // このfixtureは接触時の有限性に加え、支持条件の速度・位置・関節誤差も検査する。
+    // 自由落下ケースは観測された長時間ドリフトを明示する診断で、製品の歩行モデルとは独立する。
+    const bool isBounded = maxDistance <= 2.0f && maxSpeed <= 2.0f && maxAnchor <= .05f;
+    std::cout << "EI605 bounded=" << isBounded << '\n';
+    return contactSteps > 0 && std::isfinite(maxAnchor) && std::isfinite(maxAngle) && isBounded;
+}
+}
+
+bool RunRealAssetContactCompletionTests(bool isGravityDiagnostic)
+{
+    const std::string path = "Raven/Assets/Models/Human/UAL1_Standard.glb";
+    std::string error;
+    std::vector<Raven::Gltf::ImportedSkin> skins;
+    if (Raven::Gltf::SkinImporter::LoadFromGlb(path, skins, &error) == false || skins.empty())
+    {
+        std::cerr << "skin: " << error << '\n';
+        return false;
+    }
+    const auto& skin = skins.front();
+    std::vector<Raven::Gltf::ImportedAnimationClip> clips;
+    if (Raven::Gltf::AnimationImporter::LoadFromGlb(path, skin, clips, &error) == false)
+    {
+        std::cerr << "animation: " << error << '\n';
+        return false;
+    }
+    const auto idle = std::find_if(clips.begin(), clips.end(), [](const auto& clip) {return clip.Name == "Idle_Loop";});
+    const auto walk = std::find_if(clips.begin(), clips.end(), [](const auto& clip) {return clip.Name == "Walk_Loop";});
+    if (idle == clips.end() || walk == clips.end() || idle->Clip.GetDuration() <= 0 || walk->Clip.GetDuration() <= 0)
+    {
+        return false;
+    }
+    std::cout << "EI605 asset bones=" << skin.SkeletonData.GetBoneCount() << " clips=" << clips.size() << '\n';
+    const bool disabled = RunContact(skin.SkeletonData, idle->Clip, walk->Clip, false, isGravityDiagnostic);
+    const bool enabled = RunContact(skin.SkeletonData, idle->Clip, walk->Clip, true, isGravityDiagnostic);
+    const bool passed = disabled && enabled;
+    std::cout << "EI605 asset contact failures=" << (passed ? 0 : 1) << '\n';
+    return passed;
+}

@@ -1,6 +1,6 @@
 # Raven Computational Science — Master Roadmap
 
-状態: CSV07 完了。ユーザー承認済みの Master Roadmap。各 Phase の実装は個別の着手承認後に開始する。
+状態: CS0 と Phase 1〜9 の採用範囲は完了。追加診断の未達・未検証条件は Engine Integration Roadmap §8 に記録。
 
 判定基準 `29cb87a8d787733e7f43c2031cf545e2ef92d881`（CSV06 マージ後の `master`）。
 
@@ -142,7 +142,7 @@ CS0 の完了と CSV05 の現状維持 ADR は変更しない。以下は Master
 | 依存解析 | 各 Phase 完了時に固定 SHA で再実行。静的 include と ProjectReference/リンクを区別 |
 | CSV 完了記録 | Completion Roadmap の実績区分を参照。完了は全候補実装や全構成検証を意味しない |
 
-次の着手候補は Phase 1 の詳細ロードマップ作成と対象 Application の選定。製品コードの実装は個別承認後に開始する。
+各 Phase の採用結果と保留事項は以下の実施記録を参照する。
 
 Phase 1 詳細設計・実装計画: [Graph Theory Roadmap](Raven_Graph_Theory_Roadmap.md)（GT00〜05 実装済み。GT05 の回帰・計測・未検証範囲は同 §13）。
 
@@ -152,9 +152,9 @@ Phase 3 詳細設計・実装計画: [Large Scale Optimization Roadmap](Raven_La
 
 Phase 4 詳細設計・実装計画: [DEC Roadmap](Raven_DEC_Roadmap.md)（DE00〜DE04 実施済み、Phase 4 完了。確定設計は [DE00 Baseline](Raven_DEC_DE00_Baseline.md)、DE01〜DE04 の記録と回帰・計測・未検証範囲は同 Roadmap §9〜§12。Advanced Candidates は計画 DA00 を [DA00 Baseline](Raven_DEC_DA00_Baseline.md) と同 §6・§13 に記録。DA01（circumcentric ⋆0）、DA02（barycentric ⋆1）、DA03（Whitney/Galerkin 質量行列）、DA04（codifferential と 1-form の Hodge Laplacian）、DA05（1-form の Hodge 分解）、DA06（TetMesh からの 3 次元複体）、DA07（3 次元 Hodge star と体積 Poisson）を実施、同 §14〜§20。Advanced Candidates の計画 DA00〜DA07 は完了）。
 
-Phase 5 詳細設計・実装計画: [Continuum Roadmap](Raven_Continuum_Roadmap.md)（CM00〜CM05 実施済み、Phase 5 完了（完了の定義は同 Roadmap §7。時間積分と時間刻みの収束は Advanced Candidates で扱う）。確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md)、CM01〜CM05 の記録と回帰・計測・未検証範囲は同 Roadmap §9〜§13。Advanced Candidates は計画 CA00 を [CA00 Baseline](Raven_Continuum_CA00_Baseline.md) と同 §6・§14 に記録。CA01 以降は個別の開始承認後に実施）。
+Phase 5 詳細設計・実装計画: [Continuum Roadmap](Raven_Continuum_Roadmap.md)（CM00〜CM05 実施済み、Phase 5 完了（完了の定義は同 Roadmap §7。時間積分と時間刻みの収束は Advanced Candidates で扱う）。確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md)、CM01〜CM05 の記録と回帰・計測・未検証範囲は同 Roadmap §9〜§13。Advanced Candidates は計画 CA00 を [CA00 Baseline](Raven_Continuum_CA00_Baseline.md) と同 §6・§14 に記録。CA01〜CA06 は同 §15〜19 に実施記録を掲載）。
 
-Phase 6 詳細設計・実装計画: [Control Roadmap](Raven_Control_Roadmap.md)（CT00 は PR #568 でマージ済み。CT01〜CT05 の実装・検証記録は同 §9〜§10。確定設計は [CT00 Baseline](Raven_Control_CT00_Baseline.md)。Advanced Candidates CTA01〜CTA07 は個別承認後に実施）。
+Phase 6 詳細設計・実装計画: [Control Roadmap](Raven_Control_Roadmap.md)（CT00 は PR #568 でマージ済み。CT01〜CT05 の実装・検証記録は同 §9〜§10。確定設計は [CT00 Baseline](Raven_Control_CT00_Baseline.md)。Advanced Candidates CTA01〜CTA07 は同 §12 に実施記録を掲載）。
 
 Phase 6 Advanced Control: [CTA00 Baseline](Raven_Control_CTA00_Baseline.md) は PR #570 でマージ済み。CTA01〜CTA07 の実装・数値検証・CPU Runtime 回帰・依存確認は [Control Roadmap](Raven_Control_Roadmap.md) §12、未検証範囲は同 §12.5。
 
@@ -166,4 +166,8 @@ Phase 8 詳細設計・実装計画: [Advanced Signal Roadmap](Raven_Advanced_Si
 
 Phase 8 Advanced Signal: [詳細実装計画](Raven_Advanced_Signal_Roadmap.md) §8、[SGA00 Baseline](Raven_Advanced_Signal_SGA00_Baseline.md)。SGA01〜SGA08 の高度FIR/IIR、rate変換、Welch/DWT、FFT畳み込み、CPU/GPU高速化と Animation Application の契約・固定試験を定義。SGA01〜SGA08 の実装・検証・性能実績および追加検証事項は同 Roadmap §9。
 
-Phase 9 詳細設計・実装計画: [Engine Integration Roadmap](Raven_Engine_Integration_Roadmap.md)、[EI00 Baseline](Raven_Engine_Integration_EI00_Baseline.md)。PR #579 マージ後の master 616ed935db16b13d64d876b1dd759915624f10ca を基準に EI01〜EI10 の統合検証、性能・依存監査、利用例・完了条件を定義。EI00 は PR #580 でマージ済み。EI01〜EI10 は一括承認に基づく統合fixture・横断runner・CPU/GPU/Runtime検証・性能測定・依存監査・利用ガイドを同Roadmap §7に記録。厳格な全gateに対する残課題、未検証条件と完了判定も同節を参照。
+Phase 9 詳細設計・実装計画: [Engine Integration Roadmap](Raven_Engine_Integration_Roadmap.md)、[EI00 Baseline](Raven_Engine_Integration_EI00_Baseline.md)。PR #579 マージ後の master 616ed935db16b13d64d876b1dd759915624f10ca を基準に EI01〜EI10 の統合検証、性能・依存監査、利用例・完了条件を定義。EI00 は PR #580 でマージ済み。EI01〜EI10 は一括承認に基づく統合fixture・横断runner・CPU/GPU/Runtime検証・性能測定・依存監査・利用ガイドを同Roadmap §7に記録。PR #581 マージ後の追加検証と採用範囲の完了判定は同 §8。
+
+## Computational Science の完了記録
+
+CS0 と Phase 1〜9 の採用範囲を完了とする。各分野の既存利用経路を横断的に検証し、[Engine Integration Roadmap §8](Raven_Engine_Integration_Roadmap.md) に基準との性能比較、GPU復旧、実Asset接触試験と残課題を記録した。通常重力下の自由Ragdollは速度・位置の診断上限を超えた。GUIでの関節motor操作、他GPUベンダー、全性能条件の対比較、集約runnerの単一完走は未確認。全条件の合格判定は保留する。未採用の発展候補は各分野の再評価条件を維持する。

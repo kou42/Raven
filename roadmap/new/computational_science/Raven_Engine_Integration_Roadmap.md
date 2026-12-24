@@ -1,6 +1,6 @@
 # Raven Engine Integration — Phase 9 (CS-S09)
 
-状態: EI00 設計承認済み。EI01〜EI10 は開始承認待ち。
+状態: Phase 9 の採用範囲は完了。追加診断の未達と環境制約は §8 に記録。
 基準 master: 616ed935db16b13d64d876b1dd759915624f10ca（PR #579 マージ後）。
 固定検証条件は [EI00 Baseline](Raven_Engine_Integration_EI00_Baseline.md) を参照。
 
@@ -188,3 +188,65 @@ Debugの従来Math通常scriptは全数値テストを終了後、旧GeometryVor
 生ログは artifacts/engine-integration/、各Phaseの artifacts/<phase>/{Debug,Release}/、artifacts/math/、artifacts/logs/ に保存。GPUの全明細は measure-stochastic/stochastic.csv、measure-signal/signal.csv、metadata.json、全backend log。集約runnerの選択実行（runner-smoke、runner-control、runner-release-geometry）と別プロセスで実施したPhase suite/追加fixtureを併用した。全対象を単一の集約runner起動で実行することは未検証。最終使用ガイドの入口を該当既存APIおよび実行ログと照合した。
 
 既存人型AssetのGUI接触中の10秒操作試験（EI605）、別vendor GPU、人工的なGPU command途中失敗後の実GPUキューの破棄/再提出は未実施。EI804はtest-only encoderでallocation/partial recordの結果公開・再prepareを検証した。Scene/Animationは合成clipの通常AnimationSystem経路を実際に利用した。既存m2/m4 PCG上限、各Phaseの未採用アルゴリズム、長いGPU partitioned convolution、実音声/PhysicsWorldへの新規統合は各既存契約・発展候補として扱う。性能の厳密な同条件基準再ビルド比較は保留。従ってEI10文書・PR提出まで実施し、採用範囲の数値・機能回帰は上記結果を根拠とする。性能回帰の同条件比較とEI605の保留はPhase 9の厳格な全gate完了判定に残る。
+
+## 8. PR #581 マージ後の完了確認
+
+対象は master `01ab0c4b234a07e2b374a6087318d4c77ad27822`。Phase 1〜8 の採用済み利用経路を対象に、CS-S09 の統合検証と利用例を確認した。既存の製品アルゴリズムには手を加えず、実機復旧と人型Assetの検証を既存GPUテスト実行ファイルに追加した。
+
+### 8.1 統合回帰と再開
+
+`test-windows-engine-integration.ps1 -Configuration Debug,Release` の全選択実行は、Debugの全18項目とReleaseの11項目が成功し、ReleaseのMath実行中に中断した。単一実行の最終summaryは未生成。両構成のApplicationは警告0、Phase別CPU suiteは各8/8、線形solverの性能・確保監査は各2/2。DebugのScene、Character、Ragdoll、Animation、GPU、MathのTestsOnlyも合格。Releaseは再開後にCharacter・Ragdollのheadless試験を実行した。旧GeometryのDebug性能は§7.4の範囲まで。ReleaseのMath数値テストは既存の39実行ファイルを個別に再実行し全件exit 0。Release全Math性能は§7.4の既存実績を用いた。
+
+### 8.2 EI804 実機での記録失敗と復旧
+
+RTX 3080（driver 32.0.16.1060）で、N=16の定数入力に対するFFTを記録した後、null bufferで次のRecordを拒否させた。VulkanとDX12は記録callbackを失敗で終了し、BeginFrameのFatalError、同じContextでの再投入拒否、Shutdown後の未提出処理とreadbackのFailed、空の出力を確認した。新規Contextで再提出し、完了とreadbackのReady、DC=16と他成分0を絶対誤差1e-5以内で照合した。OpenGLでは即時発行済みの処理が完了し、無効なRecordの拒否後に新しいbufferで再実行できた。GPU障害やdevice lostを模擬する試験ではない。
+
+### 8.3 EI605 既存人型Assetと接触
+
+`Human/UAL1_Standard.glb` の65骨・43クリップを既存Importerで読み込み、pelvisと左右の大腿・下腿・足の7剛体、6関節を既存Scene/PhysicsWorldに接続した。Idle_Loop、Walk_Loop、Idle_Loopの目標姿勢を各10秒、60 Hzで評価。終了時にAnimationへの復帰、速度履歴のreset、Bodyの破棄を検証した。既存CharacterControllerDemoLayerのGUIにはこの関節motorの切替入口が無いため、実Assetを使ったheadless試験を行った。歩行クリップの姿勢追従を対象とし、自律歩行や移動制御の評価は含めない。
+
+| 条件 | motor | 床接触step/1800 | 最大速度 m/s | 原点からの最大距離 m | 最大anchor誤差 m |
+|---|---|---:|---:|---:|---:|
+| pelvis固定・重力なし | 無効 | 9 | 0 | 0.907209 | 0.0152644 |
+| pelvis固定・重力なし | 有効 | 25 | 0.688247 | 0.907286 | 0.0088518 |
+| 自由剛体・重力−9.81 m/s² | 無効 | 250 | 225.186 | 3047.72 | 0.0219731 |
+| 自由剛体・重力−9.81 m/s² | 有効 | 343 | 212.614 | 2696.92 | 0.0178566 |
+
+追加試験の診断上限は速度2 m/s、距離2 m、anchor誤差0.05 m。固定支持では合格し、有効時は10,800回のmotor適用、3,555回の飽和、最大角度誤差1.46614 radを記録した。自由重力の診断は両モードで上限超過によるexit 1。床を広げた試行でも大きな移動が生じ、固定支持で重力を有効にした試行でも速度増大を観測した。原因は未確定。通常重力下の自由Ragdollの接触安定性は未達であり、接触と位置投影後の速度整合を追跡する必要がある。診断は再現用の独立CLIとして残す。
+
+追加試験の実装SHAは `c0b489cb6089a2651ded36420e40f903f7d3231b`。GPU scriptはDebug/Releaseともexit 0。Debugに既存のLNK4098があり、Releaseは警告0。自由重力診断の失敗を両構成で再現した。実機はNVIDIA RTX 3080のみ。別vendorは接続されていない。
+
+### 8.4 基準との性能比較
+
+EI00の基準 616ed935 と製品・テスト・scriptが同一のPR #580マージ時点 `b07ecef41f8a35b45af1ffd005c1216067e28b15` の独立worktree、現行はPR #581マージ時点の上記master。両者の製品コードとCPU benchmarkソースは同一。i9-10900K、MSVC x64 Releaseで既存のコンパイル条件を使い、基準と現行を交互に3組実行した。全48回exit 0。下表は各実行ファイルの経過時間の中央値（秒）。複数workloadを含み、起動と出力も含む。GPU測定と一部並行したため、個別処理の性能と区別する。
+
+| 対象 | 基準 | 現行 |
+|---|---:|---:|
+| Graph | 8.0184 | 7.6169 |
+| Advanced Numerical | 33.6806 | 33.5314 |
+| Large Scale Optimization | 1.8565 | 1.7419 |
+| DEC | 9.3607 | 9.4586 |
+| Continuum | 50.5985 | 50.4927 |
+| Control | 0.0504 | 0.0516 |
+| Stochastic | 0.2170 | 0.2117 |
+| Advanced Signal | 1.1028 | 1.1379 |
+
+SGAの22条件では個別処理の中央値を比較し、10%超かつ10 μs超の増加は0件。N256×4096のforward FFTはScalar 10036.8→10364.4 μs、SIMD 8033.7→8211.6 μs。FFT batchとpartitioned convolutionの処理中確保は0。CPUの個別条件の対比較はSGAの22条件を対象とした。
+
+GPUは両SHAの独立Releaseビルドで、OU 12条件とFFT 18条件をそれぞれ3組測定した。各条件はwarmup 5回と測定30回。両側各90件のCSVを確認。初回はDX12のN256×65536 batch、常駐のみが3組中2組で15%超かつ20 μs超の増加を示した。GPU timestampの3組中央値は2696.19→2693.12 μs。単一の中央値だけで判定せず、個々の組を照合した。
+
+他の試験を終えてから、SHA256を照合した同一バイナリでDX12の6条件を交互に3組再測定した。全6実行が成功し、各条件の閾値超過は最大1組。常駐65536 batchのGPU時間は以下の通り（μs）。
+
+| 組 | 基準 | 現行 | 基準の完了込み | 現行の完了込み |
+|---|---:|---:|---:|---:|
+| 1 | 3601.41 | 11314.2 | 16634.7 | 16985.6 |
+| 2 | 11355.1 | 943.104 | 16469 | 16655 |
+| 3 | 946.176 | 944.128 | 16682.4 | 16576.7 |
+
+GPU timestampは両ビルドとも変動が大きい。完了込み時間は約16〜17 msで、再測定ではBaseline §11の反復条件を満たす増加を確認しなかった。原因の特定や別環境での性能保証は保留する。測定の明細はローカルの `artifacts/engine-integration/` 内の `completion-cpu-pairs/`、`completion-gpu-pairs/`、`dx12-recheck-*.log` に保存した。
+
+### 8.5 完了判定
+
+固定SHAの依存監査は1646ファイル、7333 include、未登録・欠落0、禁止依存0、ProjectReference循環0、既存HandlePool/WeakHandle循環1。追加テスト2件はRoot.vcxprojのRavenUIGPUTest条件とfiltersのTestsへ登録。Raven配下の構成に差分はない。
+
+CS-S09の採用済みApplication、数値回帰、利用ガイド、性能記録、依存監査をもってPhase 9およびComputational Science Roadmapの採用範囲を完了とする。EI605のGUI操作、他vendor、全条件の独立性能対比較、集約runnerの単一完走は未確認。自由重力下の人型Ragdollは追加診断で明確に未達。採用済みのCharacter水平速度制御と関節motorの個別契約に対する検証結果は§7を参照。自由Ragdollの製品採用を判断する前に、通常重力下での床接触、関節投影、速度同期を個別に検証し、§8.3の診断を再実行する。これらを含む全条件の合格判定は保留する。

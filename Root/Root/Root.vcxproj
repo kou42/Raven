@@ -163,6 +163,8 @@
     <ClCompile Include="..\Tests\GPUStochasticIntegrationTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
     <ClCompile Include="..\Tests\GPUSignalIntegrationTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
     <ClCompile Include="..\Tests\AnimationSignalBakeIntegrationTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
+    <ClCompile Include="..\Tests\EngineIntegrationAssetContactTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
+    <ClCompile Include="..\Tests\EngineIntegrationGpuRecoveryTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
     <ClCompile Include="..\Tests\GPUExclusiveScanIntegrationTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
     <ClInclude Include="..\Tests\ComputeSmokeReference.h" Condition="'$(RavenUIGPUTest)'=='true'" />
     <ClCompile Include="..\Tests\DenseSDFGPUIntegrationTests.cpp" Condition="'$(RavenUIGPUTest)'=='true'" />
