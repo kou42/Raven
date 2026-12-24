@@ -181,6 +181,18 @@ try {
             throw "Advanced Signal GPU test failed for $backend (exit=$signalExit). See $testLog"
         }
     }
+    foreach ($check in @(
+        @{ Argument = '--integration-gpu-recovery'; Marker = 'EI804 recovery failures=0' }
+        @{ Argument = '--integration-asset-contact'; Marker = 'EI605 asset contact failures=0' }
+    )) {
+        $output = @(& $testExecutable $check.Argument 2>&1)
+        $exitCode = $LASTEXITCODE
+        $output | Add-Content -LiteralPath $testLog -Encoding utf8
+        $output | ForEach-Object { Write-Host $_ }
+        if ($exitCode -ne 0 -or ($output -join [Environment]::NewLine) -notmatch $check.Marker) {
+            throw "Integration check failed: $($check.Argument) (exit=$exitCode). See $testLog"
+        }
+    }
     $animationOutput = @(& $testExecutable --animation-signal 2>&1)
     $animationExit = $LASTEXITCODE
     $animationOutput | Add-Content -LiteralPath $testLog -Encoding utf8

@@ -311,6 +311,8 @@
     <ClCompile Include="..\Tests\GPUStochasticIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClCompile Include="..\Tests\GPUSignalIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClCompile Include="..\Tests\AnimationSignalBakeIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
+    <ClCompile Include="..\Tests\EngineIntegrationAssetContactTests.cpp"><Filter>Tests</Filter></ClCompile>
+    <ClCompile Include="..\Tests\EngineIntegrationGpuRecoveryTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClCompile Include="..\Tests\GPUExclusiveScanIntegrationTests.cpp"><Filter>Tests</Filter></ClCompile>
     <ClInclude Include="..\Tests\ComputeSmokeReference.h"><Filter>Tests</Filter></ClInclude>
   </ItemGroup>

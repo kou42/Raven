@@ -1528,6 +1528,8 @@ bool RunReductionGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunStochasticGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunSignalGPUIntegrationTests(Raven::RHIBackend backend);
 bool RunAnimationSignalBakeIntegrationTests();
+bool RunRealAssetContactCompletionTests(bool isGravityDiagnostic);
+bool RunGpuRecoveryCompletionTests();
 bool RunAMRDiffusionIntegrationTests(Raven::RHIBackend backend);
 bool RunAMRGridResourceIntegrationTests(Raven::RHIBackend backend);
 bool RunSparseGridResourceIntegrationTests(Raven::RHIBackend backend);
@@ -1541,6 +1543,18 @@ bool RunIndirectGPUIntegrationTests(Raven::RHIBackend backend);
 
 int main(int argc, char** argv)
 {
+    if (argc == 2 && std::string_view(argv[1]) == "--integration-gpu-recovery")
+    {
+        return RunGpuRecoveryCompletionTests() ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--integration-asset-contact")
+    {
+        return RunRealAssetContactCompletionTests(false) ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (argc == 2 && std::string_view(argv[1]) == "--integration-asset-gravity")
+    {
+        return RunRealAssetContactCompletionTests(true) ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--animation-signal")
     {
         return RunAnimationSignalBakeIntegrationTests() ? EXIT_SUCCESS : EXIT_FAILURE;
