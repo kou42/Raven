@@ -1276,6 +1276,8 @@ D:.
     |   |   +---Physics
     |   |   |   |   CenterOfMassIntegration.cpp
     |   |   |   |   CenterOfMassIntegration.h
+    |   |   |   |   ConservationObservationController.cpp
+    |   |   |   |   ConservationObservationController.h
     |   |   |   |   Contact.h
     |   |   |   |   PhysicsSimulationWorld.cpp
     |   |   |   |   PhysicsSimulationWorld.h
@@ -1674,6 +1676,8 @@ D:.
     |   |   |   |       ConservationCoreSelfTests.h
     |   |   |   |       ConservationSnapshotSelfTests.cpp
     |   |   |   |       ConservationSnapshotSelfTests.h
+    |   |   |   |       ConservationWorldSelfTests.cpp
+    |   |   |   |       ConservationWorldSelfTests.h
     |   |   |   |       ElectricPotentialFieldSelfTests.cpp
     |   |   |   |       ElectricPotentialFieldSelfTests.h
     |   |   |   |       ElectromagnetismSelfTests.cpp
