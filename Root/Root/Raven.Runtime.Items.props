@@ -85,6 +85,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Collision\StaticMeshTriangleBVHQuery.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Collision\StaticSDFCollider.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Conservation\Balance\ConservationBudget.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Conservation\Balance\ConservationLedger.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Conservation\Core\ConservationContext.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Conservation\Core\ConservedQuantity.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Conservation\Diagnostics\ConservationResidual.cpp" />
@@ -386,6 +387,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Collision\StaticSDFCollider.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Contact.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\Balance\ConservationBudget.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\Balance\ConservationLedger.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\Core\ConservationContext.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\Core\ConservationScope.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\Core\ConservationValidity.h" />

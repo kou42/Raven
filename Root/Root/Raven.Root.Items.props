@@ -56,6 +56,7 @@
     <RavenRootSource Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ConservationBudgetSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ConservationCoreSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\ConservationLedgerSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ConservationSnapshotSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ConservationWorldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\CoulombBenchmark.cpp" />
@@ -134,6 +135,7 @@
     <RavenRootHeader Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationBudgetSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationCoreSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\ConservationLedgerSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationSnapshotSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationWorldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\CoulombBenchmark.h" />
