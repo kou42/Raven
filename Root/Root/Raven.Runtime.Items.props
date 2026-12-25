@@ -103,6 +103,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Coupling\GridThermalCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\ConservativeGridTransfer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\SoftRigidBodyExchange.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Coupling\ThermalExchange.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\AveragedNodalPressure.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumTypes.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\HyperelasticStatic.cpp" />
@@ -427,6 +428,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\GridThermalCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\ConservativeGridTransfer.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\SoftRigidBodyExchange.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Coupling\ThermalExchange.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugImmediatePanel.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugOverlayFont.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugRenderer.h" />

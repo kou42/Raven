@@ -1426,6 +1426,8 @@ D:.
     |   |   |   |       GridThermalCoupling.h
     |   |   |   |       SoftRigidBodyExchange.cpp
     |   |   |   |       SoftRigidBodyExchange.h
+    |   |   |   |       ThermalExchange.cpp
+    |   |   |   |       ThermalExchange.h
     |   |   |   |
     |   |   |   +---Debug
     |   |   |   |       PhysicsDebugImmediatePanel.h
@@ -1745,6 +1747,8 @@ D:.
     |   |   |   |       TemperatureFieldSelfTests.h
     |   |   |   |       ThermalConservationSelfTests.cpp
     |   |   |   |       ThermalConservationSelfTests.h
+    |   |   |   |       ThermalExchangeSelfTests.cpp
+    |   |   |   |       ThermalExchangeSelfTests.h
     |   |   |   |       ThermalWorldSelfTests.cpp
     |   |   |   |       ThermalWorldSelfTests.h
     |   |   |   |

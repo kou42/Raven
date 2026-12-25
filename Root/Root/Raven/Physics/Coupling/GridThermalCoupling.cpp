@@ -1,6 +1,8 @@
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
 #include "Raven/Physics/Coupling/ConservativeGridTransfer.h"
+#include "Raven/Physics/Coupling/ThermalExchange.h"
 
+#include "Raven/Math/MathNumeric.h"
 #include "Raven/Physics/Electromagnetism/GridElectromagnetism.h"
 #include "Raven/Physics/Fluid/GPUGridFluid.h"
 
@@ -16,6 +18,12 @@ namespace
 bool SameGrid(const DenseSDFGrid& left, const DenseSDFGrid& right)
 {
     return left.Origin == right.Origin && left.Spacing == right.Spacing && left.Size == right.Size;
+}
+
+double IntegrateDensity(const DenseSDFGrid& grid, std::span<const double> density)
+{
+    const double cellVolume = static_cast<double>(grid.Spacing.x) * grid.Spacing.y * grid.Spacing.z;
+    return math::NeumaierSum(density) * cellVolume;
 }
 }
 
@@ -100,9 +108,39 @@ void GridThermalCoupling::ResetScheduledClock()
     m_LastExchange.m_World.reset();
 }
 
+void GridThermalCoupling::SetExchangeLog(GridThermalExchangeLog* pLog)
+{
+    m_pExchangeLog = pLog;
+}
+
+GridHeatSample GridThermalCoupling::MeasureSupply(double dt, double energyBefore,
+    std::span<const double> combustionHeat) const
+{
+    GridHeatSample sample;
+    sample.m_EnergyBefore = energyBefore;
+    if (m_Joule != nullptr)
+    {
+        // 転送前後のGridでそれぞれ積分し、温度Gridの外にあって渡らなかった熱を差として残す。
+        sample.m_JouleSupplied = dt * IntegrateDensity(m_Joule->Grid, m_Joule->JouleHeat);
+        sample.m_JouleAccepted = dt * IntegrateDensity(m_Field.GetGrid(), m_JouleHeat);
+    }
+    sample.m_Combustion = dt * IntegrateDensity(m_Field.GetGrid(), combustionHeat);
+    for (const auto& particle : m_Particles)
+    {
+        const double heat = dt * particle.Watts;
+        sample.m_ParticleSupplied += heat;
+        sample.m_ParticleAccepted += m_Field.FindCell(particle.Position).has_value() ? heat : 0.0;
+    }
+    return sample;
+}
+
 void GridThermalCoupling::Advance(float fixedDeltaTime, std::uint32_t substeps, std::optional<GridThermalWorldStamp> stamp)
 {
     m_LastStatus = GridThermalStepStatus::InvalidInput;
+    if (m_pExchangeLog != nullptr)
+    {
+        m_pExchangeLog->BeginStep();
+    }
     const double nextTime = m_LastExchange.m_ThermalTimeSeconds + fixedDeltaTime;
     if (substeps == 0 || std::isfinite(fixedDeltaTime) == false || fixedDeltaTime <= 0.0f ||
         std::isfinite(nextTime) == false || nextTime <= m_LastExchange.m_ThermalTimeSeconds ||
@@ -176,21 +214,31 @@ void GridThermalCoupling::Advance(float fixedDeltaTime, std::uint32_t substeps, 
     auto fuel = m_Fuel;
     std::vector<double> remaining;
     std::vector<double> reactionHeat;
+    std::vector<GridHeatSample> exchange;
     const double dt = static_cast<double>(fixedDeltaTime) / substeps;
     for (std::uint32_t step = 0; step < substeps; ++step)
     {
         std::span<const double> heat = m_JouleHeat;
+        GridHeatSample sample;
         if (m_Combustion.has_value())
         {
             if (m_Combustion->Predict(field.GetTemperatures(), fuel, dt, remaining, reactionHeat) == false)
             {
                 return;
             }
+            if (m_pExchangeLog != nullptr)
+            {
+                sample = MeasureSupply(dt, field.GetTotalEnergy(), reactionHeat);
+            }
             for (std::size_t cell = 0; cell < heat.size(); ++cell)
             {
                 reactionHeat[cell] += heat[cell];
             }
             heat = reactionHeat;
+        }
+        else if (m_pExchangeLog != nullptr)
+        {
+            sample = MeasureSupply(dt, field.GetTotalEnergy(), {});
         }
         const auto status = field.Step(dt, faces, heat, m_Particles);
         if (status != GridHeatStatus::Advanced)
@@ -205,6 +253,11 @@ void GridThermalCoupling::Advance(float fixedDeltaTime, std::uint32_t substeps, 
         {
             fuel.swap(remaining);
         }
+        if (m_pExchangeLog != nullptr)
+        {
+            sample.m_EnergyAfter = field.GetTotalEnergy();
+            exchange.push_back(sample);
+        }
     }
 
     m_Field = std::move(field);
@@ -218,6 +271,15 @@ void GridThermalCoupling::Advance(float fixedDeltaTime, std::uint32_t substeps, 
         m_LastScheduledCommit = stamp;
     }
     m_LastStatus = GridThermalStepStatus::Advanced;
+    if (m_pExchangeLog != nullptr)
+    {
+        // 途中のsubstepで失敗した計算は温度へ反映されないため、確定後にまとめて渡す。
+        for (const auto& sample : exchange)
+        {
+            m_pExchangeLog->Record(sample);
+        }
+        m_pExchangeLog->CompleteStep();
+    }
 }
 
 std::optional<math::Vec3> GridThermalCoupling::SampleBuoyancyAcceleration(const math::Vec3& position,

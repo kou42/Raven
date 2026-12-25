@@ -69,6 +69,7 @@
 #include "Raven/Physics/Tests/AstroConservationSelfTests.h"
 #include "Raven/Physics/Tests/FluidRigidBodyExchangeSelfTests.h"
 #include "Raven/Physics/Tests/SoftRigidBodyExchangeSelfTests.h"
+#include "Raven/Physics/Tests/ThermalExchangeSelfTests.h"
 #include "Raven/Physics/Tests/RigidBodyConservationSelfTests.h"
 #include "Raven/Physics/Tests/RigidBodyMassPropertiesSelfTests.h"
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
@@ -361,6 +362,10 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-soft-rigid-exchange")
         {
             return Raven::ph::tests::RunSoftRigidBodyExchangeSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--test-thermal-exchange")
+        {
+            return Raven::ph::tests::RunThermalExchangeSelfTests() ? 0 : 1;
         }
         if (backendArgument == "--test-rigid-body-conservation")
         {
@@ -811,6 +816,10 @@ int main(int argc, char* argv[])
         return 1;
     }
     if (Raven::ph::tests::RunSoftRigidBodyExchangeSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunThermalExchangeSelfTests() == false)
     {
         return 1;
     }

@@ -7,6 +7,8 @@
 namespace Raven::ph
 {
 class GPUGridFluid;
+class GridThermalExchangeLog;
+struct GridHeatSample;
 struct ElectromagneticPotentialResult;
 
 enum class GridThermalStepStatus { InvalidInput, WaitingForVelocity, UnstableStep, Advanced };
@@ -42,6 +44,9 @@ public:
     // 一つの World tick の入力を保持してサブステップを進める。成功済み tick は再適用しない。
     void StepScheduled(float fixedDeltaTime, std::uint32_t substeps, GridThermalWorldStamp stamp);
     void ResetScheduledClock();
+    // 温度を確定した計算の熱収支をsubstepごとに記録する。適用済みtickの再要求では記録も進まない。
+    // 非所有なので、Logの破棄前にnullptrを設定する。
+    void SetExchangeLog(GridThermalExchangeLog* pLog);
 
     // 温度 [K] を使った Boussinesq 加速度 [m/s²]。熱膨張率は [1/K]。
     std::optional<math::Vec3> SampleBuoyancyAcceleration(const math::Vec3& position, const math::Vec3& gravity,
@@ -56,6 +61,8 @@ public:
 
 private:
     void Advance(float fixedDeltaTime, std::uint32_t substeps, std::optional<GridThermalWorldStamp> stamp);
+    // 温度の更新前に、このsubstepで供給される熱量を求める。
+    GridHeatSample MeasureSupply(double dt, double energyBefore, std::span<const double> combustionHeat) const;
 
     GridTemperatureField m_Field;
     std::shared_ptr<const ElectromagneticPotentialResult> m_Joule;
@@ -72,6 +79,7 @@ private:
     GridThermalStepStatus m_LastStatus = GridThermalStepStatus::InvalidInput;
     GridThermalExchange m_LastExchange;
     std::optional<GridThermalWorldStamp> m_LastScheduledCommit;
+    GridThermalExchangeLog* m_pExchangeLog = nullptr;
 };
 
 } // namespace Raven::ph

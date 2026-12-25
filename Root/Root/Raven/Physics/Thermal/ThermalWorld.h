@@ -8,6 +8,8 @@
 
 namespace Raven::ph
 {
+struct ThermalBodyExchangeLog;
+
 // ============================================================================
 // ThermalContact
 // ============================================================================
@@ -82,6 +84,10 @@ public:
 
     void Step(float fixedDeltaTime);
 
+    // 境界ごとの熱量と、反映前後のBodyの状態をStepごとに記録する。
+    // 非所有なので、Logの破棄前にnullptrを設定する。Clearでは解除しない。
+    void SetExchangeLog(ThermalBodyExchangeLog* pLog);
+
     // Explicit熱Solverの安定性を保つため、各Bodyの熱時定数 tau=C/sum(G) から
     // Thermal Domain内部だけのsubstep数を自動決定します。Physics全体のFixed Stepは変更しません。
     void SetSubstepSafetyFactor(float safetyFactor);
@@ -137,6 +143,7 @@ private:
     float m_SubstepSafetyFactor = 0.5f;
     std::size_t m_MaximumSubsteps = 64u;
     std::size_t m_LastSubstepCount = 0u;
+    ThermalBodyExchangeLog* m_pExchangeLog = nullptr;
 };
 
 }
