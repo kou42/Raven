@@ -148,6 +148,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\AMRDiffusion3D.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\SparseTileGrid.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Fluid\FluidConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\MacFluidReference.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\LinearSolver.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearOperatorConcept.h" />
@@ -458,6 +459,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\AMRDiffusion2D.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\AMRDiffusion3D.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\SparseTileGrid.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Fluid\FluidConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\MacFluidReference.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearSolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Execution\GPUGridPoisson.h" />

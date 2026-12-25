@@ -1468,6 +1468,8 @@ D:.
     |   |   |   |       SparseSDF.h
     |   |   |   |
     |   |   |   +---Fluid
+    |   |   |   |   |   FluidConservation.cpp
+    |   |   |   |   |   FluidConservation.h
     |   |   |   |   |   FluidCouplingBinding.h
     |   |   |   |   |   FluidParticle.h
     |   |   |   |   |   FluidSimulationParticipant.h
@@ -1686,6 +1688,8 @@ D:.
     |   |   |   |       ElectricPotentialFieldSelfTests.h
     |   |   |   |       ElectromagnetismSelfTests.cpp
     |   |   |   |       ElectromagnetismSelfTests.h
+    |   |   |   |       FluidConservationSelfTests.cpp
+    |   |   |   |       FluidConservationSelfTests.h
     |   |   |   |       FluidCouplingMeasurementSelfTests.cpp
     |   |   |   |       FluidCouplingMeasurementSelfTests.h
     |   |   |   |       FluidRigidBodyCouplingSelfTests.cpp

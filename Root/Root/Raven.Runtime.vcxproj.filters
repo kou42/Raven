@@ -396,7 +396,9 @@
     <ClInclude Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.h"><Filter>Raven\Physics\Numerical\Transport\Scheme</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.cpp"><Filter>Raven\Physics\Numerical\Transport\Scheme</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.cpp"><Filter>Raven\Physics\Numerical\Operators\Stencil</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Fluid\FluidConservation.cpp"><Filter>Raven\Physics\Fluid</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Fluid\MacFluidReference.cpp"><Filter>Raven\Physics\Fluid</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Fluid\FluidConservation.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Fluid\MacFluidReference.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Linear\LinearSolver.cpp"><Filter>Raven\Physics\Numerical\Linear</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Execution\GPUGridPoisson.cpp"><Filter>Raven\Physics\Numerical\Execution</Filter></ClCompile>
