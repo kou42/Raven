@@ -120,6 +120,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\CoulombForce.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectricField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectricPotentialField.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectromagneticConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\GridElectromagnetism.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\YeeFDTD.cpp" />
@@ -432,6 +433,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectricCharge.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectricField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectricPotentialField.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticStatistics.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\GridElectromagnetism.h" />

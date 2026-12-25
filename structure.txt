@@ -1445,6 +1445,8 @@ D:.
     |   |   |   |   |   ElectricField.h
     |   |   |   |   |   ElectricPotentialField.cpp
     |   |   |   |   |   ElectricPotentialField.h
+    |   |   |   |   |   ElectromagneticConservation.cpp
+    |   |   |   |   |   ElectromagneticConservation.h
     |   |   |   |   |   ElectromagneticStatistics.h
     |   |   |   |   |   ElectromagneticSystem.cpp
     |   |   |   |   |   ElectromagneticSystem.h
@@ -1688,6 +1690,8 @@ D:.
     |   |   |   |       ConservationWorldSelfTests.h
     |   |   |   |       ElectricPotentialFieldSelfTests.cpp
     |   |   |   |       ElectricPotentialFieldSelfTests.h
+    |   |   |   |       ElectromagneticConservationSelfTests.cpp
+    |   |   |   |       ElectromagneticConservationSelfTests.h
     |   |   |   |       ElectromagnetismSelfTests.cpp
     |   |   |   |       ElectromagnetismSelfTests.h
     |   |   |   |       FluidConservationSelfTests.cpp

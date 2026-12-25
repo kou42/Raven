@@ -468,6 +468,7 @@
     <ClCompile Include="Raven\Physics\Tests\PhysicsFrameAllocatorSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\PhysicsSimulationWorldSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Tests\PhysicsSimulationWorldSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Tests\ElectromagneticConservationSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\FluidConservationSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\RigidBodyConservationSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\SoftBodyConservationSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
@@ -477,6 +478,7 @@
     <ClCompile Include="Raven\Physics\Tests\RagdollJointMotorSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Tests\RagdollJointMotorSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Tests\SoftBodyIntegratedStepSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Tests\ElectromagneticConservationSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\FluidConservationSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\RigidBodyConservationSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\SoftBodyConservationSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
