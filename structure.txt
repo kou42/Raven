@@ -1344,6 +1344,10 @@ D:.
     |   |   |   |       StaticSDFCollider.h
     |   |   |   |
     |   |   |   +---Conservation
+    |   |   |   |   +---Balance
+    |   |   |   |   |       ConservationBudget.cpp
+    |   |   |   |   |       ConservationBudget.h
+    |   |   |   |   |
     |   |   |   |   +---Core
     |   |   |   |   |       ConservationContext.cpp
     |   |   |   |   |       ConservationContext.h
@@ -1662,6 +1666,8 @@ D:.
     |   |   |   |       CoulombBenchmark.h
     |   |   |   |       CenterOfMassIntegrationSelfTests.cpp
     |   |   |   |       CenterOfMassIntegrationSelfTests.h
+    |   |   |   |       ConservationBudgetSelfTests.cpp
+    |   |   |   |       ConservationBudgetSelfTests.h
     |   |   |   |       ConservationCoreSelfTests.cpp
     |   |   |   |       ConservationCoreSelfTests.h
     |   |   |   |       ConservationSnapshotSelfTests.cpp
