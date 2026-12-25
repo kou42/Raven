@@ -62,6 +62,11 @@
 #include "Raven/Physics/Tests/ConservationSnapshotSelfTests.h"
 #include "Raven/Physics/Tests/ConservationWorldSelfTests.h"
 #include "Raven/Physics/Tests/MassPropertiesSelfTests.h"
+#include "Raven/Physics/Tests/FluidConservationSelfTests.h"
+#include "Raven/Physics/Tests/SoftBodyConservationSelfTests.h"
+#include "Raven/Physics/Tests/ThermalConservationSelfTests.h"
+#include "Raven/Physics/Tests/ElectromagneticConservationSelfTests.h"
+#include "Raven/Physics/Tests/AstroConservationSelfTests.h"
 #include "Raven/Physics/Tests/RigidBodyConservationSelfTests.h"
 #include "Raven/Physics/Tests/RigidBodyMassPropertiesSelfTests.h"
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
@@ -326,6 +331,26 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-mass-properties")
         {
             return Raven::ph::tests::RunMassPropertiesSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--test-fluid-conservation")
+        {
+            return Raven::ph::tests::RunFluidConservationSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--test-softbody-conservation")
+        {
+            return Raven::ph::tests::RunSoftBodyConservationSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--test-thermal-conservation")
+        {
+            return Raven::ph::tests::RunThermalConservationSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--test-electromagnetic-conservation")
+        {
+            return Raven::ph::tests::RunElectromagneticConservationSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--test-astro-conservation")
+        {
+            return Raven::ph::tests::RunAstroConservationSelfTests() ? 0 : 1;
         }
         if (backendArgument == "--test-rigid-body-conservation")
         {
@@ -748,6 +773,26 @@ int main(int argc, char* argv[])
         return 1;
     }
     if (Raven::ph::tests::RunMassPropertiesSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunFluidConservationSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunSoftBodyConservationSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunThermalConservationSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunElectromagneticConservationSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunAstroConservationSelfTests() == false)
     {
         return 1;
     }

@@ -66,6 +66,7 @@
     <RavenRuntimeSource Include="Raven\Gltf\StaticMeshImporter.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\StaticSceneImporter.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\StaticSceneSpawner.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Astro\AstroConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\AstroWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\Gravity\BarnesHutGravitySolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\Gravity\DirectGravitySolver.cpp" />
@@ -120,6 +121,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\CoulombForce.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectricField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectricPotentialField.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectromagneticConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\GridElectromagnetism.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\YeeFDTD.cpp" />
@@ -148,6 +150,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\AMRDiffusion3D.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\SparseTileGrid.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Fluid\FluidConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\MacFluidReference.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\LinearSolver.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearOperatorConcept.h" />
@@ -199,6 +202,7 @@
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\Debug\SoftBodyParticleTrianglePairInspector.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\Debug\SoftBodyPhysicsDebugSvgWriter.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyCloth.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyIntegratedStep.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyJelly.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyJellySurface.cpp" />
@@ -217,6 +221,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Thermal\GridTemperatureField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\TemperatureField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\TemperatureFieldRegistry.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Thermal\ThermalConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\ThermalSystem.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\ThermalWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Platform\DirectX12\DX12SceneRuntime.cpp" />
@@ -365,6 +370,7 @@
     <RavenRuntimeHeader Include="Raven\Gltf\StaticMeshImporter.h" />
     <RavenRuntimeHeader Include="Raven\Gltf\StaticSceneImporter.h" />
     <RavenRuntimeHeader Include="Raven\Gltf\StaticSceneSpawner.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroStatistics.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroVector.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroWorld.h" />
@@ -429,6 +435,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectricCharge.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectricField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectricPotentialField.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticStatistics.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\GridElectromagnetism.h" />
@@ -458,6 +465,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\AMRDiffusion2D.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Transport\AMRDiffusion3D.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\SparseTileGrid.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Fluid\FluidConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\MacFluidReference.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearSolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Execution\GPUGridPoisson.h" />
@@ -506,6 +514,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\Debug\SoftBodyParticleTrianglePairInspector.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\Debug\SoftBodyPhysicsDebugSvgWriter.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\SoftBodyCloth.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\SoftBody\SoftBodyConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\SoftBodyJelly.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\SoftBodyJellySurface.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\SoftBodyParticle.h" />
@@ -527,6 +536,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\TemperatureFieldRegistry.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalBody.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalComponents.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalMaterial.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalSystem.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalWorld.h" />

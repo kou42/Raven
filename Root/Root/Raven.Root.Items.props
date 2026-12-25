@@ -54,6 +54,7 @@
     <RavenRootSource Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\CapsuleCollisionSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\AstroConservationSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ConservationBudgetSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ConservationCoreSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ConservationLedgerSelfTests.cpp" />
@@ -71,7 +72,11 @@
     <RavenRootSource Include="Raven\Physics\Tests\PhysicsFieldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\PhysicsFrameAllocatorSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\PhysicsSimulationWorldSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\ElectromagneticConservationSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\FluidConservationSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RigidBodyConservationSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\SoftBodyConservationSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\ThermalConservationSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RagdollAnimationVelocitySelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RagdollJointMotorSelfTests.cpp" />
@@ -133,6 +138,7 @@
     <RavenRootHeader Include="Raven\Physics\Astro\Tests\AstroGravityBenchmark.h" />
     <RavenRootHeader Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\AstroConservationSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationBudgetSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationCoreSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationLedgerSelfTests.h" />
@@ -146,7 +152,11 @@
     <RavenRootHeader Include="Raven\Physics\Tests\MassPropertiesSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\PhysicsFieldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\PhysicsSimulationWorldSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\ElectromagneticConservationSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\FluidConservationSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\RigidBodyConservationSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\SoftBodyConservationSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\ThermalConservationSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\SoftBodyIntegratedStepSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\StaticMeshTriangleBVHSelfTests.h" />

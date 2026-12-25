@@ -217,8 +217,10 @@
     <ClInclude Include="Raven\Gltf\StaticSceneImporter.h"><Filter>Raven\Gltf</Filter></ClInclude>
     <ClCompile Include="Raven\Gltf\StaticSceneSpawner.cpp"><Filter>Raven\Gltf</Filter></ClCompile>
     <ClInclude Include="Raven\Gltf\StaticSceneSpawner.h"><Filter>Raven\Gltf</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Astro\AstroConservation.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Astro\AstroStatistics.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Astro\AstroVector.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Astro\AstroConservation.cpp"><Filter>Raven\Physics\Astro</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Astro\AstroWorld.cpp"><Filter>Raven\Physics\Astro</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Astro\AstroWorld.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Astro\CelestialBody.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
@@ -337,7 +339,9 @@
     <ClInclude Include="Raven\Physics\Electromagnetism\ElectricField.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Electromagnetism\ElectricPotentialField.cpp"><Filter>Raven\Physics\Electromagnetism</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Electromagnetism\ElectricPotentialField.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Electromagnetism\ElectromagneticConservation.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Electromagnetism\ElectromagneticStatistics.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Electromagnetism\ElectromagneticConservation.cpp"><Filter>Raven\Physics\Electromagnetism</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.cpp"><Filter>Raven\Physics\Electromagnetism</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Electromagnetism\GridElectromagnetism.cpp"><Filter>Raven\Physics\Electromagnetism</Filter></ClCompile>
@@ -396,7 +400,9 @@
     <ClInclude Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.h"><Filter>Raven\Physics\Numerical\Transport\Scheme</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Transport\Scheme\TransportSchemes.cpp"><Filter>Raven\Physics\Numerical\Transport\Scheme</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Operators\Stencil\Laplacian7Point.cpp"><Filter>Raven\Physics\Numerical\Operators\Stencil</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Fluid\FluidConservation.cpp"><Filter>Raven\Physics\Fluid</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Fluid\MacFluidReference.cpp"><Filter>Raven\Physics\Fluid</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Fluid\FluidConservation.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Fluid\MacFluidReference.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Linear\LinearSolver.cpp"><Filter>Raven\Physics\Numerical\Linear</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Execution\GPUGridPoisson.cpp"><Filter>Raven\Physics\Numerical\Execution</Filter></ClCompile>
@@ -493,8 +499,10 @@
     <ClInclude Include="Raven\Physics\SoftBody\Debug\SoftBodyPhysicsDebugSvgWriter.h"><Filter>Raven\Physics\SoftBody\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\SoftBody\SoftBodyCloth.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\SoftBody\SoftBodyCloth.h"><Filter>Raven\Physics\SoftBody</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\SoftBody\SoftBodyConservation.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\SoftBody\SoftBodyIntegratedStep.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\SoftBody\SoftBodyJelly.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\SoftBody\SoftBodyConservation.h"><Filter>Raven\Physics\SoftBody</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\SoftBody\SoftBodyJelly.h"><Filter>Raven\Physics\SoftBody</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\SoftBody\SoftBodyJellySurface.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\SoftBody\SoftBodyJellySurface.h"><Filter>Raven\Physics\SoftBody</Filter></ClInclude>
@@ -532,7 +540,9 @@
     <ClInclude Include="Raven\Physics\Thermal\TemperatureFieldRegistry.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Thermal\ThermalBody.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Thermal\ThermalComponents.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Thermal\ThermalConservation.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Thermal\ThermalMaterial.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Thermal\ThermalConservation.cpp"><Filter>Raven\Physics\Thermal</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Thermal\ThermalSystem.cpp"><Filter>Raven\Physics\Thermal</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Thermal\ThermalSystem.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Thermal\ThermalWorld.cpp"><Filter>Raven\Physics\Thermal</Filter></ClCompile>

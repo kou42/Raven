@@ -1295,6 +1295,8 @@ D:.
     |   |   |   |   RigidSoftCouplingComponent.h
     |   |   |   |
     |   |   |   +---Astro
+    |   |   |   |   |   AstroConservation.cpp
+    |   |   |   |   |   AstroConservation.h
     |   |   |   |   |   AstroStatistics.h
     |   |   |   |   |   AstroVector.h
     |   |   |   |   |   AstroWorld.cpp
@@ -1445,6 +1447,8 @@ D:.
     |   |   |   |   |   ElectricField.h
     |   |   |   |   |   ElectricPotentialField.cpp
     |   |   |   |   |   ElectricPotentialField.h
+    |   |   |   |   |   ElectromagneticConservation.cpp
+    |   |   |   |   |   ElectromagneticConservation.h
     |   |   |   |   |   ElectromagneticStatistics.h
     |   |   |   |   |   ElectromagneticSystem.cpp
     |   |   |   |   |   ElectromagneticSystem.h
@@ -1468,6 +1472,8 @@ D:.
     |   |   |   |       SparseSDF.h
     |   |   |   |
     |   |   |   +---Fluid
+    |   |   |   |   |   FluidConservation.cpp
+    |   |   |   |   |   FluidConservation.h
     |   |   |   |   |   FluidCouplingBinding.h
     |   |   |   |   |   FluidParticle.h
     |   |   |   |   |   FluidSimulationParticipant.h
@@ -1616,6 +1622,8 @@ D:.
     |   |   |   +---SoftBody
     |   |   |   |   |   SoftBodyCloth.cpp
     |   |   |   |   |   SoftBodyCloth.h
+    |   |   |   |   |   SoftBodyConservation.cpp
+    |   |   |   |   |   SoftBodyConservation.h
     |   |   |   |   |   SoftBodyIntegratedStep.cpp
     |   |   |   |   |   SoftBodyJelly.cpp
     |   |   |   |   |   SoftBodyJelly.h
@@ -1667,6 +1675,8 @@ D:.
     |   |   |   |       LongRangeOctree.h
     |   |   |   |
     |   |   |   +---Tests
+    |   |   |   |       AstroConservationSelfTests.cpp
+    |   |   |   |       AstroConservationSelfTests.h
     |   |   |   |       CapsuleCollisionSelfTests.cpp
     |   |   |   |       CoulombBenchmark.cpp
     |   |   |   |       CoulombBenchmark.h
@@ -1684,8 +1694,12 @@ D:.
     |   |   |   |       ConservationWorldSelfTests.h
     |   |   |   |       ElectricPotentialFieldSelfTests.cpp
     |   |   |   |       ElectricPotentialFieldSelfTests.h
+    |   |   |   |       ElectromagneticConservationSelfTests.cpp
+    |   |   |   |       ElectromagneticConservationSelfTests.h
     |   |   |   |       ElectromagnetismSelfTests.cpp
     |   |   |   |       ElectromagnetismSelfTests.h
+    |   |   |   |       FluidConservationSelfTests.cpp
+    |   |   |   |       FluidConservationSelfTests.h
     |   |   |   |       FluidCouplingMeasurementSelfTests.cpp
     |   |   |   |       FluidCouplingMeasurementSelfTests.h
     |   |   |   |       FluidRigidBodyCouplingSelfTests.cpp
@@ -1707,6 +1721,8 @@ D:.
     |   |   |   |       RigidBodyConservationSelfTests.h
     |   |   |   |       RigidBodyMassPropertiesSelfTests.cpp
     |   |   |   |       RigidBodyMassPropertiesSelfTests.h
+    |   |   |   |       SoftBodyConservationSelfTests.cpp
+    |   |   |   |       SoftBodyConservationSelfTests.h
     |   |   |   |       SoftBodyIntegratedStepSelfTests.cpp
     |   |   |   |       SoftBodyIntegratedStepSelfTests.h
     |   |   |   |       SoftBodyJellySelfTests.cpp
@@ -1719,6 +1735,8 @@ D:.
     |   |   |   |       StaticMeshTriangleBVHSelfTests.h
     |   |   |   |       TemperatureFieldSelfTests.cpp
     |   |   |   |       TemperatureFieldSelfTests.h
+    |   |   |   |       ThermalConservationSelfTests.cpp
+    |   |   |   |       ThermalConservationSelfTests.h
     |   |   |   |       ThermalWorldSelfTests.cpp
     |   |   |   |       ThermalWorldSelfTests.h
     |   |   |   |
@@ -1731,6 +1749,8 @@ D:.
     |   |   |           TemperatureFieldRegistry.h
     |   |   |           ThermalBody.h
     |   |   |           ThermalComponents.h
+    |   |   |           ThermalConservation.cpp
+    |   |   |           ThermalConservation.h
     |   |   |           ThermalMaterial.h
     |   |   |           ThermalSystem.cpp
     |   |   |           ThermalSystem.h
