@@ -55,6 +55,7 @@
     <RavenRootSource Include="Raven\Physics\Tests\CapsuleCollisionSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ConservationCoreSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\ConservationSnapshotSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\CoulombBenchmark.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ElectricPotentialFieldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ElectromagnetismSelfTests.cpp" />
@@ -129,6 +130,7 @@
     <RavenRootHeader Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationCoreSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\ConservationSnapshotSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\CoulombBenchmark.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ElectricPotentialFieldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ElectromagnetismSelfTests.h" />

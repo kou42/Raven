@@ -19,6 +19,7 @@
     <Filter Include="Raven\Physics\Conservation\Core" />
     <Filter Include="Raven\Physics\Conservation\Diagnostics" />
     <Filter Include="Raven\Physics\Conservation\MassProperties" />
+    <Filter Include="Raven\Physics\Conservation\Observation" />
     <Filter Include="Raven\Physics\Continuum" />
     <Filter Include="Raven\Physics\Coupling" />
     <Filter Include="Raven\Physics\Debug" />
@@ -272,7 +273,11 @@
     <ClInclude Include="Raven\Physics\Conservation\MassProperties\InertiaTensor.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Conservation\MassProperties\MassProperties.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.cpp"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Conservation\Observation\ConservationCollector.cpp"><Filter>Raven\Physics\Conservation\Observation</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Conservation\Observation\ConservationSnapshot.cpp"><Filter>Raven\Physics\Conservation\Observation</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.h"><Filter>Raven\Physics\Conservation\MassProperties</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Conservation\Observation\ConservationCollector.h"><Filter>Raven\Physics\Conservation\Observation</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Conservation\Observation\ConservationSnapshot.h"><Filter>Raven\Physics\Conservation\Observation</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\AveragedNodalPressure.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\AveragedNodalPressure.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\ContinuumTypes.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
