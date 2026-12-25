@@ -1285,6 +1285,8 @@ D:.
     |   |   |   |   PhysicsWorldCapsuleCast.cpp
     |   |   |   |   PhysicsWorldControl.cpp
     |   |   |   |   PhysicsWorldGroundQuery.cpp
+    |   |   |   |   RigidBodyConservation.cpp
+    |   |   |   |   RigidBodyConservation.h
     |   |   |   |   RigidBodyDynamics.h
     |   |   |   |   RigidBodyMassProperties.cpp
     |   |   |   |   RigidBodyMassProperties.h
@@ -1693,6 +1695,8 @@ D:.
     |   |   |   |       RagdollAnimationVelocitySelfTests.cpp
     |   |   |   |       RagdollJointMotorSelfTests.cpp
     |   |   |   |       RagdollJointMotorSelfTests.h
+    |   |   |   |       RigidBodyConservationSelfTests.cpp
+    |   |   |   |       RigidBodyConservationSelfTests.h
     |   |   |   |       RigidBodyMassPropertiesSelfTests.cpp
     |   |   |   |       RigidBodyMassPropertiesSelfTests.h
     |   |   |   |       SoftBodyIntegratedStepSelfTests.cpp

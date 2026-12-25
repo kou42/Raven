@@ -69,6 +69,7 @@
     <RavenRootSource Include="Raven\Physics\Tests\PhysicsFieldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\PhysicsFrameAllocatorSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\PhysicsSimulationWorldSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\RigidBodyConservationSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RagdollAnimationVelocitySelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RagdollJointMotorSelfTests.cpp" />
@@ -141,6 +142,7 @@
     <RavenRootHeader Include="Raven\Physics\Tests\MassPropertiesSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\PhysicsFieldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\PhysicsSimulationWorldSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\RigidBodyConservationSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\SoftBodyIntegratedStepSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\StaticMeshTriangleBVHSelfTests.h" />

@@ -176,6 +176,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Fluid\SPHExecution.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\SceneFluidSimulation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Particle\ParticleSpatialHashGrid.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\RigidBodyConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBodyMassProperties.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\CenterOfMassIntegration.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\PhysicsSimulationWorld.cpp" />
@@ -490,6 +491,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Ragdoll\RagdollJointMotor.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Ragdoll\RagdollPhysicsBridge.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Ragdoll\RagdollRuntime.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\RigidBodyConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBodyMassProperties.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBodyDynamics.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidSoftCouplingComponent.h" />
