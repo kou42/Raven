@@ -1416,6 +1416,8 @@ D:.
     |   |   |   |       FluidColliderContact.h
     |   |   |   |       FluidRigidBodyCoupling.cpp
     |   |   |   |       FluidRigidBodyCoupling.h
+    |   |   |   |       FluidRigidBodyExchange.cpp
+    |   |   |   |       FluidRigidBodyExchange.h
     |   |   |   |       FluidStaticColliderCoupling.cpp
     |   |   |   |       FluidStaticColliderCoupling.h
     |   |   |   |       GridThermalCoupling.cpp
@@ -1703,6 +1705,8 @@ D:.
     |   |   |   |       FluidCouplingMeasurementSelfTests.cpp
     |   |   |   |       FluidCouplingMeasurementSelfTests.h
     |   |   |   |       FluidRigidBodyCouplingSelfTests.cpp
+    |   |   |   |       FluidRigidBodyExchangeSelfTests.cpp
+    |   |   |   |       FluidRigidBodyExchangeSelfTests.h
     |   |   |   |       FluidSPHSelfTests.cpp
     |   |   |   |       FluidWorldSelfTests.cpp
     |   |   |   |       FluidWorldSelfTests.h

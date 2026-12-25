@@ -312,7 +312,9 @@
     <ClInclude Include="Raven\Physics\Coupling\FluidColliderContact.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Coupling\FluidRigidBodyExchange.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Coupling\FluidRigidBodyExchange.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Coupling\GridThermalCoupling.cpp"><Filter>Raven\Physics\Coupling</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Coupling\GridThermalCoupling.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>

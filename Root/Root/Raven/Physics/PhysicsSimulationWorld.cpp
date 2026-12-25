@@ -1,5 +1,6 @@
 #include "Raven/Physics/PhysicsSimulationWorld.h"
 #include "Raven/Physics/RigidBodyDynamics.h"
+#include "Raven/Physics/Coupling/FluidRigidBodyExchange.h"
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
 
 #include <algorithm>
@@ -337,11 +338,22 @@ void FluidWorld::StepSimulation(
     AccumulateCouplingMeasurement(fixedDeltaTime);
 }
 
+void FluidWorld::SetExchangeLog(FluidRigidBodyExchangeLog* pLog)
+{
+    m_pExchangeLog = pLog;
+    m_StaticColliderCoupling.SetExchangeLog(pLog);
+    m_RigidBodyCoupling.SetExchangeLog(pLog);
+}
+
 void FluidWorld::ResolveCouplings(
     Scene& scene,
     PhysicsWorld& physicsWorld,
     float fixedDeltaTime)
 {
+    if (m_pExchangeLog != nullptr)
+    {
+        m_pExchangeLog->BeginStep();
+    }
     for (FluidCouplingBinding* binding : m_CouplingBindings)
     {
         if (binding == nullptr || binding->Particles == nullptr)
@@ -364,6 +376,10 @@ void FluidWorld::ResolveCouplings(
                 *binding->Particles,
                 fixedDeltaTime);
         }
+    }
+    if (m_pExchangeLog != nullptr)
+    {
+        m_pExchangeLog->CompleteStep();
     }
 }
 

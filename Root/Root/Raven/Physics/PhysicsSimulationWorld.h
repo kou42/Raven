@@ -85,6 +85,7 @@ public:
     }
 
     void SetSettings(const FluidStaticColliderCouplingSettings& settings) { m_Solver.SetSettings(settings); }
+    void SetExchangeLog(FluidRigidBodyExchangeLog* pLog) { m_Solver.SetExchangeLog(pLog); }
 
     void ResolveScene(Scene& scene, std::vector<FluidParticle>& particles)
     {
@@ -156,6 +157,7 @@ public:
     }
 
     void SetSettings(const FluidRigidBodyCouplingSettings& settings) { m_Solver.SetSettings(settings); }
+    void SetExchangeLog(FluidRigidBodyExchangeLog* pLog) { m_Solver.SetExchangeLog(pLog); }
 
     void ResolveScene(Scene& scene, PhysicsWorld& physicsWorld, std::vector<FluidParticle>& particles,
         float fixedDeltaTime)
@@ -336,6 +338,9 @@ public:
         return m_CouplingMeasurement;
     }
 
+    // 全Bindingの交換をfixed stepごとに記録する。非所有なので、Logの破棄前にnullptrを設定する。
+    void SetExchangeLog(FluidRigidBodyExchangeLog* pLog);
+
 private:
     // Participantの数値計算が確定したParticle状態へCouplingを適用します。
     // Domain間依存をDebug/Application Layerへ戻さず、Fluid fixed-step境界へ閉じ込めます。
@@ -354,6 +359,7 @@ private:
     FluidStaticColliderCouplingAccumulator m_StaticColliderCoupling;
     FluidRigidBodyCouplingAccumulator m_RigidBodyCoupling;
 
+    FluidRigidBodyExchangeLog* m_pExchangeLog = nullptr;
     FluidCouplingMeasurement m_CouplingMeasurement{};
     bool m_CouplingMeasurementEnabled = true;
 };

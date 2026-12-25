@@ -98,6 +98,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Conservation\Observation\ConservationSnapshot.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidColliderContact.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidRigidBodyExchange.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\GridThermalCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\ConservativeGridTransfer.cpp" />
@@ -420,6 +421,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\NeoHookeanMaterial.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidColliderContact.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyExchange.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\GridThermalCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\ConservativeGridTransfer.h" />
