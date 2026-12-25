@@ -1,6 +1,6 @@
 # Numerical Architecture
 
-状態: 目標設計。ルート: Root/Root/Raven/Physics/Numerical
+状態: 設計仕様（採用範囲は Phase 0〜10 完了、配置候補と将来項目を含む）。ルート: Root/Root/Raven/Physics/Numerical。現行照合基準: ec386e3a517dd654d96cd22752b647521c0839a2（2026-12-25 JST）。
 
 ## 階層追加と責務
 | モジュール | 責務 | 依存先 |
@@ -89,3 +89,21 @@ MAC の Semi-Lagrangian は出発点からサンプル値を得る経路とし�
 | Multigrid | 重み付き Jacobi の平滑化と、区分一定の延長 `P`・その転置による制限 `Pᵀ` をそれぞれ検証する。粗格子の作用素は既存の Galerkin `Pᵀ A P` で、各 V-cycle の前後で平滑化を行う。 |
 
 停止条件は実際に再計算した L2 残差 `||rhs - A*x||₂ <= max(absTol, relTol * ||rhs||₂)`。入力と出力の領域は重ねず、失敗した反復の候補解は公開しない。純 Neumann 系の右辺の適合性と基準値の固定は `PoissonOperator` が扱う。
+
+## 現行配置と Math との境界（2026-12-25）
+
+上記の最終配置は設計候補であり、実ファイル一覧ではない。現在の AMR は Grid と同階層の Numerical/AMR、GPU 実行計画は Execution 直下、CPU 内積は Execution/CPU にある。Core、Boundary、Grid、Operators、Interpolation、Transport、Linear に加え Stochastic がある。配置差の解消だけを目的にファイルを移動しない。
+
+| 現行経路 | 責務・適用範囲 |
+|---|---|
+| [LinearSolver.h](../../../Root/Root/Raven/Physics/Numerical/Linear/LinearSolver.h) | double の既存互換 Solve / LinearOperator と SolveStatic による Jacobi / CG / PCG、CPU 実行契約。Poisson / MAC / EM などの既存経路を維持。 |
+| [Math MatrixFreeSolver.h](../../../Root/Root/Raven/Math/Numerical/LinearAlgebra/MatrixFreeSolver.h) | 物理非依存の浮動小数点汎用演算子と CG / PCG。非対称・不定値・長方形系等に別の Math 解法がある。停止値・状態型・前処理契約は Physics 側と別であり、互換性を仮定しない。 |
+| [ImplicitGridTransportOperator.h](../../../Root/Root/Raven/Physics/Numerical/Transport/ImplicitGridTransportOperator.h) | AN02。閉領域の上流移流・拡散を後退 Euler の行列フリー作用に変換する。移流ありでは一般に非対称。Math の MatrixFreeOperator / GMRES で検証済みとして記録されており、SPD 宣言を要求する Physics の LinearOperatorLike へは登録しない。既存熱・流体の陽的経路の一括置換ではない。 |
+| [LangevinParticle.h](../../../Root/Root/Raven/Physics/Numerical/Stochastic/LangevinParticle.h) | ST の自由粒子モデル。SI 質量・緩和率・熱エネルギー、外部乱数増分を用い、Math の SDE / OU 遷移を再利用する。汎用確率アルゴリズムは Math に置く。 |
+| [Continuum](../../../Root/Root/Raven/Physics/Continuum) | FEM 要素・材料・全体組立・拘束処理は Continuum が担当し、現行の静的・動的線形 FEM は Math PCG、超弾性は Math 最適化を使用する。格子 Poisson の Layer を無理に通さない。 |
+
+同一の線形問題で両経路の比較を行う場合は、SPD 等の作用素前提、残差ノルム・停止条件、失敗時の出力、前処理、Workspace の寿命、初期値、実行方式、同等誤差での時間・容量を揃える。アルゴリズム名の一致だけで共通化の必要性や性能向上を結論しない。GPU の固定反復・最大絶対残差を CPU の L2 残差と混同しない。
+
+保存型の面流束・Reflux・転送は離散化を担当する Numerical / Coupling に残し、Conservation は同じ SI 単位・時刻・範囲で測定された量と実交換の残差を判定する。線形方程式の求解残差、離散保存残差、物理収支残差は異なる診断であり互いを代用しない。
+
+詳細: [横断設計](PhysicsSubsystemIntegration.md)、[高度数値解析](../../../roadmap/new/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[確率過程](../../../roadmap/new/computational_science/Raven_Stochastic_Roadmap.md)、[連続体力学](../../../roadmap/new/computational_science/Raven_Continuum_Roadmap.md)。
