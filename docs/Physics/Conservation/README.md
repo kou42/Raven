@@ -1,6 +1,6 @@
 # 保存則の理論体系 — Raven Physics
 
-状態: レビュー用仕様案（Phase 0）
+状態: 理論体系の Phase 0 仕様案・履歴を維持。2026-12-25 の実装照合は [ConservationImplementationStatus](Audit/ConservationImplementationStatus.md)、責務と接続は [PhysicsSubsystemIntegration](../Architecture/PhysicsSubsystemIntegration.md) を参照。
 
 ## 1. 目的と範囲
 古典力学・連続体・熱・電磁気・天体を対象とし、現代物理は拡張領域とする。保存則、収支則、条件付き不変量、拘束、不等式、構成則、数値的保存性を区別する。実装状況の認定は別工程とする。
@@ -71,4 +71,15 @@ R=Qafter−Qbefore−ΔQin+ΔQout−ΔQsource+ΔQsink。流束・供給は時間
 - [ConservationMatrix](ConservationMatrix.md)
 - [TheoryReview](TheoryReview.md)
 
-理論初稿33件の横断レビュー実施済み。承認・実装監査は未完了。
+理論初稿33件の横断レビュー実施済み（当時の記録）。その後、Phase 1 の静的監査と CC01 / MP01〜MP03 の採用範囲の実装が進んだ。理論文書の個別承認・全分野の保存性認定が完了したことを意味しない。
+
+## 12. 現行実装への入口（2026-12-25）
+
+基準 master: ec386e3a517dd654d96cd22752b647521c0839a2。
+
+- [旧監査とギャップ](Audit/ConservationGapAnalysis.md)（Phase 1.10 の基準を保存）
+- [最新照合と残課題](Audit/ConservationImplementationStatus.md)（CC01 / MP01〜MP03、Continuum、Numerical、連成の証拠と未検証範囲）
+- [Core](Design/ConservationCore.md)、[Mass Properties](Design/MassProperties.md)、[RigidBody 接続](Design/RigidBodyMassPropertiesIntegration.md)、[重心統合](Design/CenterOfMassIntegration.md)（設計時の仕様・候補）
+- [現行 C++](../../../Root/Root/Raven/Physics/Conservation)
+
+Conservation の Core / Diagnostics は収支の型と残差判定、MassProperties は独立した物理質量・重心・慣性の計算を担当する。Collector、Snapshot、Budget、Ledger と World への監視接続は今後の設計候補であり、実装済みの残差判定とは区別する。Continuum の材料・要素・FEM、Numerical の保存型離散化・求解アルゴリズムをここへ移さない。採用済みの有限要素解析や陰的輸送の検証は [計算科学 Master Roadmap](../../../roadmap/new/computational_science/Raven_Computational_Science_Roadmap.md) 配下に記録される。

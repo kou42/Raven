@@ -9,7 +9,7 @@ NOT_STARTED / IN_PROGRESS / IMPLEMENTED（検証未完了） / VERIFIED（実装
 
 | Phase | 状態 |
 |---|---|
-| 0 | NOT_STARTED |
+| 0 | VERIFIED（[基準計測](PhysicsNumericalArchitecturePhase0Baseline.md)・PR #445） |
 | 1 | VERIFIED |
 | 2 | VERIFIED |
 | 3 | VERIFIED |
@@ -407,6 +407,22 @@ Release の `--benchmark-amr-grid` は誤差・総量・論理容量が Phase 9 
 - Debug・Release x64 と Release GPU 統合テストのインクリメンタルビルドが成功し、いずれも警告0件。両構成で線形求解・電磁気・熱格子の回帰が合格した。
 - OpenGL・Vulkan・DirectX 12 の GPU Poisson が全6ケース合格。CPU の反復数は105セルで14、4セルで3。L2 残差は 4.98394e-13、2.08119e-14。全ケースで GPU 解の最大差は 5.24521e-6、GPU 最大絶対残差は 9.34601e-5 以下で、移行前と同じ表示値。
 - Phase 10 の検証と移行判断を完了した。公開 API のリポジトリ外での利用と実 VRAM 使用量は未確認。
+
+
+## 2026-12-25 の横断同期記録（文書のみ）
+
+照合基準: master ec386e3a517dd654d96cd22752b647521c0839a2（PR #590）。上記の各 Phase の基準コミットや実測結果は変更しない。Phase 0 はベースライン文書・Phase 1 の PR #445 参照・ロードマップの完了チェックに合わせてステータス表を訂正した。
+
+| 領域 | 採用範囲の記録・現行入口 |
+|---|---|
+| Numerical | 既存 Phase 0〜10 の採用範囲は完了。固定 1D / 2D / 3D AMR、動的 1D、GPU 固定 1D 2 階層など個別の適用条件を維持。多次元動的 AMR と一般的 GPU 求解は別候補。 |
+| Conservation / MassProperties | [現行実装状況](../Conservation/Audit/ConservationImplementationStatus.md) に CC01 / MP01〜MP03 と既存ギャップの追跡を追加。共通 Collector / Budget / Ledger は未認定。 |
+| 高度数値解析・最適化 | [AN / AC](../../../roadmap/new/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[LO / LA](../../../roadmap/new/computational_science/Raven_Large_Scale_Optimization_Roadmap.md) に実施記録。陰的輸送、Math 汎用求解と FEM への利用を確認。 |
+| Continuum | [CM / CA](../../../roadmap/new/computational_science/Raven_Continuum_Roadmap.md) の採用範囲に静的・動的線形 FEM、静的非線形 FEM、matrix-free 線形作用、平均節点圧力を追加済み。非線形動的 FEM、接触、汎用 World 統合は別候補。 |
+| Control / Stochastic / Signal | [Control](../../../roadmap/new/computational_science/Raven_Control_Roadmap.md)、[Stochastic](../../../roadmap/new/computational_science/Raven_Stochastic_Roadmap.md)、[Signal](../../../roadmap/new/computational_science/Raven_Advanced_Signal_Roadmap.md)。制御、Langevin 粒子、信号・GPU実行と既存利用点はそれぞれの記録を参照する。 |
+| Engine Integration / Ragdoll | [EI](../../../roadmap/new/computational_science/Raven_Engine_Integration_Roadmap.md) の採用範囲と [RC18](../../../roadmap/new/computational_science/Raven_Ragdoll_Contact_Roadmap.md) の結果を参照。RC18 は承認済み自由重力速度上限 3.5 m/s と他の数値・性能条件を満たし、固定 1 機種・1 Asset・静的水平床の条件で採用。目視・別 Asset / 機種・動く床等は未検証。古い Master Roadmap の自由 Ragdoll 未達記録より RC18 の詳細記録を優先する。 |
+
+[横断設計](../Architecture/PhysicsSubsystemIntegration.md) は現行の責務と依存境界を示す。今回の作業は Markdown のみで、新規 C++ / Shader / VS 登録変更、全ソースの依存再監査、独立ビルド・実行、性能測定、L5/L6 の新規認定は行わない。基準 SHA の GitHub Debug / Release x64 チェック成功は確認したが、全専用スイートの再実行を意味しない。各テストの過去実績は上記の詳細記録を正本とする。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

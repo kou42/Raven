@@ -1,6 +1,6 @@
 # Physics Numerical Architecture Refactoring Roadmap
 
-状態: 設計提案。基準: 0ff34ce68a266702b70ab58db92e53c9c656e2a1
+状態: 採用範囲の Phase 0〜10 完了（[実装進捗](ImplementationProgress.md) の各検証記録を参照）。設計基準: 0ff34ce68a266702b70ab58db92e53c9c656e2a1。2026-12-25 の現行責務整理は [横断設計](../Architecture/PhysicsSubsystemIntegration.md) を参照。
 従来の数値物理基盤Phase 0〜11とは別の設計修正Phase 0〜10。既存実装・検証履歴を維持する。
 
 ## 1. 最終目標
@@ -136,3 +136,5 @@ Phase 0〜2から開始。回帰・性能基準→依存整理→Concepts→Fiel
 
 ## 19. 最終方針
 Physics Model、Numerical Algorithm、Discretization、Grid/Storage、Executionを独立させる。数学的に成立し検証済みの組み合わせだけを提供する。柔軟性、精度、保存則、性能を両立し、テンプレート化そのものを目的としない。
+
+本計画の完了は、計算科学の後続計画や保存則の全候補、多次元動的 AMR、一般化 GPU PCG / Multigrid、外部互換性、実 VRAM のすべてを検証したことを意味しない。後続実装は [計算科学 Master Roadmap](../../../roadmap/new/computational_science/Raven_Computational_Science_Roadmap.md) と [保存則の現行実装状況](../Conservation/Audit/ConservationImplementationStatus.md) に接続し、独立した計画番号と完了条件を維持する。
