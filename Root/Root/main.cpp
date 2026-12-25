@@ -60,6 +60,7 @@
 #include "Raven/Physics/Tests/ConservationCoreSelfTests.h"
 #include "Raven/Physics/Tests/ConservationSnapshotSelfTests.h"
 #include "Raven/Physics/Tests/MassPropertiesSelfTests.h"
+#include "Raven/Physics/Tests/RigidBodyConservationSelfTests.h"
 #include "Raven/Physics/Tests/RigidBodyMassPropertiesSelfTests.h"
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
 #include "Raven/Physics/Tests/ThermalWorldSelfTests.h"
@@ -315,6 +316,10 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-mass-properties")
         {
             return Raven::ph::tests::RunMassPropertiesSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--test-rigid-body-conservation")
+        {
+            return Raven::ph::tests::RunRigidBodyConservationSelfTests() ? 0 : 1;
         }
         if (backendArgument == "--test-rigid-body-mass-properties")
         {
@@ -725,6 +730,10 @@ int main(int argc, char* argv[])
         return 1;
     }
     if (Raven::ph::tests::RunMassPropertiesSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunRigidBodyConservationSelfTests() == false)
     {
         return 1;
     }
