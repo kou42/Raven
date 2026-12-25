@@ -66,6 +66,7 @@
 #include "Raven/Physics/Tests/SoftBodyConservationSelfTests.h"
 #include "Raven/Physics/Tests/ThermalConservationSelfTests.h"
 #include "Raven/Physics/Tests/ElectromagneticConservationSelfTests.h"
+#include "Raven/Physics/Tests/AstroConservationSelfTests.h"
 #include "Raven/Physics/Tests/RigidBodyConservationSelfTests.h"
 #include "Raven/Physics/Tests/RigidBodyMassPropertiesSelfTests.h"
 #include "Raven/Physics/Tests/PhysicsFieldSelfTests.h"
@@ -346,6 +347,10 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-electromagnetic-conservation")
         {
             return Raven::ph::tests::RunElectromagneticConservationSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--test-astro-conservation")
+        {
+            return Raven::ph::tests::RunAstroConservationSelfTests() ? 0 : 1;
         }
         if (backendArgument == "--test-rigid-body-conservation")
         {
@@ -784,6 +789,10 @@ int main(int argc, char* argv[])
         return 1;
     }
     if (Raven::ph::tests::RunElectromagneticConservationSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunAstroConservationSelfTests() == false)
     {
         return 1;
     }

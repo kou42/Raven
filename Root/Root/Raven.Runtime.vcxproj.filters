@@ -217,8 +217,10 @@
     <ClInclude Include="Raven\Gltf\StaticSceneImporter.h"><Filter>Raven\Gltf</Filter></ClInclude>
     <ClCompile Include="Raven\Gltf\StaticSceneSpawner.cpp"><Filter>Raven\Gltf</Filter></ClCompile>
     <ClInclude Include="Raven\Gltf\StaticSceneSpawner.h"><Filter>Raven\Gltf</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Astro\AstroConservation.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Astro\AstroStatistics.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Astro\AstroVector.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Astro\AstroConservation.cpp"><Filter>Raven\Physics\Astro</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Astro\AstroWorld.cpp"><Filter>Raven\Physics\Astro</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Astro\AstroWorld.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Astro\CelestialBody.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>

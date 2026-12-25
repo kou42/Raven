@@ -1295,6 +1295,8 @@ D:.
     |   |   |   |   RigidSoftCouplingComponent.h
     |   |   |   |
     |   |   |   +---Astro
+    |   |   |   |   |   AstroConservation.cpp
+    |   |   |   |   |   AstroConservation.h
     |   |   |   |   |   AstroStatistics.h
     |   |   |   |   |   AstroVector.h
     |   |   |   |   |   AstroWorld.cpp
@@ -1673,6 +1675,8 @@ D:.
     |   |   |   |       LongRangeOctree.h
     |   |   |   |
     |   |   |   +---Tests
+    |   |   |   |       AstroConservationSelfTests.cpp
+    |   |   |   |       AstroConservationSelfTests.h
     |   |   |   |       CapsuleCollisionSelfTests.cpp
     |   |   |   |       CoulombBenchmark.cpp
     |   |   |   |       CoulombBenchmark.h
