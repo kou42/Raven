@@ -114,6 +114,8 @@ flowchart LR
 | 3 | Continuum の Runtime 接続と連続体の収支 | 静的参照と状態を持つ動的入口を区別。FEM の Scene / Participant / 寿命、拘束・接触、固定 dt、力と反力、更新失敗と公開を設計。非線形動的 FEM は別マイルストーン。 |
 | 4 | 数値解法・実行方式の横断比較 | Math / Physics の共通契約が成立する問題だけ同等誤差で比較、失敗時出力・停止条件・前処理・Workspace・CPU/GPUの計測を揃える。共通化の採否は結果に基づく。 |
 
+詳細なマイルストーン・実装対象・試験条件は [PSI 統合ロードマップ](../Roadmap/PhysicsSubsystemIntegrationRoadmap.md)、[Codex 実装指示書](../Roadmap/PhysicsSubsystemIntegrationImplementationGuide.md)、[検証計画](../Roadmap/PhysicsSubsystemIntegrationValidationPlan.md) を参照（未承認案）。
+
 各候補の順序は既存契約の整理から導く提案であり、採用・工数・API の決定ではない。設計変更時は ADR、実装時は AGENTS.md のマイルストーン承認、実行検証の記録を必要とする。
 
 ## 6. 根拠と未検証範囲

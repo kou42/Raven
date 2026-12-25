@@ -80,6 +80,7 @@ R=Qafter−Qbefore−ΔQin+ΔQout−ΔQsource+ΔQsink。流束・供給は時間
 - [旧監査とギャップ](Audit/ConservationGapAnalysis.md)（Phase 1.10 の基準を保存）
 - [最新照合と残課題](Audit/ConservationImplementationStatus.md)（CC01 / MP01〜MP03、Continuum、Numerical、連成の証拠と未検証範囲）
 - [Core](Design/ConservationCore.md)、[Mass Properties](Design/MassProperties.md)、[RigidBody 接続](Design/RigidBodyMassPropertiesIntegration.md)、[重心統合](Design/CenterOfMassIntegration.md)（設計時の仕様・候補）
+- [PSI 統合ロードマップ（未承認案）](../Roadmap/PhysicsSubsystemIntegrationRoadmap.md) / [Codex 実装指示書](../Roadmap/PhysicsSubsystemIntegrationImplementationGuide.md) / [検証計画](../Roadmap/PhysicsSubsystemIntegrationValidationPlan.md)
 - [現行 C++](../../../Root/Root/Raven/Physics/Conservation)
 
 Conservation の Core / Diagnostics は収支の型と残差判定、MassProperties は独立した物理質量・重心・慣性の計算を担当する。Collector、Snapshot、Budget、Ledger と World への監視接続は今後の設計候補であり、実装済みの残差判定とは区別する。Continuum の材料・要素・FEM、Numerical の保存型離散化・求解アルゴリズムをここへ移さない。採用済みの有限要素解析や陰的輸送の検証は [計算科学 Master Roadmap](../../../roadmap/new/computational_science/Raven_Computational_Science_Roadmap.md) 配下に記録される。
