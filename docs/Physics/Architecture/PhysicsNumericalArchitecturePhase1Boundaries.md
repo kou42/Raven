@@ -65,4 +65,9 @@ flowchart LR
 
 Numerical の実装・ヘッダー・テンプレート定義23ファイルを起点に、引用符付きのリポジトリ内 include を相対位置と Raven の include root から解決し、到達した Raven ファイル29件を深さ優先で走査した。循環は0件、Scene・個別 Domain への逆依存も0件。対象は Raven 内の include で、型レベルの結合は上の棚卸しに記載した。
 
+### 再検証（d05211a3）
+
+同じ方法で Numerical 配下の .cpp、.h、.inl 計69件を起点に走査した。到達した113件のうち、Numerical 外の44件は Core、Math、Renderer に属する。循環と Scene・個別 Domain への逆依存はともに0件。上の責務表と依存図は初回の棚卸し時点を示す。
+
+
 Core と Interpolation の README はソースツリーの配置を示す。C++ の Visual Studio 登録は既存の `Raven.Runtime.Items.props` と `Raven.Runtime.vcxproj.filters` を参照する。回帰の実行結果は [進捗記録](../Roadmap/ImplementationProgress.md) に記載する。
