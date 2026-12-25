@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <unordered_set>
 #include <vector>
 
@@ -163,6 +164,14 @@ struct SoftBodyParticleTriangleCollisionStatistics
 //
 // としてSphere側の反作用を蓄積します。以前の「位置補正量からImpulseを逆算する方式」と異なり、
 // Constraint Solverが実際に適用したLambda増減を直接利用するため、反復回数による過大評価を抑えられます。
+struct SoftBodySphereExchange
+{
+    // Sphere拘束が粒子の運動量に加えた変化。反作用の予定値ではなく、実際の位置補正から求める。
+    math::DVec3 m_LinearImpulse{};
+    // Solver local原点まわり。粒子ごとに加算するため、合計の力積がゼロの偶力も残る。
+    math::DVec3 m_AngularImpulse{};
+};
+
 struct SoftBodySphereCollider
 {
     bool m_IsEnabled = true;
@@ -174,6 +183,9 @@ struct SoftBodySphereCollider
     math::Vec3 AccumulatedReactionImpulse{};
     math::Vec3 ContactPointSum{};
     uint32_t ContactCount = 0u;
+
+    // 観測を有効にした場合だけ加算する。複数回のStepを読み落とさないよう、Step開始時には消さない。
+    SoftBodySphereExchange m_Exchange;
 
     void ResetStepConstraintState(std::size_t particleCount)
     {
@@ -308,6 +320,12 @@ public:
     void SetSphereColliderEnabled(uint32_t colliderIndex, bool isEnabled);
     void ClearSphereColliders();
 
+    // Sphere拘束が粒子へ与えた力積の観測を切り替えます。計算結果には影響しません。
+    // 有効にした時点で、それまでの観測値を0へ戻します。
+    void SetSphereExchangeMeasurementEnabled(bool isEnabled);
+    // 前回の取得以降の観測値を返し、0へ戻します。観測していなければ空を返します。
+    std::optional<SoftBodySphereExchange> TakeSphereExchange(uint32_t colliderIndex);
+
     // 静的Plane Colliderを追加します。
     // offsetは dot(normal, x) = offset を満たすPlane位置を表します。
     uint32_t AddPlaneCollider(const math::Vec3& normal, float offset);
@@ -430,6 +448,7 @@ private:
     std::vector<XPBDDistanceConstraint> m_DistanceConstraints;
     std::vector<XPBDDihedralConstraint> m_DihedralConstraints;
     std::vector<SoftBodySphereCollider> m_SphereColliders;
+    bool m_IsSphereExchangeMeasured = false;
     std::vector<SoftBodyPlaneCollider> m_PlaneColliders;
     SoftBodyParticleTriangleCollisionStatistics m_ParticleTriangleCollisionStatistics{};
 

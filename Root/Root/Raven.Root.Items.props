@@ -77,6 +77,7 @@
     <RavenRootSource Include="Raven\Physics\Tests\FluidRigidBodyExchangeSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RigidBodyConservationSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\SoftBodyConservationSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\SoftRigidBodyExchangeSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ThermalConservationSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RagdollAnimationVelocitySelfTests.cpp" />
@@ -158,6 +159,7 @@
     <RavenRootHeader Include="Raven\Physics\Tests\FluidRigidBodyExchangeSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\RigidBodyConservationSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\SoftBodyConservationSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\SoftRigidBodyExchangeSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ThermalConservationSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\SoftBodyIntegratedStepSelfTests.h" />

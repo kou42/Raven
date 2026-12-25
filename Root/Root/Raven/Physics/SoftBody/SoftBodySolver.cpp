@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <utility>
 
 namespace Raven
 {
@@ -122,6 +123,23 @@ bool ComputeDihedralAngle(
         gradient2,
         gradient3);
 }
+
+void RecordSphereExchange(SoftBodySphereExchange& exchange, const SoftBodyParticle& particle,
+    const math::Vec3& previousPosition, float deltaTime)
+{
+    using MathDVec3 = math::DVec3;
+    const auto toDouble = [](const math::Vec3& value)
+    {
+        return MathDVec3{value.x, value.y, value.z};
+    };
+    // 速度はStep末に (Position - PreviousPosition) / dt で決まるため、位置補正は m * dx / dt の力積になる。
+    const MathDVec3 correction = toDouble(particle.Position) - toDouble(previousPosition);
+    const MathDVec3 impulse =
+        correction * (1.0 / (static_cast<double>(particle.InverseMass) * static_cast<double>(deltaTime)));
+    exchange.m_LinearImpulse += impulse;
+    // Step末の角運動量 x × m(x - x0)/dt は x0 × mx/dt に等しい。補正による変化はStep開始位置を腕として求まる。
+    exchange.m_AngularImpulse += MathDVec3::Cross(toDouble(particle.PreviousPosition), impulse);
+}
 } // namespace
 
 SoftBodySolver::SoftBodySolver() = default;
@@ -140,6 +158,7 @@ SoftBodySolver::SoftBodySolver(const SoftBodySolver& other)
     , m_DistanceConstraints(other.m_DistanceConstraints)
     , m_DihedralConstraints(other.m_DihedralConstraints)
     , m_SphereColliders(other.m_SphereColliders)
+    , m_IsSphereExchangeMeasured(other.m_IsSphereExchangeMeasured)
     , m_PlaneColliders(other.m_PlaneColliders)
     , m_ParticleTriangleCollisionStatistics(other.m_ParticleTriangleCollisionStatistics)
     , m_TemporaryFrameAllocator(SoftBodyTemporaryFrameAllocatorCapacity)
@@ -177,6 +196,7 @@ SoftBodySolver& SoftBodySolver::operator=(const SoftBodySolver& other)
         m_DistanceConstraints = other.m_DistanceConstraints;
         m_DihedralConstraints = other.m_DihedralConstraints;
         m_SphereColliders = other.m_SphereColliders;
+        m_IsSphereExchangeMeasured = other.m_IsSphereExchangeMeasured;
         m_PlaneColliders = other.m_PlaneColliders;
         m_ParticleTriangleCollisionStatistics = other.m_ParticleTriangleCollisionStatistics;
 
@@ -333,6 +353,24 @@ void SoftBodySolver::SetSphereColliderEnabled(uint32_t colliderIndex, bool isEna
 void SoftBodySolver::ClearSphereColliders()
 {
     m_SphereColliders.clear();
+}
+
+void SoftBodySolver::SetSphereExchangeMeasurementEnabled(bool isEnabled)
+{
+    m_IsSphereExchangeMeasured = isEnabled;
+    for (SoftBodySphereCollider& collider : m_SphereColliders)
+    {
+        collider.m_Exchange = {};
+    }
+}
+
+std::optional<SoftBodySphereExchange> SoftBodySolver::TakeSphereExchange(uint32_t colliderIndex)
+{
+    if (m_IsSphereExchangeMeasured == false || colliderIndex >= m_SphereColliders.size())
+    {
+        return std::nullopt;
+    }
+    return std::exchange(m_SphereColliders[colliderIndex].m_Exchange, {});
 }
 
 uint32_t SoftBodySolver::AddPlaneCollider(const math::Vec3& normal, float offset)
@@ -779,8 +817,14 @@ void SoftBodySolver::SolveSphereCollisions(float deltaTime)
             //   deltaX = inverseMass * normal * DeltaLambda
             // です。硬いConstraint(compliance=0)なら初回反復でほぼSphere表面まで戻りますが、
             // Lambdaとして解くことでCompliance導入と反作用計算を同じ式へ統一できます。
+            const math::Vec3 previousPosition = particle.Position;
             particle.Position +=
                 normal * (particle.InverseMass * appliedDeltaLambda);
+
+            if (m_IsSphereExchangeMeasured)
+            {
+                RecordSphereExchange(collider.m_Exchange, particle, previousPosition, deltaTime);
+            }
 
             // ====================================================================
             // XPBD Lambda -> Soft/Rigid reaction impulse

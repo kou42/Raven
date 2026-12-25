@@ -1424,6 +1424,8 @@ D:.
     |   |   |   |       ConservativeGridTransfer.cpp
     |   |   |   |       ConservativeGridTransfer.h
     |   |   |   |       GridThermalCoupling.h
+    |   |   |   |       SoftRigidBodyExchange.cpp
+    |   |   |   |       SoftRigidBodyExchange.h
     |   |   |   |
     |   |   |   +---Debug
     |   |   |   |       PhysicsDebugImmediatePanel.h
@@ -1735,6 +1737,8 @@ D:.
     |   |   |   |       SoftBodySelfCollisionSelfTests.cpp
     |   |   |   |       SoftBodySpatialHashSelfTests.cpp
     |   |   |   |       SoftBodyVolumeConstraintSelfTests.cpp
+    |   |   |   |       SoftRigidBodyExchangeSelfTests.cpp
+    |   |   |   |       SoftRigidBodyExchangeSelfTests.h
     |   |   |   |       StaticMeshTriangleBVHSelfTests.cpp
     |   |   |   |       StaticMeshTriangleBVHSelfTests.h
     |   |   |   |       TemperatureFieldSelfTests.cpp
