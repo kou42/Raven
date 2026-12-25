@@ -16,6 +16,7 @@
     <Filter Include="Raven\Physics\Astro\Spatial" />
     <Filter Include="Raven\Physics\Collision" />
     <Filter Include="Raven\Physics\Conservation" />
+    <Filter Include="Raven\Physics\Conservation\Balance" />
     <Filter Include="Raven\Physics\Conservation\Core" />
     <Filter Include="Raven\Physics\Conservation\Diagnostics" />
     <Filter Include="Raven\Physics\Conservation\MassProperties" />
@@ -256,7 +257,9 @@
     <ClCompile Include="Raven\Physics\Collision\StaticSDFCollider.cpp"><Filter>Raven\Physics\Collision</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Collision\StaticSDFCollider.h"><Filter>Raven\Physics\Collision</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Contact.h"><Filter>Raven\Physics</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Conservation\Balance\ConservationBudget.cpp"><Filter>Raven\Physics\Conservation\Balance</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Conservation\Core\ConservationContext.cpp"><Filter>Raven\Physics\Conservation\Core</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Conservation\Balance\ConservationBudget.h"><Filter>Raven\Physics\Conservation\Balance</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Conservation\Core\ConservationContext.h"><Filter>Raven\Physics\Conservation\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Conservation\Core\ConservationScope.h"><Filter>Raven\Physics\Conservation\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Conservation\Core\ConservationValidity.h"><Filter>Raven\Physics\Conservation\Core</Filter></ClInclude>
