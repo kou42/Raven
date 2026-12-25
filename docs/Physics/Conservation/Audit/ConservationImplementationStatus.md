@@ -54,6 +54,8 @@ MP01 の Exact Capsule の計算と、既存 Solver の LegacyCylinder 互換性
 
 ## 5. 次の作業候補と検証ゲート
 
+具体的な分割・実装手順・検証ケースは [PSI 統合ロードマップ](../../Roadmap/PhysicsSubsystemIntegrationRoadmap.md)、[Codex 実装指示書](../../Roadmap/PhysicsSubsystemIntegrationImplementationGuide.md)、[検証計画](../../Roadmap/PhysicsSubsystemIntegrationValidationPlan.md) を参照（未承認案）。
+
 既存の [Gap Analysis](ConservationGapAnalysis.md) の依存順序を前提とし、実装済みの CC01 / MP01〜MP03 を再実装しない。具体的な次のマイルストーン（承認前）は、まず実行証拠を揃えた後、G01/G02 の未完了部分である独立 Snapshot / Collector / Budget を設計する。Ledger の実適用記録と World 接続は観測点・寿命・失敗時契約を決めた上で行う。関係は [横断設計](../../Architecture/PhysicsSubsystemIntegration.md) §4〜5 を参照。
 
 基準 SHA の [main.cpp](../../../../Root/Root/main.cpp) にある保守用テスト入口を照合した。以下は今後の Windows 再実行手順であり、今回実行していない。
