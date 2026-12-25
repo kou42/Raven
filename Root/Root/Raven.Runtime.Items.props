@@ -91,6 +91,8 @@
     <RavenRuntimeSource Include="Raven\Physics\Conservation\MassProperties\CompositeMassProperties.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Conservation\MassProperties\InertiaTensor.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Conservation\Observation\ConservationCollector.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Conservation\Observation\ConservationSnapshot.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidColliderContact.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.cpp" />
@@ -391,6 +393,8 @@
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\InertiaTensor.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\MassProperties.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\MassProperties\PrimitiveMassProperties.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\Observation\ConservationCollector.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Conservation\Observation\ConservationSnapshot.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\AveragedNodalPressure.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\ContinuumTypes.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\HyperelasticStatic.h" />

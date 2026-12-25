@@ -1359,14 +1359,20 @@ D:.
     |   |   |   |   |       ConservationTolerance.cpp
     |   |   |   |   |       ConservationTolerance.h
     |   |   |   |   |
-    |   |   |   |   \---MassProperties
-    |   |   |   |           CompositeMassProperties.cpp
-    |   |   |   |           CompositeMassProperties.h
-    |   |   |   |           InertiaTensor.cpp
-    |   |   |   |           InertiaTensor.h
-    |   |   |   |           MassProperties.h
-    |   |   |   |           PrimitiveMassProperties.cpp
-    |   |   |   |           PrimitiveMassProperties.h
+    |   |   |   |   +---MassProperties
+    |   |   |   |   |       CompositeMassProperties.cpp
+    |   |   |   |   |       CompositeMassProperties.h
+    |   |   |   |   |       InertiaTensor.cpp
+    |   |   |   |   |       InertiaTensor.h
+    |   |   |   |   |       MassProperties.h
+    |   |   |   |   |       PrimitiveMassProperties.cpp
+    |   |   |   |   |       PrimitiveMassProperties.h
+    |   |   |   |
+    |   |   |   |   \---Observation
+    |   |   |   |           ConservationCollector.cpp
+    |   |   |   |           ConservationCollector.h
+    |   |   |   |           ConservationSnapshot.cpp
+    |   |   |   |           ConservationSnapshot.h
     |   |   |   |
     |   |   |   +---Continuum
     |   |   |   |       AveragedNodalPressure.cpp
@@ -1658,6 +1664,8 @@ D:.
     |   |   |   |       CenterOfMassIntegrationSelfTests.h
     |   |   |   |       ConservationCoreSelfTests.cpp
     |   |   |   |       ConservationCoreSelfTests.h
+    |   |   |   |       ConservationSnapshotSelfTests.cpp
+    |   |   |   |       ConservationSnapshotSelfTests.h
     |   |   |   |       ElectricPotentialFieldSelfTests.cpp
     |   |   |   |       ElectricPotentialFieldSelfTests.h
     |   |   |   |       ElectromagnetismSelfTests.cpp
