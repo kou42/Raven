@@ -536,7 +536,9 @@
     <ClInclude Include="Raven\Physics\Thermal\TemperatureFieldRegistry.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Thermal\ThermalBody.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Thermal\ThermalComponents.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Thermal\ThermalConservation.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Thermal\ThermalMaterial.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Thermal\ThermalConservation.cpp"><Filter>Raven\Physics\Thermal</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Thermal\ThermalSystem.cpp"><Filter>Raven\Physics\Thermal</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Thermal\ThermalSystem.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Thermal\ThermalWorld.cpp"><Filter>Raven\Physics\Thermal</Filter></ClCompile>

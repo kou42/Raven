@@ -1727,6 +1727,8 @@ D:.
     |   |   |   |       StaticMeshTriangleBVHSelfTests.h
     |   |   |   |       TemperatureFieldSelfTests.cpp
     |   |   |   |       TemperatureFieldSelfTests.h
+    |   |   |   |       ThermalConservationSelfTests.cpp
+    |   |   |   |       ThermalConservationSelfTests.h
     |   |   |   |       ThermalWorldSelfTests.cpp
     |   |   |   |       ThermalWorldSelfTests.h
     |   |   |   |
@@ -1739,6 +1741,8 @@ D:.
     |   |   |           TemperatureFieldRegistry.h
     |   |   |           ThermalBody.h
     |   |   |           ThermalComponents.h
+    |   |   |           ThermalConservation.cpp
+    |   |   |           ThermalConservation.h
     |   |   |           ThermalMaterial.h
     |   |   |           ThermalSystem.cpp
     |   |   |           ThermalSystem.h

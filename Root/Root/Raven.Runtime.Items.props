@@ -219,6 +219,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Thermal\GridTemperatureField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\TemperatureField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\TemperatureFieldRegistry.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Thermal\ThermalConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\ThermalSystem.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\ThermalWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Platform\DirectX12\DX12SceneRuntime.cpp" />
@@ -531,6 +532,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\TemperatureFieldRegistry.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalBody.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalComponents.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalMaterial.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalSystem.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalWorld.h" />
