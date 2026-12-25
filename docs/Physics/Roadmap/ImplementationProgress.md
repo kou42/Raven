@@ -57,6 +57,13 @@ foreach ($test in 'numerical-grid', 'grid-differential', 'linear-solver', 'multi
 if ($LASTEXITCODE -ne 0) { throw 'Regression failed: PhysicsSimulationWorld' }
 ```
 
+
+### Phase 1 の再検証
+
+- 検証時の HEAD は f2af8ab3。基準ブランチ feature/ragdoll-contact-rc13 の d05211a3 との差分は Ragdoll のロードマップ文書2件のみ。
+- Numerical の69件から到達した113件で include 循環と Scene・個別 Domain への逆依存はともに0件。[依存関係の再検証](../Architecture/PhysicsNumericalArchitecturePhase1Boundaries.md)
+- 上記の手順で Visual Studio 18 Community の Debug / Release x64 インクリメンタルビルドが成功。両構成とも警告0件。Debug 回帰10件はすべて終了コード0。
+
 ## Phase 2 の検証記録
 
 - 基準は Phase 0・1 を取り込んだ `826d2e95`。格子ビューの型制約と所有権、面 halo、互換入口と演算の責務を記録した。[Grid / Storage Policy](../Architecture/GridStoragePolicy.md#phase-2-の契約)
