@@ -1618,6 +1618,8 @@ D:.
     |   |   |   +---SoftBody
     |   |   |   |   |   SoftBodyCloth.cpp
     |   |   |   |   |   SoftBodyCloth.h
+    |   |   |   |   |   SoftBodyConservation.cpp
+    |   |   |   |   |   SoftBodyConservation.h
     |   |   |   |   |   SoftBodyIntegratedStep.cpp
     |   |   |   |   |   SoftBodyJelly.cpp
     |   |   |   |   |   SoftBodyJelly.h
@@ -1711,6 +1713,8 @@ D:.
     |   |   |   |       RigidBodyConservationSelfTests.h
     |   |   |   |       RigidBodyMassPropertiesSelfTests.cpp
     |   |   |   |       RigidBodyMassPropertiesSelfTests.h
+    |   |   |   |       SoftBodyConservationSelfTests.cpp
+    |   |   |   |       SoftBodyConservationSelfTests.h
     |   |   |   |       SoftBodyIntegratedStepSelfTests.cpp
     |   |   |   |       SoftBodyIntegratedStepSelfTests.h
     |   |   |   |       SoftBodyJellySelfTests.cpp

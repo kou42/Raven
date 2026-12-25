@@ -200,6 +200,7 @@
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\Debug\SoftBodyParticleTrianglePairInspector.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\Debug\SoftBodyPhysicsDebugSvgWriter.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyCloth.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyIntegratedStep.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyJelly.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\SoftBodyJellySurface.cpp" />
@@ -508,6 +509,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\Debug\SoftBodyParticleTrianglePairInspector.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\Debug\SoftBodyPhysicsDebugSvgWriter.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\SoftBodyCloth.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\SoftBody\SoftBodyConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\SoftBodyJelly.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\SoftBodyJellySurface.h" />
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\SoftBodyParticle.h" />

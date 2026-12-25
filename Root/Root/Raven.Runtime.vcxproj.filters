@@ -495,8 +495,10 @@
     <ClInclude Include="Raven\Physics\SoftBody\Debug\SoftBodyPhysicsDebugSvgWriter.h"><Filter>Raven\Physics\SoftBody\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\SoftBody\SoftBodyCloth.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\SoftBody\SoftBodyCloth.h"><Filter>Raven\Physics\SoftBody</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\SoftBody\SoftBodyConservation.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\SoftBody\SoftBodyIntegratedStep.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\SoftBody\SoftBodyJelly.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\SoftBody\SoftBodyConservation.h"><Filter>Raven\Physics\SoftBody</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\SoftBody\SoftBodyJelly.h"><Filter>Raven\Physics\SoftBody</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\SoftBody\SoftBodyJellySurface.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\SoftBody\SoftBodyJellySurface.h"><Filter>Raven\Physics\SoftBody</Filter></ClInclude>
