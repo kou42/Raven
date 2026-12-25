@@ -441,19 +441,74 @@ void PhysicsSimulationWorld::Step(Scene& scene, float fixedDeltaTime)
     SynchronizeOutputs();
 }
 
+bool PhysicsSimulationWorld::EnableRigidBodyObservation(const Scene& scene, Entity target, std::uint64_t runId,
+    conservation::ConservationVector3 origin)
+{
+    if (&scene.GetPhysicsSimulationWorld() != this || scene.IsEntityAlive(target) == false || runId == 0
+        || std::isfinite(origin.m_X) == false || std::isfinite(origin.m_Y) == false || std::isfinite(origin.m_Z) == false
+        || (m_Observation && m_Observation->IsTargetAlive(scene)))
+    {
+        return false;
+    }
+    // 破棄済みHandleの再利用や登録の組み直しで、古い履歴と新しい区間を混ぜない。
+    ++m_ObservationEpoch;
+    m_Observation.emplace(target.GetHandle(), runId, m_ObservationEpoch, origin);
+    return true;
+}
+
+void PhysicsSimulationWorld::DisableRigidBodyObservation()
+{
+    m_Observation.reset();
+}
+
+std::optional<WorldObservationInterval> PhysicsSimulationWorld::GetRigidBodyObservation(
+    const Scene& scene, std::size_t age) const
+{
+    if (m_Observation && &scene.GetPhysicsSimulationWorld() == this && m_Observation->IsTargetAlive(scene))
+    {
+        return m_Observation->GetInterval(age);
+    }
+    return std::nullopt;
+}
+
+WorldObservationStatistics PhysicsSimulationWorld::GetRigidBodyObservationStatistics(const Scene& scene) const
+{
+    if (m_Observation && &scene.GetPhysicsSimulationWorld() == this && m_Observation->IsTargetAlive(scene))
+    {
+        return m_Observation->GetStatistics();
+    }
+    return {};
+}
+
 void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
 {
     // Astro/FieldもWorld姿勢を読むため、Rigid Stepより先に入力を確定します。
     // 無効な親Scale等がある場合はDomain全体を進めず、混在した時刻のCouplingを防ぎます。
-    const double stepEnd = m_SimulationTimeSeconds + fixedDeltaTime;
-    if (std::isfinite(fixedDeltaTime) == false || fixedDeltaTime <= 0.0f || std::isfinite(stepEnd) == false ||
-        stepEnd <= m_SimulationTimeSeconds || scene.EvaluateWorldTransforms() == false)
+    // 無効時は観測用のScene参照・集計・割当を行わない。観測者は所有Worldに限定する。
+    if (m_Observation && (&scene.GetPhysicsSimulationWorld() != this || m_Observation->IsTargetAlive(scene) == false))
     {
+        DisableRigidBodyObservation();
+    }
+    const double stepEnd = m_SimulationTimeSeconds + fixedDeltaTime;
+    const bool isTimeValid = std::isfinite(fixedDeltaTime) && fixedDeltaTime > 0.0f
+        && std::isfinite(stepEnd) && stepEnd > m_SimulationTimeSeconds;
+    if (isTimeValid == false || scene.EvaluateWorldTransforms() == false)
+    {
+        if (m_Observation)
+        {
+            m_Observation->RejectInput(isTimeValid ? WorldObservationReason::InputTransform
+                : WorldObservationReason::InvalidDeltaTime);
+        }
         if (fixedDeltaTime > 0.0f)
         {
             CPUProfiler::Get().AddCounter("Physics.Transform.SynchronizationFailures", 1.0);
         }
         return;
+    }
+    const auto observationEpoch = m_ObservationEpoch;
+    if (m_Observation)
+    {
+        m_Observation->Begin(scene, m_SimulationTick, m_SimulationTimeSeconds);
     }
     m_SimulationTimeSeconds = stepEnd;
     ++m_SimulationTick;
@@ -504,7 +559,8 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
     }
 
     // Fluid/Rigid Couplingが補正したWorld位置も次Fixed Stepまで持ち越さずLocalへ反映します。
-    if (scene.EvaluateWorldTransforms() == false)
+    const bool isTransformValid = scene.EvaluateWorldTransforms();
+    if (isTransformValid == false)
     {
         CPUProfiler::Get().AddCounter("Physics.Transform.SynchronizationFailures", 1.0);
     }
@@ -520,6 +576,27 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
         ThermalSystem::SynchronizeWorld(scene);
         ThermalSystem::AppendRigidBodyContacts(scene, m_RigidBodyWorld.GetContactManifolds());
         m_ThermalWorld.Step(fixedDeltaTime);
+    }
+    // 参加者のコールバックで解除・再登録された場合、旧Stepを新しい観測者へ渡さない。
+    if (m_Observation && observationEpoch == m_Observation->GetEpoch())
+    {
+        if (m_Observation->IsTargetAlive(scene) == false)
+        {
+            DisableRigidBodyObservation();
+        }
+        else
+        {
+            // voidのDomain処理や非同期出力から完了を推定しない。GPU待機や読戻しは行わない。
+            const bool isRigidOnly = m_FluidWorld.GetRegisteredSimulationParticipantCount() == 0
+                && m_FluidWorld.GetCouplingBindingCount() == 0
+                && m_SoftBodyWorld.GetRegisteredSolverCount() == 0
+                && m_SoftBodyWorld.GetRegisteredSimulationParticipantCount() == 0
+                && m_RigidSoftSphereColliderBindings.empty() && m_CelestialDipoleMagneticFieldBindings.empty()
+                && m_ElectromagneticSystem.GetRegisteredElectricFieldCount() == 0
+                && m_ElectromagneticSystem.GetRegisteredMagneticFieldCount() == 0
+                && m_ThermalWorld.GetRegisteredBodyCount() == 0 && m_GridThermalCoupling == nullptr;
+            m_Observation->Finish(scene, m_SimulationTick, m_SimulationTimeSeconds, isTransformValid, isRigidOnly);
+        }
     }
 }
 

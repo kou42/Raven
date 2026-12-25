@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "Raven/Physics/Astro/AstroWorld.h"
+#include "Raven/Physics/ConservationObservationController.h"
 #include "Raven/Physics/Coupling/FluidRigidBodyCoupling.h"
 #include "Raven/Physics/Coupling/FluidStaticColliderCoupling.h"
 #include "Raven/Physics/Electromagnetism/ElectromagneticSystem.h"
@@ -416,6 +417,14 @@ public:
 
     // Sceneのcatch-up loopから使用するSimulation専用入口です。
     void StepSimulation(Scene& scene, float fixedDeltaTime);
+
+    // runIdは呼び出し側がWorldの実行ごとに発行する非ゼロID。単一剛体の読み取り専用観測。
+    bool EnableRigidBodyObservation(const Scene& scene, Entity target, std::uint64_t runId,
+        conservation::ConservationVector3 origin = {});
+    void DisableRigidBodyObservation();
+    // age=0が最新。対象の破棄・Scene終了後は以前の世代の履歴を返さない。
+    std::optional<WorldObservationInterval> GetRigidBodyObservation(const Scene& scene, std::size_t age = 0) const;
+    WorldObservationStatistics GetRigidBodyObservationStatistics(const Scene& scene) const;
     void SynchronizeOutputs();
 
     // Rigid -> Soft Sphere Collider同期Bindingを登録します。
@@ -493,6 +502,8 @@ private:
     bool m_RegisteredGridTemperature = false;
     bool m_IsGridThermalEnabled = true;
     std::uint32_t m_GridThermalSubsteps = 1;
+    std::optional<ConservationObservationController> m_Observation;
+    std::uint64_t m_ObservationEpoch = 0;
     std::uint64_t m_SimulationTick = 0;
     double m_SimulationTimeSeconds = 0.0;
     ThermalWorld m_ThermalWorld;

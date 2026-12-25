@@ -59,6 +59,7 @@
 #include "Raven/Physics/Tests/ConservationBudgetSelfTests.h"
 #include "Raven/Physics/Tests/ConservationCoreSelfTests.h"
 #include "Raven/Physics/Tests/ConservationSnapshotSelfTests.h"
+#include "Raven/Physics/Tests/ConservationWorldSelfTests.h"
 #include "Raven/Physics/Tests/MassPropertiesSelfTests.h"
 #include "Raven/Physics/Tests/RigidBodyConservationSelfTests.h"
 #include "Raven/Physics/Tests/RigidBodyMassPropertiesSelfTests.h"
@@ -301,6 +302,10 @@ int main(int argc, char* argv[])
             return 0;
         }
 #endif
+        if (backendArgument == "--test-conservation-world")
+        {
+            return Raven::ph::tests::RunConservationWorldSelfTests() ? 0 : 1;
+        }
         if (backendArgument == "--test-conservation-budget")
         {
             return Raven::ph::tests::RunConservationBudgetSelfTests() ? 0 : 1;
@@ -714,6 +719,10 @@ int main(int argc, char* argv[])
     Raven::ph::tests::RunAstroWorldSelfTests();
     Raven::ph::tests::RunElectromagnetismSelfTests();
     if (Raven::ph::tests::RunCenterOfMassIntegrationSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunConservationWorldSelfTests() == false)
     {
         return 1;
     }
