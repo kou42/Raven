@@ -1667,8 +1667,8 @@ D:.
     |   |   |   |       CenterOfMassIntegrationSelfTests.cpp
     |   |   |   |       CenterOfMassIntegrationSelfTests.h
     |   |   |   |       ConservationBudgetSelfTests.cpp
-    |   |   |   |       ConservationCoreSelfTests.cpp
     |   |   |   |       ConservationBudgetSelfTests.h
+    |   |   |   |       ConservationCoreSelfTests.cpp
     |   |   |   |       ConservationCoreSelfTests.h
     |   |   |   |       ConservationSnapshotSelfTests.cpp
     |   |   |   |       ConservationSnapshotSelfTests.h
