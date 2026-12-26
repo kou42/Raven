@@ -153,12 +153,14 @@ SoftBodySolver::SoftBodySolver() = default;
 // バックアロケータの参照関係を再設定するように調整を行うよう対応を正しく再設定するようにしています。
 SoftBodySolver::SoftBodySolver(const SoftBodySolver& other)
     : m_Gravity(other.m_Gravity)
+    , m_ExternalAcceleration(other.m_ExternalAcceleration)
     , m_Settings(other.m_Settings)
     , m_Particles(other.m_Particles)
     , m_DistanceConstraints(other.m_DistanceConstraints)
     , m_DihedralConstraints(other.m_DihedralConstraints)
     , m_SphereColliders(other.m_SphereColliders)
     , m_IsSphereExchangeMeasured(other.m_IsSphereExchangeMeasured)
+    , m_CapsuleColliders(other.m_CapsuleColliders)
     , m_PlaneColliders(other.m_PlaneColliders)
     , m_ParticleTriangleCollisionStatistics(other.m_ParticleTriangleCollisionStatistics)
     , m_TemporaryFrameAllocator(SoftBodyTemporaryFrameAllocatorCapacity)
@@ -191,12 +193,14 @@ SoftBodySolver& SoftBodySolver::operator=(const SoftBodySolver& other)
     if (this != &other)
     {
         m_Gravity = other.m_Gravity;
+        m_ExternalAcceleration = other.m_ExternalAcceleration;
         m_Settings = other.m_Settings;
         m_Particles = other.m_Particles;
         m_DistanceConstraints = other.m_DistanceConstraints;
         m_DihedralConstraints = other.m_DihedralConstraints;
         m_SphereColliders = other.m_SphereColliders;
         m_IsSphereExchangeMeasured = other.m_IsSphereExchangeMeasured;
+        m_CapsuleColliders = other.m_CapsuleColliders;
         m_PlaneColliders = other.m_PlaneColliders;
         m_ParticleTriangleCollisionStatistics = other.m_ParticleTriangleCollisionStatistics;
 
@@ -373,6 +377,43 @@ std::optional<SoftBodySphereExchange> SoftBodySolver::TakeSphereExchange(uint32_
     return std::exchange(m_SphereColliders[colliderIndex].m_Exchange, {});
 }
 
+uint32_t SoftBodySolver::AddCapsuleCollider(
+    const math::Vec3& segmentA,
+    const math::Vec3& segmentB,
+    float radius)
+{
+    SoftBodyCapsuleCollider collider{};
+    collider.m_SegmentA = segmentA;
+    collider.m_SegmentB = segmentB;
+    collider.m_Radius = std::max(0.0f, radius);
+    collider.ResetStepConstraintState(m_Particles.size());
+
+    m_CapsuleColliders.push_back(std::move(collider));
+    return static_cast<uint32_t>(m_CapsuleColliders.size() - 1u);
+}
+
+void SoftBodySolver::SetCapsuleCollider(
+    uint32_t colliderIndex,
+    const math::Vec3& segmentA,
+    const math::Vec3& segmentB,
+    float radius)
+{
+    if (colliderIndex >= m_CapsuleColliders.size())
+    {
+        return;
+    }
+
+    SoftBodyCapsuleCollider& collider = m_CapsuleColliders[colliderIndex];
+    collider.m_SegmentA = segmentA;
+    collider.m_SegmentB = segmentB;
+    collider.m_Radius = std::max(0.0f, radius);
+}
+
+void SoftBodySolver::ClearCapsuleColliders()
+{
+    m_CapsuleColliders.clear();
+}
+
 uint32_t SoftBodySolver::AddPlaneCollider(const math::Vec3& normal, float offset)
 {
     SoftBodyPlaneCollider collider{};
@@ -432,6 +473,7 @@ void SoftBodySolver::Clear()
     m_DistanceConstraints.clear();
     m_DihedralConstraints.clear();
     m_SphereColliders.clear();
+    m_CapsuleColliders.clear();
     m_PlaneColliders.clear();
 
     // Cloth自己衝突TriangleはRows / Columnsだけで再利用可否を判定する永続Topology Cacheです。
@@ -478,6 +520,7 @@ void SoftBodySolver::Step(float deltaTime)
         SolveDistanceConstraints(deltaTime);
         SolveDihedralConstraints(deltaTime);
         SolveSphereCollisions(deltaTime);
+        SolveCapsuleCollisions();
         SolvePlaneCollisions(deltaTime);
     }
 
@@ -515,6 +558,7 @@ void SoftBodySolver::PublishDiagnosticCounters(bool includeParticleTriangles) co
 
 void SoftBodySolver::PredictPositions(float deltaTime)
 {
+    const math::Vec3 acceleration = m_Gravity + m_ExternalAcceleration;
     for (SoftBodyParticle& particle : m_Particles)
     {
         // PreviousPositionには「今回のStep開始時のPosition」を保存します。
@@ -529,8 +573,8 @@ void SoftBodySolver::PredictPositions(float deltaTime)
             continue;
         }
 
-        // Semi-implicit Eulerに近い順序で、先にVelocityへ重力を加えてからPositionを予測します。
-        particle.Velocity += m_Gravity * deltaTime;
+        // Semi-implicit Eulerに近い順序で、先にVelocityへ重力と外部加速度を加えてからPositionを予測します。
+        particle.Velocity += acceleration * deltaTime;
         particle.Position += particle.Velocity * deltaTime;
     }
 }
@@ -558,6 +602,11 @@ void SoftBodySolver::ResetCollisionConstraintState()
         // Sphere CollisionもDistance Constraintと同様にLambdaを同一Step内だけ保持します。
         // Particle数へ合わせて毎Step初期化することで、Cloth再構築やParticle追加後もIndex対応を保証します。
         // Feedbackも同時にResetし、Step間でReaction Impulseが累積しないようにします。
+        collider.ResetStepConstraintState(m_Particles.size());
+    }
+
+    for (SoftBodyCapsuleCollider& collider : m_CapsuleColliders)
+    {
         collider.ResetStepConstraintState(m_Particles.size());
     }
 
@@ -851,6 +900,79 @@ void SoftBodySolver::SolveSphereCollisions(float deltaTime)
                 collider.ContactPointSum += collider.Center + normal * collider.Radius;
                 ++collider.ContactCount;
             }
+        }
+    }
+}
+
+void SoftBodySolver::SolveCapsuleCollisions()
+{
+    if (m_CapsuleColliders.empty())
+    {
+        return;
+    }
+
+    const float collisionThickness = std::max(0.0f, m_Settings.CollisionThickness);
+
+    for (std::size_t particleIndex = 0u; particleIndex < m_Particles.size(); ++particleIndex)
+    {
+        SoftBodyParticle& particle = m_Particles[particleIndex];
+        if (particle.IsFixed())
+        {
+            continue;
+        }
+
+        for (SoftBodyCapsuleCollider& collider : m_CapsuleColliders)
+        {
+            if (particleIndex >= collider.m_ParticleLambdas.size())
+            {
+                continue;
+            }
+
+            // 中心線分上の最近点を中心とするSphereとみなすと、側面も両端の半球も同じ式で扱えます。
+            const math::Vec3 segment = collider.m_SegmentB - collider.m_SegmentA;
+            const float segmentLengthSq = segment.LengthSq();
+            float ratio = 0.0f;
+            if (segmentLengthSq > math::Epsilon * math::Epsilon)
+            {
+                ratio = std::clamp(
+                    math::Vec3::Dot(particle.Position - collider.m_SegmentA, segment) / segmentLengthSq,
+                    0.0f,
+                    1.0f);
+            }
+
+            const math::Vec3 center = collider.m_SegmentA + segment * ratio;
+            const math::Vec3 centerToParticle = particle.Position - center;
+            const float distance = centerToParticle.Length();
+
+            // C(x) = distance - targetRadius >= 0 の片側Constraintです。
+            const float constraintValue = distance - collider.m_Radius - collisionThickness;
+            float& lambda = collider.m_ParticleLambdas[particleIndex];
+            if (constraintValue >= 0.0f && lambda <= 0.0f)
+            {
+                continue;
+            }
+
+            math::Vec3 normal{ 0.0f, 1.0f, 0.0f };
+            if (distance > math::Epsilon)
+            {
+                normal = centerToParticle / distance;
+            }
+            else if (segmentLengthSq > math::Epsilon * math::Epsilon)
+            {
+                // 軸上では押し出す向きが決まりません。軸に沿って押すと内部に残るため、軸と垂直な向きを選びます。
+                const math::Vec3 reference = std::abs(segment.x) <= std::abs(segment.z)
+                    ? math::Vec3{ 1.0f, 0.0f, 0.0f }
+                    : math::Vec3{ 0.0f, 0.0f, 1.0f };
+                normal = math::Vec3::Cross(segment, reference);
+                normal.Normalize();
+            }
+
+            // 動かない硬い形状だけを扱うためCompliance = 0とし、XPBD式の分母は逆質量だけになります。
+            // 他のConstraintで外へ動いた場合はLambdaを減らし、Particleを引き戻さず接触を解放します。
+            const float newLambda = std::max(0.0f, lambda - constraintValue / particle.InverseMass);
+            const float appliedDeltaLambda = newLambda - lambda;
+            lambda = newLambda;
+            particle.Position += normal * (particle.InverseMass * appliedDeltaLambda);
         }
     }
 }

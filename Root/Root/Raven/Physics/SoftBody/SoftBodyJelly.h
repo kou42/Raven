@@ -13,6 +13,13 @@ namespace Raven
 namespace ph
 {
 
+// 規則格子の初期配置です。どの形状でもTopologyは同じです。
+enum class SoftBodyJellyShape
+{
+    Box,
+    Ellipsoid // Width / Height / Depthを直径とします。3つが等しければ球になります。
+};
+
 // ============================================================================
 // Soft Body Jelly Settings
 // ============================================================================
@@ -49,6 +56,8 @@ struct SoftBodyJellySettings
     // 0.0fなら減衰なし、1.0fならそのStepで速度を完全に失います。
     // 60Hz基準で時間刻み補正を行うため、dtが変わっても減衰感が極端に変わりにくくします。
     float VelocityDamping = 0.02f;
+
+    SoftBodyJellyShape m_Shape = SoftBodyJellyShape::Box;
 };
 
 // 1つのTetrahedronを構成するParticle Indexです。
@@ -97,11 +106,14 @@ struct SoftBodyJelly
 class SoftBodyJellyBuilder
 {
 public:
-    // 原点中心の直方体ゼリーを構築します。
+    // 原点中心のゼリーを構築します。既定は直方体で、m_Shapeにより楕円体へ変更できます。
     // 各Cube Cellは常に local vertex 000 -> 111 の体対角線を共有する6個のTetrahedronへ
     // 分割します。全Cellで同じ規則を使用するため、隣接Cell境界でも三角形分割が一致します。
     static SoftBodyJelly Build(SoftBodySolver& solver, const SoftBodyJellySettings& settings);
 };
+
+// 全Tetrahedronの現在の符号付き体積の合計です。RestVolumeの合計と比べると体積の維持率が分かります。
+float ComputeSoftBodyJellyVolume(const SoftBodySolver& solver, const SoftBodyJelly& jelly);
 
 // Jelly用の1 Simulation Stepです。
 // 既存SoftBodySolverのVolume統合Stepを進めた後、Jelly Particleだけへ速度減衰を適用します。

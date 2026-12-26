@@ -242,6 +242,29 @@ struct SoftBodyPlaneCollider
 };
 
 // ============================================================================
+// Static Capsule Collision Constraint
+// ============================================================================
+// 線分を半径で膨らませた形状です。両端の半球をSoftBodyが届かない位置へ置くと、
+// 触れる範囲は円柱の側面と同じ形になるため、柱としても使用できます。
+//
+// Sphere / Planeと同じ片側XPBD Constraintですが、動かない形状だけを対象とするため
+// 反作用は計算しません。
+struct SoftBodyCapsuleCollider
+{
+    math::Vec3 m_SegmentA{};
+    math::Vec3 m_SegmentB{};
+    float m_Radius = 0.5f;
+
+    // Particleごとの片側Constraint Lambdaです。各Step開始時に0へ戻します。
+    std::vector<float> m_ParticleLambdas;
+
+    void ResetStepConstraintState(std::size_t particleCount)
+    {
+        m_ParticleLambdas.assign(particleCount, 0.0f);
+    }
+};
+
+// ============================================================================
 // Soft Body Solver
 // ============================================================================
 // RigidBodyのContactSolverとは分離した、Particle + Constraint用のXPBD Solverです。
@@ -251,13 +274,13 @@ struct SoftBodyPlaneCollider
 //   2. Distance / Dihedral / Sphere / PlaneのLambdaをStep用に初期化する
 //   3. XPBD Distance Constraintを反復解決する
 //   4. Dihedral Angle Bending Constraintを反復解決する
-//   5. 同じ反復内でSphere / Plane Collisionを片側XPBD Constraintとして解決する
+//   5. 同じ反復内でSphere / Capsule / Plane Collisionを片側XPBD Constraintとして解決する
 //   6. 最終PositionとStep開始時PositionからVelocityを再構築する
 //
 // Cloth用統合Stepでは上記のPosition反復へParticle-Particle / Particle-Triangle Self Collisionを追加し、
 //
 //   Predict
-//     -> [Distance -> Dihedral -> Particle-Particle -> Particle-Triangle -> Sphere -> Plane] x Iterations
+//     -> [Distance -> Dihedral -> Particle-Particle -> Particle-Triangle -> Sphere -> Capsule -> Plane] x Iterations
 //     -> Velocity
 //
 // の順で解きます。自己衝突をSolver反復の外側へ後処理するのではなく同じPosition反復へ含めることで、
@@ -274,6 +297,11 @@ public:
 
     void SetGravity(const math::Vec3& gravity) { m_Gravity = gravity; }
     const math::Vec3& GetGravity() const { return m_Gravity; }
+
+    // 重力とは別に、固定点を除く全Particleへ加える加速度です。操作で押す力などに使用します。
+    // 次に変更するまで毎Step作用します。重力と同じくClear()では変更しません。
+    void SetExternalAcceleration(const math::Vec3& acceleration) { m_ExternalAcceleration = acceleration; }
+    const math::Vec3& GetExternalAcceleration() const { return m_ExternalAcceleration; }
 
     void SetSettings(const SoftBodySolverSettings& settings)
     {
@@ -330,6 +358,16 @@ public:
     // 前回の取得以降の観測値を返し、0へ戻します。観測していなければ空を返します。
     std::optional<SoftBodySphereExchange> TakeSphereExchange(uint32_t colliderIndex);
 
+    // 静的Capsule Colliderを追加します。
+    // 線分の両端が同じ位置なら、Sphereと同じ形状として扱います。
+    uint32_t AddCapsuleCollider(const math::Vec3& segmentA, const math::Vec3& segmentB, float radius);
+    void SetCapsuleCollider(
+        uint32_t colliderIndex,
+        const math::Vec3& segmentA,
+        const math::Vec3& segmentB,
+        float radius);
+    void ClearCapsuleColliders();
+
     // 静的Plane Colliderを追加します。
     // offsetは dot(normal, x) = offset を満たすPlane位置を表します。
     uint32_t AddPlaneCollider(const math::Vec3& normal, float offset);
@@ -352,7 +390,7 @@ public:
     // 同じSolverIterationsへ統合して解きます。
     //
     //   Predict
-    //     -> [Distance -> Volume -> Dihedral -> Sphere -> Plane] x Iterations
+    //     -> [Distance -> Volume -> Dihedral -> Sphere -> Capsule -> Plane] x Iterations
     //     -> Velocity
     //
     // Volume ConstraintをStep()後の後処理にしないことが重要です。DistanceやCollisionが行った補正を
@@ -383,6 +421,7 @@ public:
     const std::vector<XPBDDistanceConstraint>& GetDistanceConstraints() const { return m_DistanceConstraints; }
     const std::vector<XPBDDihedralConstraint>& GetDihedralConstraints() const { return m_DihedralConstraints; }
     const std::vector<SoftBodySphereCollider>& GetSphereColliders() const { return m_SphereColliders; }
+    const std::vector<SoftBodyCapsuleCollider>& GetCapsuleColliders() const { return m_CapsuleColliders; }
     const std::vector<SoftBodyPlaneCollider>& GetPlaneColliders() const { return m_PlaneColliders; }
 
     // 直近のStepWithSelfCollisions()で集計したParticle-Triangle自己衝突の統計です。
@@ -431,6 +470,9 @@ private:
     // 同時にRigidBody側へ返すReaction Impulse / Contact Pointも蓄積します。
     void SolveSphereCollisions(float deltaTime);
 
+    // 静的Capsuleとの片側XPBD Collision Constraintを1 iteration分解きます。
+    void SolveCapsuleCollisions();
+
     // Planeとの片側XPBD Collision Constraintを1 iteration分解きます。
     void SolvePlaneCollisions(float deltaTime);
 
@@ -447,12 +489,14 @@ private:
     static constexpr std::size_t SoftBodyTemporaryFrameAllocatorCapacity = 256u * 1024u;
 
     math::Vec3 m_Gravity{ 0.0f, -9.81f, 0.0f };
+    math::Vec3 m_ExternalAcceleration{};
     SoftBodySolverSettings m_Settings{};
     std::vector<SoftBodyParticle> m_Particles;
     std::vector<XPBDDistanceConstraint> m_DistanceConstraints;
     std::vector<XPBDDihedralConstraint> m_DihedralConstraints;
     std::vector<SoftBodySphereCollider> m_SphereColliders;
     bool m_IsSphereExchangeMeasured = false;
+    std::vector<SoftBodyCapsuleCollider> m_CapsuleColliders;
     std::vector<SoftBodyPlaneCollider> m_PlaneColliders;
     SoftBodyParticleTriangleCollisionStatistics m_ParticleTriangleCollisionStatistics{};
 

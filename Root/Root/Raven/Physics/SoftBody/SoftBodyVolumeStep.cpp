@@ -148,6 +148,7 @@ void SoftBodySolver::StepWithVolumeConstraints(
         SolveVolumeConstraintIteration(m_Particles, volumeConstraints, deltaTime);
         SolveDihedralConstraints(deltaTime);
         SolveSphereCollisions(deltaTime);
+        SolveCapsuleCollisions();
         SolvePlaneCollisions(deltaTime);
     }
 

@@ -1758,6 +1758,8 @@ D:.
     |   |   |   |       SoftBodyParticleTriangleSelfCollisionSelfTests.cpp
     |   |   |   |       SoftBodySelfCollisionSelfTests.cpp
     |   |   |   |       SoftBodySpatialHashSelfTests.cpp
+    |   |   |   |       SoftBodySqueezeSelfTests.cpp
+    |   |   |   |       SoftBodySqueezeSelfTests.h
     |   |   |   |       SoftBodyVolumeConstraintSelfTests.cpp
     |   |   |   |       SoftRigidBodyExchangeSelfTests.cpp
     |   |   |   |       SoftRigidBodyExchangeSelfTests.h

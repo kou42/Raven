@@ -789,6 +789,7 @@ void SoftBodySolver::StepWithSelfCollisions(
         {
             RAVEN_PROFILE_SCOPE("SoftBody.Solver.ExternalCollisions");
             SolveSphereCollisions(deltaTime);
+            SolveCapsuleCollisions();
             SolvePlaneCollisions(deltaTime);
         }
     }

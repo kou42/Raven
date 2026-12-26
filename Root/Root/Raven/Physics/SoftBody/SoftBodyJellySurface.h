@@ -60,5 +60,10 @@ public:
     static SoftBodyJellySurface Build(const SoftBodyJelly& jelly);
 };
 
+// 外表面がCapsule Colliderへ入り込んだ深さの最大値です。接触の余白は含みません。
+// Solverの接触は頂点だけなので、各Triangleを細分した点も調べて面のめり込みを検出します。
+// 検証と計測用です。Simulationには影響しません。
+float ComputeSoftBodySurfacePenetration(const SoftBodySolver& solver, const SoftBodyJellySurface& surface);
+
 } // namespace ph
 } // namespace Raven
