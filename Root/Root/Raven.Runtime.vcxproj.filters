@@ -287,6 +287,8 @@
     <ClInclude Include="Raven\Physics\Conservation\Observation\ConservationSnapshot.h"><Filter>Raven\Physics\Conservation\Observation</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\AveragedNodalPressure.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\AveragedNodalPressure.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Continuum\ContinuumConservation.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Continuum\ContinuumConservation.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Continuum\ContinuumTypes.cpp"><Filter>Raven\Physics\Continuum</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Continuum\ContinuumTypes.h"><Filter>Raven\Physics\Continuum</Filter></ClInclude>
     <None Include="Raven\Physics\Continuum\ContinuumTypes.inl"><Filter>Raven\Physics\Continuum</Filter></None>

@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05、Advanced Candidates CA01〜CA06）のテストを MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05、Advanced Candidates CA01〜CA06）と PSI08 の独立診断のテストを MSVC x64 でビルド・実行します。
 # Continuum のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -28,6 +28,9 @@ $continuumSources = (@('ContinuumTypes.cpp', 'LinearElasticMaterial.cpp', 'Linea
 # CM04: 自重の問題 (c) は VolumeAsset から入力を作るため、テストだけが Geometry の .cpp と厳密述語をリンクします（Continuum の製品コードは Geometry に依存しません）。
 $geometry = "$repo\Root\Root\Raven\Geometry"
 $volumeSources = ((@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topology\HalfEdgeMesh.cpp', 'Topology\QuadEdgeMesh.cpp', 'Topology\TopologyConversion.cpp', 'Topology\TopologyValidation.cpp', 'Spatial\Spatial3D.cpp', 'Tetrahedral\Tetrahedral3D.cpp', 'Volumetric\Volumetric.cpp', 'Volumetric\VolumeAsset.cpp') | ForEach-Object { "`"$geometry\$_`"" }) -join ' ') + " `"$repo\Root\Root\Raven\Math\Precision\RobustPredicate.cpp`""
+# PSI08: 独立診断のテストだけが、診断本体と Conservation の Core・Observation をリンクします（ソルバーの .cpp は Conservation に依存しません）。
+$conservation = "$repo\Root\Root\Raven\Physics\Conservation"
+$conservationSources = "`"$continuum\ContinuumConservation.cpp`" " + ((@('Core\ConservationContext.cpp', 'Core\ConservedQuantity.cpp', 'Observation\ConservationCollector.cpp', 'Observation\ConservationSnapshot.cpp') | ForEach-Object { "`"$conservation\$_`"" }) -join ' ')
 $tests = [ordered]@{
     'ContinuumMaterialTests' = $continuumSources
     'ContinuumElementTests' = $continuumSources
@@ -38,6 +41,7 @@ $tests = [ordered]@{
     'ContinuumHyperelasticTests' = $continuumSources
     'ContinuumMatrixFreeTests' = $continuumSources
     'ContinuumLockingTests' = $continuumSources
+    'ContinuumConservationTests' = "$continuumSources $conservationSources"
     # 材料が使う既存 Math/Tensor の回帰（ヘッダーのみ）。
     'MathFourthOrderTensorTests' = ''
     # CM05: Baseline §11 の既存回帰。Math Tensor の統合検証（2 翻訳単位と厳密述語）と Geometry Volumetric（CM04 (c) の入力側）。
