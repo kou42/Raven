@@ -168,9 +168,9 @@ bool TestLifecycle()
         && HasScalar(badPosition.m_Snapshot, Quantity::Mass, 2.0);
 }
 
-bool RecordPairForce(float viscosity)
+bool HasBalancedPairForce(float viscosity)
 {
-    // 密度の異なる2粒子に現行の内力だけを与える。合力は記録するだけで、保存の合否にはしない。
+    // 密度の異なる2粒子に内力だけを与える。圧力と粘性のどちらも、合力は0になる。
     SPHSettings settings;
     settings.Gravity = {};
     settings.Viscosity = viscosity;
@@ -198,12 +198,15 @@ bool RecordPairForce(float viscosity)
     const double change = end.m_X - start.m_X;
     std::cout << "[FluidConservation] viscosity=" << viscosity << " force0=" << first << " force1=" << second
         << " sum=" << first + second << " momentum_rate=" << change / step << '\n';
-    return std::isfinite(first + second) && std::isfinite(change);
+    // 力はfloatで求めるため、2粒子の力の差は最終桁の丸めだけになる。
+    constexpr double relativeTolerance = 1e-6;
+    const double allowed = relativeTolerance * std::abs(first);
+    return std::abs(first + second) <= allowed && std::abs(change / step) <= allowed + relativeTolerance;
 }
 
-bool TestPairForceRecord()
+bool TestPairForce()
 {
-    return RecordPairForce(0.0f) && RecordPairForce(0.1f);
+    return HasBalancedPairForce(0.0f) && HasBalancedPairForce(0.1f);
 }
 }
 
@@ -221,7 +224,7 @@ bool RunFluidConservationSelfTests()
     check(TestKnownPair(), "D-FL01 known pair");
     check(TestSelection(), "D-FL02 selection");
     check(TestLifecycle(), "D-FL03 lifecycle and invalid input");
-    check(TestPairForceRecord(), "D-FL04 pair force record");
+    check(TestPairForce(), "D-FL04 pair force");
     if (hasPassed)
     {
         std::cout << "Fluid conservation self-tests passed (D-FL01 through D-FL04).\n";

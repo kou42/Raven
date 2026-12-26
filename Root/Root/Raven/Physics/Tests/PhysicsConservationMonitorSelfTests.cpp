@@ -58,7 +58,7 @@ struct StageSetup
     // 剛体の表面（半径1と接触の厚さ）から始めると、最初の反作用だけで静止する。
     // 離れて始めると、めり込みの補正で得た速度のまま遠ざかる。
     float m_SoftStart = 1.005f;
-    // 粘性力は密度の異なる対で相殺しない（旧監査 G05）。収支が閉じる場面では0にする。
+    // 粘性力は粒子を結ぶ線に沿わず、角運動量を変える。角運動量の収支が閉じる場面では0にする。
     float m_Viscosity = 0.0f;
     float m_PressureStiffness = 1.0f;
     // 粒子群へ向かって進む剛体。
@@ -772,7 +772,7 @@ bool TestViolation()
         && HasPassed(pReport, stage.m_FluidOwner, Quantity::LinearMomentum) && pReport->m_Verdict == Verdict::Fail,
         "I02 violation");
 
-    // 旧監査 G05: 密度の異なる粒子対では、粘性力が相殺しない。
+    // 旧監査 G05: 密度の異なる粒子対でも、粘性力は相殺して運動量を保つ。
     StageSetup setup;
     setup.m_FluidSide = 5;
     setup.m_SoftParticles = 0;
@@ -791,7 +791,7 @@ bool TestViolation()
     {
         std::cout << "[ConservationMonitor] G05 viscosity: " << FormatConservationRow(*pFluid) << '\n';
     }
-    return Check(isSelected && pFluid != nullptr && pFluid->m_Verdict == Verdict::Fail, "I02 known G05") && isPassed;
+    return Check(isSelected && pFluid != nullptr && pFluid->m_Verdict == Verdict::Pass, "I02 G05 viscosity") && isPassed;
 }
 
 struct Residual

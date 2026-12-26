@@ -501,8 +501,10 @@ void main()
 #else
                     vec3 neighborVelocity = particles[neighbor].velocity.xyz;
 #endif
+                    // CPUと同じく、両方の密度の逆数の平均を使って対の力を相殺させる。
+                    float inverseDensity = 0.5 * (1.0 / density + 1.0 / neighborDensity);
                     force += (neighborVelocity - velocity)
-                        * (mass * gravityViscosity.w * neighborMass * (1.0 / neighborDensity) * (-dynamics.w * gap));
+                        * (mass * gravityViscosity.w * neighborMass * inverseDensity * (-dynamics.w * gap));
                 }
 #else
                 if (rSquared <= kernelParams.y)

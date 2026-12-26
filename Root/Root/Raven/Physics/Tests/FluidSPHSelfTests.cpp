@@ -1125,8 +1125,9 @@ void RunFluidSPHSelfTests()
                             * (-particle.Mass * neighbor.Mass * (ownPressureTerm + otherPressureTerm));
                         if (viscosity > 0.0f)
                         {
+                            const float inverseDensity = 0.5f * (1.0f / particle.Density + 1.0f / neighbor.Density);
                             force += (neighbor.Velocity - particle.Velocity)
-                                * (particle.Mass * viscosity * neighbor.Mass * (1.0f / neighbor.Density)
+                                * (particle.Mass * viscosity * neighbor.Mass * inverseDensity
                                     * SPHKernel::EvaluateViscosityLaplacian(r, settings.SmoothingRadius));
                         }
                     }
