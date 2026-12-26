@@ -189,3 +189,16 @@ G04の完了の目安は、開始票の承認時に「角運動量と運動エ�
 - 接触ごとの交換量が非常に小さいstepでは、監視が`Fail`を返すことがある。斜めの接触を300 step続けた試験では22 step目に、交換した力積の合計0.0074 kg·m/sに対して粒子側と剛体側の差が1.51e-6 kg·m/sとなり、許容値の約1.15e-6を超えた。許容値は変えていない。
 - 重力、電場、磁場の反作用、Barnes–Hutの近似誤差、静止した流体の境界、SoftBodyと平面の接触、有限変形の動的FEMは対象外。
 - 7.4のうち、G04〜G08の計算の修正以外は変わらない。
+
+### 8.4 実行した環境
+
+`6a1d9ec`で実行した。以後の変更は文書だけ。
+
+| 環境 | 結果 |
+|---|---|
+| Linux clang++ 18（-O2）、g++ 13（ASan/UBSan） | 保存量、連成、監視、World、FEMの試験が合格。ASan/UBSanの指摘なし。衝突の`RunContactPersistenceWarmStartSelfTests`はLinuxで不合格（G04と連成の変更を無効にしても同じ）。Windowsでは合格 |
+| Windows Debug / Release のビルド | エラー0、変更したファイルの警告0 |
+| `Root.exe` | Debugは27件、Releaseは21件が合格。CPU/GPUのSPH比較（`--test-gpu-sph`）を含む |
+| `test-windows-continuum.ps1` Debug / Release | 合格 |
+| ラグドール12条件（RC18） Debug / Release | 安定性と速度の判定がすべて合格。最大速度3.00 m/s（上限3.5） |
+| ラグドール60 Hzの時間（Windows Release、i9-10900K、各6回の中央値） | 1 stepの合計は114daf8aに対して4条件の和で+2.29%、条件別の最大で+3.58%（条件は+5%以内）。内訳のWorldの時間は、重力ありモーターなしの条件で+9.41% |
