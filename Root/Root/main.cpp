@@ -28,6 +28,7 @@
 #include "Raven/Diagnostics/DiagnosticEventStore.h"
 #include "Raven/Diagnostics/DiagnosticMeasurement.h"
 #include "Raven/Diagnostics/BinaryTrace.h"
+#include "Raven/Physics/Debug/DestructionWallScene.h"
 #include "Raven/Scene/SceneGame.h"
 #include "Raven/Scene/SceneTitle.h"
 #include "Raven/Scene/Tests/SceneGraphSelfTests.h"
@@ -121,6 +122,7 @@ int main(int argc, char* argv[])
     Raven::RHIBackend applicationBackend = Raven::RHIBackend::OpenGL;
     bool uiMigrationTest = false;
     bool physicsFieldDebug = false;
+    bool destructionWallDemo = false;
     bool physicsFieldDemo = false;
     bool editorBackendComparison = false;
     bool testSceneFluid = false;
@@ -279,6 +281,11 @@ int main(int argc, char* argv[])
                 std::cerr << "Editor Scene lifetime self-tests failed: " << error.what() << '\n';
                 return 1;
             }
+        }
+        if (backendArgument == "--destruction-wall-demo")
+        {
+            destructionWallDemo = true;
+            continue;
         }
 #ifdef _WIN32
         if (backendArgument == "--test-scene-simulation" || backendArgument == "--test-physics-collision" ||
@@ -738,7 +745,7 @@ int main(int argc, char* argv[])
         }
         else if (backendArgument != "--backend=opengl")
         {
-            std::cerr << "Unknown argument. Use --backend=opengl, --backend=vulkan, --backend=dx12, "
+            std::cerr << "Unknown argument. Use --destruction-wall-demo, --backend=opengl, --backend=vulkan, --backend=dx12, "
                 "--editor-backend-comparison, --test-editor-viewport, --test-data-document-edit, "
                 "--test-flat-hash-map, --test-flat-hash-set, --test-memory-containers, --test-string, --test-name, "
                 "--test-animation-runtime, "
@@ -1010,7 +1017,19 @@ int main(int argc, char* argv[])
         applicationPipeline = Raven::EditorBackendComparisonScene::GetPipelineSpecification();
     }
 
+    if (destructionWallDemo == true)
+    {
+        applicationSpecification.EnableRavenUI = false;
+    }
+
     Raven::Application app(applicationSpecification);
+
+    if (destructionWallDemo == true)
+    {
+        app.SetScene(Raven::CreateScope<Raven::DestructionWallScene>(app));
+        app.Run();
+        return 0;
+    }
 
 #ifdef _DEBUG
     if (uiMigrationTest == true)

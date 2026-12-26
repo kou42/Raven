@@ -108,6 +108,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumDynamicsParticipant.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\ConservationDebugReport.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Debug\DestructionWallScene.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\PhysicsConservationMonitor.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumTypes.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumWorld.cpp" />
@@ -441,6 +442,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\ThermalExchange.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\ConservationDebugPanel.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\ConservationDebugReport.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Debug\DestructionWallScene.h" />
     <RavenRuntimeHeader Include="Raven\Physics\PhysicsConservationMonitor.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugImmediatePanel.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugOverlayFont.h" />
