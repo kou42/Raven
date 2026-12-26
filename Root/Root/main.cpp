@@ -45,7 +45,9 @@
 #include "Raven/Math/MathVector.h"
 #include "Raven/Physics/Fluid/Debug/FluidBuoyancyDebugOverlayLayer.h"
 #include "Raven/Physics/Fluid/Debug/FluidSPHDemoLayer.h"
+#include "Raven/Physics/Astro/Debug/AstroOrbitScene.h"
 #include "Raven/Physics/Astro/Tests/AstroGravityBenchmark.h"
+#include "Raven/Physics/Astro/Tests/AstroOrbitSceneSelfTests.h"
 #include "Raven/Physics/Tests/ContinuumRuntimeSelfTests.h"
 #include "Raven/Physics/Tests/PhysicsConservationMonitorSelfTests.h"
 #include "Raven/Physics/Tests/CoulombBenchmark.h"
@@ -126,6 +128,7 @@ int main(int argc, char* argv[])
     bool physicsFieldDebug = false;
     bool destructionWallDemo = false;
     bool softBodySqueezeDemo = false;
+    bool astroOrbitDemo = false;
     bool physicsFieldDemo = false;
     bool editorBackendComparison = false;
     bool testSceneFluid = false;
@@ -294,6 +297,15 @@ int main(int argc, char* argv[])
         {
             softBodySqueezeDemo = true;
             continue;
+        }
+        if (backendArgument == "--astro-demo")
+        {
+            astroOrbitDemo = true;
+            continue;
+        }
+        if (backendArgument == "--test-astro-demo")
+        {
+            return Raven::ph::tests::RunAstroOrbitSceneSelfTests() ? 0 : 1;
         }
 #ifdef _WIN32
         if (backendArgument == "--test-scene-simulation" || backendArgument == "--test-physics-collision" ||
@@ -763,7 +775,7 @@ int main(int argc, char* argv[])
         }
         else if (backendArgument != "--backend=opengl")
         {
-            std::cerr << "Unknown argument. Use --destruction-wall-demo, --backend=opengl, --backend=vulkan, --backend=dx12, "
+            std::cerr << "Unknown argument. Use --destruction-wall-demo, --astro-demo, --test-astro-demo, --backend=opengl, --backend=vulkan, --backend=dx12, "
                 "--editor-backend-comparison, --test-editor-viewport, --test-data-document-edit, "
                 "--test-flat-hash-map, --test-flat-hash-set, --test-memory-containers, --test-string, --test-name, "
                 "--test-animation-runtime, "
@@ -1035,7 +1047,7 @@ int main(int argc, char* argv[])
         applicationPipeline = Raven::EditorBackendComparisonScene::GetPipelineSpecification();
     }
 
-    if (destructionWallDemo == true || softBodySqueezeDemo == true)
+    if (destructionWallDemo == true || softBodySqueezeDemo == true || astroOrbitDemo == true)
     {
         applicationSpecification.EnableRavenUI = false;
     }
@@ -1051,6 +1063,12 @@ int main(int argc, char* argv[])
     if (softBodySqueezeDemo == true)
     {
         app.SetScene(Raven::CreateScope<Raven::SoftBodySqueezeScene>(app));
+        app.Run();
+        return 0;
+    }
+    if (astroOrbitDemo == true)
+    {
+        app.SetScene(Raven::CreateScope<Raven::AstroOrbitScene>(app));
         app.Run();
         return 0;
     }

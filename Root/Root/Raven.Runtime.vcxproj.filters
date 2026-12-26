@@ -12,6 +12,7 @@
     <Filter Include="Raven\Gltf\Debug" />
     <Filter Include="Raven\Physics" />
     <Filter Include="Raven\Physics\Astro" />
+    <Filter Include="Raven\Physics\Astro\Debug" />
     <Filter Include="Raven\Physics\Astro\Gravity" />
     <Filter Include="Raven\Physics\Astro\Spatial" />
     <Filter Include="Raven\Physics\Collision" />
@@ -224,6 +225,8 @@
     <ClCompile Include="Raven\Physics\Astro\AstroWorld.cpp"><Filter>Raven\Physics\Astro</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Astro\AstroWorld.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Astro\CelestialBody.h"><Filter>Raven\Physics\Astro</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Astro\Debug\AstroOrbitScene.cpp"><Filter>Raven\Physics\Astro\Debug</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Astro\Debug\AstroOrbitScene.h"><Filter>Raven\Physics\Astro\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Astro\Gravity\BarnesHutGravitySolver.cpp"><Filter>Raven\Physics\Astro\Gravity</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Astro\Gravity\BarnesHutGravitySolver.h"><Filter>Raven\Physics\Astro\Gravity</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Astro\Gravity\DirectGravitySolver.cpp"><Filter>Raven\Physics\Astro\Gravity</Filter></ClCompile>

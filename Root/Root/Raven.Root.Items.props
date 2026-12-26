@@ -51,6 +51,7 @@
     <RavenRootSource Include="Raven\Network\Tests\ControlMessageTests.cpp" />
     <RavenRootSource Include="Raven\Network\Tests\WindowsTcpTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Astro\Tests\AstroGravityBenchmark.cpp" />
+    <RavenRootSource Include="Raven\Physics\Astro\Tests\AstroOrbitSceneSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\CapsuleCollisionSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.cpp" />
@@ -142,6 +143,7 @@
     <RavenRootHeader Include="Raven\Network\Tests\ControlMessageTests.h" />
     <RavenRootHeader Include="Raven\Network\Tests\WindowsTcpTests.h" />
     <RavenRootHeader Include="Raven\Physics\Astro\Tests\AstroGravityBenchmark.h" />
+    <RavenRootHeader Include="Raven\Physics\Astro\Tests\AstroOrbitSceneSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\AstroConservationSelfTests.h" />
