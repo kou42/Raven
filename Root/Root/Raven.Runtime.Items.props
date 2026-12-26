@@ -136,12 +136,14 @@
     <RavenRuntimeSource Include="Raven\Physics\Field\DenseSDF.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\GridGeometry.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\GridLayout.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Numerical\NumericalConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Operators\GridDifferential.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\GridTransport.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\ImplicitGridTransportOperator.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Interpolation\Interpolation.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Interpolation\Interpolation.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Interpolation\GridSampling.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Numerical\NumericalConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Stochastic\LangevinParticle.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Stochastic\LangevinParticle.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Interpolation\GridSampling.cpp" />

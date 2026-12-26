@@ -5,6 +5,7 @@
 #include "Raven/Physics/Numerical/Execution/GPUAMRGridResources.h"
 #include "Raven/Physics/Numerical/Execution/GPUSparseGridResources.h"
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
+#include "Raven/Physics/Numerical/NumericalConservation.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 #include "Raven/Renderer/RHI/RHIShaderBinaryLoader.h"
@@ -592,6 +593,22 @@ bool RunGridPoissonCase(Raven::RHIDevice& device, const char* pBackend, Raven::R
 }
 } // namespace
 
+// 読み戻しの状態を、総量の判定で使う完了状態に変えます。
+Raven::ph::numerical::NumericalCompletion ToNumericalCompletion(Raven::RHIComputeReadbackStatus status)
+{
+    using Completion = Raven::ph::numerical::NumericalCompletion;
+    switch (status)
+    {
+    case Raven::RHIComputeReadbackStatus::Ready:
+        return Completion::Ready;
+    case Raven::RHIComputeReadbackStatus::Failed:
+        return Completion::Failed;
+    case Raven::RHIComputeReadbackStatus::Pending:
+        break;
+    }
+    return Completion::Pending;
+}
+
 bool RunAMRDiffusionCases(Raven::RHIDevice& device, const char* pBackend, Raven::RHISceneFrameLifecycle* pFrame)
 {
     using namespace Raven;
@@ -653,6 +670,13 @@ bool RunAMRDiffusionCases(Raven::RHIDevice& device, const char* pBackend, Raven:
         return total;
     };
     const auto initialMass = mass(cpu->GetLevels());
+    // PSI10A: 被覆セルを除いた総量を、上の計算とは別の関数で求めます。許容値は既存の integral_drift と同じです。
+    constexpr double totalTolerance = 2e-5;
+    NumericalBalanceInput balance;
+    balance.m_Before = ComputeAMRTotal(cpu->GetLevels(), width);
+    balance.m_Expected = { 1, initial->GetTime() + dt };
+    balance.m_Exchange = { NumericalTotalStatus::Evaluated, 0.0, 0.0 };
+    balance.m_Tolerance = { totalTolerance, 0.0 };
     const auto cpuFlux = cpu->Advance(diffusivity, dt);
     auto plan = CreateRef<GPUAMRDiffusion1D>(CreateRef<GPUComputeResources>(encoder, caps), caps);
     if (cpuFlux.has_value() == false || plan->Prepare(*initial, width, diffusivity, dt, shader) == false)
@@ -692,8 +716,18 @@ bool RunAMRDiffusionCases(Raven::RHIDevice& device, const char* pBackend, Raven:
     std::vector<std::byte> bytes;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     auto status = (*output)->Poll(bytes);
+    std::size_t pendingPolls = 0;
     while (status == RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
     {
+        // N09: 結果が届くまでは未評価です。以前の総量で合格にしません。
+        ++pendingPolls;
+        balance.m_After = { ToNumericalCompletion(status), balance.m_Expected, balance.m_Before };
+        const auto pending = EvaluateNumericalBalance(balance);
+        if (pending.m_Verdict != ph::conservation::ConservationVerdict::NotEvaluated ||
+            pending.m_Reason != NumericalBalanceReason::ResultPending)
+        {
+            return Check(false, "AMR pending total is not evaluated");
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         status = (*output)->Poll(bytes);
     }
@@ -721,6 +755,27 @@ bool RunAMRDiffusionCases(Raven::RHIDevice& device, const char* pBackend, Raven:
         }
     }
     const double drift = std::abs(mass(gpu) - initialMass);
+    // N08: 読み戻した世代の総量を判定します。
+    balance.m_After = { ToNumericalCompletion(status), balance.m_Expected, ComputeAMRTotal(gpu, width) };
+    const auto total = EvaluateNumericalBalance(balance);
+    if (total.m_Verdict != ph::conservation::ConservationVerdict::Pass)
+    {
+        return Check(false, "AMR total after readback");
+    }
+    // N09: 同じ値でも、更新前の時刻や次の世代の結果としては評価しません。
+    auto stale = balance;
+    stale.m_After.m_Stamp.m_Time = initial->GetTime();
+    auto next = balance;
+    next.m_Expected.m_Generation = 2;
+    for (const auto& input : { stale, next })
+    {
+        const auto result = EvaluateNumericalBalance(input);
+        if (result.m_Verdict != ph::conservation::ConservationVerdict::NotEvaluated ||
+            result.m_Reason != NumericalBalanceReason::StampMismatch)
+        {
+            return Check(false, "AMR stale total is not evaluated");
+        }
+    }
     const auto& child = gpu[1];
     for (std::size_t i = 0; i < child.m_Values.size() / 2; ++i)
     {
@@ -731,7 +786,8 @@ bool RunAMRDiffusionCases(Raven::RHIDevice& device, const char* pBackend, Raven:
         }
     }
     std::cout << pBackend << " amr_diffusion max_error=" << maxError << " integral_drift=" << drift
-        << " left_flux=" << values[offset] << " right_flux=" << values[offset + 1] << '\n';
+        << " left_flux=" << values[offset] << " right_flux=" << values[offset + 1]
+        << " total_residual=" << *total.m_Residual << " pending_polls=" << pendingPolls << '\n';
     return maxError < 2e-6 && drift < 2e-5 && values[offset] < 0.0f && values[offset + 1] > 0.0f &&
         std::abs(values[offset] - (*cpuFlux)[1].m_LeftFlux) < 1e-7 &&
         std::abs(values[offset + 1] - (*cpuFlux)[1].m_RightFlux) < 1e-7;

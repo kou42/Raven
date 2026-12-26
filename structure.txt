@@ -1518,6 +1518,9 @@ D:.
     |   |   |   |           RunGPUGridFluidDemo.h
     |   |   |   |
     |   |   |   +---Numerical
+    |   |   |   |   |   NumericalConservation.cpp
+    |   |   |   |   |   NumericalConservation.h
+    |   |   |   |   |
     |   |   |   |   +---AMR
     |   |   |   |   |       AMRFluxRegister.cpp
     |   |   |   |   |       AMRHierarchy.cpp

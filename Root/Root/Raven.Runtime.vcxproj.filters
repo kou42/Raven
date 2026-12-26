@@ -372,6 +372,8 @@
     <ClInclude Include="Raven\Physics\Numerical\Grid\GridGeometry.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Grid\GridLayout.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Numerical\Boundary\GridBoundary.h"><Filter>Raven\Physics\Numerical\Boundary</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Numerical\NumericalConservation.cpp"><Filter>Raven\Physics\Numerical</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Numerical\NumericalConservation.h"><Filter>Raven\Physics\Numerical</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Operators\GridDifferential.cpp"><Filter>Raven\Physics\Numerical\Operators</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Operators\GridDifferential.h"><Filter>Raven\Physics\Numerical\Operators</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Transport\GridTransport.cpp"><Filter>Raven\Physics\Numerical\Transport</Filter></ClCompile>
