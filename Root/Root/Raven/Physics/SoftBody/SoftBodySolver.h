@@ -157,7 +157,8 @@ struct SoftBodyParticleTriangleCollisionStatistics
 // Collisionは C(x) >= 0 の不等式なのでLambdaは常に0以上へclampし、接触が離れる方向へ動いた場合は
 // Lambdaを減少させて拘束を解放できるようにします。
 //
-// AccumulatedReactionImpulse / ContactPointSum / ContactCount は1Stepだけ有効なTransient情報です。
+// AccumulatedReactionImpulse / AccumulatedReactionAngularImpulse / ContactPointSum / ContactCount は
+// 1Stepだけ有効なTransient情報です。
 // XPBDで得たDeltaLambdaから
 //
 //   reaction impulse ~= -normal * DeltaLambda / dt
@@ -181,6 +182,8 @@ struct SoftBodySphereCollider
     std::vector<float> ParticleLambdas;
 
     math::Vec3 AccumulatedReactionImpulse{};
+    // Sphere中心まわりの角力積。接触ごとに積算するため、力積の合計が0の偶力も残ります。
+    math::Vec3 AccumulatedReactionAngularImpulse{};
     math::Vec3 ContactPointSum{};
     uint32_t ContactCount = 0u;
 
@@ -196,6 +199,7 @@ struct SoftBodySphereCollider
     void ResetStepFeedback()
     {
         AccumulatedReactionImpulse = math::Vec3{};
+        AccumulatedReactionAngularImpulse = math::Vec3{};
         ContactPointSum = math::Vec3{};
         ContactCount = 0u;
     }

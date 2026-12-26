@@ -374,6 +374,47 @@ void PhysicsWorld::IntegrateVelocities(Scene& scene, float dt)
     }
 }
 
+namespace
+{
+math::Vec3 ComputeAngularVelocity(const math::Quat& orientation, const math::Vec3& inverseInertia,
+    const math::Vec3& angularMomentum)
+{
+    const math::Mat3 rotation = orientation.ToMat3();
+    const math::Vec3 local = rotation.Transposed() * angularMomentum;
+    return rotation * math::Vec3{ local.x * inverseInertia.x, local.y * inverseInertia.y, local.z * inverseInertia.z };
+}
+
+// 主慣性が軸ごとに異なる剛体は、外力がなくても姿勢とともに角速度が変わります。角速度を固定して姿勢だけを進めると
+// 角運動量が変わるため、角運動量を固定し、進めた姿勢から角速度を求め直します（ジャイロ項に相当します）。
+void IntegrateOrientation(TransformComponent& transform, RigidBodyComponent& body, const ColliderComponent* pCollider, float dt)
+{
+    const math::Mat3 inverse = ComputeLocalInverseInertia(&body, pCollider);
+    const math::Vec3 inverseInertia{ inverse[0][0], inverse[1][1], inverse[2][2] };
+    const bool canRotate = inverseInertia.x > 0.0f && inverseInertia.y > 0.0f && inverseInertia.z > 0.0f;
+    const bool isIsotropic = inverseInertia.x == inverseInertia.y && inverseInertia.y == inverseInertia.z;
+    if (dt <= 0.0f || canRotate == false || isIsotropic)
+    {
+        // Kinematicは指定された角速度を保ち、等方的な慣性では角速度が変わりません。
+        IntegratePhysicsOrientation(transform, body, dt);
+        return;
+    }
+
+    EnsurePhysicsOrientation(transform, body);
+    const math::Quat initialOrientation = body.Orientation.Normalized();
+    const math::Mat3 rotation = initialOrientation.ToMat3();
+    const math::Vec3 local = rotation.Transposed() * body.AngularVelocity;
+    const math::Vec3 angularMomentum = rotation
+        * math::Vec3{ local.x / inverseInertia.x, local.y / inverseInertia.y, local.z / inverseInertia.z };
+
+    // Step開始時の角速度で進めると運動エネルギーが増え続けるため、中間の姿勢の角速度を使います（中点法）。
+    IntegratePhysicsOrientation(transform, body, 0.5f * dt);
+    body.AngularVelocity = ComputeAngularVelocity(body.Orientation, inverseInertia, angularMomentum);
+    body.Orientation = initialOrientation;
+    IntegratePhysicsOrientation(transform, body, dt);
+    body.AngularVelocity = ComputeAngularVelocity(body.Orientation, inverseInertia, angularMomentum);
+}
+}
+
 // 現在の速度をTransformへ積分します。
 // --------------------------------------------------------
 // 速度更新後に、剛体の位置と向きを実際に移動させます。
@@ -398,14 +439,14 @@ void PhysicsWorld::IntegratePositions(Scene& scene, float dt)
             {
                 const math::Vec3 center = GetWorldCenterOfMass(&rigidBody, transform, pCollider)
                     + rigidBody.LinearVelocity * dt;
-                IntegratePhysicsOrientation(transform, rigidBody, dt);
+                IntegrateOrientation(transform, rigidBody, pCollider, dt);
                 SetOriginFromCenter(transform, rigidBody, *pCollider, center);
             }
             continue;
         }
 
         transform.Position += rigidBody.LinearVelocity * dt;
-        IntegratePhysicsOrientation(transform, rigidBody, dt);
+        IntegrateOrientation(transform, rigidBody, scene.TryGetComponent<ColliderComponent>(entity.GetIndex()), dt);
     }
 }
 

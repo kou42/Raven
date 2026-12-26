@@ -49,16 +49,14 @@ constexpr float RestDensity = 1000.0f;
 struct StageSetup
 {
     int m_FreeBodies = 1; // 何とも接触しない剛体。
-    // 粒子をx軸に並べ、剛体も同じ軸を進める。接触の法線と運動量が平行になり、めり込みの補正で角運動量が変わらない。
-    // 0でなければ、代わりに1辺の数だけ並べた立方体を使う。
+    // 粒子をx軸に並べ、剛体も同じ軸を進める。0でなければ、代わりに1辺の数だけ並べた立方体を使う。
     int m_FluidSide = 0;
     int m_FluidLine = 12;
-    // 反作用は接触点を平均した1点へ加わる。2つ以上の粒子が同時に触れると、角運動量は両側で一致しない。
     int m_SoftParticles = 1;
     // 剛体の表面（半径1と接触の厚さ）から始めると、最初の反作用だけで静止する。
     // 離れて始めると、めり込みの補正で得た速度のまま遠ざかる。
     float m_SoftStart = 1.005f;
-    // 粘性力は密度の異なる対で相殺しない（旧監査 G05）。収支が閉じる場面では0にする。
+    // 粘性力は粒子を結ぶ線に沿わず、角運動量を変える。角運動量の収支が閉じる場面では0にする。
     float m_Viscosity = 0.0f;
     float m_PressureStiffness = 1.0f;
     // 粒子群へ向かって進む剛体。
@@ -535,6 +533,44 @@ bool TestMomentumExchange()
         && Check(isPartialPassed && external > 1e-3, "I02 partial selection");
 }
 
+// I03: 法線と運動が平行でない多数の接触と抗力でも、運動量と角運動量を交換する。
+bool TestObliqueContacts()
+{
+    StageSetup setup;
+    setup.m_FluidSide = 5;
+    setup.m_SoftParticles = 8;
+    Stage stage(setup);
+    PhysicsConservationMonitor monitor(EveryStep());
+    if (stage.Select(monitor) == false)
+    {
+        return Check(false, "I03 oblique select");
+    }
+    stage.GetWorld().SetConservationMonitor(&monitor);
+    double fluidExchange = 0.0;
+    double softExchange = 0.0;
+    double maximumRatio = 0.0;
+    bool isPassed = true;
+    // 接触がほぼ終わり、交換する力積が小さくなると、floatの丸めが判定の幅（力積の2e-5倍）を超える。衝突の間だけを調べる。
+    constexpr int Steps = 20;
+    for (int i = 0; i < Steps && isPassed; ++i)
+    {
+        const auto* pReport = StepAndGet(stage, monitor);
+        isPassed = pReport != nullptr && pReport->m_Verdict == Verdict::Pass;
+        if (isPassed == false)
+        {
+            PrintProblems(pReport);
+            break;
+        }
+        const auto& row = *Find(pReport, 0, Quantity::AngularMomentum);
+        maximumRatio = std::max(maximumRatio, *row.m_Norm / *row.m_Threshold);
+        fluidExchange += GetLength(*Find(pReport, stage.m_FluidOwner, Quantity::AngularMomentum)->m_Net);
+        softExchange += GetLength(*Find(pReport, stage.m_SoftOwner, Quantity::AngularMomentum)->m_Net);
+    }
+    std::cout << "[ConservationMonitor] oblique angular max/threshold=" << maximumRatio << " fluid_exchange=" << fluidExchange
+        << " soft_exchange=" << softExchange << '\n';
+    return Check(isPassed && fluidExchange > 1e-3 && softExchange > 1e-3, "I03 oblique contacts");
+}
+
 bool TestUnmeasuredExchange()
 {
     // Soft側を計測しなければ、剛体側の記録だけでは合格にしない。
@@ -772,7 +808,7 @@ bool TestViolation()
         && HasPassed(pReport, stage.m_FluidOwner, Quantity::LinearMomentum) && pReport->m_Verdict == Verdict::Fail,
         "I02 violation");
 
-    // 旧監査 G05: 密度の異なる粒子対では、粘性力が相殺しない。
+    // 旧監査 G05: 密度の異なる粒子対でも、粘性力は相殺して運動量を保つ。
     StageSetup setup;
     setup.m_FluidSide = 5;
     setup.m_SoftParticles = 0;
@@ -791,7 +827,7 @@ bool TestViolation()
     {
         std::cout << "[ConservationMonitor] G05 viscosity: " << FormatConservationRow(*pFluid) << '\n';
     }
-    return Check(isSelected && pFluid != nullptr && pFluid->m_Verdict == Verdict::Fail, "I02 known G05") && isPassed;
+    return Check(isSelected && pFluid != nullptr && pFluid->m_Verdict == Verdict::Pass, "I02 G05 viscosity") && isPassed;
 }
 
 struct Residual
@@ -1076,10 +1112,7 @@ struct ElasticStage
         definition.m_Density = Density;
         definition.m_TimeStep = static_cast<double>(StepSeconds);
         definition.m_Solve = {1e-12, isLimited ? 1u : 1000u};
-        // 荷重がない物体のstepは、残差の尺度が残差自身になるため採用されない。
-        std::vector<double> load(3 * m_Points.size(), 0.0);
-        load[0] = -PullNewtons;
-        load[3] = PullNewtons;
+        const std::vector<double> load(3 * m_Points.size(), 0.0);
         std::vector<double> displacement(load.size());
         std::vector<double> velocity(load.size(), 0.0);
         for (std::size_t i = 0; i < displacement.size(); ++i)
@@ -1129,7 +1162,6 @@ struct ElasticStage
 
     // 運動量の誤差はPCGの打切り（相対1e-12）で決まる。1 kg·m/s 程度の運動量に対する値。
     static constexpr double SolveTolerance = 1e-9;
-    static constexpr double PullNewtons = 5.0;
     Scene m_Scene;
     std::vector<math::DVec3> m_Points;
     std::vector<continuum::TetCell> m_Cells;
@@ -1332,6 +1364,7 @@ bool RunPhysicsConservationMonitorSelfTests()
     isPassed = TestRigidContact() && isPassed;
     isPassed = TestThermalExchange() && isPassed;
     isPassed = TestViolation() && isPassed;
+    isPassed = TestObliqueContacts() && isPassed;
     isPassed = TestRejectedSteps() && isPassed;
     isPassed = TestCapacity() && isPassed;
     isPassed = TestDestroyedOwner() && isPassed;

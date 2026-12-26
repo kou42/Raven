@@ -592,6 +592,72 @@ void TestIndependence(Checker& check)
               && mixed->m_Reason == WorldObservationReason::UnconfirmedDomain,
           "F15 observation is partial with FEM");
 }
+
+// F16: 外力も拘束もない物体のステップを採用し、運動量を保ちます。求解が粗い場合は、荷重がなくても拒否します。
+void TestFreeBody(Checker& check)
+{
+    constexpr int FreeStepCount = 600;
+    constexpr double Speed = 10.0;
+    constexpr double FarDisplacement = 1000.0;
+    // 総質量 1000 kg に対する、求解の打切りによる運動量の差の上限（相対）です。
+    constexpr double MomentumTolerance = 1e-9;
+    const auto makeFree = []
+    {
+        Model model = MakeModel();
+        model.m_Conditions.clear();
+        std::fill(model.m_Load.begin(), model.m_Load.end(), 0.0);
+        std::fill(model.m_Displacement.begin(), model.m_Displacement.end(), 0.0);
+        return model;
+    };
+    Model rest = makeFree();
+    Model vibrating = makeFree();
+    Model translating = makeFree();
+    Model displaced = makeFree();
+    Model spinning = makeFree();
+    for (std::size_t dof = 0; dof < rest.m_Load.size(); ++dof)
+    {
+        const bool isX = dof % 3 == 0;
+        vibrating.m_Displacement[dof] = DisplacementScale * std::cos(static_cast<double>(dof));
+        translating.m_Velocity[dof] = isX ? Speed : 0.0;
+        displaced.m_Displacement[dof] = isX ? FarDisplacement : 0.0;
+    }
+    for (std::size_t node = 0; node < spinning.m_Points.size(); ++node)
+    {
+        // 立方体の中心を通る z 軸まわりの角速度 1 rad/s です。
+        spinning.m_Velocity[3 * node] = 0.5 - spinning.m_Points[node].y;
+        spinning.m_Velocity[3 * node + 1] = spinning.m_Points[node].x - 0.5;
+    }
+    Model both = vibrating;
+    both.m_Velocity = translating.m_Velocity;
+    for (const Model* pModel : {&rest, &vibrating, &translating, &displaced, &spinning, &both})
+    {
+        Participant participant;
+        check(Prepare(participant, *pModel), "F16 prepare");
+        for (int step = 1; step <= FreeStepCount; ++step)
+        {
+            if (participant.StepSimulation({PreparedStep, static_cast<std::uint64_t>(step), PreparedStep * step}) != Outcome::Accepted)
+            {
+                check(false, "F16 accepted without load");
+                break;
+            }
+        }
+        const auto& accounting = participant.GetLastReport().m_Diagnostics->m_Accounting;
+        check(accounting.has_value(), "F16 accounting");
+        if (accounting.has_value())
+        {
+            const double expected = pModel->m_Velocity[0] == Speed ? Speed * accounting->m_After.m_TotalMass : 0.0;
+            const MathDVec3 error = accounting->m_After.m_LinearMomentum - MathDVec3{expected, 0.0, 0.0};
+            check(error.Length() <= MomentumTolerance * accounting->m_After.m_TotalMass * Speed, "F16 momentum");
+        }
+    }
+
+    // 丸め誤差として認める幅は、求解の誤りを見逃すほど大きくありません。
+    Model loose = vibrating;
+    loose.m_Solve = {1e-4, 10000};
+    Participant rejected;
+    check(Prepare(rejected, loose) && rejected.StepSimulation({PreparedStep, 1, PreparedStep}) == Outcome::ResidualExceeded,
+          "F16 loose solve is rejected");
+}
 }
 
 bool RunContinuumRuntimeSelfTests()
@@ -603,9 +669,10 @@ bool RunContinuumRuntimeSelfTests()
     TestLifetime(check);
     TestCatchUp(check);
     TestIndependence(check);
+    TestFreeBody(check);
     if (check.m_Failures == 0)
     {
-        std::cout << "Continuum runtime self-tests passed (F10-F15).\n";
+        std::cout << "Continuum runtime self-tests passed (F10-F16).\n";
     }
     return check.m_Failures == 0;
 }

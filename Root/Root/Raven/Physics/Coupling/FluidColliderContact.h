@@ -17,8 +17,7 @@ struct FluidColliderContact
     // Collider表面からFluid Particle側を向くworld-space法線です。
     math::Vec3 Normal{ 0.0f, 1.0f, 0.0f };
 
-    // Collider表面上の代表接触点です。Dynamic RigidBodyへ反作用Impulseを返す際の
-    // r x J の作用点として利用します。
+    // Collider表面上の代表接触点です。
     math::Vec3 Point{};
 
     // 貫通を解消したParticle中心位置です。

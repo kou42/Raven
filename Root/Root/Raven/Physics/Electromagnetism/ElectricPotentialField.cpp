@@ -39,9 +39,12 @@ float PointChargeElectricPotentialField::Evaluate(const math::Vec3& worldPositio
     }
 
     const double safeDistance = std::sqrt(safeDistanceSquared);
+    // 最小距離の内側では、電場の大きさが一定になる。E = -grad φ が成り立つように、内側の電位を距離の1次式にする。
+    // 外側ではdistance == safeDistanceなので、通常の kq / r になる。
+    const double inverseDistance = (2.0 - std::sqrt(distanceSquared) / safeDistance) / safeDistance;
     const double potential = m_Settings.CoulombConstant
         * m_SourceChargeCoulombs
-        / safeDistance;
+        * inverseDistance;
     return static_cast<float>(potential);
 }
 

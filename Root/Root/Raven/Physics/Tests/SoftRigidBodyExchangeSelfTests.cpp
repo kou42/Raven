@@ -99,6 +99,9 @@ struct Setup
     float m_SoftAngle = 0.7f; // Z軸まわり [rad]。
     float m_ReactionScale = 1.0f;
     float m_MaximumImpulse = 0.0f;
+    math::Vec3 m_RigidOffset{}; // 剛体の原点から見た球の中心。
+    float m_Radius = 1.0f;
+    float m_SoftScale = 1.0f; // 符号も含めて3軸で共通。
     bool m_IsReactionEnabled = true;
 };
 
@@ -117,13 +120,20 @@ public:
         body.AngularDamping = 0.0f;
         ColliderComponent collider;
         collider.Type = ColliderType::Sphere;
-        collider.Radius = 1.0f;
+        collider.Radius = setup.m_Radius;
+        collider.Offset = setup.m_RigidOffset;
+        transform.Position = setup.m_SoftPosition - setup.m_RigidOffset;
         m_Rigid = m_Scene.GetPhysicsWorld().CreateCenterOfMassBody(m_Scene, transform, body, collider);
+        if (setup.m_RigidOffset != math::Vec3{})
+        {
+            m_Scene.GetPhysicsWorld().SetCenterOfMassMode(m_Scene, m_Rigid, CenterOfMassMode::ShapeCenter);
+        }
 
         m_Soft = m_Scene.CreateEntity("Soft");
         auto& softTransform = m_Soft.GetComponent<TransformComponent>();
         softTransform.Position = setup.m_SoftPosition;
         softTransform.Rotation = {0, 0, setup.m_SoftAngle};
+        softTransform.Scale = {setup.m_SoftScale, setup.m_SoftScale, setup.m_SoftScale};
         m_Solver.SetGravity({});
         m_Collider = m_Solver.AddSphereCollider({}, 1.0f);
         m_Solver.SetSphereExchangeMeasurementEnabled(true);
@@ -273,12 +283,16 @@ bool TestScaleAndClamp()
         std::cout << "[SoftRigidBodyExchange] " << name << " impulse=" << Length(soft.m_Linear)
             << " linear_mismatch=" << pLinear->m_InternalMismatch
             << " angular_mismatch=" << pAngular->m_InternalMismatch << '\n';
-        // 倍率または上限で減らした分は、粒子側だけに残る。
-        const double lost = std::abs(1.0 - getExpectedRatio(Length(soft.m_Linear))) * Length(soft.m_Linear);
+        // 倍率または上限で減らした分は、粒子側だけに残る。力積と角力積は同じ割合で減る。
+        const double lostRatio = std::abs(1.0 - getExpectedRatio(Length(soft.m_Linear)));
+        const double lost = lostRatio * Length(soft.m_Linear);
+        const double lostAngular = lostRatio * Length(soft.m_Angular);
         const double tolerance = Tolerance.m_Absolute + Tolerance.m_Relative * pLinear->m_InternalGross;
+        const double angularTolerance = Tolerance.m_Absolute + Tolerance.m_Relative * pAngular->m_InternalGross;
         return recording.m_Report.m_Records == 1 && OwnerNear(recording.m_Ledger, SoftOwner, soft)
             && OwnerNear(recording.m_Ledger, RigidOwner, rigid)
-            && std::abs(pLinear->m_InternalMismatch - lost) <= tolerance;
+            && std::abs(pLinear->m_InternalMismatch - lost) <= tolerance
+            && std::abs(pAngular->m_InternalMismatch - lostAngular) <= angularTolerance;
     };
     Setup scaled;
     scaled.m_ReactionScale = 0.25f;
@@ -296,7 +310,13 @@ bool TestScaleAndClamp()
     {
         return 2.0 / impulse;
     });
-    return hasUnitPassed && hasScaledPassed && hasClampedPassed;
+    Setup offset;
+    offset.m_RigidOffset = {0.3f, -0.2f, 0.1f};
+    const bool hasOffsetPassed = run("offset", offset, [](double)
+    {
+        return 1.0;
+    });
+    return hasUnitPassed && hasScaledPassed && hasClampedPassed && hasOffsetPassed;
 }
 
 bool TestPureCouple()
@@ -306,8 +326,10 @@ bool TestPureCouple()
     pair.AddParticle({0.9f, 0, 0}, {0, 6.4f, 0});
     pair.AddParticle({-0.9f, 0, 0}, {0, -6.4f, 0});
     const auto before = pair.ObserveSoftBody();
+    const auto rigidBefore = pair.ObserveRigid();
     pair.Step();
     const auto change = Subtract(pair.ObserveSoftBody(), before);
+    const auto rigidChange = Subtract(pair.ObserveRigid(), rigidBefore);
     const auto recording = RecordInterval(pair, pair.m_Rigid.GetHandle());
     const auto* pLinear = recording.m_Ledger.Find(Quantity::LinearMomentum);
     const auto* pAngular = recording.m_Ledger.Find(Quantity::AngularMomentum);
@@ -317,10 +339,39 @@ bool TestPureCouple()
     }
     std::cout << "[SoftRigidBodyExchange] couple linear_mismatch=" << pLinear->m_InternalMismatch
         << " angular_mismatch=" << pAngular->m_InternalMismatch << '\n';
-    return pair.m_Log.GetSamples()[0].m_Outcome == Outcome::NegligibleImpulse
+    return pair.m_Log.GetSamples()[0].m_Outcome == Outcome::Delivered
         && pLinear->m_InternalMismatch <= Tolerance.m_Absolute && Length(change.m_Angular) > 0.1
-        && OwnerNear(recording.m_Ledger, SoftOwner, change) && OwnerNear(recording.m_Ledger, RigidOwner, {})
-        && Near(pAngular->m_InternalMismatch, Length(change.m_Angular));
+        && OwnerNear(recording.m_Ledger, SoftOwner, change) && OwnerNear(recording.m_Ledger, RigidOwner, rigidChange)
+        && Near(rigidChange.m_Angular, Subtract({}, change.m_Angular))
+        && pAngular->m_InternalMismatch <= Tolerance.m_Absolute + Tolerance.m_Relative * pAngular->m_InternalGross;
+}
+
+bool TestScaledFrame()
+{
+    // Solverの中では同じ接触になるように、剛体の半径もSoft側のScaleと同じ倍率にする。
+    // 力積は2倍、角力積は腕も含めて4倍になる。慣性も4倍なので、角速度は変わらない。
+    constexpr float ScaleFactor = 2.0f;
+    const auto run = [](float radius, float scale)
+    {
+        Setup setup;
+        setup.m_Radius = radius;
+        setup.m_SoftScale = scale;
+        Pair pair(setup);
+        AddContactingParticles(pair);
+        pair.Step();
+        const auto& body = pair.m_Rigid.GetComponent<RigidBodyComponent>();
+        const auto toVector = [](const math::Vec3& value)
+        {
+            return Vector{value.x, value.y, value.z};
+        };
+        return StateChange{toVector(body.LinearVelocity), toVector(body.AngularVelocity)};
+    };
+    const auto unit = run(1.0f, 1.0f);
+    const auto scaled = run(ScaleFactor, ScaleFactor);
+    const auto mirrored = run(ScaleFactor, -ScaleFactor);
+    const Vector doubled{2.0 * unit.m_Linear.m_X, 2.0 * unit.m_Linear.m_Y, 2.0 * unit.m_Linear.m_Z};
+    return Length(unit.m_Angular) > 0.01 && Near(scaled.m_Linear, doubled) && Near(scaled.m_Angular, unit.m_Angular)
+        && Near(mirrored.m_Linear, Subtract({}, doubled)) && Near(mirrored.m_Angular, unit.m_Angular);
 }
 
 bool TestDestroyedAndRepeated()
@@ -466,6 +517,7 @@ bool RunSoftRigidBodyExchangeSelfTests()
     };
     check(TestScaleAndClamp(), "X-SB01 scale and clamp");
     check(TestPureCouple(), "X-SB02 pure couple");
+    check(TestScaledFrame(), "X-SB02 scaled frame");
     check(TestDestroyedAndRepeated(), "X-SB03 destroyed and repeated");
     check(TestUnsupportedAndRejected(), "X-SB04 unsupported and rejected");
     check(TestUnchangedResult(), "X-SB04 unchanged result");

@@ -123,6 +123,9 @@ bool TestOwnership()
 
 bool TestApproximationRecord()
 {
+    // 最小距離0.5の内側では U = -G m1 m2 (2/a - r/a^2)。r = 0.25で -30 × 3。
+    constexpr double clampedPotential = -90.0;
+    constexpr double distanceChange = 0.125;
     const auto clamped = Observe(MakePair(0.25));
     auto oneWay = MakePair();
     oneWay[0].ReceiveGravity = false;
@@ -139,7 +142,7 @@ bool TestApproximationRecord()
     {
         return std::get<double>(observation.m_Snapshot.FindEnergyTerm(Term::Potential)->m_Value);
     };
-    const double potentialChange = readPotential(Observe(MakePair(0.375))) - readPotential(clamped);
+    const double potentialChange = readPotential(Observe(MakePair(0.25 + distanceChange))) - readPotential(clamped);
     std::cout << "[AstroConservation] clamped_force=" << forces[0].Length()
         << " potential_change=" << potentialChange << '\n';
 
@@ -163,7 +166,8 @@ bool TestApproximationRecord()
     const double approximateSum = sum(barnesHut);
     const double directSum = sum(direct);
     std::cout << "[AstroConservation] net_force barnes_hut=" << approximateSum << " direct=" << directSum << '\n';
-    return clamped.m_ClampedPairs == 1 && HasEnergy(clamped.m_Snapshot, Term::Potential, -60.0)
+    return clamped.m_ClampedPairs == 1 && HasEnergy(clamped.m_Snapshot, Term::Potential, clampedPotential)
+        && Near(potentialChange / distanceChange, forces[0].Length())
         && undefined.m_UndefinedPairs == 1
         && undefined.m_Snapshot.FindEnergyTerm(Term::Potential)->m_Coverage == Coverage::Missing
         && HasEnergy(undefined.m_Snapshot, Term::Kinetic, 8.5) && stale.m_Error == Error::InvalidObservation

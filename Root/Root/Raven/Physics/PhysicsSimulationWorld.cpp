@@ -929,11 +929,11 @@ SoftRigidExchangeOutcome PhysicsSimulationWorld::ApplySoftBodyReaction(
     // Rigid -> Soft同期と同じShape契約を使います。非一様ScaleではSphereがlocal-spaceで
     // EllipsoidになるためCollider同期自体を行わず、古いFeedbackを誤ってRigidへ返すことも避けます。
     math::Mat4 unusedInverseTransform{};
-    float unusedUniformScale = 1.0f;
+    float uniformScale = 1.0f;
     if (BuildInverseSoftBodyTransform(
         *softBodyTransform,
         unusedInverseTransform,
-        unusedUniformScale) == false)
+        uniformScale) == false)
     {
         return Outcome::UnsupportedTransform;
     }
@@ -951,7 +951,7 @@ SoftRigidExchangeOutcome PhysicsSimulationWorld::ApplySoftBodyReaction(
         return Outcome::NoContact;
     }
 
-    // AccumulatedReactionImpulseと平均Contact PointはSolver local-spaceです。
+    // 反作用の力積、角力積、Sphere中心はSolver local-spaceです。
     // Vectorはw=0、Pointはw=1でEntity Transformを適用し、translationがImpulseへ混ざらないようにします。
     const math::Mat4 softBodyWorldTransform = softBodyTransform->GetTransform();
     const math::Vec4 worldReactionImpulse4 = softBodyWorldTransform
@@ -966,25 +966,42 @@ SoftRigidExchangeOutcome PhysicsSimulationWorld::ApplySoftBodyReaction(
         pSample->m_CandidateOnRigid = worldReactionImpulse;
     }
     worldReactionImpulse *= binding.ReactionImpulseScale;
+    const float unclampedMagnitude = worldReactionImpulse.Length();
     worldReactionImpulse = ClampMagnitude(
         worldReactionImpulse,
         binding.MaximumReactionImpulse);
 
-    if (worldReactionImpulse.LengthSq() <= math::Epsilon * math::Epsilon)
+    // 角力積は腕と力積の積なので、変換行列に加えてScaleをもう1回掛ける。鏡映では外積の向きが反転する。
+    const math::Vec3& scale = softBodyTransform->Scale;
+    const float mirrorSign = scale.x * scale.y * scale.z < 0.0f ? -1.0f : 1.0f;
+    const math::Vec4 worldReactionAngular4 = softBodyWorldTransform
+        * math::Vec4{ softSphere.AccumulatedReactionAngularImpulse, 0.0f };
+    // 上限で力積を減らした場合は、角力積も同じ割合で減らす。
+    const float clampRatio = unclampedMagnitude > math::Epsilon
+        ? worldReactionImpulse.Length() / unclampedMagnitude : 1.0f;
+    const math::Vec3 worldReactionAngularImpulse = math::Vec3{
+        worldReactionAngular4.x,
+        worldReactionAngular4.y,
+        worldReactionAngular4.z
+    } * (uniformScale * mirrorSign * binding.ReactionImpulseScale * clampRatio);
+
+    // 力積の合計が0でも、偶力が残っていれば剛体へ返す。
+    if (worldReactionImpulse.LengthSq() <= math::Epsilon * math::Epsilon
+        && worldReactionAngularImpulse.LengthSq() <= math::Epsilon * math::Epsilon)
     {
         return Outcome::NegligibleImpulse;
     }
 
-    const math::Vec4 worldContactPoint4 = softBodyWorldTransform
-        * math::Vec4{ softSphere.GetAverageContactPoint(), 1.0f };
-    const math::Vec3 worldContactPoint{
-        worldContactPoint4.x,
-        worldContactPoint4.y,
-        worldContactPoint4.z
+    const math::Vec4 worldSphereCenter4 = softBodyWorldTransform
+        * math::Vec4{ softSphere.Center, 1.0f };
+    const math::Vec3 worldSphereCenter{
+        worldSphereCenter4.x,
+        worldSphereCenter4.y,
+        worldSphereCenter4.z
     };
 
-    // AddImpulseAtPoint()側がDynamic Body判定、InverseMass判定、Wake-up、r x Jによる角Impulseを
-    // 共通処理するため、Coupling側ではRigidBody内部状態を直接変更しません。
+    // 力積はSphere中心へ加え、中心まわりの角力積を別に加える。接触点を1点に平均すると、複数の接触の角力積を表せない。
+    // Dynamic Body判定、InverseMass判定、Wake-upはPhysicsWorldが行うため、RigidBody内部状態を直接変更しない。
     if (pSample != nullptr)
     {
         pSample->m_IntendedOnRigid = worldReactionImpulse;
@@ -994,7 +1011,11 @@ SoftRigidExchangeOutcome PhysicsSimulationWorld::ApplySoftBodyReaction(
         scene,
         Entity(binding.SourceRigidEntity, &scene),
         worldReactionImpulse,
-        worldContactPoint);
+        worldSphereCenter);
+    m_RigidBodyWorld.AddAngularImpulse(
+        scene,
+        Entity(binding.SourceRigidEntity, &scene),
+        worldReactionAngularImpulse);
     if (pSample != nullptr)
     {
         EndRigidBodyImpulse(scene, pSample->m_Rigid);

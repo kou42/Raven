@@ -194,10 +194,12 @@ bool TestSinglePair()
     const RigidBodyExchangeOwner rigid{body.GetHandle(), RigidOwner};
     const auto recording = RecordInterval(log, {&fluid, 1}, {&rigid, 1});
 
-    // 有効逆質量は 1 + 1 + 0.5²×1.5 = 2.375。作用点は(0.5,1,0)、補正後の粒子は(0.5,1.1,0)。
-    constexpr double impulse = 1.0 / 2.375;
-    // 位置補正(0,0.05,0)×(1,-1,0)の分だけ、剛体側に対応する変化のない角運動量が生じる。
+    // 位置補正(0,0.05,0)×(1,-1,0)による粒子の角運動量の変化。剛体は逆向きの角力積を受け、角速度が0.05×1.5になる。
     constexpr double correction = -0.05;
+    constexpr double inverseInertia = 1.5;
+    // 補正後の粒子は(0.5,1.1,0)で、そこが作用点になる。有効逆質量は 1 + 1 + 0.5²×1.5 = 2.375。
+    // 剛体の作用点の法線速度は 0.5×0.075 なので、相対速度は -1.0375。
+    constexpr double impulse = (1.0 - correction * inverseInertia * 0.5) / 2.375;
     const auto& ledger = recording.m_Ledger;
     const auto* pLinear = ledger.Find(Quantity::LinearMomentum);
     const auto* pAngular = ledger.Find(Quantity::AngularMomentum);
@@ -212,13 +214,14 @@ bool TestSinglePair()
         && OwnerNear(ledger, RigidOwner, Quantity::LinearMomentum, {0, -impulse, 0})
         && OwnerNear(ledger, FluidOwner, Quantity::AngularMomentum,
             {3.0 * impulse, 0, (0.5 - 1.0) * impulse + correction})
-        && OwnerNear(ledger, RigidOwner, Quantity::AngularMomentum, {-3.0 * impulse, 0, -(0.5 - 1.0) * impulse})
-        && Near(pLinear->m_InternalMismatch, 0.0) && Near(pAngular->m_InternalMismatch, std::abs(correction));
+        && OwnerNear(ledger, RigidOwner, Quantity::AngularMomentum,
+            {-3.0 * impulse, 0, -(0.5 - 1.0) * impulse - correction})
+        && Near(pLinear->m_InternalMismatch, 0.0) && Near(pAngular->m_InternalMismatch, 0.0);
 }
 
 bool TestAllForces()
 {
-    // 法線・圧力・浮力・抗力を同時に使う。角運動量の不一致は作用点の差として記録し、合否にしない。
+    // 法線・圧力・浮力・抗力を同時に使っても、運動量と角運動量が両側で一致する。
     Scene scene;
     const auto body = CreateBox(scene);
     std::vector<FluidParticle> particles{MakeParticle({0.5f, 1.05f, 0}, {1, -1, 0.5f}, 2.0f)};
@@ -256,7 +259,8 @@ bool TestAllForces()
         hasAllKinds = samples[i].m_Kind == kinds[i];
     }
     return hasAllKinds && MatchesState(recording.m_Ledger, change)
-        && pLinear->m_InternalMismatch <= Tolerance.m_Absolute + Tolerance.m_Relative * pLinear->m_InternalGross;
+        && pLinear->m_InternalMismatch <= Tolerance.m_Absolute + Tolerance.m_Relative * pLinear->m_InternalGross
+        && pAngular->m_InternalMismatch <= Tolerance.m_Absolute + Tolerance.m_Relative * pAngular->m_InternalGross;
 }
 
 bool TestStaticBoundary()

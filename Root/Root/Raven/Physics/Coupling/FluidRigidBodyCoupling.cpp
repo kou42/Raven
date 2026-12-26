@@ -223,19 +223,26 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
         m_Settings.ParticleRadius);
 
     // Position correctionはParticle側だけへ適用し、RigidBody Transformは既存Contact Solverへ任せます。
+    // 速度を持つParticleを動かすと角運動量が Δx × mv だけ変わるため、逆向きの角ImpulseをRigidBodyへ返します。
+    const float particleMass = std::max(0.0f, particle.Mass);
+    const math::Vec3 correction = contact.CorrectedParticlePosition - particle.Position;
+    const math::Vec3 angularImpulseOnBody = -math::Vec3::Cross(correction, particle.Velocity * particleMass);
     ExchangeProbe probe(m_pExchangeLog, scene, entity.GetHandle(), particle);
     probe.Begin();
     particle.Position = contact.CorrectedParticlePosition;
+    physicsWorld.AddAngularImpulse(scene, entity, angularImpulseOnBody);
     probe.End(FluidExchangeKind::PositionCorrection, {});
 
-    const float particleMass = std::max(0.0f, particle.Mass);
     if (particleMass <= math::Epsilon)
     {
         return true;
     }
 
     const float particleInverseMass = 1.0f / particleMass;
-    const math::Vec3 leverArm = contact.Point - GetWorldCenterOfMass(&rigidBody, transform, &collider);
+    // ParticleはImpulseを中心で受けるため、RigidBodyにも同じ点へ加えます。表面の接触点へ加えると、
+    // 半径の分だけ腕が異なり、接線方向のImpulseで角運動量が一致しません。
+    const math::Vec3 impulsePoint = particle.Position;
+    const math::Vec3 leverArm = impulsePoint - GetWorldCenterOfMass(&rigidBody, transform, &collider);
     const math::Mat3 bodyInverseInertia = ComputeWorldInverseInertia(
         &transform,
         &rigidBody,
@@ -270,7 +277,7 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
                 const math::Vec3 impulseOnParticle = contact.Normal * impulseMagnitude;
                 probe.Begin();
                 particle.Velocity += impulseOnParticle * particleInverseMass;
-                physicsWorld.AddImpulseAtPoint(scene, entity, -impulseOnParticle, contact.Point);
+                physicsWorld.AddImpulseAtPoint(scene, entity, -impulseOnParticle, impulsePoint);
                 probe.End(FluidExchangeKind::Normal, -impulseOnParticle);
 
                 ++m_LastStatistics.AppliedImpulseCount;
@@ -303,7 +310,7 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
                 scene,
                 entity,
                 -pressureImpulseOnParticle,
-                contact.Point);
+                impulsePoint);
             probe.End(FluidExchangeKind::Pressure, -pressureImpulseOnParticle);
 
             ++m_LastStatistics.AppliedPressureImpulseCount;
@@ -338,7 +345,7 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
                 scene,
                 entity,
                 buoyancyImpulseOnBody,
-                contact.Point);
+                impulsePoint);
             particle.Velocity -= buoyancyImpulseOnBody * particleInverseMass;
             probe.End(FluidExchangeKind::Buoyancy, buoyancyImpulseOnBody);
 
@@ -379,7 +386,7 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
 
                 probe.Begin();
                 particle.Velocity += dragImpulseOnParticle * particleInverseMass;
-                physicsWorld.AddImpulseAtPoint(scene, entity, -dragImpulseOnParticle, contact.Point);
+                physicsWorld.AddImpulseAtPoint(scene, entity, -dragImpulseOnParticle, impulsePoint);
                 probe.End(FluidExchangeKind::Drag, -dragImpulseOnParticle);
 
                 ++m_LastStatistics.AppliedDragImpulseCount;

@@ -1135,8 +1135,10 @@ SPHSolver::ForceNeighborCounts SPHSolver::ComputeForceRange(std::vector<FluidPar
                 {
                     const auto neighborVelocity = UsesSoA ? m_ParticleSoA.GetVelocity(neighborIndex)
                         : particles[neighborIndex].Velocity;
+                    // 相手の密度だけで割ると、密度の異なる対で力が相殺しない。両方の逆数の平均を使う。
+                    const float inverseDensity = 0.5f * (selfTerms.InverseDensity + terms.InverseDensity);
                     force += (neighborVelocity - particle.Velocity)
-                        * (viscosityMassI * terms.Mass * terms.InverseDensity
+                        * (viscosityMassI * terms.Mass * inverseDensity
                             * m_Kernel.EvaluateViscosityLaplacianInSupport(remainingRadius));
                 }
             };

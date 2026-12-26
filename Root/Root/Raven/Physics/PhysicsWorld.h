@@ -222,6 +222,8 @@ public:
     // r × J による角 Impulse も同時に発生します。
     void AddImpulseAtPoint(Scene& scene, Entity entity, const math::Vec3& impulse,
         const math::Vec3& worldPoint);
+    // 並進速度を変えず、重心まわりの角Impulse [N·m·s] だけを加えます。適用できる剛体の条件はAddImpulseAtPointと同じです。
+    void AddAngularImpulse(Scene& scene, Entity entity, const math::Vec3& angularImpulse);
 
     void SetLinearVelocity(Scene& scene, Entity entity, const math::Vec3& velocity);
     math::Vec3 GetLinearVelocity(const Scene& scene, Entity entity) const;
