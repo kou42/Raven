@@ -25,6 +25,7 @@ public:
     void OnEvent(Event& event) override;
 
 protected:
+    void OnUpdateGame(float dt) override;
     void OnBeforePhysicsStep() override;
     void OnAfterPhysicsStep() override;
 
@@ -69,6 +70,32 @@ private:
     void ApplyHit(const WallHit& hit);
     void ReleaseUnsupportedBlocks();
     void DrawHit(const WallHit& hit);
+    void EmitEffects(const WallHit& hit, int releasedCount);
+    void DrawEffects();
+
+    struct Particle
+    {
+        math::Vec3 m_Position;
+        math::Vec3 m_Velocity;
+        float m_Age = 0.0f;
+        float m_Size = 0.0f;
+    };
+
+    static constexpr float s_DustLifetime = 0.4f;
+    static constexpr float s_ChipLifetime = 0.6f;
+    static constexpr int s_DustLimit = 96;
+    static constexpr int s_ChipLimit = 48;
+    static constexpr int s_FadeSteps = 8;
+    // 描画だけに使う固定長の領域です。物理ワールドに登録しないため射線を遮りません。
+    std::array<Particle, s_DustLimit> m_Dust{};
+    std::array<Particle, s_ChipLimit> m_Chips{};
+    int m_DustCount = 0;
+    int m_ChipCount = 0;
+    unsigned int m_EffectSequence = 0;
+    bool m_EffectsEnabled = true;
+    Ref<Mesh> m_DustMesh;
+    Ref<Material> m_ChipMaterial;
+    std::array<Ref<Material>, s_FadeSteps> m_DustMaterials{};
 
     float m_Radius = 0.8f;
     float m_Impulse = 3.0f;
@@ -103,6 +130,8 @@ private:
         unsigned int m_Steps = 0;
         unsigned int m_Frames = 0;
         unsigned int m_PeakContacts = 0;
+        int m_PeakDust = 0;
+        int m_PeakChips = 0;
     };
     std::optional<Measurement> m_Measurement;
     bool m_IsOblique = false;
