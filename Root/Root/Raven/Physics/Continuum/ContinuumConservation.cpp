@@ -174,7 +174,9 @@ struct ResidualSplit
 
 // 「内力（慣性力を含む）− 外力」を、自由自由度の残差と拘束自由度の反力に分けます。両者を混ぜると、反力が残差として、
 // または求解の誤差が反力として現れるためです。
-ResidualSplit SplitResidual(std::span<const double> internalForce, std::span<const double> load, const std::vector<bool>& isConstrained)
+// 動的な問題では、慣性力を含まない弾性力も渡します。荷重がないと弾性力と慣性力の和は残差と等しくなり、和だけでは力の大きさを測れません。
+ResidualSplit SplitResidual(std::span<const double> internalForce, std::span<const double> load, const std::vector<bool>& isConstrained,
+                            std::span<const double> elasticForce = {})
 {
     ResidualSplit split;
     split.m_Reaction.assign(load.size(), 0.0);
@@ -184,6 +186,11 @@ ResidualSplit SplitResidual(std::span<const double> internalForce, std::span<con
     {
         const double value = internalForce[dof] - load[dof];
         split.m_Free.m_ForceScale = std::max({split.m_Free.m_ForceScale, std::abs(internalForce[dof]), std::abs(load[dof])});
+        if (elasticForce.empty() == false)
+        {
+            const double inertia = internalForce[dof] - elasticForce[dof];
+            split.m_Free.m_ForceScale = std::max({split.m_Free.m_ForceScale, std::abs(elasticForce[dof]), std::abs(inertia)});
+        }
         if (isConstrained[dof])
         {
             split.m_Reaction[dof] = value;
@@ -355,6 +362,27 @@ std::vector<double> AddInertia(const LinearElasticDynamicsModel& model, const Li
         elasticForce[dof] += model.m_System.m_Mass[dof] * state.m_Acceleration[dof];
     }
     return elasticForce;
+}
+
+// 有効行列 K + 4/Δt² M と変位の積を、項ごとの絶対値で足した最大値です。
+double ComputeRoundingScale(const LinearElasticDynamicsModel& model, std::span<const double> displacement)
+{
+    const auto offsets = model.m_Stiffness.GetRowOffsets();
+    const auto columns = model.m_Stiffness.GetColumnIndices();
+    const auto values = model.m_Stiffness.GetValues();
+    const double timeStep = model.m_System.m_TimeStep;
+    const double inertiaFactor = 4.0 / (timeStep * timeStep);
+    double scale = 0.0;
+    for (std::size_t dof = 0; dof < displacement.size(); ++dof)
+    {
+        double sum = inertiaFactor * model.m_System.m_Mass[dof] * std::abs(displacement[dof]);
+        for (std::size_t entry = offsets[dof]; entry < offsets[dof + 1]; ++entry)
+        {
+            sum += std::abs(values[entry] * displacement[columns[entry]]);
+        }
+        scale = std::max(scale, sum);
+    }
+    return scale;
 }
 }
 
@@ -539,8 +567,9 @@ ContinuumResult<LinearElasticStepDiagnostics> DiagnoseLinearElasticStep(const Li
         return MakeContinuumError(ContinuumStatus::InvalidArgument);
     }
     const std::vector<bool>& isConstrained = model.m_System.m_IsConstrained;
-    const ResidualSplit before = SplitResidual(AddInertia(model, stateBefore, elasticBefore), loadBefore, isConstrained);
-    ResidualSplit after = SplitResidual(AddInertia(model, stateAfter, elasticAfter), loadAfter, isConstrained);
+    const ResidualSplit before = SplitResidual(AddInertia(model, stateBefore, elasticBefore), loadBefore, isConstrained, elasticBefore);
+    ResidualSplit after = SplitResidual(AddInertia(model, stateAfter, elasticAfter), loadAfter, isConstrained, elasticAfter);
+    after.m_Free.m_RoundingScale = ComputeRoundingScale(model, stateAfter.m_Displacement);
     LinearElasticStepDiagnostics diagnostics;
     diagnostics.m_Evaluation = *evaluation;
     diagnostics.m_Solve = solve;

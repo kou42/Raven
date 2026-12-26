@@ -41,6 +41,7 @@ struct ContinuumDynamicsDefinition
     double m_TimeStep = 0.0;
     math::IterativeSolveOptions<double> m_Solve{1e-12, 10000};
     // 採用を認める残差の上限です。力の成分の最大絶対値に対する、自由自由度の残差の最大絶対値の比です。
+    // 変位が大きいときの丸め誤差は、これとは別に、有効行列と変位の積の 1e-12 倍まで認めます。
     double m_ResidualTolerance = 1e-8;
 };
 
@@ -84,6 +85,7 @@ struct ContinuumStepReport
     ContinuumStepOutcome m_Outcome = ContinuumStepOutcome::None;
     std::optional<ContinuumError> m_Error;
     math::MatrixFreeResult<double> m_Solve;
+    // 力がほぼ 0 の並進などでは、丸め誤差として採用した場合も m_ResidualTolerance を超えます。
     double m_RelativeResidual = 0.0;
     // 残差、反力、区間の収支です。診断まで進まなかったステップでは値を持ちません。
     std::optional<LinearElasticStepDiagnostics> m_Diagnostics;

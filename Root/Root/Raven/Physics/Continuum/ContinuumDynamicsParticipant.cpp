@@ -8,6 +8,12 @@
 
 namespace Raven::ph::continuum
 {
+namespace
+{
+// 変位が大きいときに認める丸め誤差です。有効行列と変位の積の大きさに対する比で、求解の既定の許容誤差と同じ値にします。
+constexpr double RoundingTolerance = 1e-12;
+}
+
 ContinuumDynamicsParticipant::~ContinuumDynamicsParticipant()
 {
     if (m_pWorld != nullptr)
@@ -87,7 +93,8 @@ ContinuumStepOutcome ContinuumDynamicsParticipant::StepSimulation(const Continuu
         return Reject(ContinuumStepOutcome::NotConverged);
     }
     // NaN との比較が合格にならないよう、上限以下であることを条件にします。
-    const bool isWithinTolerance = m_Report.m_RelativeResidual <= prepared.m_ResidualTolerance;
+    const double allowedResidual = prepared.m_ResidualTolerance * residual.m_ForceScale + RoundingTolerance * residual.m_RoundingScale;
+    const bool isWithinTolerance = residual.m_Max <= allowedResidual;
     if (isWithinTolerance == false)
     {
         return Reject(ContinuumStepOutcome::ResidualExceeded);

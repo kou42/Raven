@@ -1076,10 +1076,7 @@ struct ElasticStage
         definition.m_Density = Density;
         definition.m_TimeStep = static_cast<double>(StepSeconds);
         definition.m_Solve = {1e-12, isLimited ? 1u : 1000u};
-        // 荷重がない物体のstepは、残差の尺度が残差自身になるため採用されない。
-        std::vector<double> load(3 * m_Points.size(), 0.0);
-        load[0] = -PullNewtons;
-        load[3] = PullNewtons;
+        const std::vector<double> load(3 * m_Points.size(), 0.0);
         std::vector<double> displacement(load.size());
         std::vector<double> velocity(load.size(), 0.0);
         for (std::size_t i = 0; i < displacement.size(); ++i)
@@ -1129,7 +1126,6 @@ struct ElasticStage
 
     // 運動量の誤差はPCGの打切り（相対1e-12）で決まる。1 kg·m/s 程度の運動量に対する値。
     static constexpr double SolveTolerance = 1e-9;
-    static constexpr double PullNewtons = 5.0;
     Scene m_Scene;
     std::vector<math::DVec3> m_Points;
     std::vector<continuum::TetCell> m_Cells;
