@@ -5,7 +5,9 @@
 #include "Raven/Core/KeyCodes.h"
 #include "Raven/Core/MouseCodes.h"
 #include "Raven/Physics/PhysicsWorld.h"
+#include <algorithm>
 #include <cmath>
+#include <iostream>
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
@@ -17,7 +19,7 @@
 namespace Raven
 {
 DestructionWallScene::DestructionWallScene(Application& application)
-    : m_Application(application)
+    : m_pApplication(&application)
 {
 }
 
@@ -52,6 +54,12 @@ void DestructionWallScene::OnCreate()
     m_Cube = PrimitiveMeshFactory::CreateCube(creation);
     m_MarkerMaterial = createMaterial({ 0.1f, 1.0f, 3.0f });
 
+    CreateWall(light, dark, floorMaterial);
+}
+
+void DestructionWallScene::CreateWall(const Ref<Material>& light, const Ref<Material>& dark,
+    const Ref<Material>& floorMaterial)
+{
     // Unit Cube の全幅は1。Collider は Scale に追従しないため半幅を明示します。
     const auto createBox = [&](const char* name, const math::Vec3& center, const math::Vec3& size,
         const Ref<Material>& material)
@@ -60,11 +68,14 @@ void DestructionWallScene::OnCreate()
         auto& transform = entity.GetComponent<TransformComponent>();
         transform.Position = center;
         transform.Scale = size;
-        entity.AddComponent<MeshRendererComponent>(MeshRendererComponent{ m_Cube, material });
+        if (material != nullptr)
+        {
+            entity.AddComponent<MeshRendererComponent>(MeshRendererComponent{ m_Cube, material });
+        }
 
         RigidBodyComponent body{};
         // 静的状態で SetMass を呼ぶと質量もゼロになるため、先に設定します。
-        body.SetMass(1.0f);
+        body.SetMass(m_Mass);
         body.SetBodyType(BodyType::Static);
         entity.AddComponent<RigidBodyComponent>(body);
 
@@ -77,7 +88,7 @@ void DestructionWallScene::OnCreate()
 
     // Y が上方向。床の上面を Y = 0 に合わせ、最下段を半幅だけ上げます。
     const math::Vec3 floorSize{ 12.0f, 0.25f, 12.0f };
-    createBox("Floor", { 0.0f, -floorSize.y * 0.5f, 0.0f }, floorSize, floorMaterial);
+    m_Floor = createBox("Floor", { 0.0f, -floorSize.y * 0.5f, 0.0f }, floorSize, floorMaterial);
     const math::Vec3 size{ 0.5f, 0.5f, 0.25f };
     for (int row = 0; row < s_Rows; ++row)
     {
@@ -91,6 +102,10 @@ void DestructionWallScene::OnCreate()
             };
             block.m_Entity = createBox("Wall Block", block.m_InitialCenter, size,
                 (row + column) % 2 == 0 ? light : dark);
+            // 隣接面が密着した状態から抜け出せるよう、壁の摩擦を床より小さくします。
+            auto& collider = block.m_Entity.GetComponent<ColliderComponent>();
+            collider.StaticFriction = 0.12f;
+            collider.DynamicFriction = 0.10f;
         }
     }
 
@@ -131,14 +146,12 @@ void DestructionWallScene::OnEvent(Event& event)
     }
     if (key.GetKeyCode() == Key::R)
     {
-        m_Hit.reset();
-        for (Block& block : m_Wall)
-        {
-            block.m_Entity.GetComponent<RigidBodyComponent>().SetBodyType(BodyType::Static);
-            auto& transform = block.m_Entity.GetComponent<TransformComponent>();
-            transform.Position = block.m_InitialCenter;
-            transform.Rotation = {};
-        }
+        ResetWall();
+    }
+    if (key.GetKeyCode() == Key::P)
+    {
+        m_Measurement.emplace();
+        m_Measurement->m_FrameStart = std::chrono::steady_clock::now();
     }
     if (key.GetKeyCode() == Key::Tab)
     {
@@ -153,7 +166,7 @@ void DestructionWallScene::OnEvent(Event& event)
 void DestructionWallScene::Shoot(float x, float y)
 {
     m_Hit.reset();
-    const auto& window = m_Application.GetWindow();
+    const auto& window = m_pApplication->GetWindow();
     const float width = static_cast<float>(window.GetWidth());
     const float height = static_cast<float>(window.GetHeight());
     if (width <= 0.0f || height <= 0.0f || x < 0.0f || y < 0.0f || x >= width || y >= height)
@@ -191,10 +204,102 @@ void DestructionWallScene::Shoot(float x, float y)
         {
             if (block.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Static)
             {
-                m_Hit = WallHit{ block.m_Entity, hit.Point, direction, hit.Normal };
+                QueueHit({ block.m_Entity, hit.Point, direction, hit.Normal });
             }
             return;
         }
+    }
+}
+
+void DestructionWallScene::ResetWall()
+{
+    m_Hit.reset();
+    m_PendingHits.clear();
+    m_Measurement.reset();
+    for (Block& block : m_Wall)
+    {
+        auto& body = block.m_Entity.GetComponent<RigidBodyComponent>();
+        body.SetBodyType(BodyType::Static);
+        // 物理姿勢も戻し、次の解放時に前回の回転が再利用されるのを防ぎます。
+        body.Orientation = math::Quat::Identity();
+        body.OrientationInitialized = false;
+        auto& transform = block.m_Entity.GetComponent<TransformComponent>();
+        transform.Rotation = {};
+        GetPhysicsWorld().Teleport(*this, block.m_Entity, block.m_InitialCenter);
+    }
+}
+
+void DestructionWallScene::QueueHit(const WallHit& hit)
+{
+    m_Hit = hit;
+    m_PendingHits.push_back(hit);
+}
+
+void DestructionWallScene::OnBeforePhysicsStep()
+{
+    // 0 ステップのフレームでは保留し、catch-up 中も最初のステップで一度だけ消費します。
+    for (const WallHit& hit : m_PendingHits)
+    {
+        ApplyHit(hit);
+    }
+    m_PendingHits.clear();
+    if (m_Measurement.has_value())
+    {
+        m_Measurement->m_StepStart = std::chrono::steady_clock::now();
+    }
+}
+
+void DestructionWallScene::OnAfterPhysicsStep()
+{
+    if (m_Measurement.has_value())
+    {
+        auto& measurement = *m_Measurement;
+        const auto elapsed = std::chrono::steady_clock::now() - measurement.m_StepStart;
+        measurement.m_StepMilliseconds += std::chrono::duration<double, std::milli>(elapsed).count();
+        ++measurement.m_Steps;
+        const auto contacts = GetPhysicsWorld().GetSolverDebugStatistics().ContactPointCount;
+        measurement.m_PeakContacts = std::max(measurement.m_PeakContacts, contacts);
+    }
+}
+
+void DestructionWallScene::ApplyHit(const WallHit& hit)
+{
+    // 先行する射撃が同じブロックを解放済みなら、周囲への追加衝撃も発生させません。
+    const auto target = std::find_if(m_Wall.begin(), m_Wall.end(),
+        [&](const Block& block) { return block.m_Entity == hit.m_Block; });
+    if (target == m_Wall.end() || IsEntityAlive(hit.m_Block) == false
+        || hit.m_Block.GetComponent<RigidBodyComponent>().Type != BodyType::Static)
+    {
+        return;
+    }
+
+    for (Block& block : m_Wall)
+    {
+        auto& body = block.m_Entity.GetComponent<RigidBodyComponent>();
+        const auto offset = block.m_InitialCenter - hit.m_Point;
+        const float distance = offset.Length();
+        if (body.Type != BodyType::Static || (block.m_Entity != hit.m_Block && distance > m_Radius))
+        {
+            continue;
+        }
+
+        // 壁は解放前には軸平行です。外側からの命中点を箱の各軸の範囲へ丸めます。
+        const auto& half = block.m_Entity.GetComponent<ColliderComponent>().HalfExtents;
+        const auto point = block.m_InitialCenter + math::Vec3{
+            std::clamp(-offset.x, -half.x, half.x),
+            std::clamp(-offset.y, -half.y, half.y),
+            std::clamp(-offset.z, -half.z, half.z)
+        };
+        math::Vec3 direction = hit.m_Direction;
+        if (distance > 0.0f)
+        {
+            direction += offset * (0.15f / distance);
+            direction.Normalize();
+        }
+        const float ratio = m_Radius > 0.0f ? std::min(distance / m_Radius, 1.0f) : 0.0f;
+        const float strength = m_Impulse * (1.0f - 0.75f * ratio);
+        body.SetBodyType(BodyType::Dynamic);
+        GetPhysicsWorld().AddImpulseAtPoint(*this, block.m_Entity, direction * strength, point);
     }
 }
 
@@ -220,15 +325,15 @@ void DestructionWallScene::DrawHit(const WallHit& hit)
     for (int index = 0; index < sampleCount; ++index)
     {
         const float angle = 6.2831853f * index / sampleCount;
-        marker.Position = center + tangent * (s_Radius * std::cos(angle))
-            + bitangent * (s_Radius * std::sin(angle));
+        marker.Position = center + tangent * (m_Radius * std::cos(angle))
+            + bitangent * (m_Radius * std::sin(angle));
         Renderer::Draw(m_Cube, m_MarkerMaterial, marker.GetTransform());
     }
 }
 
 void DestructionWallScene::OnRender()
 {
-    const auto& window = m_Application.GetWindow();
+    const auto& window = m_pApplication->GetWindow();
     auto* pCamera = SceneCameraSystem::UpdatePrimaryCamera(*this,
         static_cast<float>(window.GetWidth()), static_cast<float>(window.GetHeight()));
     if (pCamera == nullptr)
@@ -247,5 +352,20 @@ void DestructionWallScene::OnRender()
         DrawHit(*m_Hit);
     }
     EndRenderScene(this);
+    if (m_Measurement.has_value() && ++m_Measurement->m_Frames == 120)
+    {
+        const auto& measurement = *m_Measurement;
+        const auto elapsed = std::chrono::steady_clock::now() - measurement.m_FrameStart;
+        const double frameMs = std::chrono::duration<double, std::milli>(elapsed).count() / measurement.m_Frames;
+        const auto dynamicCount = std::count_if(m_Wall.begin(), m_Wall.end(), [](const Block& block)
+        {
+            return block.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Dynamic;
+        });
+        std::cout << "Wall dynamic=" << dynamicCount << " peakContacts=" << measurement.m_PeakContacts
+            << " steps=" << measurement.m_Steps << " stepMs="
+            << measurement.m_StepMilliseconds / std::max(1u, measurement.m_Steps)
+            << " frameMs=" << frameMs << std::endl;
+        m_Measurement.reset();
+    }
 }
 }
