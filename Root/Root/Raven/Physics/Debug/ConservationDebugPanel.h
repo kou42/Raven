@@ -13,12 +13,14 @@ namespace Raven::ph
 inline void DrawConservationDebugPanel(UIImmediateContext& immediate, const ConservationMonitorReport* pReport,
     const Ref<UIFontAtlas>& font, const math::Vec2& position = math::Vec2(16.0f, 16.0f))
 {
-    constexpr std::size_t MaximumRows = 16;
+    // 下に続くPhysics Debugのパネルと重ならない件数。
+    constexpr std::size_t MaximumRows = 5;
+    constexpr std::size_t LinesPerRow = 2;
     constexpr float Width = 1180.0f;
     constexpr float LineHeight = 20.0f;
-    constexpr float FrameHeight = 48.0f;
+    constexpr float FrameHeight = 16.0f;
     const std::size_t rowCount = pReport != nullptr ? pReport->m_Rows.size() : 0;
-    const std::size_t lineCount = std::min(rowCount, MaximumRows) + 2;
+    const std::size_t lineCount = LinesPerRow * std::min(rowCount, MaximumRows) + 2;
     UIPanel* pPanel = immediate.BeginPanel("conservation-debug", position,
         math::Vec2(Width, FrameHeight + LineHeight * static_cast<float>(lineCount)));
     if (pPanel == nullptr)
@@ -47,7 +49,11 @@ inline void DrawConservationDebugPanel(UIImmediateContext& immediate, const Cons
             const bool needsAttention = row.m_IsJudged && row.m_Verdict != conservation::ConservationVerdict::Pass;
             if (needsAttention != showsPassed)
             {
-                addLine("row-" + std::to_string(i), FormatConservationRow(row));
+                // 1行では幅に収まらないため、値と判定に分ける。
+                const auto text = FormatConservationRow(row);
+                const auto split = std::min(text.find(" validity="), text.size());
+                addLine("row-" + std::to_string(i), text.substr(0, split));
+                addLine("state-" + std::to_string(i), "   " + text.substr(split));
                 ++shown;
             }
         }
