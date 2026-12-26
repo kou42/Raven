@@ -1391,9 +1391,13 @@ D:.
     |   |   |   |       AveragedNodalPressure.h
     |   |   |   |       ContinuumConservation.cpp
     |   |   |   |       ContinuumConservation.h
+    |   |   |   |       ContinuumDynamicsParticipant.cpp
+    |   |   |   |       ContinuumDynamicsParticipant.h
     |   |   |   |       ContinuumTypes.cpp
     |   |   |   |       ContinuumTypes.h
     |   |   |   |       ContinuumTypes.inl
+    |   |   |   |       ContinuumWorld.cpp
+    |   |   |   |       ContinuumWorld.h
     |   |   |   |       HyperelasticStatic.cpp
     |   |   |   |       HyperelasticStatic.h
     |   |   |   |       HyperelasticTetElement.cpp
@@ -1514,6 +1518,9 @@ D:.
     |   |   |   |           RunGPUGridFluidDemo.h
     |   |   |   |
     |   |   |   +---Numerical
+    |   |   |   |   |   NumericalConservation.cpp
+    |   |   |   |   |   NumericalConservation.h
+    |   |   |   |   |
     |   |   |   |   +---AMR
     |   |   |   |   |       AMRFluxRegister.cpp
     |   |   |   |   |       AMRHierarchy.cpp
@@ -1686,6 +1693,8 @@ D:.
     |   |   |   |       AstroConservationSelfTests.cpp
     |   |   |   |       AstroConservationSelfTests.h
     |   |   |   |       CapsuleCollisionSelfTests.cpp
+    |   |   |   |       ContinuumRuntimeSelfTests.cpp
+    |   |   |   |       ContinuumRuntimeSelfTests.h
     |   |   |   |       CoulombBenchmark.cpp
     |   |   |   |       CoulombBenchmark.h
     |   |   |   |       CenterOfMassIntegrationSelfTests.cpp

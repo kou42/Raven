@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Advanced Numerical ロードマップ（AN01〜AN03、AC00〜AC07）のテストと計測を MSVC x64 でビルド・実行します。
+# Advanced Numerical ロードマップ（AN01〜AN03、AC00〜AC07）のテストと計測、PSI10A の保存性のテストを MSVC x64 でビルド・実行します。
 # テストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -24,6 +24,25 @@ $transportSources = (@(
     'Physics\Numerical\Interpolation\Interpolation.cpp',
     'Core\Memory\HeapAllocator.cpp'
 ) | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' '
+# PSI10A: 総量・境界・収支の計算と、検証の対象とする既存の AMR、Poisson、SPD 専用解法。
+$conservationSources = "$transportSources " + ((@(
+    'Physics\Numerical\NumericalConservation.cpp',
+    'Physics\Conservation\Diagnostics\ConservationTolerance.cpp',
+    'Physics\Numerical\AMR\AMRFluxRegister.cpp',
+    'Physics\Numerical\AMR\AMRHierarchy.cpp',
+    'Physics\Numerical\AMR\AMRPatch.cpp',
+    'Physics\Numerical\AMR\AMRTransfer.cpp',
+    'Physics\Numerical\Transport\AMRDiffusion1D.cpp',
+    'Physics\Numerical\Transport\AMRDiffusion2D.cpp',
+    'Physics\Numerical\Transport\AMRDiffusion3D.cpp',
+    'Physics\Numerical\Grid\GridGeometry.cpp',
+    'Physics\Numerical\Grid\GridLayout.cpp',
+    'Physics\Numerical\Operators\GridDifferential.cpp',
+    'Physics\Numerical\Linear\PoissonOperator.cpp',
+    'Physics\Numerical\Linear\LinearSolver.cpp',
+    'Physics\Numerical\Execution\CPU\CpuDotProduct.cpp',
+    'Core\Jobs\JobSystem.cpp'
+) | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' ')
 $tests = [ordered]@{
     # AN01: GMRES はテンプレート（.h + .inl）のみです。
     'AdvancedNumericalGmresTests' = ''
@@ -35,6 +54,7 @@ $tests = [ordered]@{
     # AC05〜AC07: LSQR / LSMR と疎固有値（Lanczos / Arnoldi）もテンプレート（.h + .inl）のみです。
     'AdvancedCandidatesLeastSquaresTests' = ''
     'AdvancedCandidatesEigenTests' = ''
+    'ConservationNumericalTests' = $conservationSources
 }
 $batch = @(
     '@echo off'

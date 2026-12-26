@@ -8,6 +8,7 @@
 
 #include "Raven/Physics/Astro/AstroWorld.h"
 #include "Raven/Physics/ConservationObservationController.h"
+#include "Raven/Physics/Continuum/ContinuumWorld.h"
 #include "Raven/Physics/Coupling/FluidRigidBodyCoupling.h"
 #include "Raven/Physics/Coupling/FluidStaticColliderCoupling.h"
 #include "Raven/Physics/Electromagnetism/ElectromagneticSystem.h"
@@ -480,6 +481,10 @@ public:
     SoftBodyWorld& GetSoftBodyWorld();
     const SoftBodyWorld& GetSoftBodyWorld() const;
 
+    // 線形動的 FEM の参加者。登録した場合だけ動き、他の Domain とは力をやり取りしない。
+    continuum::ContinuumWorld& GetContinuumWorld();
+    const continuum::ContinuumWorld& GetContinuumWorld() const;
+
     void SetGridThermalCoupling(std::shared_ptr<GridThermalCoupling> coupling);
     bool ConfigureGridThermalSchedule(bool isEnabled, std::uint32_t substeps);
     // 流体側は呼び出し時点で確定済みの温度を読む。熱更新は Fluid Step の後に行う。
@@ -514,6 +519,7 @@ private:
     PhysicsWorld m_RigidBodyWorld;
     FluidWorld m_FluidWorld;
     SoftBodyWorld m_SoftBodyWorld;
+    continuum::ContinuumWorld m_ContinuumWorld;
     std::shared_ptr<GridThermalCoupling> m_GridThermalCoupling;
     bool m_RegisteredGridTemperature = false;
     bool m_IsGridThermalEnabled = true;
