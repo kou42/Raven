@@ -5,6 +5,8 @@
    Continuum が include する Math ヘッダーを経由して、Geometry や Physics の他モジュールへ間接的に依存しないことの確認を兼ねます。
 2. Physics/Continuum のファイル（NEW_FILES）は、標準ライブラリ、Raven/Math、Raven/Physics/Continuum だけを include する
    （Geometry、Physics の他モジュール、Runtime 系に依存しない）。
+   例外として、PSI08 の独立診断（CONSERVATION_USERS）だけは Raven/Physics/Conservation を include できる
+   （ソルバー側から Conservation へは依存しない）。
 3. 新規ファイルが Raven.Runtime.Items.props / Raven.Runtime.vcxproj.filters に登録され、structure.txt に載っている。
    Raven/Physics/Continuum 配下に NEW_FILES 以外のファイルがない。
 4. Physics/Continuum を include している Root/Root/Raven 配下のファイル（利用点）を一覧にする（違反ではなく記録）。
@@ -28,10 +30,18 @@ MATH_DIR = "Raven/Math/"
 GEOMETRY_DIR = "Raven/Geometry/"
 PHYSICS_DIR = "Raven/Physics/"
 CONTINUUM_DIR = "Raven/Physics/Continuum/"
+CONSERVATION_DIR = "Raven/Physics/Conservation/"
 ALLOWED = (MATH_DIR, CONTINUUM_DIR)
+# PSI08: 診断の結果を共通の Snapshot に変えるため、この 2 ファイルだけに Conservation の include を許可します。
+CONSERVATION_USERS = {
+    "Raven/Physics/Continuum/ContinuumConservation.cpp",
+    "Raven/Physics/Continuum/ContinuumConservation.h",
+}
 NEW_FILES = [
     "Raven/Physics/Continuum/AveragedNodalPressure.cpp",
     "Raven/Physics/Continuum/AveragedNodalPressure.h",
+    "Raven/Physics/Continuum/ContinuumConservation.cpp",
+    "Raven/Physics/Continuum/ContinuumConservation.h",
     "Raven/Physics/Continuum/ContinuumTypes.cpp",
     "Raven/Physics/Continuum/ContinuumTypes.h",
     "Raven/Physics/Continuum/ContinuumTypes.inl",
@@ -111,10 +121,11 @@ def main():
         if path.is_file() == False:
             violations.append(f"{name}: ファイルがありません")
             continue
+        allowed = ALLOWED + (CONSERVATION_DIR,) if name in CONSERVATION_USERS else ALLOWED
         for kind, header in read_includes(path):
             if kind == "angle":
                 standard_headers.add(header)
-            elif header.startswith(ALLOWED) == False:
+            elif header.startswith(allowed) == False:
                 violations.append(f"{name}: 許可されていない include です: {header}")
             elif (source_root / header).is_file() == False:
                 violations.append(f"{name}: 存在しないファイルを include しています: {header}")
