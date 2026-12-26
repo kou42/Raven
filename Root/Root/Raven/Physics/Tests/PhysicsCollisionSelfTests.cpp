@@ -10,6 +10,7 @@
 #include "Raven/Physics/Collision/OBB.h"
 #include "Raven/Physics/Collision/StaticSDFCollider.h"
 #include "Raven/Physics/Debug/DestructionWallScene.h"
+#include "Raven/Renderer/Mesh/MeshGeometry.h"
 #include "Raven/Physics/Field/DenseSDF.h"
 #include "Raven/Physics/PhysicsWorld.h"
 #include "Raven/Physics/RigidBodyDynamics.h"
@@ -739,6 +740,116 @@ void RunPlaneCollectionSelfTests()
 
 struct DestructionWallTests
 {
+    static void RunFragmentTests()
+    {
+        DestructionWallScene scene;
+        scene.CreateWall({}, {}, {});
+        scene.m_UseFragments = scene.BuildFragmentShapes();
+        assert(scene.m_UseFragments);
+        const auto original = scene.m_Shapes;
+        const bool rebuilt = scene.BuildFragmentShapes();
+        assert(rebuilt);
+        float mass = 0.0f;
+        for (int index = 0; index < scene.s_FragmentCount; ++index)
+        {
+            const auto& shape = scene.m_Shapes[index];
+            mass += shape.m_MassFraction;
+            const auto& vertices = shape.m_Geometry->GetVertices();
+            const auto& indices = shape.m_Geometry->GetIndices();
+            assert(indices == original[index].m_Geometry->GetIndices());
+            assert(vertices.size() == original[index].m_Geometry->GetVertices().size());
+            for (size_t vertex = 0; vertex < vertices.size(); ++vertex)
+            {
+                assert((vertices[vertex].Position - original[index].m_Geometry->GetVertices()[vertex].Position).Length() == 0.0f);
+            }
+            for (size_t i = 0; i < indices.size(); i += 3)
+            {
+                const auto& a = vertices[indices[i]];
+                const auto& b = vertices[indices[i + 1]];
+                const auto& c = vertices[indices[i + 2]];
+                const auto cross = math::Vec3::Cross(b.Position - a.Position, c.Position - a.Position);
+                assert(math::Vec3::Dot(cross, a.Normal) > 0.0f);
+                assert(math::Vec3::Dot(a.Normal, a.Position) > 0.0f);
+            }
+        }
+        assert(std::abs(mass - 1.0f) < 1.0e-6f);
+
+        auto& block = scene.m_Wall[24];
+        scene.GetPhysicsWorld().SetGravity({});
+        scene.m_Radius = 0.0f;
+        scene.m_Impulse = 0.0f;
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            scene.QueueHit({ block.m_Entity, block.m_InitialCenter + math::Vec3{ 0.0f, 0.0f, 0.125f },
+                { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.0f, 1.0f } });
+            for (int step = 0; step < 10; ++step)
+            {
+                scene.OnUpdate(scene.GetFixedPhysicsDeltaTime());
+            }
+            assert(block.m_IsReleased);
+            assert(block.m_Entity.HasComponent<ColliderComponent>() == false);
+            float totalMass = 0.0f;
+            for (const auto& fragment : block.m_Fragments)
+            {
+                const auto& body = fragment.GetComponent<RigidBodyComponent>();
+                totalMass += body.Mass;
+                assert(body.LinearVelocity.Length() < 1.0e-5f);
+                assert(body.AngularVelocity.Length() < 1.0e-5f);
+            }
+            assert(std::abs(totalMass - 1.0f) < 1.0e-6f);
+            const auto children = block.m_Fragments;
+            scene.ResetWall();
+            assert(block.m_Entity.HasComponent<ColliderComponent>());
+            for (const auto& child : children)
+            {
+                assert(scene.IsEntityAlive(child) == false);
+            }
+        }
+        // 最下段だけを直接解放し、崩落で生じた破片も含めて全240片を検証します。
+        scene.GetPhysicsWorld().SetGravity({ 0.0f, -10.0f, 0.0f });
+        scene.m_Impulse = 3.0f;
+        for (int column = 0; column < scene.s_Columns; ++column)
+        {
+            const auto& bottom = scene.m_Wall[column];
+            scene.QueueHit({ bottom.m_Entity, bottom.m_InitialCenter + math::Vec3{ 0.0f, 0.0f, 0.125f },
+                { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.0f, 1.0f } });
+        }
+        scene.OnBeforePhysicsStep();
+        assert(scene.m_DirectCount == 10);
+        assert(scene.m_CollapseCount == 50);
+        int count = 0;
+        for (const auto& parent : scene.m_Wall)
+        {
+            assert(parent.m_IsReleased);
+            for (const auto& child : parent.m_Fragments)
+            {
+                assert(scene.IsEntityAlive(child));
+                const auto& childBody = child.GetComponent<RigidBodyComponent>();
+                assert(childBody.Type == BodyType::Dynamic);
+                if (parent.m_InitialCenter.y > 0.25f)
+                {
+                    assert(childBody.LinearVelocity.Length() == 0.0f);
+                    assert(childBody.AngularVelocity.Length() == 0.0f);
+                }
+                ++count;
+            }
+        }
+        assert(count == 240);
+        scene.OnUpdate(scene.GetFixedPhysicsDeltaTime());
+        assert(block.m_Fragments[0].GetComponent<RigidBodyComponent>().LinearVelocity.y < 0.0f);
+        scene.ResetWall();
+        for (const auto& parent : scene.m_Wall)
+        {
+            assert(parent.m_IsReleased == false);
+            assert(parent.m_Entity.HasComponent<ColliderComponent>());
+            for (const auto& child : parent.m_Fragments)
+            {
+                assert(scene.IsEntityAlive(child) == false);
+            }
+        }
+        scene.OnDestroy();
+    }
+
     static void RunCollapseTests()
     {
         DestructionWallScene scene;
@@ -842,6 +953,7 @@ struct DestructionWallTests
 
     static void Run()
     {
+        RunFragmentTests();
         RunCollapseTests();
         DestructionWallScene scene;
         scene.CreateWall({}, {}, {});

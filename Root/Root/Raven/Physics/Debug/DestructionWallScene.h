@@ -32,12 +32,24 @@ private:
     friend struct ph::tests::DestructionWallTests;
     DestructionWallScene() = default;
 
+    static constexpr int s_FragmentCount = 4;
+    struct FragmentShape
+    {
+        Ref<MeshGeometry> m_Geometry;
+        Ref<Mesh> m_Mesh;
+        math::Vec3 m_Center;
+        math::Vec3 m_HalfExtents;
+        float m_MassFraction = 0.0f;
+    };
+
     struct Block
     {
         Entity m_Entity;
         math::Vec3 m_InitialCenter;
         std::array<int, 4> m_Neighbors{};
         int m_NeighborCount = 0;
+        std::array<Entity, s_FragmentCount> m_Fragments{};
+        bool m_IsReleased = false;
     };
 
     struct WallHit
@@ -49,6 +61,8 @@ private:
     };
 
     void CreateWall(const Ref<Material>& light, const Ref<Material>& dark, const Ref<Material>& floorMaterial);
+    bool BuildFragmentShapes();
+    void ReleaseBlock(Block& block, const math::Vec3& impulse, const math::Vec3& point);
     void ResetWall();
     void Shoot(float x, float y);
     void QueueHit(const WallHit& hit);
@@ -71,6 +85,8 @@ private:
     ShaderLibrary m_Shaders;
     Entity m_Camera;
     Entity m_Floor;
+    std::array<FragmentShape, s_FragmentCount> m_Shapes{};
+    bool m_UseFragments = false;
     Ref<Mesh> m_Cube;
     Ref<Material> m_MarkerMaterial;
     // このデモでは壁が1枚なので、所属を確認したブロックの Entity で命中先を識別します。
@@ -83,6 +99,7 @@ private:
         std::chrono::steady_clock::time_point m_StepStart;
         std::chrono::steady_clock::time_point m_FrameStart;
         double m_StepMilliseconds = 0.0;
+        double m_RenderMilliseconds = 0.0;
         unsigned int m_Steps = 0;
         unsigned int m_Frames = 0;
         unsigned int m_PeakContacts = 0;
