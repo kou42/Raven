@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05、Advanced Candidates CA01〜CA06）と PSI08 の独立診断のテストを MSVC x64 でビルド・実行します。
+# Computational Science ロードマップ Phase 5（Continuum、CM01〜CM05、Advanced Candidates CA01〜CA06）と PSI08 の独立診断、PSI10B の線形解法の比較のテストを MSVC x64 でビルド・実行します。
 # Continuum のテストは assert ではなく明示的な判定で失敗数を数えるため、Release（/DNDEBUG）でも同じ検証が有効です。
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -31,6 +31,22 @@ $volumeSources = ((@('Core\GeometryResult.cpp', 'Core\PolygonList.cpp', 'Topolog
 # PSI08: 独立診断のテストだけが、診断本体と Conservation の Core・Observation をリンクします（ソルバーの .cpp は Conservation に依存しません）。
 $conservation = "$repo\Root\Root\Raven\Physics\Conservation"
 $conservationSources = "`"$continuum\ContinuumConservation.cpp`" " + ((@('Core\ConservationContext.cpp', 'Core\ConservedQuantity.cpp', 'Observation\ConservationCollector.cpp', 'Observation\ConservationSnapshot.cpp') | ForEach-Object { "`"$conservation\$_`"" }) -join ' ')
+# PSI10B: 解法の比較だけが、Physics の Poisson・陰的輸送・線形解法・Multigrid をリンクします（Math の解法はヘッダーのみ）。
+$comparisonSources = "$conservationSources " + ((@(
+    'Physics\Numerical\Transport\ImplicitGridTransportOperator.cpp',
+    'Physics\Numerical\Transport\Scheme\TransportSchemes.cpp',
+    'Physics\Numerical\Grid\SparseTileGrid.cpp',
+    'Physics\Numerical\Grid\GridGeometry.cpp',
+    'Physics\Numerical\Grid\GridLayout.cpp',
+    'Physics\Numerical\Operators\GridDifferential.cpp',
+    'Physics\Numerical\Linear\PoissonOperator.cpp',
+    'Physics\Numerical\Linear\LinearSolver.cpp',
+    'Physics\Numerical\Linear\GeometricMultigrid.cpp',
+    'Physics\Numerical\Linear\MultigridKernels.cpp',
+    'Physics\Numerical\Execution\CPU\CpuDotProduct.cpp',
+    'Core\Jobs\JobSystem.cpp',
+    'Core\Memory\HeapAllocator.cpp'
+) | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' ')
 $tests = [ordered]@{
     'ContinuumMaterialTests' = $continuumSources
     'ContinuumElementTests' = $continuumSources
@@ -42,6 +58,7 @@ $tests = [ordered]@{
     'ContinuumMatrixFreeTests' = $continuumSources
     'ContinuumLockingTests' = $continuumSources
     'ContinuumConservationTests' = "$continuumSources $conservationSources"
+    'PhysicsNumericalComparisonTests' = "$continuumSources $comparisonSources"
     # 材料が使う既存 Math/Tensor の回帰（ヘッダーのみ）。
     'MathFourthOrderTensorTests' = ''
     # CM05: Baseline §11 の既存回帰。Math Tensor の統合検証（2 翻訳単位と厳密述語）と Geometry Volumetric（CM04 (c) の入力側）。
