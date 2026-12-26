@@ -46,6 +46,7 @@
 #include "Raven/Physics/Fluid/Debug/FluidSPHDemoLayer.h"
 #include "Raven/Physics/Astro/Tests/AstroGravityBenchmark.h"
 #include "Raven/Physics/Tests/ContinuumRuntimeSelfTests.h"
+#include "Raven/Physics/Tests/PhysicsConservationMonitorSelfTests.h"
 #include "Raven/Physics/Tests/CoulombBenchmark.h"
 #include "Raven/Core/Containers/Benchmarks/ContainerBenchmark.h"
 #include "Raven/Core/Containers/Benchmarks/FlatHashSetBenchmark.h"
@@ -315,6 +316,15 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-continuum-runtime")
         {
             return Raven::ph::tests::RunContinuumRuntimeSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--test-conservation-monitor")
+        {
+            const bool isPassed = Raven::ph::tests::RunPhysicsConservationMonitorSelfTests();
+            return Raven::ph::tests::RunPhysicsConservationMonitorLongTests() && isPassed ? 0 : 1;
+        }
+        if (backendArgument == "--benchmark-conservation-monitor")
+        {
+            return Raven::ph::tests::RunPhysicsConservationMonitorBenchmark() ? 0 : 1;
         }
         if (backendArgument == "--test-conservation-world")
         {
@@ -773,6 +783,10 @@ int main(int argc, char* argv[])
         return 1;
     }
     if (Raven::ph::tests::RunContinuumRuntimeSelfTests() == false)
+    {
+        return 1;
+    }
+    if (Raven::ph::tests::RunPhysicsConservationMonitorSelfTests() == false)
     {
         return 1;
     }

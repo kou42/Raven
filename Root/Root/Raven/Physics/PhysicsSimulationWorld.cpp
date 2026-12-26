@@ -1,4 +1,5 @@
 #include "Raven/Physics/PhysicsSimulationWorld.h"
+#include "Raven/Physics/PhysicsConservationMonitor.h"
 #include "Raven/Physics/RigidBodyDynamics.h"
 #include "Raven/Physics/Coupling/FluidRigidBodyExchange.h"
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
@@ -497,6 +498,16 @@ WorldObservationStatistics PhysicsSimulationWorld::GetRigidBodyObservationStatis
     return {};
 }
 
+void PhysicsSimulationWorld::SetConservationMonitor(PhysicsConservationMonitor* pMonitor)
+{
+    if (m_pConservationMonitor != nullptr && m_pConservationMonitor != pMonitor)
+    {
+        // step中に外されても、監視が接続した記録への参照を残さない。
+        m_pConservationMonitor->AbortStep(*this);
+    }
+    m_pConservationMonitor = pMonitor;
+}
+
 void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
 {
     // Astro/FieldもWorld姿勢を読むため、Rigid Stepより先に入力を確定します。
@@ -516,6 +527,11 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
             m_Observation->RejectInput(isTimeValid ? WorldObservationReason::InputTransform
                 : WorldObservationReason::InvalidDeltaTime);
         }
+        if (m_pConservationMonitor != nullptr)
+        {
+            m_pConservationMonitor->RejectInput(isTimeValid ? MonitorReason::InputTransform
+                : MonitorReason::InvalidDeltaTime);
+        }
         if (fixedDeltaTime > 0.0f)
         {
             CPUProfiler::Get().AddCounter("Physics.Transform.SynchronizationFailures", 1.0);
@@ -526,6 +542,15 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
     if (m_Observation)
     {
         m_Observation->Begin(scene, m_SimulationTick, m_SimulationTimeSeconds);
+    }
+    PhysicsConservationMonitor* pSampling = nullptr;
+    if (m_pConservationMonitor != nullptr && &scene.GetPhysicsSimulationWorld() == this)
+    {
+        Diagnostics::TraceScope trace("Physics.Conservation", Diagnostics::DiagnosticCategory::Physics);
+        if (m_pConservationMonitor->BeginStep(scene, *this, m_SimulationTick, m_SimulationTimeSeconds))
+        {
+            pSampling = m_pConservationMonitor;
+        }
     }
     m_SimulationTimeSeconds = stepEnd;
     ++m_SimulationTick;
@@ -621,6 +646,12 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
                 && m_ThermalWorld.GetRegisteredBodyCount() == 0 && m_GridThermalCoupling == nullptr;
             m_Observation->Finish(scene, m_SimulationTick, m_SimulationTimeSeconds, isTransformValid, isRigidOnly);
         }
+    }
+    // 参加者のコールバックで外されたか置き換えられた場合は、このstepの結果を渡さない。
+    if (pSampling != nullptr && pSampling == m_pConservationMonitor)
+    {
+        Diagnostics::TraceScope trace("Physics.Conservation", Diagnostics::DiagnosticCategory::Physics);
+        pSampling->FinishStep(scene, *this, m_SimulationTick, m_SimulationTimeSeconds, isTransformValid);
     }
 }
 

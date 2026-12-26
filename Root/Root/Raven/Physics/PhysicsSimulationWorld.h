@@ -25,6 +25,7 @@ class Scene;
 
 namespace ph
 {
+class PhysicsConservationMonitor;
 class SoftBodySolver;
 class SoftRigidBodyExchangeLog;
 struct SoftRigidExchangeSample;
@@ -344,6 +345,7 @@ public:
 
     // 全Bindingの交換をfixed stepごとに記録する。非所有なので、Logの破棄前にnullptrを設定する。
     void SetExchangeLog(FluidRigidBodyExchangeLog* pLog);
+    FluidRigidBodyExchangeLog* GetExchangeLog() const { return m_pExchangeLog; }
 
 private:
     // Participantの数値計算が確定したParticle状態へCouplingを適用します。
@@ -435,6 +437,10 @@ public:
     // age=0が最新。対象の破棄・Scene終了後は以前の世代の履歴を返さない。
     std::optional<WorldObservationInterval> GetRigidBodyObservation(const Scene& scene, std::size_t age = 0) const;
     WorldObservationStatistics GetRigidBodyObservationStatistics(const Scene& scene) const;
+    // 選択した所有者の収支をstepの前後で評価する。非所有なので、監視の破棄前にnullptrを設定する。
+    // このWorldを所有するSceneを進めるstepだけが対象。step中に外した場合、そのstepは評価しない。
+    void SetConservationMonitor(PhysicsConservationMonitor* pMonitor);
+    PhysicsConservationMonitor* GetConservationMonitor() const { return m_pConservationMonitor; }
     void SynchronizeOutputs();
 
     // Rigid -> Soft Sphere Collider同期Bindingを登録します。
@@ -448,6 +454,7 @@ public:
     // Soft Bodyの反作用を返すfixed stepごとに、全Bindingの交換を記録する。非所有なので、Logの破棄前にnullptrを設定する。
     // Soft側を計測するには、各SolverのSetSphereExchangeMeasurementEnabledも必要。
     void SetSoftRigidBodyExchangeLog(SoftRigidBodyExchangeLog* pLog);
+    SoftRigidBodyExchangeLog* GetSoftRigidBodyExchangeLog() const { return m_pSoftRigidExchangeLog; }
 
     // 天体Entityの位置・姿勢をDipole Magnetic Fieldへ同期する非所有Bindingです。
     // 1つのFieldへ複数Entityから書き込む曖昧さを避けるためTargetFieldを一意キーにします。
@@ -526,6 +533,7 @@ private:
     std::uint32_t m_GridThermalSubsteps = 1;
     std::optional<ConservationObservationController> m_Observation;
     std::uint64_t m_ObservationEpoch = 0;
+    PhysicsConservationMonitor* m_pConservationMonitor = nullptr;
     std::uint64_t m_SimulationTick = 0;
     double m_SimulationTimeSeconds = 0.0;
     ThermalWorld m_ThermalWorld;
