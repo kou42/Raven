@@ -3,6 +3,9 @@
 #include "Raven/Core/Application.h"
 #include "Raven/Core/Event.h"
 #include "Raven/Core/KeyCodes.h"
+#include "Raven/Core/MouseCodes.h"
+#include "Raven/Physics/PhysicsWorld.h"
+#include <cmath>
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
@@ -46,7 +49,8 @@ void DestructionWallScene::OnCreate()
     const auto creation = Renderer::IsExplicitSceneMode() == true
         ? LegacyMeshResourceCreation::Deferred
         : LegacyMeshResourceCreation::Immediate;
-    const auto cube = PrimitiveMeshFactory::CreateCube(creation);
+    m_Cube = PrimitiveMeshFactory::CreateCube(creation);
+    m_MarkerMaterial = createMaterial({ 0.1f, 1.0f, 3.0f });
 
     // Unit Cube の全幅は1。Collider は Scale に追従しないため半幅を明示します。
     const auto createBox = [&](const char* name, const math::Vec3& center, const math::Vec3& size,
@@ -56,7 +60,7 @@ void DestructionWallScene::OnCreate()
         auto& transform = entity.GetComponent<TransformComponent>();
         transform.Position = center;
         transform.Scale = size;
-        entity.AddComponent<MeshRendererComponent>(MeshRendererComponent{ cube, material });
+        entity.AddComponent<MeshRendererComponent>(MeshRendererComponent{ m_Cube, material });
 
         RigidBodyComponent body{};
         // 静的状態で SetMass を呼ぶと質量もゼロになるため、先に設定します。
@@ -101,7 +105,20 @@ void DestructionWallScene::OnCreate()
 void DestructionWallScene::OnEvent(Event& event)
 {
     Scene::OnEvent(event);
-    if (event.Handled == true || event.GetEventType() != EventType::KeyPressed)
+    if (event.Handled == true)
+    {
+        return;
+    }
+    if (event.GetEventType() == EventType::MouseButtonPressed)
+    {
+        const auto& mouse = static_cast<MouseButtonPressedEvent&>(event);
+        if (mouse.GetMouseButton() == Mouse::Left)
+        {
+            Shoot(mouse.GetX(), mouse.GetY());
+        }
+        return;
+    }
+    if (event.GetEventType() != EventType::KeyPressed)
     {
         return;
     }
@@ -114,6 +131,7 @@ void DestructionWallScene::OnEvent(Event& event)
     }
     if (key.GetKeyCode() == Key::R)
     {
+        m_Hit.reset();
         for (Block& block : m_Wall)
         {
             block.m_Entity.GetComponent<RigidBodyComponent>().SetBodyType(BodyType::Static);
@@ -129,6 +147,82 @@ void DestructionWallScene::OnEvent(Event& event)
         // Local -Z を壁の中心へ向け、斜めから厚みと床との接点を確認します。
         transform.Position = m_IsOblique ? math::Vec3{ 5.0f, 1.5f, 5.0f } : math::Vec3{ 0.0f, 1.5f, 7.0f };
         transform.Rotation = { 0.0f, m_IsOblique ? 0.7854f : 0.0f, 0.0f };
+    }
+}
+
+void DestructionWallScene::Shoot(float x, float y)
+{
+    m_Hit.reset();
+    const auto& window = m_Application.GetWindow();
+    const float width = static_cast<float>(window.GetWidth());
+    const float height = static_cast<float>(window.GetHeight());
+    if (width <= 0.0f || height <= 0.0f || x < 0.0f || y < 0.0f || x >= width || y >= height)
+    {
+        return;
+    }
+
+    // Tab とクリックが同じフレームに届いても、最新のカメラ姿勢で判定します。
+    const auto* pCamera = SceneCameraSystem::UpdatePrimaryCamera(*this, width, height);
+    if (pCamera == nullptr)
+    {
+        return;
+    }
+    // SceneGame の Mouse Ray と同じ左上原点の画面座標を使い、Y を上向きに変換します。
+    const auto& view = pCamera->GetViewMatrix();
+    const math::Vec3 right{ view[0][0], view[0][1], view[0][2] };
+    const math::Vec3 up{ view[1][0], view[1][1], view[1][2] };
+    const math::Vec3 forward{ -view[2][0], -view[2][1], -view[2][2] };
+    const float halfHeight = std::tan(pCamera->GetPerspectiveVerticalFov() * 0.5f);
+    const float horizontal = (2.0f * x - width) / height;
+    const float vertical = 1.0f - 2.0f * y / height;
+    math::Vec3 direction = forward + right * (horizontal * halfHeight) + up * (vertical * halfHeight);
+    direction.Normalize();
+
+    // 床や手前の破片も含めて最短の交点を求め、壁の所属と静的状態はその後で確認します。
+    const auto& origin = m_Camera.GetComponent<TransformComponent>().Position;
+    ph::PhysicsRayCastHit hit{};
+    if (GetPhysicsWorld().RayCast(*this, origin, direction, s_Range, ph::PhysicsRayCastFilter::All(), hit) == false)
+    {
+        return;
+    }
+    for (const Block& block : m_Wall)
+    {
+        if (block.m_Entity == hit.HitEntity)
+        {
+            if (block.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Static)
+            {
+                m_Hit = WallHit{ block.m_Entity, hit.Point, direction, hit.Normal };
+            }
+            return;
+        }
+    }
+}
+
+void DestructionWallScene::DrawHit(const WallHit& hit)
+{
+    // 軸に平行な箱の面に沿って円を描き、深度の競合を避けるため法線方向へ少し浮かせます。
+    const auto& normal = hit.m_Normal;
+    const math::Vec3 tangent = std::abs(normal.x) > 0.5f
+        ? math::Vec3{ 0.0f, 0.0f, 1.0f }
+        : math::Vec3{ 1.0f, 0.0f, 0.0f };
+    const math::Vec3 bitangent = std::abs(normal.y) > 0.5f
+        ? math::Vec3{ 0.0f, 0.0f, 1.0f }
+        : math::Vec3{ 0.0f, 1.0f, 0.0f };
+    const auto center = hit.m_Point + normal * 0.025f;
+    TransformComponent marker{};
+    marker.Position = center;
+    marker.Scale = { 0.09f, 0.09f, 0.09f };
+    Renderer::Draw(m_Cube, m_MarkerMaterial, marker.GetTransform());
+
+    // 描画だけに使うため、次のレイがマーカーに当たることはありません。
+    constexpr int sampleCount = 64;
+    marker.Scale = { 0.035f, 0.035f, 0.035f };
+    for (int index = 0; index < sampleCount; ++index)
+    {
+        const float angle = 6.2831853f * index / sampleCount;
+        marker.Position = center + tangent * (s_Radius * std::cos(angle))
+            + bitangent * (s_Radius * std::sin(angle));
+        Renderer::Draw(m_Cube, m_MarkerMaterial, marker.GetTransform());
     }
 }
 
@@ -148,6 +242,10 @@ void DestructionWallScene::OnRender()
     }
     Renderer::BeginScene(*pCamera);
     RenderEntities();
+    if (m_Hit.has_value())
+    {
+        DrawHit(*m_Hit);
+    }
     EndRenderScene(this);
 }
 }
