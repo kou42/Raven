@@ -837,8 +837,12 @@ void SoftBodySolver::SolveSphereCollisions(float deltaTime)
             // Particleへは +normal 方向のConstraint Impulseが作用するため、Sphereへの反作用は
             // -normal方向です。以前の「correction * mass / dt」方式よりSolverが実際に適用した
             // Constraint量へ直接結び付いており、iteration回数による二重評価を抑えられます。
-            collider.AccumulatedReactionImpulse -=
-                normal * (appliedDeltaLambda / deltaTime);
+            const math::Vec3 impulseOnParticle = normal * (appliedDeltaLambda / deltaTime);
+            collider.AccumulatedReactionImpulse -= impulseOnParticle;
+            // 速度はStep末に (Position - PreviousPosition) / dt で決まるため、補正による粒子の角運動量の変化は
+            // Step開始位置を腕として求まる。反作用も同じ腕で数えないと、両側の角運動量が一致しない。
+            collider.AccumulatedReactionAngularImpulse -=
+                math::Vec3::Cross(particle.PreviousPosition - collider.Center, impulseOnParticle);
 
             if (newLambda > 0.0f)
             {

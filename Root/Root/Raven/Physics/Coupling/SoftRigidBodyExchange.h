@@ -48,7 +48,7 @@ struct SoftExchangeOwner
     std::uint64_t m_OwnerGeneration = 0;
 };
 
-// 粒子側は位置補正、剛体側は前後の速度からそれぞれ求める。倍率、上限、作用点の平均化による差は補正しない。
+// 粒子側は位置補正、剛体側は前後の速度からそれぞれ求める。倍率と上限による差は補正しない。
 // どちらも選択していない交換と、粒子が力積を受けず剛体へも渡していないBindingは記録しない。
 ExchangeReport RecordSoftRigidBodyExchange(const SoftRigidBodyExchangeLog& log,
     std::span<const SoftExchangeOwner> softBodies, std::span<const RigidBodyExchangeOwner> rigids,

@@ -143,6 +143,28 @@ void PhysicsWorld::AddImpulseAtPoint(Scene& scene, Entity entity, const math::Ve
     rigidBody->AngularVelocity += inverseInertia * angularImpulse;
 }
 
+void PhysicsWorld::AddAngularImpulse(Scene& scene, Entity entity, const math::Vec3& angularImpulse)
+{
+    RigidBodyComponent* pBody = TryGetAliveRigidBody(scene, entity);
+    TransformComponent* pTransform = TryGetAliveTransform(scene, entity);
+    const ColliderComponent* pCollider = scene.IsEntityAlive(entity)
+        ? scene.TryGetComponent<ColliderComponent>(entity.GetIndex()) : nullptr;
+    if (pBody == nullptr || pTransform == nullptr || pCollider == nullptr
+        || pBody->Type != BodyType::Dynamic || pBody->InverseMass <= 0.0f)
+    {
+        return;
+    }
+    if ((UsesShapeCenter(pBody) || pBody->IsCenterOfMassBlocked())
+        && (IsCenterOfMassBodyAvailable(scene, entity, pBody) == false
+            || IsFiniteCenterOfMassVector(angularImpulse) == false))
+    {
+        return;
+    }
+    WakeRigidBody(*pBody);
+    EnsurePhysicsOrientation(*pTransform, *pBody);
+    pBody->AngularVelocity += ComputeWorldInverseInertia(pTransform, pBody, pCollider) * angularImpulse;
+}
+
 void PhysicsWorld::SetLinearVelocity(Scene& scene, Entity entity, const math::Vec3& velocity)
 {
     // 速度を直接上書きする制御API。動的剛体は即起床して次stepへ反映します。
