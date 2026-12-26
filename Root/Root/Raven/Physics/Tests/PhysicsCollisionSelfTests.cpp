@@ -740,6 +740,121 @@ void RunPlaneCollectionSelfTests()
 
 struct DestructionWallTests
 {
+    static void RunEffectTests()
+    {
+        DestructionWallScene scene;
+        scene.CreateWall({}, {}, {});
+        scene.m_Radius = 0.0f;
+        const auto shoot = [&](int index)
+        {
+            const auto& block = scene.m_Wall[index];
+            scene.QueueHit({ block.m_Entity, block.m_InitialCenter + math::Vec3{ 0.0f, 0.0f, 0.125f },
+                { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.0f, 1.0f } });
+        };
+        scene.OnBeforePhysicsStep();
+        assert(scene.m_DustCount == 0 && scene.m_ChipCount == 0);
+        shoot(24);
+        shoot(24);
+        scene.OnBeforePhysicsStep();
+        assert(scene.m_DustCount == 12 && scene.m_ChipCount == 6);
+        const auto firstDust = scene.m_Dust[0];
+        const auto firstChip = scene.m_Chips[0];
+        assert(firstDust.m_Velocity.z > 0.0f);
+        assert(firstChip.m_Velocity.z < 0.0f);
+        scene.OnUpdateGame(0.4f);
+        assert(scene.m_DustCount == 0 && scene.m_ChipCount == 6);
+        assert(scene.m_Chips[0].m_Velocity.y < firstChip.m_Velocity.y);
+        scene.OnUpdateGame(0.2f);
+        assert(scene.m_ChipCount == 0);
+        scene.ResetWall();
+        for (int index = 20; index < 30; ++index)
+        {
+            shoot(index);
+        }
+        scene.OnBeforePhysicsStep();
+        assert(scene.m_DustCount == scene.s_DustLimit && scene.m_ChipCount == scene.s_ChipLimit);
+        scene.OnUpdateGame(0.6f);
+        assert(scene.m_DustCount == 0 && scene.m_ChipCount == 0);
+        // 2段目より上は崩落済みなので、支持が残っている下の段を撃ちます。
+        shoot(35);
+        scene.OnBeforePhysicsStep();
+        assert(scene.m_DustCount == 0 && scene.m_ChipCount == 0);
+        shoot(10);
+        scene.OnBeforePhysicsStep();
+        assert(scene.m_DustCount == 12 && scene.m_ChipCount == 6);
+        scene.ResetWall();
+        assert(scene.m_DustCount == 0 && scene.m_ChipCount == 0);
+
+        // 同じ射撃を演出の有無だけ変えて実行し、全ブロックの位置・姿勢・速度を比較します。
+        DestructionWallScene silent;
+        silent.CreateWall({}, {}, {});
+        scene.m_UseFragments = scene.BuildFragmentShapes();
+        silent.m_UseFragments = silent.BuildFragmentShapes();
+        assert(scene.m_UseFragments && silent.m_UseFragments);
+        silent.m_EffectsEnabled = false;
+        silent.m_Radius = scene.m_Radius;
+        const auto rayHit = [](DestructionWallScene& wall)
+        {
+            PhysicsRayCastHit hit{};
+            wall.GetPhysicsWorld().RayCast(wall, { -0.25f, 1.25f, 7.0f },
+                { 0.0f, 0.0f, -1.0f }, 100.0f, PhysicsRayCastFilter::All(), hit);
+            return hit;
+        };
+        shoot(24);
+        silent.QueueHit({ silent.m_Wall[24].m_Entity, scene.m_Hit->m_Point,
+            scene.m_Hit->m_Direction, scene.m_Hit->m_Normal });
+        for (int step = 0; step < 40; ++step)
+        {
+            scene.OnUpdate(scene.GetFixedPhysicsDeltaTime());
+            silent.OnUpdate(silent.GetFixedPhysicsDeltaTime());
+            if (step == 0)
+            {
+                assert((scene.m_Dust[0].m_Velocity - firstDust.m_Velocity).Length() == 0.0f);
+                assert((scene.m_Chips[0].m_Velocity - firstChip.m_Velocity).Length() == 0.0f);
+            }
+            const auto hitA = rayHit(scene);
+            const auto hitB = rayHit(silent);
+            assert(static_cast<bool>(hitA.HitEntity) == static_cast<bool>(hitB.HitEntity));
+            if (hitA.HitEntity)
+            {
+                assert(hitA.HitEntity.GetIndex() == hitB.HitEntity.GetIndex());
+            }
+            assert((hitA.Point - hitB.Point).Length() == 0.0f);
+            assert(scene.m_DirectCount == silent.m_DirectCount);
+            assert(scene.m_CollapseCount == silent.m_CollapseCount);
+            assert(silent.m_DustCount == 0 && silent.m_ChipCount == 0);
+            const auto compare = [](const Entity& a, const Entity& b)
+            {
+                const auto& bodyA = a.GetComponent<RigidBodyComponent>();
+                const auto& bodyB = b.GetComponent<RigidBodyComponent>();
+                const auto& transformA = a.GetComponent<TransformComponent>();
+                const auto& transformB = b.GetComponent<TransformComponent>();
+                assert(bodyA.Type == bodyB.Type);
+                assert((bodyA.LinearVelocity - bodyB.LinearVelocity).Length() == 0.0f);
+                assert((bodyA.AngularVelocity - bodyB.AngularVelocity).Length() == 0.0f);
+                assert((transformA.Position - transformB.Position).Length() == 0.0f);
+                assert((transformA.Rotation - transformB.Rotation).Length() == 0.0f);
+            };
+            for (size_t index = 0; index < scene.m_Wall.size(); ++index)
+            {
+                const auto& a = scene.m_Wall[index];
+                const auto& b = silent.m_Wall[index];
+                assert(a.m_IsReleased == b.m_IsReleased);
+                compare(a.m_Entity, b.m_Entity);
+                if (a.m_IsReleased)
+                {
+                    for (int child = 0; child < scene.s_FragmentCount; ++child)
+                    {
+                        compare(a.m_Fragments[child], b.m_Fragments[child]);
+                    }
+                }
+            }
+        }
+        assert(scene.m_DustCount == 0 && scene.m_ChipCount == 0);
+        scene.OnDestroy();
+        silent.OnDestroy();
+    }
+
     static void RunFragmentTests()
     {
         DestructionWallScene scene;
@@ -953,6 +1068,7 @@ struct DestructionWallTests
 
     static void Run()
     {
+        RunEffectTests();
         RunFragmentTests();
         RunCollapseTests();
         DestructionWallScene scene;

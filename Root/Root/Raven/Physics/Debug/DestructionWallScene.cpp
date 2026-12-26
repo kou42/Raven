@@ -183,6 +183,29 @@ void DestructionWallScene::OnCreate()
         }
     }
     m_MarkerMaterial = createMaterial({ 0.1f, 1.0f, 3.0f });
+    m_ChipMaterial = createMaterial({ 0.85f, 0.78f, 0.65f });
+    // 粉塵はカメラに正対する円盤を共有します。透明キューの奥行きソートに任せ、
+    // 描画待ちの Material を上書きしないよう、透明度ごとに別の Material を保持します。
+    constexpr int sides = 16;
+    std::vector<MeshVertex> vertices(1);
+    std::vector<uint32_t> indices;
+    for (int index = 0; index < sides; ++index)
+    {
+        const float angle = 6.2831853f * index / sides;
+        vertices.push_back({ { std::cos(angle), std::sin(angle), 0.0f } });
+        indices.push_back(0);
+        indices.push_back(index + 1);
+        indices.push_back((index + 1) % sides + 1);
+    }
+    m_DustMesh = CreateRef<Mesh>(CreateRef<MeshGeometry>(std::move(vertices), std::move(indices)), creation);
+    pipeline.DepthWrite = false;
+    for (int index = 0; index < s_FadeSteps; ++index)
+    {
+        auto& material = m_DustMaterials[index];
+        material = createMaterial({ 0.82f, 0.68f, 0.52f });
+        material->SetSurfaceType(MaterialSurfaceType::Transparent);
+        material->SetUniform("u_Alpha", 0.18f * (s_FadeSteps - index) / s_FadeSteps);
+    }
 
     CreateWall(light, dark, floorMaterial);
 }
@@ -290,6 +313,12 @@ void DestructionWallScene::OnEvent(Event& event)
     {
         return;
     }
+    if (key.GetKeyCode() == Key::E)
+    {
+        m_EffectsEnabled = m_EffectsEnabled == false;
+        m_DustCount = 0;
+        m_ChipCount = 0;
+    }
     if (key.GetKeyCode() == Key::B)
     {
         ResetWall();
@@ -367,6 +396,9 @@ void DestructionWallScene::ResetWall()
     m_Hit.reset();
     m_PendingHits.clear();
     m_Measurement.reset();
+    m_DustCount = 0;
+    m_ChipCount = 0;
+    m_EffectSequence = 0;
     m_DirectCount = 0;
     m_CollapseCount = 0;
     for (Block& block : m_Wall)
@@ -407,13 +439,91 @@ void DestructionWallScene::QueueHit(const WallHit& hit)
     m_PendingHits.push_back(hit);
 }
 
+void DestructionWallScene::OnUpdateGame(float dt)
+{
+    // 固定ステップの実行回数に左右されず、表示時間は秒単位で進めます。
+    const auto advance = [dt](auto& particles, int& count, float lifetime, const math::Vec3& acceleration)
+    {
+        int remaining = 0;
+        for (int index = 0; index < count; ++index)
+        {
+            auto& particle = particles[index];
+            particle.m_Age += dt;
+            if (particle.m_Age >= lifetime)
+            {
+                continue;
+            }
+            particle.m_Position += particle.m_Velocity * dt + acceleration * (0.5f * dt * dt);
+            particle.m_Velocity += acceleration * dt;
+            particles[remaining++] = particle;
+        }
+        count = remaining;
+    };
+    advance(m_Dust, m_DustCount, s_DustLifetime, { 0.0f, 0.5f, 0.0f });
+    advance(m_Chips, m_ChipCount, s_ChipLifetime, GetPhysicsWorld().GetGravity());
+}
+
+void DestructionWallScene::EmitEffects(const WallHit& hit, int releasedCount)
+{
+    // 演出専用の乱数列を使い、表示上限や切り替えが物理結果に影響しないようにします。
+    std::mt19937 random(42u + m_EffectSequence++);
+    std::uniform_real_distribution<float> spread(-1.0f, 1.0f);
+    const auto direction = [&]()
+    {
+        return math::Vec3{ spread(random), spread(random), spread(random) };
+    };
+    const float intensity = std::min(1.0f, 0.5f + releasedCount * 0.08f);
+    for (int index = 0; index < 12 && m_DustCount < s_DustLimit; ++index)
+    {
+        const auto offset = direction();
+        const auto tangent = offset - hit.m_Normal * math::Vec3::Dot(offset, hit.m_Normal);
+        const auto velocity = tangent * (1.2f * intensity) + hit.m_Normal * (0.7f + 0.3f * spread(random));
+        m_Dust[m_DustCount++] = { hit.m_Point + hit.m_Normal * 0.04f + tangent * 0.08f,
+            velocity, 0.0f, 0.14f + 0.05f * spread(random) };
+    }
+    for (int index = 0; index < 6 && m_ChipCount < s_ChipLimit; ++index)
+    {
+        const auto velocity = hit.m_Direction * 2.0f + direction() * 1.5f;
+        m_Chips[m_ChipCount++] = { hit.m_Point, velocity, 0.0f, 0.035f + 0.015f * spread(random) };
+    }
+}
+
+void DestructionWallScene::DrawEffects()
+{
+    TransformComponent transform{};
+    for (int index = 0; index < m_ChipCount; ++index)
+    {
+        const auto& chip = m_Chips[index];
+        transform.Position = chip.m_Position;
+        transform.Rotation = { chip.m_Age * 8.0f, chip.m_Age * 5.0f, 0.0f };
+        transform.Scale = { chip.m_Size, chip.m_Size * 0.7f, chip.m_Size * 0.5f };
+        Renderer::Draw(m_Cube, m_ChipMaterial, transform.GetTransform());
+    }
+    transform.Rotation = m_Camera.GetComponent<TransformComponent>().Rotation;
+    for (int index = 0; index < m_DustCount; ++index)
+    {
+        const auto& dust = m_Dust[index];
+        const float age = dust.m_Age / s_DustLifetime;
+        const float radius = dust.m_Size * (1.0f + age);
+        transform.Position = dust.m_Position;
+        transform.Scale = { radius, radius, 1.0f };
+        const int fade = std::min(s_FadeSteps - 1, static_cast<int>(age * s_FadeSteps));
+        Renderer::Draw(m_DustMesh, m_DustMaterials[fade], transform.GetTransform());
+    }
+}
+
 void DestructionWallScene::OnBeforePhysicsStep()
 {
     // 0 ステップのフレームでは保留し、catch-up 中も最初のステップで一度だけ消費します。
     const int previousDirectCount = m_DirectCount;
     for (const WallHit& hit : m_PendingHits)
     {
+        const int before = m_DirectCount;
         ApplyHit(hit);
+        if (m_EffectsEnabled && m_DirectCount > before)
+        {
+            EmitEffects(hit, m_DirectCount - before);
+        }
     }
     m_PendingHits.clear();
     // 同じ固定ステップの全弾に直接衝撃を適用してから、支持の喪失を判定します。
@@ -619,11 +729,14 @@ void DestructionWallScene::OnRender()
     {
         DrawHit(*m_Hit);
     }
+    DrawEffects();
     EndRenderScene(this);
     if (m_Measurement.has_value())
     {
         const auto elapsed = std::chrono::steady_clock::now() - renderStart;
         m_Measurement->m_RenderMilliseconds += std::chrono::duration<double, std::milli>(elapsed).count();
+        m_Measurement->m_PeakDust = std::max(m_Measurement->m_PeakDust, m_DustCount);
+        m_Measurement->m_PeakChips = std::max(m_Measurement->m_PeakChips, m_ChipCount);
     }
     if (m_Measurement.has_value() && ++m_Measurement->m_Frames == 120)
     {
@@ -637,6 +750,8 @@ void DestructionWallScene::OnRender()
             << " peakContacts=" << measurement.m_PeakContacts
             << " steps=" << measurement.m_Steps << " stepMs="
             << measurement.m_StepMilliseconds / std::max(1u, measurement.m_Steps)
+            << " effects=" << m_EffectsEnabled << " dust=" << measurement.m_PeakDust
+            << " chips=" << measurement.m_PeakChips
             << " renderMs=" << measurement.m_RenderMilliseconds / measurement.m_Frames
             << " frameMs=" << frameMs << std::endl;
         m_Measurement.reset();
