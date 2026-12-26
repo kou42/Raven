@@ -434,7 +434,7 @@ Release の `--benchmark-amr-grid` は誤差・総量・論理容量が Phase 9 
 | PSI11 | VERIFIED（記載した条件の範囲） | [範囲、許容値、性能、試験の結果](PhysicsSubsystemIntegrationResults.md) |
 | PSI12 | 文書のみ | [G01〜G13の終了監査](../Conservation/Audit/ConservationImplementationStatus.md#7-psi00psi12-終了監査2026-12-26) |
 
-確認した収支の不一致（G04、G05、G08など）は修正していない。修正の候補と確認方法は終了監査の7.5にある。
+終了監査の7.5に挙げた6件（G04、G05、G06、G08、流体↔剛体の位置補正、荷重のない線形動的FEM）は、2026-12-27に修正した。変更、確認した範囲、残ることは[第8章](../Conservation/Audit/ConservationImplementationStatus.md#8-75の修正2026-12-27)にある。
 
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。

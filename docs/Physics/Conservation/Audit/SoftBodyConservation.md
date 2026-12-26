@@ -26,6 +26,9 @@ XPBD: alphaTilde=alpha/h², deltaLambda=(-C-alphaTilde lambda)/(Σw_i|grad_i C|�
 
 ## Soft/Rigid 連成
 Sphere は反復ごとに J_R=−Σ n deltaLambda/h を蓄積し、接触点の算術平均を保持。PhysicsSimulationWorld は local→world 変換、ReactionImpulseScale、MaximumReactionImpulse による制限、ContactCount/微小力積による除外を経て点力積を適用する。線形運動量の厳密な相殺は単位・座標・質量整合、scale=1、clamp/skipなし等が条件。平均点×総力積は Σ r_i×J_i と一般に一致しない。純偶力も総力積ゼロなら失われ得る。各反復の粒子補正位置とSphere表面点の差、変換スケール、時間同期も検証対象。独立した総角力積を集計する候補を検討。Plane は位置補正を確認したが同等の反力集計は当該関数にない。固定支持・外部境界を収支に含める。
+
+> 2026-12-27: 総角力積を集計し、平均接触点を使わずに剛体へ渡すようにした（[第8章](ConservationImplementationStatus.md#8-75の修正2026-12-27)）。
+
 連成エネルギーは反力の等量反対だけでは保存を保証しない。仕事・時間同期・拘束散逸を計測する。
 
 ## 既存テストと後続候補

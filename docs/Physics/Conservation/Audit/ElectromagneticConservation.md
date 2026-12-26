@@ -10,6 +10,9 @@ structure.txt、Root/Root/Raven/Physics/Electromagnetism/ の ElectricCharge.h�
 Q=Σq、連続式 ∂ρq/∂t+div J=0。点電荷の保持あり。有効フラグ・生成削除・電荷変更を物理電荷とSolver参加範囲に分ける。時間依存の電荷保存型deposit/current更新は未確認。
 Direct Coulombはpairを一度計算し反対符号で蓄積、中心力。受力不可Bodyへの反力、非有限値skip、丸めを区別。Barnes–Hutは対象ごとの探索で正負電荷別集約、総力・総トルク相殺は一般に保証されない。
 点電荷電場は kq/max(r,a)^2 の放射方向、電位は kq/max(r,a)。a=MinimumDistance>0 の内部で E≠−grad φ。中心近傍ゼロ処理も考慮する。現行力に対応する電位候補は内部 kq(2/a−r/a²)、外部 kq/r（中心ゼロ閾値の扱いは別）。滑らかな代替は kq/sqrt(r²+a²)。ペアエネルギーは q_i φ_j を各pair一回集計。既存のclamp電位テストとの互換性を明示し、採用式は未決定。
+
+> 2026-12-27: 電位を内部 kq(2/a−r/a²)、外部 kq/rにした。力は変えていない（[第8章](ConservationImplementationStatus.md#8-75の修正2026-12-27)）。
+
 Lorentz F=q(E+v×B)、磁気仕事率ゼロ。陽的速度更新なら磁場だけでもK増加があり得る。実際の積分経路を確認してBoris等を比較。外部場の源への反作用は別収支。
 
 ## 静電・定常電流格子

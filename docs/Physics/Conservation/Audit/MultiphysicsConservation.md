@@ -5,11 +5,16 @@
 
 ## Fluid–RigidBody
 Coupling/FluidRigidBodyCoupling.cpp:150–332。Dynamicかつ正の逆質量のみ。粒子位置のみ補正後、normal/pressure/dragは粒子+J、剛体−J、buoyancyは逆方向。両側実適用時 ΔP=0。AddImpulseAtPoint は PhysicsWorldControl.cpp:60–90、適用条件と実際の受取量を診断する必要。粒子位置x_fと接触点x_cの差により ΔL_O=(x_f−x_c)×J、接線dragや浮力で残差候補。位置補正の軌道角運動量・エネルギー変化は別計測。反発・dragによる散逸の熱への自動転送は確認できず。Pressure/Buoyancyの仕事は内部エネルギー・重力収支と別途照合。
+
+> 2026-12-27: ΔL_Oの残差と位置補正の寄与を剛体側で扱うようにした（[第8章](ConservationImplementationStatus.md#8-75の修正2026-12-27)）。
+
 Tests/FluidRigidBodyCouplingSelfTests.cpp:38–191 にnormal/drag/pressure/buoyancyの線形運動量assert、偏心角速度、排除質量のassertあり。全体系角運動量・エネルギーの網羅テスト未確認。FluidCouplingMeasurementSelfTests.cpp:98–133 は固定step数、経過時間、scalar impulseを確認。PhysicsSimulationWorld.h:238–247 のscalar magnitudeはベクトル収支に代用不可。
 FluidStaticColliderCoupling.cpp:40–150 はstatic sphere/box/SDFで粒子のみ補正・反発。境界を外部reservoirとし反作用を計上。static経路はkinematicを除外、dynamic経路もdynamic限定、別kinematic経路未確認。
 
 ## SoftBody–RigidBody
 SoftBody/SoftBodySolver.cpp:514,781–795: XPBD Δx=w grad C Δλ、速度再構築から可動粒子Δp=grad C Δλ/h。反作用と接触点合計を蓄積しstep毎reset。PhysicsSimulationWorld.cpp:764–797 はw=0/1でworld変換、scale/clamp、平均接触点、AddImpulseAtPoint。scale/clamp/skipの差を非保存補正として記録。Transform scaleと物理単位を検証。一般に Σr×J≠平均r×ΣJ。現在の球法線は球中心に対し放射方向なので各トルクはゼロ、平均化が偽トルクを生成し得る（一般的な純偶力の消失例は現行球法線の直接証拠ではない）。独立した線形・角Impulse集計を候補とする。Tests/PhysicsSimulationWorldSelfTests.cpp:302–342 はscale=.5、clamp=.25と軸上角速度ゼロを検証。全体系P/L/Eは未確認。
+
+> 2026-12-27: 平均接触点をやめ、線形と角の力積を別々に集計して剛体へ渡すようにした（[第8章](ConservationImplementationStatus.md#8-75の修正2026-12-27)）。
 
 ## EM–Thermal / Fluid–Thermal
 Coupling/GridThermalCoupling.cpp:26–46 はJouleHeatをTransferGridDensityで転送、成功時generation更新。Q_J=Σ_j q_j V_j Δt、q=J·E [W/m³]。被覆外power、source側電源仕事/電磁場エネルギー減少、時間積分を別計上。定常potential結果の再利用は継続電源として扱い、同じgenerationでも別時間区間の加熱は正当。電磁側から熱量を差し引く閉鎖エネルギー連成は未確認。
