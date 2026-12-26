@@ -36,6 +36,8 @@ private:
     {
         Entity m_Entity;
         math::Vec3 m_InitialCenter;
+        std::array<int, 4> m_Neighbors{};
+        int m_NeighborCount = 0;
     };
 
     struct WallHit
@@ -51,6 +53,7 @@ private:
     void Shoot(float x, float y);
     void QueueHit(const WallHit& hit);
     void ApplyHit(const WallHit& hit);
+    void ReleaseUnsupportedBlocks();
     void DrawHit(const WallHit& hit);
 
     float m_Radius = 0.8f;
@@ -61,6 +64,9 @@ private:
     static constexpr int s_Rows = 6;
     // Scene が Entity を所有し、壁は初期配置と参照だけを保持します。
     std::array<Block, s_Columns * s_Rows> m_Wall{};
+    // 壁の生成から次のリセットまでの累計です。
+    int m_DirectCount = 0;
+    int m_CollapseCount = 0;
     Application* m_pApplication = nullptr;
     ShaderLibrary m_Shaders;
     Entity m_Camera;
