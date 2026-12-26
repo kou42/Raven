@@ -1684,6 +1684,8 @@ D:.
     |   |   |   |           SoftBodyParticleTrianglePairInspector.h
     |   |   |   |           SoftBodyPhysicsDebugSvgWriter.cpp
     |   |   |   |           SoftBodyPhysicsDebugSvgWriter.h
+    |   |   |   |           SoftBodySqueezeScene.cpp
+    |   |   |   |           SoftBodySqueezeScene.h
     |   |   |   |
     |   |   |   +---Solver
     |   |   |   |       ContactSolver.cpp

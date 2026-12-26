@@ -7,11 +7,14 @@
 #include <iostream>
 #include <vector>
 
+#include "Raven/Physics/SoftBody/Debug/SoftBodySqueezeScene.h"
 #include "Raven/Physics/SoftBody/SoftBodyCloth.h"
 #include "Raven/Physics/SoftBody/SoftBodyJelly.h"
 #include "Raven/Physics/SoftBody/SoftBodyJellySurface.h"
 #include "Raven/Physics/SoftBody/SoftBodyParticleTriangleSelfCollision.h"
 #include "Raven/Physics/SoftBody/SoftBodySelfCollision.h"
+#include "Raven/Renderer/Mesh/Deformation/SoftBodyJellyMeshDeformer.h"
+#include "Raven/Scene/Components.h"
 
 namespace Raven::ph::tests
 {
@@ -246,6 +249,95 @@ void TestWithoutPush()
 
 } // namespace
 
+struct SoftBodySqueezeSceneTests
+{
+    static void Run()
+    {
+        // 描画Resourceを作らず、Sceneの更新順でデモの操作と復元を確認します。
+        SoftBodySqueezeScene scene;
+        scene.CreateRoom({}, {});
+        scene.CreateBall({});
+        const SoftBodySolver& solver = scene.m_pBallDeformer->GetSolver();
+        const auto advance = [&](const math::Vec3& push, int steps)
+        {
+            for (int step = 0; step < steps; ++step)
+            {
+                scene.m_PushDirection = push;
+                scene.OnUpdate(scene.GetFixedPhysicsDeltaTime());
+            }
+        };
+
+        scene.m_Measurement = SoftBodySqueezeScene::Measurement{};
+        int steps = 0;
+        for (int pass = 1; pass <= 10; ++pass)
+        {
+            const float direction = pass % 2 == 1 ? -1.0f : 1.0f;
+            while (scene.m_PassCount < pass && steps < 1800)
+            {
+                advance({ 0.0f, 0.0f, direction }, 1);
+                ++steps;
+            }
+        }
+        std::cout << "SoftBody squeeze scene: passes=" << scene.m_PassCount << " steps=" << steps
+            << " minimumVolume=" << scene.m_Measurement->m_MinimumVolume
+            << " maximumPenetration=" << scene.m_Measurement->m_MaximumPenetration << "\n";
+        assert(scene.m_PassCount == 10);
+        assert(scene.m_Measurement->m_MinimumVolume >= 0.9f);
+        assert(scene.m_Measurement->m_MaximumPenetration <= 0.03f);
+
+        // 手を離すと止まり、縦横の比が球に近い状態へ戻ります。
+        advance({}, 300);
+        assert(scene.ComputeAverageVelocity().Length() < 0.05f);
+        math::Vec3 minimum = solver.GetParticles()[0].Position;
+        math::Vec3 maximum = minimum;
+        for (const SoftBodyParticle& particle : solver.GetParticles())
+        {
+            const math::Vec3& position = particle.Position;
+            minimum = { std::min(minimum.x, position.x), std::min(minimum.y, position.y), std::min(minimum.z, position.z) };
+            maximum = { std::max(maximum.x, position.x), std::max(maximum.y, position.y), std::max(maximum.z, position.z) };
+        }
+        const math::Vec3 size = maximum - minimum;
+        std::cout << "SoftBody squeeze scene: restored size=" << size.x << ", " << size.y << ", " << size.z << "\n";
+        assert(std::abs(size.x / size.z - 1.0f) < 0.1f);
+
+        // 壁へ押し続けても部屋の外へ出ず、柱の外側を回る移動は通過に数えません。
+        scene.ResetBall();
+        advance({ 1.0f, 0.0f, 0.0f }, 120);
+        advance({ 0.0f, 0.0f, -1.0f }, 180);
+        assert(scene.m_Side == -1 && scene.m_PassCount == 0);
+        for (const SoftBodyParticle& particle : solver.GetParticles())
+        {
+            assert(std::abs(particle.Position.x) < 3.0f && std::abs(particle.Position.z) < 3.0f);
+            assert(particle.Position.y > 0.0f);
+        }
+
+        // 復元を繰り返しても、位置、速度、その後の動きが毎回一致します。
+        std::vector<SoftBodyParticle> expected;
+        for (int repeat = 0; repeat < 3; ++repeat)
+        {
+            scene.ResetBall();
+            for (std::size_t index = 0u; index < scene.m_InitialParticles.size(); ++index)
+            {
+                assert(solver.GetParticles()[index].Position == scene.m_InitialParticles[index].Position);
+                assert(solver.GetParticles()[index].Velocity == math::Vec3{});
+            }
+            advance({ 0.0f, 0.0f, -1.0f }, 60);
+            if (repeat == 0)
+            {
+                expected = solver.GetParticles();
+            }
+            for (std::size_t index = 0u; index < expected.size(); ++index)
+            {
+                assert(solver.GetParticles()[index].Position == expected[index].Position);
+            }
+        }
+
+        assert(scene.m_IsTopView == false);
+        scene.ToggleView();
+        assert(scene.m_IsTopView == true);
+    }
+};
+
 void RunSoftBodySqueezeSelfTests()
 {
     TestCapsuleShape();
@@ -253,6 +345,7 @@ void RunSoftBodySqueezeSelfTests()
     TestEllipsoid();
     TestRepeatedSqueeze();
     TestWithoutPush();
+    SoftBodySqueezeSceneTests::Run();
 }
 
 } // namespace Raven::ph::tests

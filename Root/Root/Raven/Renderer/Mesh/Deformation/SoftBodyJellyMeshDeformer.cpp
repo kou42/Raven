@@ -27,6 +27,11 @@ SoftBodyJellyMeshDeformer::SoftBodyJellyMeshDeformer(
     m_Surface = ph::SoftBodyJellySurfaceBuilder::Build(m_Jelly);
 }
 
+void SoftBodyJellyMeshDeformer::SetParticleColors(std::vector<math::Vec3> colors)
+{
+    m_ParticleColors = std::move(colors);
+}
+
 void SoftBodyJellyMeshDeformer::SetCollisionPlane(const math::Vec3& normal, float offset)
 {
     // 現段階ではJelly Deformerが1枚の床Planeを管理する最小構成です。
@@ -157,7 +162,7 @@ bool SoftBodyJellyMeshDeformer::BuildVerticesAndIndices(
 
         MeshVertex vertex{};
         vertex.Position = particles[particleIndex].Position;
-        vertex.Color = m_Color;
+        vertex.Color = particleIndex < m_ParticleColors.size() ? m_ParticleColors[particleIndex] : m_Color;
         vertex.TexCoord = math::Vec2{};
         vertex.Normal = math::Vec3{};
         outVertices.push_back(vertex);

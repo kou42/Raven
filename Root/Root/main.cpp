@@ -55,6 +55,7 @@
 #include "Raven/Core/Containers/Benchmarks/NameBenchmark.h"
 #include "Raven/Physics/SoftBody/Debug/SoftBodyClothDemoLayer.h"
 #include "Raven/Physics/SoftBody/Debug/SoftBodyJellyDemoLayer.h"
+#include "Raven/Physics/SoftBody/Debug/SoftBodySqueezeScene.h"
 
 #include "Raven/Diagnostics/Tests/DiagnosticSelfTests.h"
 #include "Raven/Physics/Tests/ElectromagnetismSelfTests.h"
@@ -124,6 +125,7 @@ int main(int argc, char* argv[])
     bool uiMigrationTest = false;
     bool physicsFieldDebug = false;
     bool destructionWallDemo = false;
+    bool softBodySqueezeDemo = false;
     bool physicsFieldDemo = false;
     bool editorBackendComparison = false;
     bool testSceneFluid = false;
@@ -286,6 +288,11 @@ int main(int argc, char* argv[])
         if (backendArgument == "--destruction-wall-demo")
         {
             destructionWallDemo = true;
+            continue;
+        }
+        if (backendArgument == "--softbody-squeeze-demo")
+        {
+            softBodySqueezeDemo = true;
             continue;
         }
 #ifdef _WIN32
@@ -1028,7 +1035,7 @@ int main(int argc, char* argv[])
         applicationPipeline = Raven::EditorBackendComparisonScene::GetPipelineSpecification();
     }
 
-    if (destructionWallDemo == true)
+    if (destructionWallDemo == true || softBodySqueezeDemo == true)
     {
         applicationSpecification.EnableRavenUI = false;
     }
@@ -1038,6 +1045,12 @@ int main(int argc, char* argv[])
     if (destructionWallDemo == true)
     {
         app.SetScene(Raven::CreateScope<Raven::DestructionWallScene>(app));
+        app.Run();
+        return 0;
+    }
+    if (softBodySqueezeDemo == true)
+    {
+        app.SetScene(Raven::CreateScope<Raven::SoftBodySqueezeScene>(app));
         app.Run();
         return 0;
     }
