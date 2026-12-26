@@ -446,6 +446,19 @@ bool TestDomains()
     const bool isMassPassed = std::abs(systemMass - expected) <= 1e-9 && std::abs(mass - expected) <= 1e-9;
     const bool isFieldPassed = HasPassed(pReport, fields.m_AstroOwner, Quantity::Mass)
         && HasPassed(pReport, fields.m_ElectricOwner, Quantity::ElectricCharge);
+    // 向きの異なる運動量が相殺しても、尺度は質点ごとの大きさの和で決まる。
+    double angularScale = 0.0;
+    for (const auto& particle : stage.m_Particles)
+    {
+        const math::DVec3 arm{static_cast<double>(particle.Position.x) - 1.0, static_cast<double>(particle.Position.y) - 2.0,
+            static_cast<double>(particle.Position.z) + 1.0};
+        const math::DVec3 velocity{particle.Velocity.x, particle.Velocity.y, particle.Velocity.z};
+        angularScale += arm.Length() * static_cast<double>(particle.Mass) * velocity.Length();
+    }
+    // 尺度はstep前後の大きい方なので、step後だけの値以上になる。
+    const auto threshold = Find(pReport, stage.m_FluidOwner, Quantity::AngularMomentum)->m_Threshold.value_or(0.0);
+    const double expectedThreshold = 1e-6 + 2e-5 * angularScale;
+    const bool isScalePassed = threshold >= expectedThreshold && threshold <= 1.5 * expectedThreshold;
     // 全エネルギーは一部の項しか観測しない。値は示すが、合否は出さない。
     const bool isEnergyInformative = std::ranges::any_of(pReport->m_Rows, [](const Row& row)
     {
@@ -472,7 +485,7 @@ bool TestDomains()
     const bool isChangeFound = pCharge != nullptr && pCharge->m_Verdict == Verdict::Fail
         && pChanged->m_Verdict == Verdict::Fail;
     return Check(isUnique && isRejected, "I01 duplicate owners") && Check(isMassPassed, "I01 mass")
-        && Check(isFieldPassed, "I01 fields") && Check(isEnergyInformative, "I01 energy")
+        && Check(isFieldPassed, "I01 fields") && Check(isScalePassed, "I01 angular scale") && Check(isEnergyInformative, "I01 energy")
         && Check(isStampPassed, "I01 stamp") && Check(isChangeFound, "I01 charge change");
 }
 
@@ -546,6 +559,13 @@ bool TestUnmeasuredExchange()
         && used.GetWorld().GetFluidWorld().GetExchangeLog() == &userLog && userLog.GetStep() == 1
         && used.GetWorld().GetSoftRigidBodyExchangeLog() == nullptr;
     used.GetWorld().GetFluidWorld().SetExchangeLog(nullptr);
+    SoftRigidBodyExchangeLog userSoftLog(64);
+    used.GetWorld().SetSoftRigidBodyExchangeLog(&userSoftLog);
+    const auto* pSoftUsed = StepAndGet(used, usedMonitor);
+    isUsed = isUsed && IsNotEvaluated(pSoftUsed, 0, Quantity::LinearMomentum, Reason::ExchangeLogInUse)
+        && used.GetWorld().GetSoftRigidBodyExchangeLog() == &userSoftLog
+        && used.GetWorld().GetFluidWorld().GetExchangeLog() == nullptr;
+    used.GetWorld().SetSoftRigidBodyExchangeLog(nullptr);
     isPassed = Check(isUsed, "I02 log in use") && isPassed;
 
     // 外力の有無を宣言していない対象が1つでもあれば、全体を評価しない。
@@ -922,6 +942,20 @@ bool TestRejectedSteps()
     world.SetConservationMonitor(&monitor);
     isPassed = Check(recovers(), "I04 detach recovery") && isPassed;
 
+    // step中に外して破棄しても、Worldは古い参照を使わない（ASanで検出する）。
+    auto temporary = std::make_unique<PhysicsConservationMonitor>(EveryStep());
+    isPassed = Check(stage.Select(*temporary), "I04 temporary select") && isPassed;
+    world.SetConservationMonitor(temporary.get());
+    stage.m_DuringStep = [&]
+    {
+        world.SetConservationMonitor(nullptr);
+        temporary.reset();
+    };
+    stage.Step();
+    stage.m_DuringStep = nullptr;
+    world.SetConservationMonitor(&monitor);
+    isPassed = Check(recovers(), "I04 destroyed monitor") && isPassed;
+
     // step中の登録は、前後で対象が異なるため受け付けない。
     bool isRejected = false;
     stage.m_DuringStep = [&]
@@ -1260,9 +1294,9 @@ bool TestDisplay()
     profiler.BeginFrame();
     RecordConservationCounters(*pReport);
     profiler.BeginFrame();
-    const auto& counters = profiler.GetLastFrame().Counters;
     const auto getCounter = [&](const char* pName) -> std::optional<double>
     {
+        const auto& counters = profiler.GetLastFrame().Counters;
         const auto found = std::ranges::find(counters, std::string(pName), &CPUProfileCounter::Name);
         return found != counters.end() ? std::optional(found->Value) : std::nullopt;
     };
@@ -1272,6 +1306,19 @@ bool TestDisplay()
         && getCounter("Physics.Conservation.LedgerRecords") == static_cast<double>(pReport->m_LedgerRecords)
         && getCounter("Physics.Conservation.System.LinearMomentum.Norm") == pRow->m_Norm
         && getCounter("Physics.Conservation.System.ThermalEnergy.Norm").has_value() == false, "I07 counters") && isPassed;
+    Report mixed;
+    mixed.m_Rows.resize(4);
+    mixed.m_Rows[0].m_IsJudged = true;
+    mixed.m_Rows[1].m_IsJudged = true;
+    mixed.m_Rows[1].m_Norm = 5.0;
+    mixed.m_Rows[2].m_IsJudged = true;
+    mixed.m_Rows[2].m_Verdict = Verdict::Fail;
+    RecordConservationCounters(mixed);
+    profiler.BeginFrame();
+    // 評価しなかった残差は出力しない。
+    isPassed = Check(getCounter("Physics.Conservation.NotEvaluated") == 2.0 && getCounter("Physics.Conservation.Failed") == 1.0
+        && getCounter("Physics.Conservation.Passed") == 0.0
+        && getCounter("Physics.Conservation.System.Mass.Norm").has_value() == false, "I07 mixed counters") && isPassed;
     profiler.SetEnabled(wasEnabled);
     return Check(stage.HasSameState(reference), "I07 state") && isPassed;
 }
