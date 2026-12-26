@@ -64,6 +64,24 @@ void* operator new[](std::size_t size)
     return AllocateCounted(size);
 }
 
+// 標準ライブラリの整列が使う例外なしの new も、同じ delete で解放できるように置き換えます。
+void* operator new(std::size_t size, const std::nothrow_t&) noexcept
+{
+    try
+    {
+        return AllocateCounted(size);
+    }
+    catch (const std::bad_alloc&)
+    {
+        return nullptr;
+    }
+}
+
+void* operator new[](std::size_t size, const std::nothrow_t& tag) noexcept
+{
+    return operator new(size, tag);
+}
+
 void operator delete(void* pMemory) noexcept
 {
     std::free(pMemory);
