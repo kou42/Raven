@@ -46,7 +46,7 @@ void RunElectricPotentialFieldSelfTests()
     const float electricFieldX = electricField.Evaluate({ sampleX, 0.0f, 0.0f }).x;
     assert(NearlyEqual(electricFieldFromPotential / electricFieldX, 1.0f, 2.0e-3f));
 
-    // MinimumDistance内では1/rの発散をClampし、中心評価でも有限値を維持します。
+    // MinimumDistance内でも電場と電位が対応し、中心でも有限値を維持します。
     CoulombForceSettings softenedSettings{};
     softenedSettings.MinimumDistance = 0.5f;
     const PointChargeElectricPotentialField softenedPotential(
@@ -54,7 +54,11 @@ void RunElectricPotentialFieldSelfTests()
     const float potentialAtCenter = softenedPotential.Evaluate({ 0.0f, 0.0f, 0.0f });
     const float potentialInsideClamp = softenedPotential.Evaluate({ 0.25f, 0.0f, 0.0f });
     assert(std::isfinite(potentialAtCenter));
-    assert(NearlyEqual(potentialAtCenter, potentialInsideClamp));
+    // 内側の電位は kq (2/a - r/a^2) なので、a = 0.5では中心と r = 0.25 の比が4:3になる。
+    assert(NearlyEqual(potentialInsideClamp / potentialAtCenter, 0.75f));
+    const PointChargeElectricField softenedField({ 0.0f, 0.0f, 0.0f }, microCoulomb, softenedSettings);
+    const float fieldInsideClamp = softenedField.Evaluate({ 0.125f, 0.0f, 0.0f }).x;
+    assert(NearlyEqual((potentialAtCenter - potentialInsideClamp) / 0.25f / fieldInsideClamp, 1.0f));
 }
 
 } // namespace Raven::ph::tests

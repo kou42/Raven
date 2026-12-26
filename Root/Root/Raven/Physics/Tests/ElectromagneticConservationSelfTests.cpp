@@ -159,24 +159,26 @@ bool TestYeeField()
         && bounded.m_Error == Error::UnsupportedField;
 }
 
-bool TestCoulombClampRecord()
+bool TestCoulombClampPotential()
 {
-    // 最小距離の内側では電位が一定なのに力は0にならない。現行値を記録し、修正や合否には使わない。
+    // 最小距離の内側、境界の外側近く、十分な外側のどれでも、力は電位の勾配に対応する。
     CoulombForceSettings settings;
     settings.CoulombConstant = 1.0;
     settings.MinimumDistance = 1.0f;
     const PointChargeElectricPotentialField potential({}, 1.0, settings);
-    const auto record = [&](float distance)
+    const auto matches = [&](float distance)
     {
-        constexpr float offset = 0.0625f;
+        // 中心差分の誤差は相対で (offset / distance)^2 になる。
+        constexpr float offset = 1.0f / 64.0f;
+        constexpr double tolerance = 1e-3;
         const double gradient = (static_cast<double>(potential.Evaluate({distance + offset, 0, 0}))
             - potential.Evaluate({distance - offset, 0, 0})) / (2.0 * offset);
         const double force = ComputeCoulombForce({}, 1.0, {distance, 0, 0}, 1.0, settings).x;
         std::cout << "[ElectromagneticConservation] distance=" << distance << " force=" << force
             << " negative_gradient=" << -gradient << '\n';
-        return std::isfinite(force) && std::isfinite(gradient);
+        return std::isfinite(force) && std::abs(force + gradient) <= tolerance * force;
     };
-    return record(0.5f) && record(4.0f);
+    return matches(0.25f) && matches(0.75f) && matches(1.25f) && matches(4.0f);
 }
 }
 
@@ -194,7 +196,7 @@ bool RunElectromagneticConservationSelfTests()
     check(TestPointCharges(), "D-EM01 point charges");
     check(TestGridCharges(), "D-EM02 particle and grid charge overlap");
     check(TestYeeField(), "D-EM03 Yee field time");
-    check(TestCoulombClampRecord(), "D-EM04 Coulomb clamp record");
+    check(TestCoulombClampPotential(), "D-EM04 Coulomb clamp potential");
     if (hasPassed)
     {
         std::cout << "Electromagnetic conservation self-tests passed (D-EM01 through D-EM04).\n";

@@ -53,8 +53,10 @@ OrbitalDiagnostics OrbitalDiagnosticsCalculator::Compute(
                     continue;
                 }
 
-                result.PotentialEnergy -=
-                    gravitationalConstant * a.Mass * b.Mass / effectiveDistance;
+                // 最小距離の内側では、力の大きさが一定になる。その積分に合わせて、内側のポテンシャルを距離の1次式にする。
+                // 外側ではdistance == effectiveDistanceなので、通常の -G m1 m2 / r になる。
+                const double inverseDistance = (2.0 - distance / effectiveDistance) / effectiveDistance;
+                result.PotentialEnergy -= gravitationalConstant * a.Mass * b.Mass * inverseDistance;
             }
         }
     }
