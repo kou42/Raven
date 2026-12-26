@@ -381,7 +381,9 @@ void Scene::OnUpdatePhysics(float dt)
         // SoftBody Mesh/GPU同期はloop終了後へ集約し、catch-up途中Stateの不要なuploadを避けます。
         {
             Diagnostics::ProfiledTraceScope trace("Physics.FixedStep", Diagnostics::DiagnosticCategory::Physics);
+            OnBeforePhysicsStep();
             m_PhysicsWorld.StepSimulation(*this, m_FixedDeltaTime);
+            OnAfterPhysicsStep();
         }
         m_PhysicsAccumulator -= m_FixedDeltaTime;
         ++fixedStepCount;

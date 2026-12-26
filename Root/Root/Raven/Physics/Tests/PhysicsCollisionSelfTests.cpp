@@ -9,6 +9,7 @@
 #include "Raven/Physics/Collision/DynamicAABBTreeValidation.h"
 #include "Raven/Physics/Collision/OBB.h"
 #include "Raven/Physics/Collision/StaticSDFCollider.h"
+#include "Raven/Physics/Debug/DestructionWallScene.h"
 #include "Raven/Physics/Field/DenseSDF.h"
 #include "Raven/Physics/PhysicsWorld.h"
 #include "Raven/Physics/RigidBodyDynamics.h"
@@ -736,8 +737,120 @@ void RunPlaneCollectionSelfTests()
     checkContacts(0u); // Component削除だけでなくCollider Type変更にも追従します。
 }
 
+struct DestructionWallTests
+{
+    static void Run()
+    {
+        DestructionWallScene scene;
+        scene.CreateWall({}, {}, {});
+        const auto& target = scene.m_Wall[24];
+        const auto& neighbor = scene.m_Wall[25];
+        const auto& distant = scene.m_Wall[26];
+        const auto shot = DestructionWallScene::WallHit{
+            target.m_Entity, target.m_InitialCenter, { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.0f, 1.0f }
+        };
+        const auto& body = target.m_Entity.GetComponent<RigidBodyComponent>();
+        scene.m_Radius = 0.5f;
+        scene.QueueHit(shot);
+        scene.OnUpdate(0.0f);
+        assert(body.Type == BodyType::Static);
+        scene.QueueHit(shot);
+        scene.OnBeforePhysicsStep();
+        assert(body.Type == BodyType::Dynamic);
+        assert(body.InverseMass == 1.0f);
+        assert(body.LinearVelocity.z == -scene.m_Impulse);
+        assert(body.AngularVelocity.Length() == 0.0f);
+        assert(neighbor.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Dynamic);
+        assert(distant.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Static);
+        const auto previousVelocity = body.LinearVelocity;
+        scene.QueueHit(shot);
+        scene.OnBeforePhysicsStep();
+        assert((body.LinearVelocity - previousVelocity).Length() == 0.0f);
+
+        scene.ResetWall();
+        scene.m_Radius = 0.0f;
+        auto offsetShot = shot;
+        offsetShot.m_Point += math::Vec3{ 0.15f, 0.0f, 0.125f };
+        scene.QueueHit(offsetShot);
+        scene.OnBeforePhysicsStep();
+        assert(body.Type == BodyType::Dynamic);
+        assert(std::isfinite(body.LinearVelocity.Length()));
+        assert(std::isfinite(body.AngularVelocity.Length()));
+        assert(body.AngularVelocity.Length() > 0.0f);
+        assert(neighbor.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Static);
+
+        scene.ResetWall();
+        // 同じ位置に別の壁のブロックがあっても、所属が異なる発射は拒否します。
+        Entity other = CreateBox(scene, target.m_InitialCenter, BodyType::Static);
+        auto otherShot = shot;
+        otherShot.m_Block = other;
+        scene.QueueHit(otherShot);
+        scene.OnBeforePhysicsStep();
+        assert(body.Type == BodyType::Static);
+        scene.DestroyEntity(other);
+
+        scene.m_Radius = 0.8f;
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            scene.QueueHit(offsetShot);
+            scene.QueueHit(offsetShot);
+            scene.QueueHit({ distant.m_Entity, distant.m_InitialCenter, shot.m_Direction, shot.m_Normal });
+            scene.OnUpdate(2.0f * scene.GetFixedPhysicsDeltaTime());
+            assert(scene.m_PendingHits.empty());
+            assert(body.Type == BodyType::Dynamic);
+            assert(distant.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Dynamic);
+            // 密着した壁から実際に抜け出し、周囲と床に接触したことを確認します。
+            bool hasFloorContact = false;
+            bool hasWallContact = false;
+            for (int step = 0; step < 120; ++step)
+            {
+                scene.OnUpdate(scene.GetFixedPhysicsDeltaTime());
+                for (const auto& contact : scene.GetPhysicsWorld().GetContactManifolds())
+                {
+                    const auto typeA = contact.A.GetComponent<RigidBodyComponent>().Type;
+                    const auto typeB = contact.B.GetComponent<RigidBodyComponent>().Type;
+                    if (typeA == typeB)
+                    {
+                        continue;
+                    }
+                    const Entity stationary = typeA == BodyType::Static ? contact.A : contact.B;
+                    if (stationary == scene.m_Floor)
+                    {
+                        hasFloorContact = true;
+                    }
+                    else
+                    {
+                        hasWallContact = true;
+                    }
+                }
+            }
+            assert(hasFloorContact);
+            assert(hasWallContact);
+            const auto& position = target.m_Entity.GetComponent<TransformComponent>().Position;
+            assert(std::abs(position.z - target.m_InitialCenter.z) > 0.25f);
+            scene.QueueHit(shot);
+            scene.ResetWall();
+            scene.OnUpdate(scene.GetFixedPhysicsDeltaTime());
+            assert(scene.m_Hit.has_value() == false);
+            assert(scene.m_PendingHits.empty());
+            for (const auto& block : scene.m_Wall)
+            {
+                const auto& restored = block.m_Entity.GetComponent<RigidBodyComponent>();
+                const auto& transform = block.m_Entity.GetComponent<TransformComponent>();
+                assert(restored.Type == BodyType::Static);
+                assert(restored.LinearVelocity.Length() == 0.0f);
+                assert(restored.AngularVelocity.Length() == 0.0f);
+                assert((transform.Position - block.m_InitialCenter).Length() == 0.0f);
+                assert(transform.Rotation.Length() == 0.0f);
+            }
+        }
+        scene.OnDestroy();
+    }
+};
+
 void RunPhysicsCollisionSelfTests()
 {
+    DestructionWallTests::Run();
     {
         Scene scene;
         PhysicsWorld world;
