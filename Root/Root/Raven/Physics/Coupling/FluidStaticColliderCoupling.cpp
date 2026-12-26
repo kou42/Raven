@@ -6,6 +6,7 @@
 #include "Raven/Math/Math.h"
 #include "Raven/Physics/Collision/StaticSDFCollider.h"
 #include "Raven/Physics/Coupling/FluidColliderContact.h"
+#include "Raven/Physics/Coupling/FluidRigidBodyExchange.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven::ph
@@ -13,6 +14,23 @@ namespace Raven::ph
 namespace
 {
 constexpr float MinimumParticleRadius = 0.0f;
+
+void RecordStaticExchange(FluidRigidBodyExchangeLog* pLog, EntityHandle entity, const FluidParticle& particle,
+    const FluidParticleMotion& before)
+{
+    if (pLog == nullptr)
+    {
+        return;
+    }
+    FluidExchangeSample sample;
+    sample.m_Kind = FluidExchangeKind::StaticCollider;
+    sample.m_pParticle = &particle;
+    sample.m_ParticleMass = std::max(0.0f, particle.Mass);
+    sample.m_Before = before;
+    sample.m_After = {particle.Position, particle.Velocity};
+    sample.m_Rigid.m_Entity = entity;
+    pLog->Record(sample);
+}
 }
 
 FluidStaticColliderCoupling::FluidStaticColliderCoupling(
@@ -80,8 +98,10 @@ void FluidStaticColliderCoupling::ResolveScene(
                 ++m_LastStatistics.BroadPhaseRejectedPairCount;
                 continue;
             }
+            const FluidParticleMotion before{particle.Position, particle.Velocity};
             if (ResolveParticleAgainstCollider(particle, transform, collider))
             {
+                RecordStaticExchange(m_pExchangeLog, entity.GetHandle(), particle, before);
                 ++m_LastStatistics.ResolvedContactCount;
             }
         }
@@ -101,8 +121,10 @@ void FluidStaticColliderCoupling::ResolveScene(
             SDFSphereContact contact{};
             if (GenerateSDFSphereContact(*boundary.Boundary, particle.Position, m_Settings.ParticleRadius, contact))
             {
+                const FluidParticleMotion before{particle.Position, particle.Velocity};
                 particle.Position += contact.OutwardNormal * contact.Penetration;
                 ResolveVelocity(particle, contact.OutwardNormal, boundary.Restitution);
+                RecordStaticExchange(m_pExchangeLog, entity.GetHandle(), particle, before);
                 ++m_LastStatistics.ResolvedContactCount;
             }
         }

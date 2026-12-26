@@ -1,4 +1,5 @@
 #include "Raven/Physics/Thermal/ThermalWorld.h"
+#include "Raven/Physics/Coupling/ThermalExchange.h"
 
 #include <algorithm>
 #include <cmath>
@@ -195,12 +196,25 @@ float ThermalWorld::CalculateRadiationTangentConductance(float t, float emissivi
     return 4.0f * emissivity * StefanBoltzmannConstant * area * t * t * t;
 }
 
+void ThermalWorld::SetExchangeLog(ThermalBodyExchangeLog* pLog)
+{
+    m_pExchangeLog = pLog;
+}
+
 void ThermalWorld::Step(float dt)
 {
     m_LastSubstepCount = 0u;
+    if (m_pExchangeLog != nullptr)
+    {
+        m_pExchangeLog->BeginStep();
+    }
     if (dt <= 0.0f || m_Bodies.empty() == true
         || (m_Contacts.empty() == true && m_EnvironmentContacts.empty() == true && m_RadiationContacts.empty() == true))
     {
+        if (m_pExchangeLog != nullptr)
+        {
+            m_pExchangeLog->CompleteStep(0u);
+        }
         return;
     }
 
@@ -307,6 +321,10 @@ void ThermalWorld::Step(float dt)
             heat = ClampHeat(heat, ca, c.BodyA->Temperature, equilibrium);
             heatDeltas[static_cast<std::size_t>(a - m_Bodies.begin())] += heat;
             heatDeltas[static_cast<std::size_t>(b - m_Bodies.begin())] -= heat;
+            if (m_pExchangeLog != nullptr)
+            {
+                m_pExchangeLog->m_Heats.Record({ ThermalHeatKind::Conduction, step, c.BodyA, c.BodyB, heat });
+            }
         }
         for (const ThermalEnvironmentContact& c : m_EnvironmentContacts)
         {
@@ -330,6 +348,10 @@ void ThermalWorld::Step(float dt)
             float heat = c.ThermalConductance * (c.AmbientTemperature - c.Body->Temperature) * subDt;
             heat = ClampHeat(heat, cap, c.Body->Temperature, c.AmbientTemperature);
             heatDeltas[static_cast<std::size_t>(it - m_Bodies.begin())] += heat;
+            if (m_pExchangeLog != nullptr)
+            {
+                m_pExchangeLog->m_Heats.Record({ ThermalHeatKind::Environment, step, c.Body, nullptr, heat });
+            }
         }
         for (const ThermalRadiationContact& c : m_RadiationContacts)
         {
@@ -352,6 +374,10 @@ void ThermalWorld::Step(float dt)
             float heat = CalculateRadiationHeatFlow(c.Body->Temperature, c.EnvironmentTemperature, c.Emissivity, c.SurfaceArea) * subDt;
             heat = ClampHeat(heat, cap, c.Body->Temperature, c.EnvironmentTemperature);
             heatDeltas[static_cast<std::size_t>(it - m_Bodies.begin())] += heat;
+            if (m_pExchangeLog != nullptr)
+            {
+                m_pExchangeLog->m_Heats.Record({ ThermalHeatKind::Radiation, step, c.Body, nullptr, heat });
+            }
         }
 
         // 熱量の蓄積までは全境界を同じsubstep開始状態から評価し、最後に各Bodyへ一括適用します。
@@ -367,8 +393,19 @@ void ThermalWorld::Step(float dt)
             {
                 continue;
             }
+            if (m_pExchangeLog != nullptr)
+            {
+                const ThermalBody before = *body;
+                body->ApplyHeat(heatDeltas[i]);
+                m_pExchangeLog->m_States.Record({ step, body, before, *body });
+                continue;
+            }
             body->ApplyHeat(heatDeltas[i]);
         }
+    }
+    if (m_pExchangeLog != nullptr)
+    {
+        m_pExchangeLog->CompleteStep(count);
     }
 }
 

@@ -25,6 +25,9 @@ class Scene;
 namespace ph
 {
 class SoftBodySolver;
+class SoftRigidBodyExchangeLog;
+struct SoftRigidExchangeSample;
+enum class SoftRigidExchangeOutcome;
 class DipoleMagneticField;
 
 // ============================================================================
@@ -85,6 +88,7 @@ public:
     }
 
     void SetSettings(const FluidStaticColliderCouplingSettings& settings) { m_Solver.SetSettings(settings); }
+    void SetExchangeLog(FluidRigidBodyExchangeLog* pLog) { m_Solver.SetExchangeLog(pLog); }
 
     void ResolveScene(Scene& scene, std::vector<FluidParticle>& particles)
     {
@@ -156,6 +160,7 @@ public:
     }
 
     void SetSettings(const FluidRigidBodyCouplingSettings& settings) { m_Solver.SetSettings(settings); }
+    void SetExchangeLog(FluidRigidBodyExchangeLog* pLog) { m_Solver.SetExchangeLog(pLog); }
 
     void ResolveScene(Scene& scene, PhysicsWorld& physicsWorld, std::vector<FluidParticle>& particles,
         float fixedDeltaTime)
@@ -336,6 +341,9 @@ public:
         return m_CouplingMeasurement;
     }
 
+    // 全Bindingの交換をfixed stepごとに記録する。非所有なので、Logの破棄前にnullptrを設定する。
+    void SetExchangeLog(FluidRigidBodyExchangeLog* pLog);
+
 private:
     // Participantの数値計算が確定したParticle状態へCouplingを適用します。
     // Domain間依存をDebug/Application Layerへ戻さず、Fluid fixed-step境界へ閉じ込めます。
@@ -354,6 +362,7 @@ private:
     FluidStaticColliderCouplingAccumulator m_StaticColliderCoupling;
     FluidRigidBodyCouplingAccumulator m_RigidBodyCoupling;
 
+    FluidRigidBodyExchangeLog* m_pExchangeLog = nullptr;
     FluidCouplingMeasurement m_CouplingMeasurement{};
     bool m_CouplingMeasurementEnabled = true;
 };
@@ -435,6 +444,9 @@ public:
         SoftBodySolver& targetSolver,
         uint32_t targetColliderIndex);
     void ClearRigidSoftSphereColliderBindings();
+    // Soft Bodyの反作用を返すfixed stepごとに、全Bindingの交換を記録する。非所有なので、Logの破棄前にnullptrを設定する。
+    // Soft側を計測するには、各SolverのSetSphereExchangeMeasurementEnabledも必要。
+    void SetSoftRigidBodyExchangeLog(SoftRigidBodyExchangeLog* pLog);
 
     // 天体Entityの位置・姿勢をDipole Magnetic Fieldへ同期する非所有Bindingです。
     // 1つのFieldへ複数Entityから書き込む曖昧さを避けるためTargetFieldを一意キーにします。
@@ -491,6 +503,10 @@ private:
     void ApplySoftBodyReactionsToRigidBodies(Scene& scene);
 
 private:
+    // pSampleは記録しない場合にnullptr。計算と適用順は記録の有無によらない。
+    SoftRigidExchangeOutcome ApplySoftBodyReaction(
+        Scene& scene, const RigidSoftSphereColliderBinding& binding, SoftRigidExchangeSample* pSample);
+
     // Astro Solver設定と外部Electric Field Registry / Coulomb設定をfixed-step間で保持します。
     // 登録Fieldは非所有参照のため、所有側はField破棄前に登録解除する必要があります。
     AstroWorld m_AstroWorld;
@@ -508,6 +524,7 @@ private:
     double m_SimulationTimeSeconds = 0.0;
     ThermalWorld m_ThermalWorld;
     std::vector<RigidSoftSphereColliderBinding> m_RigidSoftSphereColliderBindings;
+    SoftRigidBodyExchangeLog* m_pSoftRigidExchangeLog = nullptr;
     std::vector<CelestialDipoleMagneticFieldBinding> m_CelestialDipoleMagneticFieldBindings;
 };
 

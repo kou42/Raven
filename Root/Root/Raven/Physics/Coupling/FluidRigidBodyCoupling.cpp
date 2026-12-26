@@ -6,6 +6,7 @@
 #include "Raven/Core/CPUProfiler.h"
 #include "Raven/Math/Math.h"
 #include "Raven/Physics/Coupling/FluidColliderContact.h"
+#include "Raven/Physics/Coupling/FluidRigidBodyExchange.h"
 #include "Raven/Physics/PhysicsWorld.h"
 #include "Raven/Physics/RigidBodyDynamics.h"
 #include "Raven/Scene/Scene.h"
@@ -46,6 +47,47 @@ float ComputeDisplacedFluidFraction(float penetrationDepth, float particleRadius
     // 中心が半径分Collider内部へ入った状態で1となるため、部分浸水を連続的に扱えます。
     return std::clamp(penetrationDepth / (2.0f * particleRadius), 0.0f, 1.0f);
 }
+
+// 1回の適用を挟んで両側の状態を読む。物理状態は変更せず、記録先がなければ何もしない。
+class ExchangeProbe
+{
+public:
+    ExchangeProbe(FluidRigidBodyExchangeLog* pLog, const Scene& scene, EntityHandle entity,
+        const FluidParticle& particle)
+        : m_pLog(pLog), m_Scene(scene), m_Entity(entity), m_Particle(particle)
+    {
+    }
+
+    void Begin()
+    {
+        if (m_pLog != nullptr)
+        {
+            m_Sample.m_pParticle = &m_Particle;
+            m_Sample.m_ParticleMass = std::max(0.0f, m_Particle.Mass);
+            m_Sample.m_Before = {m_Particle.Position, m_Particle.Velocity};
+            m_Sample.m_Rigid = BeginRigidBodyImpulse(m_Scene, m_Entity);
+        }
+    }
+
+    void End(FluidExchangeKind kind, const math::Vec3& intendedOnRigid)
+    {
+        if (m_pLog != nullptr)
+        {
+            m_Sample.m_Kind = kind;
+            m_Sample.m_After = {m_Particle.Position, m_Particle.Velocity};
+            m_Sample.m_IntendedOnRigid = intendedOnRigid;
+            EndRigidBodyImpulse(m_Scene, m_Sample.m_Rigid);
+            m_pLog->Record(m_Sample);
+        }
+    }
+
+private:
+    FluidRigidBodyExchangeLog* m_pLog;
+    const Scene& m_Scene;
+    EntityHandle m_Entity;
+    const FluidParticle& m_Particle;
+    FluidExchangeSample m_Sample;
+};
 }
 
 FluidRigidBodyCoupling::FluidRigidBodyCoupling(
@@ -181,7 +223,10 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
         m_Settings.ParticleRadius);
 
     // Position correctionはParticle側だけへ適用し、RigidBody Transformは既存Contact Solverへ任せます。
+    ExchangeProbe probe(m_pExchangeLog, scene, entity.GetHandle(), particle);
+    probe.Begin();
     particle.Position = contact.CorrectedParticlePosition;
+    probe.End(FluidExchangeKind::PositionCorrection, {});
 
     const float particleMass = std::max(0.0f, particle.Mass);
     if (particleMass <= math::Epsilon)
@@ -223,8 +268,10 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
             if (impulseMagnitude > 0.0f)
             {
                 const math::Vec3 impulseOnParticle = contact.Normal * impulseMagnitude;
+                probe.Begin();
                 particle.Velocity += impulseOnParticle * particleInverseMass;
                 physicsWorld.AddImpulseAtPoint(scene, entity, -impulseOnParticle, contact.Point);
+                probe.End(FluidExchangeKind::Normal, -impulseOnParticle);
 
                 ++m_LastStatistics.AppliedImpulseCount;
                 m_LastStatistics.TotalNormalImpulse += impulseMagnitude;
@@ -250,12 +297,14 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
         if (pressureImpulseMagnitude > math::Epsilon)
         {
             const math::Vec3 pressureImpulseOnParticle = contact.Normal * pressureImpulseMagnitude;
+            probe.Begin();
             particle.Velocity += pressureImpulseOnParticle * particleInverseMass;
             physicsWorld.AddImpulseAtPoint(
                 scene,
                 entity,
                 -pressureImpulseOnParticle,
                 contact.Point);
+            probe.End(FluidExchangeKind::Pressure, -pressureImpulseOnParticle);
 
             ++m_LastStatistics.AppliedPressureImpulseCount;
             m_LastStatistics.TotalPressureImpulse += pressureImpulseMagnitude;
@@ -284,12 +333,14 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
         {
             // BuoyancyはFluid内部の圧力勾配がBodyへ伝える反作用なので、Bodyだけへ外力を追加せず、
             // Particleへ等量反対向きImpulseを返してCoupling内部の運動量交換として扱います。
+            probe.Begin();
             physicsWorld.AddImpulseAtPoint(
                 scene,
                 entity,
                 buoyancyImpulseOnBody,
                 contact.Point);
             particle.Velocity -= buoyancyImpulseOnBody * particleInverseMass;
+            probe.End(FluidExchangeKind::Buoyancy, buoyancyImpulseOnBody);
 
             ++m_LastStatistics.AppliedBuoyancyImpulseCount;
             m_LastStatistics.TotalBuoyancyImpulse += buoyancyImpulseMagnitude;
@@ -326,8 +377,10 @@ bool FluidRigidBodyCoupling::ResolveParticleAgainstRigidBody(
                     * tangentialSpeed / dragEffectiveInverseMass;
                 const math::Vec3 dragImpulseOnParticle = -tangent * dragImpulseMagnitude;
 
+                probe.Begin();
                 particle.Velocity += dragImpulseOnParticle * particleInverseMass;
                 physicsWorld.AddImpulseAtPoint(scene, entity, -dragImpulseOnParticle, contact.Point);
+                probe.End(FluidExchangeKind::Drag, -dragImpulseOnParticle);
 
                 ++m_LastStatistics.AppliedDragImpulseCount;
                 m_LastStatistics.TotalDragImpulse += dragImpulseMagnitude;

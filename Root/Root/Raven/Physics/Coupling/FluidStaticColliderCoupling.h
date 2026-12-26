@@ -13,6 +13,8 @@ class Scene;
 namespace ph
 {
 
+class FluidRigidBodyExchangeLog;
+
 struct FluidStaticColliderCouplingSettings
 {
     float ParticleRadius = 0.02f;
@@ -49,6 +51,9 @@ public:
         const TransformComponent& transform,
         const ColliderComponent& collider) const;
 
+    // 適用した交換を記録する。nullptrなら記録しない。非所有なので、破棄前に設定を外す。
+    void SetExchangeLog(FluidRigidBodyExchangeLog* pLog) { m_pExchangeLog = pLog; }
+
     const FluidStaticColliderCouplingStatistics& GetLastStatistics() const
     {
         return m_LastStatistics;
@@ -61,6 +66,7 @@ private:
 private:
     FluidStaticColliderCouplingSettings m_Settings{};
     FluidStaticColliderCouplingStatistics m_LastStatistics{};
+    FluidRigidBodyExchangeLog* m_pExchangeLog = nullptr;
 };
 
 } // namespace ph

@@ -1,6 +1,8 @@
 #include "Raven/Physics/PhysicsSimulationWorld.h"
 #include "Raven/Physics/RigidBodyDynamics.h"
+#include "Raven/Physics/Coupling/FluidRigidBodyExchange.h"
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
+#include "Raven/Physics/Coupling/SoftRigidBodyExchange.h"
 
 #include <algorithm>
 #include <cmath>
@@ -337,11 +339,22 @@ void FluidWorld::StepSimulation(
     AccumulateCouplingMeasurement(fixedDeltaTime);
 }
 
+void FluidWorld::SetExchangeLog(FluidRigidBodyExchangeLog* pLog)
+{
+    m_pExchangeLog = pLog;
+    m_StaticColliderCoupling.SetExchangeLog(pLog);
+    m_RigidBodyCoupling.SetExchangeLog(pLog);
+}
+
 void FluidWorld::ResolveCouplings(
     Scene& scene,
     PhysicsWorld& physicsWorld,
     float fixedDeltaTime)
 {
+    if (m_pExchangeLog != nullptr)
+    {
+        m_pExchangeLog->BeginStep();
+    }
     for (FluidCouplingBinding* binding : m_CouplingBindings)
     {
         if (binding == nullptr || binding->Particles == nullptr)
@@ -364,6 +377,10 @@ void FluidWorld::ResolveCouplings(
                 *binding->Particles,
                 fixedDeltaTime);
         }
+    }
+    if (m_pExchangeLog != nullptr)
+    {
+        m_pExchangeLog->CompleteStep();
     }
 }
 
@@ -809,86 +826,142 @@ void PhysicsSimulationWorld::SynchronizeRigidBodyCollidersToSoftBody(Scene& scen
     }
 }
 
+void PhysicsSimulationWorld::SetSoftRigidBodyExchangeLog(SoftRigidBodyExchangeLog* pLog)
+{
+    m_pSoftRigidExchangeLog = pLog;
+}
+
 void PhysicsSimulationWorld::ApplySoftBodyReactionsToRigidBodies(Scene& scene)
 {
+    if (m_pSoftRigidExchangeLog != nullptr)
+    {
+        m_pSoftRigidExchangeLog->BeginStep();
+    }
     for (const RigidSoftSphereColliderBinding& binding : m_RigidSoftSphereColliderBindings)
     {
-        if (binding.ReactionEnabled == false
-            || binding.TargetSolver == nullptr
-            || scene.IsEntityAlive(binding.SourceRigidEntity) == false
-            || scene.IsEntityAlive(binding.TargetSoftBodyEntity) == false)
+        if (m_pSoftRigidExchangeLog == nullptr || binding.TargetSolver == nullptr)
         {
+            ApplySoftBodyReaction(scene, binding, nullptr);
             continue;
         }
-
-        const TransformComponent* softBodyTransform =
-            scene.TryGetComponent<TransformComponent>(binding.TargetSoftBodyEntity.m_Index);
-        if (softBodyTransform == nullptr)
+        // Rigidへ返さない場合も、粒子は既に力積を受け取っている。理由とともに記録する。
+        SoftRigidExchangeSample sample;
+        sample.m_pSolver = binding.TargetSolver;
+        sample.m_ColliderIndex = binding.TargetColliderIndex;
+        sample.m_Soft = binding.TargetSolver->TakeSphereExchange(binding.TargetColliderIndex);
+        sample.m_Rigid.m_Entity = binding.SourceRigidEntity;
+        if (scene.IsEntityAlive(binding.TargetSoftBodyEntity))
         {
-            continue;
+            const auto* pTransform = scene.TryGetComponent<TransformComponent>(binding.TargetSoftBodyEntity.m_Index);
+            if (pTransform != nullptr)
+            {
+                sample.m_SoftFrame = SoftExchangeFrame{pTransform->GetTransform(), pTransform->Scale};
+            }
         }
-
-        // Rigid -> Soft同期と同じShape契約を使います。非一様ScaleではSphereがlocal-spaceで
-        // EllipsoidになるためCollider同期自体を行わず、古いFeedbackを誤ってRigidへ返すことも避けます。
-        math::Mat4 unusedInverseTransform{};
-        float unusedUniformScale = 1.0f;
-        if (BuildInverseSoftBodyTransform(
-            *softBodyTransform,
-            unusedInverseTransform,
-            unusedUniformScale) == false)
-        {
-            continue;
-        }
-
-        const std::vector<SoftBodySphereCollider>& sphereColliders =
-            binding.TargetSolver->GetSphereColliders();
-        if (binding.TargetColliderIndex >= sphereColliders.size())
-        {
-            continue;
-        }
-
-        const SoftBodySphereCollider& softSphere = sphereColliders[binding.TargetColliderIndex];
-        if (softSphere.m_IsEnabled == false || softSphere.ContactCount == 0u)
-        {
-            continue;
-        }
-
-        // AccumulatedReactionImpulseと平均Contact PointはSolver local-spaceです。
-        // Vectorはw=0、Pointはw=1でEntity Transformを適用し、translationがImpulseへ混ざらないようにします。
-        const math::Mat4 softBodyWorldTransform = softBodyTransform->GetTransform();
-        const math::Vec4 worldReactionImpulse4 = softBodyWorldTransform
-            * math::Vec4{ softSphere.AccumulatedReactionImpulse, 0.0f };
-        math::Vec3 worldReactionImpulse{
-            worldReactionImpulse4.x,
-            worldReactionImpulse4.y,
-            worldReactionImpulse4.z
-        };
-        worldReactionImpulse *= binding.ReactionImpulseScale;
-        worldReactionImpulse = ClampMagnitude(
-            worldReactionImpulse,
-            binding.MaximumReactionImpulse);
-
-        if (worldReactionImpulse.LengthSq() <= math::Epsilon * math::Epsilon)
-        {
-            continue;
-        }
-
-        const math::Vec4 worldContactPoint4 = softBodyWorldTransform
-            * math::Vec4{ softSphere.GetAverageContactPoint(), 1.0f };
-        const math::Vec3 worldContactPoint{
-            worldContactPoint4.x,
-            worldContactPoint4.y,
-            worldContactPoint4.z
-        };
-
-        // AddImpulseAtPoint()側がDynamic Body判定、InverseMass判定、Wake-up、r x Jによる角Impulseを
-        // 共通処理するため、Coupling側ではRigidBody内部状態を直接変更しません。
-        m_RigidBodyWorld.AddImpulseAtPoint(
-            scene,
-            Entity(binding.SourceRigidEntity, &scene),
-            worldReactionImpulse,
-            worldContactPoint);
+        sample.m_Outcome = ApplySoftBodyReaction(scene, binding, &sample);
+        m_pSoftRigidExchangeLog->Record(sample);
     }
+    if (m_pSoftRigidExchangeLog != nullptr)
+    {
+        m_pSoftRigidExchangeLog->CompleteStep();
+    }
+}
+
+SoftRigidExchangeOutcome PhysicsSimulationWorld::ApplySoftBodyReaction(
+    Scene& scene, const RigidSoftSphereColliderBinding& binding, SoftRigidExchangeSample* pSample)
+{
+    using Outcome = SoftRigidExchangeOutcome;
+    if (binding.ReactionEnabled == false || binding.TargetSolver == nullptr)
+    {
+        return Outcome::ReactionDisabled;
+    }
+    if (scene.IsEntityAlive(binding.SourceRigidEntity) == false
+        || scene.IsEntityAlive(binding.TargetSoftBodyEntity) == false)
+    {
+        return Outcome::EntityDestroyed;
+    }
+
+    const TransformComponent* softBodyTransform =
+        scene.TryGetComponent<TransformComponent>(binding.TargetSoftBodyEntity.m_Index);
+    if (softBodyTransform == nullptr)
+    {
+        return Outcome::UnsupportedTransform;
+    }
+
+    // Rigid -> Soft同期と同じShape契約を使います。非一様ScaleではSphereがlocal-spaceで
+    // EllipsoidになるためCollider同期自体を行わず、古いFeedbackを誤ってRigidへ返すことも避けます。
+    math::Mat4 unusedInverseTransform{};
+    float unusedUniformScale = 1.0f;
+    if (BuildInverseSoftBodyTransform(
+        *softBodyTransform,
+        unusedInverseTransform,
+        unusedUniformScale) == false)
+    {
+        return Outcome::UnsupportedTransform;
+    }
+
+    const std::vector<SoftBodySphereCollider>& sphereColliders =
+        binding.TargetSolver->GetSphereColliders();
+    if (binding.TargetColliderIndex >= sphereColliders.size())
+    {
+        return Outcome::ColliderUnavailable;
+    }
+
+    const SoftBodySphereCollider& softSphere = sphereColliders[binding.TargetColliderIndex];
+    if (softSphere.m_IsEnabled == false || softSphere.ContactCount == 0u)
+    {
+        return Outcome::NoContact;
+    }
+
+    // AccumulatedReactionImpulseと平均Contact PointはSolver local-spaceです。
+    // Vectorはw=0、Pointはw=1でEntity Transformを適用し、translationがImpulseへ混ざらないようにします。
+    const math::Mat4 softBodyWorldTransform = softBodyTransform->GetTransform();
+    const math::Vec4 worldReactionImpulse4 = softBodyWorldTransform
+        * math::Vec4{ softSphere.AccumulatedReactionImpulse, 0.0f };
+    math::Vec3 worldReactionImpulse{
+        worldReactionImpulse4.x,
+        worldReactionImpulse4.y,
+        worldReactionImpulse4.z
+    };
+    if (pSample != nullptr)
+    {
+        pSample->m_CandidateOnRigid = worldReactionImpulse;
+    }
+    worldReactionImpulse *= binding.ReactionImpulseScale;
+    worldReactionImpulse = ClampMagnitude(
+        worldReactionImpulse,
+        binding.MaximumReactionImpulse);
+
+    if (worldReactionImpulse.LengthSq() <= math::Epsilon * math::Epsilon)
+    {
+        return Outcome::NegligibleImpulse;
+    }
+
+    const math::Vec4 worldContactPoint4 = softBodyWorldTransform
+        * math::Vec4{ softSphere.GetAverageContactPoint(), 1.0f };
+    const math::Vec3 worldContactPoint{
+        worldContactPoint4.x,
+        worldContactPoint4.y,
+        worldContactPoint4.z
+    };
+
+    // AddImpulseAtPoint()側がDynamic Body判定、InverseMass判定、Wake-up、r x Jによる角Impulseを
+    // 共通処理するため、Coupling側ではRigidBody内部状態を直接変更しません。
+    if (pSample != nullptr)
+    {
+        pSample->m_IntendedOnRigid = worldReactionImpulse;
+        pSample->m_Rigid = BeginRigidBodyImpulse(scene, binding.SourceRigidEntity);
+    }
+    m_RigidBodyWorld.AddImpulseAtPoint(
+        scene,
+        Entity(binding.SourceRigidEntity, &scene),
+        worldReactionImpulse,
+        worldContactPoint);
+    if (pSample != nullptr)
+    {
+        EndRigidBodyImpulse(scene, pSample->m_Rigid);
+    }
+    return Outcome::Delivered;
 }
 
 void PhysicsSimulationWorld::SynchronizeOutputs()

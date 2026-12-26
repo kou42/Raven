@@ -1416,12 +1416,18 @@ D:.
     |   |   |   |       FluidColliderContact.h
     |   |   |   |       FluidRigidBodyCoupling.cpp
     |   |   |   |       FluidRigidBodyCoupling.h
+    |   |   |   |       FluidRigidBodyExchange.cpp
+    |   |   |   |       FluidRigidBodyExchange.h
     |   |   |   |       FluidStaticColliderCoupling.cpp
     |   |   |   |       FluidStaticColliderCoupling.h
     |   |   |   |       GridThermalCoupling.cpp
     |   |   |   |       ConservativeGridTransfer.cpp
     |   |   |   |       ConservativeGridTransfer.h
     |   |   |   |       GridThermalCoupling.h
+    |   |   |   |       SoftRigidBodyExchange.cpp
+    |   |   |   |       SoftRigidBodyExchange.h
+    |   |   |   |       ThermalExchange.cpp
+    |   |   |   |       ThermalExchange.h
     |   |   |   |
     |   |   |   +---Debug
     |   |   |   |       PhysicsDebugImmediatePanel.h
@@ -1703,6 +1709,8 @@ D:.
     |   |   |   |       FluidCouplingMeasurementSelfTests.cpp
     |   |   |   |       FluidCouplingMeasurementSelfTests.h
     |   |   |   |       FluidRigidBodyCouplingSelfTests.cpp
+    |   |   |   |       FluidRigidBodyExchangeSelfTests.cpp
+    |   |   |   |       FluidRigidBodyExchangeSelfTests.h
     |   |   |   |       FluidSPHSelfTests.cpp
     |   |   |   |       FluidWorldSelfTests.cpp
     |   |   |   |       FluidWorldSelfTests.h
@@ -1731,12 +1739,16 @@ D:.
     |   |   |   |       SoftBodySelfCollisionSelfTests.cpp
     |   |   |   |       SoftBodySpatialHashSelfTests.cpp
     |   |   |   |       SoftBodyVolumeConstraintSelfTests.cpp
+    |   |   |   |       SoftRigidBodyExchangeSelfTests.cpp
+    |   |   |   |       SoftRigidBodyExchangeSelfTests.h
     |   |   |   |       StaticMeshTriangleBVHSelfTests.cpp
     |   |   |   |       StaticMeshTriangleBVHSelfTests.h
     |   |   |   |       TemperatureFieldSelfTests.cpp
     |   |   |   |       TemperatureFieldSelfTests.h
     |   |   |   |       ThermalConservationSelfTests.cpp
     |   |   |   |       ThermalConservationSelfTests.h
+    |   |   |   |       ThermalExchangeSelfTests.cpp
+    |   |   |   |       ThermalExchangeSelfTests.h
     |   |   |   |       ThermalWorldSelfTests.cpp
     |   |   |   |       ThermalWorldSelfTests.h
     |   |   |   |
