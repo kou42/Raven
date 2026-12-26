@@ -61,6 +61,10 @@ public:
     // Deformerが保持するSurface Topologyに対応したDynamic Geometryを生成します。
     Ref<MeshGeometry> CreateGeometry() const;
 
+    // Particle Indexと同じ順の頂点色です。空の場合と不足分は、Constructorで渡した色を使います。
+    // CreateGeometry()と以後のMesh同期へ反映されます。
+    void SetParticleColors(std::vector<math::Vec3> colors);
+
     // Jellyローカル空間上のPlane Colliderを設定します。
     // dot(normal, x) = offset をPlaneとし、normal側をParticleが存在できる側とします。
     void SetCollisionPlane(const math::Vec3& normal, float offset);
@@ -85,6 +89,7 @@ private:
 
 private:
     math::Vec3 m_Color{ 0.35f, 0.85f, 0.55f };
+    std::vector<math::Vec3> m_ParticleColors;
 
     ph::SoftBodySolver m_Solver;
     ph::SoftBodyJelly m_Jelly;

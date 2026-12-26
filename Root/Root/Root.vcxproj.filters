@@ -502,6 +502,8 @@
     <ClCompile Include="Raven\Physics\Tests\SoftBodyParticleTriangleSelfCollisionSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\SoftBodySelfCollisionSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\SoftBodySpatialHashSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Tests\SoftBodySqueezeSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Tests\SoftBodySqueezeSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Tests\SoftBodyVolumeConstraintSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\StaticMeshTriangleBVHSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Tests\StaticMeshTriangleBVHSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>

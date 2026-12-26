@@ -517,7 +517,9 @@
     <ClCompile Include="Raven\Physics\SoftBody\Debug\SoftBodyParticleTrianglePairInspector.cpp"><Filter>Raven\Physics\SoftBody\Debug</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\SoftBody\Debug\SoftBodyParticleTrianglePairInspector.h"><Filter>Raven\Physics\SoftBody\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\SoftBody\Debug\SoftBodyPhysicsDebugSvgWriter.cpp"><Filter>Raven\Physics\SoftBody\Debug</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\SoftBody\Debug\SoftBodySqueezeScene.cpp"><Filter>Raven\Physics\SoftBody\Debug</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\SoftBody\Debug\SoftBodyPhysicsDebugSvgWriter.h"><Filter>Raven\Physics\SoftBody\Debug</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\SoftBody\Debug\SoftBodySqueezeScene.h"><Filter>Raven\Physics\SoftBody\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\SoftBody\SoftBodyCloth.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\SoftBody\SoftBodyCloth.h"><Filter>Raven\Physics\SoftBody</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\SoftBody\SoftBodyConservation.cpp"><Filter>Raven\Physics\SoftBody</Filter></ClCompile>

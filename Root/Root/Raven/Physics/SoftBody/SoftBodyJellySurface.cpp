@@ -136,5 +136,41 @@ SoftBodyJellySurface SoftBodyJellySurfaceBuilder::Build(const SoftBodyJelly& jel
     return surface;
 }
 
+float ComputeSoftBodySurfacePenetration(const SoftBodySolver& solver, const SoftBodyJellySurface& surface)
+{
+    constexpr int subdivisions = 6;
+    const std::vector<SoftBodyParticle>& particles = solver.GetParticles();
+    float penetration = 0.0f;
+
+    for (const SoftBodyJellySurfaceTriangle& triangle : surface.Triangles)
+    {
+        const math::Vec3& a = particles[triangle.ParticleA].Position;
+        const math::Vec3& b = particles[triangle.ParticleB].Position;
+        const math::Vec3& c = particles[triangle.ParticleC].Position;
+
+        for (int i = 0; i <= subdivisions; ++i)
+        {
+            for (int j = 0; i + j <= subdivisions; ++j)
+            {
+                const float weightB = static_cast<float>(i) / subdivisions;
+                const float weightC = static_cast<float>(j) / subdivisions;
+                const math::Vec3 point = a * (1.0f - weightB - weightC) + b * weightB + c * weightC;
+
+                for (const SoftBodyCapsuleCollider& collider : solver.GetCapsuleColliders())
+                {
+                    const math::Vec3 segment = collider.m_SegmentB - collider.m_SegmentA;
+                    const float lengthSq = segment.LengthSq();
+                    const float ratio = lengthSq > math::Epsilon * math::Epsilon
+                        ? std::clamp(math::Vec3::Dot(point - collider.m_SegmentA, segment) / lengthSq, 0.0f, 1.0f)
+                        : 0.0f;
+                    const float distance = (point - (collider.m_SegmentA + segment * ratio)).Length();
+                    penetration = std::max(penetration, collider.m_Radius - distance);
+                }
+            }
+        }
+    }
+    return penetration;
+}
+
 } // namespace ph
 } // namespace Raven

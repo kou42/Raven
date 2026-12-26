@@ -91,6 +91,7 @@
     <RavenRootSource Include="Raven\Physics\Tests\SoftBodyParticleTriangleSelfCollisionSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\SoftBodySelfCollisionSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\SoftBodySpatialHashSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\SoftBodySqueezeSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\SoftBodyVolumeConstraintSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\StaticMeshTriangleBVHSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\TemperatureFieldSelfTests.cpp" />
@@ -169,6 +170,7 @@
     <RavenRootHeader Include="Raven\Physics\Tests\ThermalExchangeSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\SoftBodyIntegratedStepSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\SoftBodySqueezeSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\StaticMeshTriangleBVHSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\TemperatureFieldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ThermalWorldSelfTests.h" />

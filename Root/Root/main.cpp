@@ -55,6 +55,7 @@
 #include "Raven/Core/Containers/Benchmarks/NameBenchmark.h"
 #include "Raven/Physics/SoftBody/Debug/SoftBodyClothDemoLayer.h"
 #include "Raven/Physics/SoftBody/Debug/SoftBodyJellyDemoLayer.h"
+#include "Raven/Physics/SoftBody/Debug/SoftBodySqueezeScene.h"
 
 #include "Raven/Diagnostics/Tests/DiagnosticSelfTests.h"
 #include "Raven/Physics/Tests/ElectromagnetismSelfTests.h"
@@ -100,6 +101,7 @@
 #include "Raven/Physics/Tests/FluidWorldSelfTests.h"
 #include "Raven/Physics/Tests/PhysicsSimulationWorldSelfTests.h"
 #include "Raven/Physics/Tests/SoftBodyIntegratedStepSelfTests.h"
+#include "Raven/Physics/Tests/SoftBodySqueezeSelfTests.h"
 #include "Raven/Physics/Tests/StaticMeshTriangleBVHSelfTests.h"
 #include "Raven/UI/Svg/Debug/UISvgDemoLayer.h"
 #include "Raven/UI/Text/Debug/UITextDemoLayer.h"
@@ -123,6 +125,7 @@ int main(int argc, char* argv[])
     bool uiMigrationTest = false;
     bool physicsFieldDebug = false;
     bool destructionWallDemo = false;
+    bool softBodySqueezeDemo = false;
     bool physicsFieldDemo = false;
     bool editorBackendComparison = false;
     bool testSceneFluid = false;
@@ -287,10 +290,16 @@ int main(int argc, char* argv[])
             destructionWallDemo = true;
             continue;
         }
+        if (backendArgument == "--softbody-squeeze-demo")
+        {
+            softBodySqueezeDemo = true;
+            continue;
+        }
 #ifdef _WIN32
         if (backendArgument == "--test-scene-simulation" || backendArgument == "--test-physics-collision" ||
             backendArgument == "--test-fluid-sph"
             || backendArgument == "--test-thermal-grid" || backendArgument == "--test-electromagnetism" || backendArgument == "--test-explicit-frame" || backendArgument == "--test-softbody-integrated"
+            || backendArgument == "--test-softbody-squeeze"
             || backendArgument == "--test-rigid-body-mass-properties-regression" || backendArgument == "--test-center-of-mass-domain-regression"
             || backendArgument == "--test-scene-view" || backendArgument == "--measure-scene-view"
             || backendArgument == "--test-scene-runtime" || backendArgument == "--measure-scene-runtime")
@@ -545,6 +554,15 @@ int main(int argc, char* argv[])
         {
             Raven::ph::tests::RunSoftBodyIntegratedStepSelfTests();
             std::cout << "SoftBody integrated step self-tests passed.\n";
+            return 0;
+        }
+        if (backendArgument == "--test-softbody-squeeze")
+        {
+            Raven::ph::tests::RunSoftBodyVolumeConstraintSelfTests();
+            Raven::ph::tests::RunSoftBodyJellySelfTests();
+            Raven::ph::tests::RunSoftBodyJellySurfaceSelfTests();
+            Raven::ph::tests::RunSoftBodySqueezeSelfTests();
+            std::cout << "SoftBody squeeze self-tests passed.\n";
             return 0;
         }
         if (backendArgument == "--test-explicit-frame")
@@ -1017,7 +1035,7 @@ int main(int argc, char* argv[])
         applicationPipeline = Raven::EditorBackendComparisonScene::GetPipelineSpecification();
     }
 
-    if (destructionWallDemo == true)
+    if (destructionWallDemo == true || softBodySqueezeDemo == true)
     {
         applicationSpecification.EnableRavenUI = false;
     }
@@ -1027,6 +1045,12 @@ int main(int argc, char* argv[])
     if (destructionWallDemo == true)
     {
         app.SetScene(Raven::CreateScope<Raven::DestructionWallScene>(app));
+        app.Run();
+        return 0;
+    }
+    if (softBodySqueezeDemo == true)
+    {
+        app.SetScene(Raven::CreateScope<Raven::SoftBodySqueezeScene>(app));
         app.Run();
         return 0;
     }

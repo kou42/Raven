@@ -21,6 +21,20 @@ uint64_t MakeParticlePairKey(uint32_t particleA, uint32_t particleB)
     return (static_cast<uint64_t>(lower) << 32u) | static_cast<uint64_t>(upper);
 }
 
+// 立方体[-1, 1]^3の同心の殻を、同じ大きさの球殻へ移します。
+// 中心からの向きを変えずに長さだけを縮めるため、隣接関係とTetrahedronの向きは保たれます。
+math::Vec3 MapCubeToSphere(const math::Vec3& position)
+{
+    const float length = position.Length();
+    if (length <= math::Epsilon)
+    {
+        return position;
+    }
+
+    const float shell = std::max({ std::abs(position.x), std::abs(position.y), std::abs(position.z) });
+    return position * (shell / length);
+}
+
 void AddUniqueDistanceConstraint(
     SoftBodySolver& solver,
     std::unordered_set<uint64_t>& registeredEdges,
@@ -160,9 +174,19 @@ SoftBodyJelly SoftBodyJellyBuilder::Build(
                 const float u = static_cast<float>(x) / static_cast<float>(settings.CellsX);
                 const float positionX = (u - 0.5f) * safeWidth;
 
-                jelly.ParticleIndices.push_back(solver.AddParticle(
-                    math::Vec3{ positionX, positionY, positionZ },
-                    inverseMass));
+                math::Vec3 position{ positionX, positionY, positionZ };
+                if (settings.m_Shape == SoftBodyJellyShape::Ellipsoid)
+                {
+                    const math::Vec3 mapped = MapCubeToSphere(
+                        { 2.0f * u - 1.0f, 2.0f * v - 1.0f, 2.0f * w - 1.0f });
+                    position = {
+                        mapped.x * safeWidth * 0.5f,
+                        mapped.y * safeHeight * 0.5f,
+                        mapped.z * safeDepth * 0.5f
+                    };
+                }
+
+                jelly.ParticleIndices.push_back(solver.AddParticle(position, inverseMass));
             }
         }
     }
@@ -231,6 +255,21 @@ SoftBodyJelly SoftBodyJellyBuilder::Build(
     }
 
     return jelly;
+}
+
+float ComputeSoftBodyJellyVolume(const SoftBodySolver& solver, const SoftBodyJelly& jelly)
+{
+    const std::vector<SoftBodyParticle>& particles = solver.GetParticles();
+    float volume = 0.0f;
+    for (const SoftBodyTetrahedron& tetrahedron : jelly.Tetrahedra)
+    {
+        volume += ComputeSignedTetrahedronVolume(
+            particles[tetrahedron.Particle0].Position,
+            particles[tetrahedron.Particle1].Position,
+            particles[tetrahedron.Particle2].Position,
+            particles[tetrahedron.Particle3].Position);
+    }
+    return volume;
 }
 
 void StepSoftBodyJelly(SoftBodySolver& solver, SoftBodyJelly& jelly, float deltaTime)
