@@ -49,8 +49,7 @@ constexpr float RestDensity = 1000.0f;
 struct StageSetup
 {
     int m_FreeBodies = 1; // 何とも接触しない剛体。
-    // 粒子をx軸に並べ、剛体も同じ軸を進める。接触の法線と運動量が平行になり、めり込みの補正で角運動量が変わらない。
-    // 0でなければ、代わりに1辺の数だけ並べた立方体を使う。
+    // 粒子をx軸に並べ、剛体も同じ軸を進める。0でなければ、代わりに1辺の数だけ並べた立方体を使う。
     int m_FluidSide = 0;
     int m_FluidLine = 12;
     int m_SoftParticles = 1;
@@ -532,6 +531,44 @@ bool TestMomentumExchange()
     }
     return Check(isPassed, "I02 momentum") && Check(isExchanged, "I02 momentum exchange exists")
         && Check(isPartialPassed && external > 1e-3, "I02 partial selection");
+}
+
+// I03: 法線と運動が平行でない多数の接触と抗力でも、運動量と角運動量を交換する。
+bool TestObliqueContacts()
+{
+    StageSetup setup;
+    setup.m_FluidSide = 5;
+    setup.m_SoftParticles = 8;
+    Stage stage(setup);
+    PhysicsConservationMonitor monitor(EveryStep());
+    if (stage.Select(monitor) == false)
+    {
+        return Check(false, "I03 oblique select");
+    }
+    stage.GetWorld().SetConservationMonitor(&monitor);
+    double fluidExchange = 0.0;
+    double softExchange = 0.0;
+    double maximumRatio = 0.0;
+    bool isPassed = true;
+    // 接触がほぼ終わり、交換する力積が小さくなると、floatの丸めが判定の幅（力積の2e-5倍）を超える。衝突の間だけを調べる。
+    constexpr int Steps = 20;
+    for (int i = 0; i < Steps && isPassed; ++i)
+    {
+        const auto* pReport = StepAndGet(stage, monitor);
+        isPassed = pReport != nullptr && pReport->m_Verdict == Verdict::Pass;
+        if (isPassed == false)
+        {
+            PrintProblems(pReport);
+            break;
+        }
+        const auto& row = *Find(pReport, 0, Quantity::AngularMomentum);
+        maximumRatio = std::max(maximumRatio, *row.m_Norm / *row.m_Threshold);
+        fluidExchange += GetLength(*Find(pReport, stage.m_FluidOwner, Quantity::AngularMomentum)->m_Net);
+        softExchange += GetLength(*Find(pReport, stage.m_SoftOwner, Quantity::AngularMomentum)->m_Net);
+    }
+    std::cout << "[ConservationMonitor] oblique angular max/threshold=" << maximumRatio << " fluid_exchange=" << fluidExchange
+        << " soft_exchange=" << softExchange << '\n';
+    return Check(isPassed && fluidExchange > 1e-3 && softExchange > 1e-3, "I03 oblique contacts");
 }
 
 bool TestUnmeasuredExchange()
@@ -1327,6 +1364,7 @@ bool RunPhysicsConservationMonitorSelfTests()
     isPassed = TestRigidContact() && isPassed;
     isPassed = TestThermalExchange() && isPassed;
     isPassed = TestViolation() && isPassed;
+    isPassed = TestObliqueContacts() && isPassed;
     isPassed = TestRejectedSteps() && isPassed;
     isPassed = TestCapacity() && isPassed;
     isPassed = TestDestroyedOwner() && isPassed;
