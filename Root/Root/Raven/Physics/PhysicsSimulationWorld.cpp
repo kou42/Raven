@@ -541,8 +541,9 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
     // 7. 最新Rigid ColliderをSoftBody local-spaceへ同期
     // 8. Soft Bodyを進めてCollision ConstraintとReaction Feedbackを確定
     // 9. そのSoft Stepで生成された反作用ImpulseをRigid Bodyへ返す
-    // 10. 格子の熱を更新した後、ECSからThermal Registryを再構築し、同じRigid Stepで得たContact Manifoldを熱接触へ変換
-    // 11. Thermal Domainの熱伝導を同じFixed Step幅で進める
+    // 10. 登録された線形動的 FEM を独立に進める（他の Domain とは力をやり取りしない）
+    // 11. 格子の熱を更新した後、ECSからThermal Registryを再構築し、同じRigid Stepで得たContact Manifoldを熱接触へ変換
+    // 12. Thermal Domainの熱伝導を同じFixed Step幅で進める
     //
     // ElectromagneticSystemは位置や速度を直接変更せず、RigidBodyComponent::Forceだけへ書き込みます。
     // PhysicsWorld::Step()が同じfixed-step内でそのForceを積分し、末尾でClearForces()するため、
@@ -573,6 +574,11 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
         SynchronizeRigidBodyCollidersToSoftBody(scene);
         m_SoftBodyWorld.StepSimulation(fixedDeltaTime);
         ApplySoftBodyReactionsToRigidBodies(scene);
+    }
+    if (m_ContinuumWorld.GetParticipantCount() > 0)
+    {
+        Diagnostics::TraceScope trace("Physics.Continuum", Diagnostics::DiagnosticCategory::Physics);
+        m_ContinuumWorld.StepSimulation({ fixedDeltaTime, m_SimulationTick, m_SimulationTimeSeconds });
     }
 
     // Fluid/Rigid Couplingが補正したWorld位置も次Fixed Stepまで持ち越さずLocalへ反映します。
@@ -608,6 +614,7 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
                 && m_FluidWorld.GetCouplingBindingCount() == 0
                 && m_SoftBodyWorld.GetRegisteredSolverCount() == 0
                 && m_SoftBodyWorld.GetRegisteredSimulationParticipantCount() == 0
+                && m_ContinuumWorld.GetParticipantCount() == 0
                 && m_RigidSoftSphereColliderBindings.empty() && m_CelestialDipoleMagneticFieldBindings.empty()
                 && m_ElectromagneticSystem.GetRegisteredElectricFieldCount() == 0
                 && m_ElectromagneticSystem.GetRegisteredMagneticFieldCount() == 0
@@ -970,8 +977,15 @@ void PhysicsSimulationWorld::SynchronizeOutputs()
         Diagnostics::TraceScope trace("Physics.Fluid.OutputSynchronization", Diagnostics::DiagnosticCategory::Physics);
         m_FluidWorld.SynchronizeOutputs();
     }
-    Diagnostics::TraceScope trace("Physics.SoftBody.OutputSynchronization", Diagnostics::DiagnosticCategory::Physics);
-    m_SoftBodyWorld.SynchronizeOutputs();
+    {
+        Diagnostics::TraceScope trace("Physics.SoftBody.OutputSynchronization", Diagnostics::DiagnosticCategory::Physics);
+        m_SoftBodyWorld.SynchronizeOutputs();
+    }
+    if (m_ContinuumWorld.GetParticipantCount() > 0)
+    {
+        Diagnostics::TraceScope trace("Physics.Continuum.OutputSynchronization", Diagnostics::DiagnosticCategory::Physics);
+        m_ContinuumWorld.SynchronizeOutputs();
+    }
 }
 
 AstroWorld& PhysicsSimulationWorld::GetAstroWorld()
@@ -1022,6 +1036,16 @@ SoftBodyWorld& PhysicsSimulationWorld::GetSoftBodyWorld()
 const SoftBodyWorld& PhysicsSimulationWorld::GetSoftBodyWorld() const
 {
     return m_SoftBodyWorld;
+}
+
+continuum::ContinuumWorld& PhysicsSimulationWorld::GetContinuumWorld()
+{
+    return m_ContinuumWorld;
+}
+
+const continuum::ContinuumWorld& PhysicsSimulationWorld::GetContinuumWorld() const
+{
+    return m_ContinuumWorld;
 }
 
 void PhysicsSimulationWorld::SetGridThermalCoupling(std::shared_ptr<GridThermalCoupling> coupling)

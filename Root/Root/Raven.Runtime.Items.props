@@ -106,7 +106,9 @@
     <RavenRuntimeSource Include="Raven\Physics\Coupling\ThermalExchange.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\AveragedNodalPressure.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumConservation.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumDynamicsParticipant.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumTypes.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\HyperelasticStatic.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\HyperelasticTetElement.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\LinearElasticAssembly.cpp" />
@@ -413,7 +415,9 @@
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\Observation\ConservationSnapshot.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\AveragedNodalPressure.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\ContinuumConservation.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Continuum\ContinuumDynamicsParticipant.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\ContinuumTypes.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Continuum\ContinuumWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\HyperelasticStatic.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\HyperelasticTetElement.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\LinearElasticAssembly.h" />

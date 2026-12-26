@@ -443,6 +443,7 @@
     <ClCompile Include="Raven\Physics\Tests\ConservationLedgerSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\ConservationSnapshotSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\ConservationWorldSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Tests\ContinuumRuntimeSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Tests\CenterOfMassIntegrationSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\AstroConservationSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\ConservationBudgetSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
@@ -450,6 +451,7 @@
     <ClInclude Include="Raven\Physics\Tests\ConservationLedgerSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\ConservationSnapshotSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\ConservationWorldSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Tests\ContinuumRuntimeSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Tests\CoulombBenchmark.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Tests\CoulombBenchmark.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Tests\ElectricPotentialFieldSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>

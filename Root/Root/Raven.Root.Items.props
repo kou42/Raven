@@ -60,6 +60,7 @@
     <RavenRootSource Include="Raven\Physics\Tests\ConservationLedgerSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ConservationSnapshotSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ConservationWorldSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\ContinuumRuntimeSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\CoulombBenchmark.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ElectricPotentialFieldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ElectromagnetismSelfTests.cpp" />
@@ -147,6 +148,7 @@
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationLedgerSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationSnapshotSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ConservationWorldSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\ContinuumRuntimeSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\CoulombBenchmark.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ElectricPotentialFieldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ElectromagnetismSelfTests.h" />
