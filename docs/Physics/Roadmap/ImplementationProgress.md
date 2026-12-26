@@ -424,5 +424,17 @@ Release の `--benchmark-amr-grid` は誤差・総量・論理容量が Phase 9 
 
 [横断設計](../Architecture/PhysicsSubsystemIntegration.md) は現行の責務と依存境界を示す。今回の作業は Markdown のみで、新規 C++ / Shader / VS 登録変更、全ソースの依存再監査、独立ビルド・実行、性能測定、L5/L6 の新規認定は行わない。基準 SHA の GitHub Debug / Release x64 チェック成功は確認したが、全専用スイートの再実行を意味しない。各テストの過去実績は上記の詳細記録を正本とする。
 
+## PSI00〜PSI12 物理サブシステム統合（2026-12-26）
+
+[PSIロードマップ](PhysicsSubsystemIntegrationRoadmap.md)の採用範囲を実装し、終了監査を行った。上のPhase 0〜10とは別の番号である。
+
+| ID | 状態 | 記録 |
+|---|---|---|
+| PSI00〜PSI10B | VERIFIED（記載した条件の範囲） | [PR #594〜#603の一覧](../Conservation/Audit/ConservationImplementationStatus.md#71-実施したpr) |
+| PSI11 | VERIFIED（記載した条件の範囲） | [範囲、許容値、性能、試験の結果](PhysicsSubsystemIntegrationResults.md) |
+| PSI12 | 文書のみ | [G01〜G13の終了監査](../Conservation/Audit/ConservationImplementationStatus.md#7-psi00psi12-終了監査2026-12-26) |
+
+確認した収支の不一致（G04、G05、G08など）は修正していない。修正の候補と確認方法は終了監査の7.5にある。
+
 ## 更新記録テンプレート
 Task ID / Phase / 状態 / コミット / 対象ファイル / ビルド設定 / テスト・結果 / 計測条件・値 / 未検証事項 / 次の課題。
