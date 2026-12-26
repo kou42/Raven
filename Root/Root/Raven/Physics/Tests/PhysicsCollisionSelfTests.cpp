@@ -739,8 +739,110 @@ void RunPlaneCollectionSelfTests()
 
 struct DestructionWallTests
 {
+    static void RunCollapseTests()
+    {
+        DestructionWallScene scene;
+        scene.CreateWall({}, {}, {});
+        scene.m_Radius = 0.0f;
+        const auto body = [&](int index) -> const RigidBodyComponent&
+        {
+            return scene.m_Wall[index].m_Entity.GetComponent<RigidBodyComponent>();
+        };
+        const auto fire = [&](int index)
+        {
+            const auto& block = scene.m_Wall[index];
+            scene.QueueHit({ block.m_Entity, block.m_InitialCenter + math::Vec3{ 0.0f, 0.0f, 0.125f },
+                { 0.0f, 0.0f, -1.0f }, { 0.0f, 0.0f, 1.0f } });
+        };
+        const auto check = [&](int direct, int collapsed, int supported)
+        {
+            int staticCount = 0;
+            for (const auto& block : scene.m_Wall)
+            {
+                if (block.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Static)
+                {
+                    ++staticCount;
+                }
+            }
+            assert(scene.m_DirectCount == direct);
+            assert(scene.m_CollapseCount == collapsed);
+            assert(staticCount == supported);
+            assert(direct + collapsed + supported == 60);
+        };
+
+        int edges = 0;
+        for (const auto& block : scene.m_Wall)
+        {
+            edges += block.m_NeighborCount;
+        }
+        assert(edges == 2 * 104);
+        scene.ReleaseUnsupportedBlocks();
+        check(0, 0, 60);
+        fire(24);
+        scene.OnBeforePhysicsStep();
+        check(1, 0, 59);
+
+        scene.ResetWall();
+        for (int index = 10; index < 19; ++index)
+        {
+            fire(index);
+        }
+        scene.OnBeforePhysicsStep();
+        check(9, 0, 51);
+        assert(body(20).Type == BodyType::Static);
+        fire(19);
+        scene.OnBeforePhysicsStep();
+        check(10, 40, 10);
+        for (int index = 20; index < 60; ++index)
+        {
+            assert(body(index).Type == BodyType::Dynamic);
+            assert(body(index).LinearVelocity.Length() == 0.0f);
+            assert(body(index).AngularVelocity.Length() == 0.0f);
+        }
+        fire(20);
+        scene.OnUpdate(scene.GetFixedPhysicsDeltaTime());
+        check(10, 40, 10);
+        assert(body(24).LinearVelocity.y < 0.0f);
+
+        scene.ResetWall();
+        for (int index = 0; index < 10; ++index)
+        {
+            fire(index);
+        }
+        scene.OnBeforePhysicsStep();
+        check(10, 50, 0);
+
+        // 左端のブロック10は斜め下の1や前の行の右端9から支持されません。
+        scene.ResetWall();
+        fire(0);
+        fire(11);
+        fire(20);
+        scene.OnBeforePhysicsStep();
+        check(3, 1, 56);
+        assert(body(10).Type == BodyType::Dynamic);
+        assert(body(9).Type == BodyType::Static);
+
+        // 支持を失う同じステップの後続弾は、崩落判定より先に直接衝撃を与えます。
+        scene.ResetWall();
+        for (int index = 10; index < 20; ++index)
+        {
+            fire(index);
+        }
+        fire(24);
+        fire(24);
+        scene.OnBeforePhysicsStep();
+        check(11, 39, 10);
+        assert(body(24).LinearVelocity.z < 0.0f);
+        assert(body(25).LinearVelocity.Length() == 0.0f);
+        scene.ResetWall();
+        scene.OnUpdate(scene.GetFixedPhysicsDeltaTime());
+        check(0, 0, 60);
+        scene.OnDestroy();
+    }
+
     static void Run()
     {
+        RunCollapseTests();
         DestructionWallScene scene;
         scene.CreateWall({}, {}, {});
         const auto& target = scene.m_Wall[24];

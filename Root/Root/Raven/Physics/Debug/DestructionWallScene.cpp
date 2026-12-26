@@ -94,7 +94,23 @@ void DestructionWallScene::CreateWall(const Ref<Material>& light, const Ref<Mate
     {
         for (int column = 0; column < s_Columns; ++column)
         {
-            Block& block = m_Wall[row * s_Columns + column];
+            const int index = row * s_Columns + column;
+            Block& block = m_Wall[index];
+            // 左と下の生成済みブロックにだけ接続し、双方向の辺を一度ずつ登録します。
+            const auto connect = [&](int neighborIndex)
+            {
+                Block& neighbor = m_Wall[neighborIndex];
+                block.m_Neighbors[block.m_NeighborCount++] = neighborIndex;
+                neighbor.m_Neighbors[neighbor.m_NeighborCount++] = index;
+            };
+            if (column > 0)
+            {
+                connect(index - 1);
+            }
+            if (row > 0)
+            {
+                connect(index - s_Columns);
+            }
             block.m_InitialCenter = {
                 (column + 0.5f - s_Columns * 0.5f) * size.x,
                 (row + 0.5f) * size.y,
@@ -216,6 +232,8 @@ void DestructionWallScene::ResetWall()
     m_Hit.reset();
     m_PendingHits.clear();
     m_Measurement.reset();
+    m_DirectCount = 0;
+    m_CollapseCount = 0;
     for (Block& block : m_Wall)
     {
         auto& body = block.m_Entity.GetComponent<RigidBodyComponent>();
@@ -238,11 +256,17 @@ void DestructionWallScene::QueueHit(const WallHit& hit)
 void DestructionWallScene::OnBeforePhysicsStep()
 {
     // 0 ステップのフレームでは保留し、catch-up 中も最初のステップで一度だけ消費します。
+    const int previousDirectCount = m_DirectCount;
     for (const WallHit& hit : m_PendingHits)
     {
         ApplyHit(hit);
     }
     m_PendingHits.clear();
+    // 同じ固定ステップの全弾に直接衝撃を適用してから、支持の喪失を判定します。
+    if (m_DirectCount != previousDirectCount)
+    {
+        ReleaseUnsupportedBlocks();
+    }
     if (m_Measurement.has_value())
     {
         m_Measurement->m_StepStart = std::chrono::steady_clock::now();
@@ -299,7 +323,48 @@ void DestructionWallScene::ApplyHit(const WallHit& hit)
         const float ratio = m_Radius > 0.0f ? std::min(distance / m_Radius, 1.0f) : 0.0f;
         const float strength = m_Impulse * (1.0f - 0.75f * ratio);
         body.SetBodyType(BodyType::Dynamic);
+        ++m_DirectCount;
         GetPhysicsWorld().AddImpulseAtPoint(*this, block.m_Entity, direction * strength, point);
+    }
+}
+
+void DestructionWallScene::ReleaseUnsupportedBlocks()
+{
+    // 動的な破片は床や壁に再接触しても支持を伝えません。登録時に訪問済みにして
+    // 各ブロックを一度だけ追加するため、キューは壁の個数を超えません。
+    std::array<bool, s_Columns * s_Rows> supported{};
+    std::array<int, s_Columns * s_Rows> queue{};
+    int count = 0;
+    const auto visit = [&](int index)
+    {
+        if (supported[index] == false && m_Wall[index].m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Static)
+        {
+            supported[index] = true;
+            queue[count++] = index;
+        }
+    };
+    for (int column = 0; column < s_Columns; ++column)
+    {
+        visit(column);
+    }
+    for (int head = 0; head < count; ++head)
+    {
+        const Block& block = m_Wall[queue[head]];
+        for (int edge = 0; edge < block.m_NeighborCount; ++edge)
+        {
+            visit(block.m_Neighbors[edge]);
+        }
+    }
+
+    // 探索中は状態を変更せず、崩落分には射撃の衝撃を加えずに重力と接触に任せます。
+    for (int index = 0; index < s_Columns * s_Rows; ++index)
+    {
+        auto& body = m_Wall[index].m_Entity.GetComponent<RigidBodyComponent>();
+        if (supported[index] == false && body.Type == BodyType::Static)
+        {
+            body.SetBodyType(BodyType::Dynamic);
+            ++m_CollapseCount;
+        }
     }
 }
 
@@ -361,7 +426,9 @@ void DestructionWallScene::OnRender()
         {
             return block.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Dynamic;
         });
-        std::cout << "Wall dynamic=" << dynamicCount << " peakContacts=" << measurement.m_PeakContacts
+        std::cout << "Wall dynamic=" << dynamicCount << " direct=" << m_DirectCount
+            << " collapsed=" << m_CollapseCount << " supported=" << m_Wall.size() - dynamicCount
+            << " peakContacts=" << measurement.m_PeakContacts
             << " steps=" << measurement.m_Steps << " stepMs="
             << measurement.m_StepMilliseconds / std::max(1u, measurement.m_Steps)
             << " frameMs=" << frameMs << std::endl;
