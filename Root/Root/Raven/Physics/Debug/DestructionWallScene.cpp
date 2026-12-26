@@ -5,6 +5,9 @@
 #include "Raven/Core/KeyCodes.h"
 #include "Raven/Core/MouseCodes.h"
 #include "Raven/Physics/PhysicsWorld.h"
+#include "Raven/Geometry/Voronoi/Voronoi3D.h"
+#include "Raven/Renderer/Mesh/MeshGeometry.h"
+#include <random>
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -21,6 +24,125 @@ namespace Raven
 DestructionWallScene::DestructionWallScene(Application& application)
     : m_pApplication(&application)
 {
+}
+
+bool DestructionWallScene::BuildFragmentShapes()
+{
+    // 固定シードで各象限に1点ずつ配置し、壁全体で同じ分割結果を共有します。
+    geometry::ConvexPolyhedron<double> region;
+    for (int index = 0; index < 8; ++index)
+    {
+        region.m_Vertices.emplace_back((index & 1) ? 0.25 : -0.25,
+            (index & 2) ? 0.25 : -0.25, (index & 4) ? 0.125 : -0.125);
+    }
+    constexpr std::array<std::array<uint32_t, 4>, 6> faces{{
+        { 0, 2, 3, 1 }, { 4, 5, 7, 6 }, { 0, 1, 5, 4 },
+        { 2, 6, 7, 3 }, { 0, 4, 6, 2 }, { 1, 3, 7, 5 }
+    }};
+    for (const auto& face : faces)
+    {
+        region.m_Faces.AddFace(face);
+    }
+    std::mt19937 random(42);
+    std::uniform_real_distribution<double> jitter(-0.012, 0.012);
+    std::array<math::DVec3, s_FragmentCount> sites{};
+    for (int index = 0; index < s_FragmentCount; ++index)
+    {
+        sites[index].x = (index & 1 ? 0.125 : -0.125) + jitter(random);
+        sites[index].y = (index & 2 ? 0.125 : -0.125) + jitter(random);
+        sites[index].z = jitter(random);
+    }
+    const auto result = geometry::ComputeBoundedVoronoi3D(sites, region);
+    if (result.HasValue() == false || result->m_Cells.size() != sites.size())
+    {
+        return false;
+    }
+
+    constexpr double boxVolume = 0.0625;
+    double volume = 0.0;
+    std::array<FragmentShape, s_FragmentCount> shapes{};
+    for (int index = 0; index < s_FragmentCount; ++index)
+    {
+        const auto& cell = result->m_Cells[index];
+        const auto& poly = cell.m_Shape;
+        if (std::isfinite(cell.m_Volume) == false || cell.m_Volume < boxVolume * 0.01
+            || cell.m_Sources.size() != poly.m_Faces.GetFaceCount())
+        {
+            return false;
+        }
+        auto& shape = shapes[index];
+        volume += cell.m_Volume;
+        shape.m_MassFraction = static_cast<float>(cell.m_Volume / boxVolume);
+        shape.m_Center = { static_cast<float>(cell.m_Centroid.x), static_cast<float>(cell.m_Centroid.y),
+            static_cast<float>(cell.m_Centroid.z) };
+        math::Vec3 half{};
+        std::vector<math::Vec3> positions;
+        for (const auto& vertex : poly.m_Vertices)
+        {
+            const auto local = vertex - cell.m_Centroid;
+            if (std::isfinite(local.Length()) == false)
+            {
+                return false;
+            }
+            positions.emplace_back(static_cast<float>(local.x), static_cast<float>(local.y), static_cast<float>(local.z));
+            half.x = std::max(half.x, std::abs(positions.back().x));
+            half.y = std::max(half.y, std::abs(positions.back().y));
+            half.z = std::max(half.z, std::abs(positions.back().z));
+        }
+        float scale = 1.0f;
+        std::vector<MeshVertex> vertices;
+        std::vector<uint32_t> indices;
+        for (uint32_t faceIndex = 0; faceIndex < poly.m_Faces.GetFaceCount(); ++faceIndex)
+        {
+            const auto face = poly.m_Faces.GetFace(faceIndex);
+            const auto& source = cell.m_Sources[faceIndex];
+            const bool isExterior = source.m_RegionFace < faces.size();
+            if (face.size() < 3 || (isExterior == false && source.m_Neighbor >= sites.size()))
+            {
+                return false;
+            }
+            const auto& origin = positions[face[0]];
+            auto normal = math::Vec3::Cross(positions[face[1]] - origin, positions[face[2]] - origin);
+            if (normal.Length() < 1.0e-8f)
+            {
+                return false;
+            }
+            normal.Normalize();
+            const bool reverse = math::Vec3::Dot(normal, origin) < 0.0f;
+            if (reverse)
+            {
+                normal = normal * -1.0f;
+            }
+            // 箱の最遠点が各面の内側に収まる倍率を選び、隣接片の初期貫通を防ぎます。
+            const float extent = std::abs(normal.x) * half.x + std::abs(normal.y) * half.y
+                + std::abs(normal.z) * half.z;
+            scale = std::min(scale, math::Vec3::Dot(normal, origin) / extent);
+            const auto color = isExterior ? math::Vec3{ 0.85f, 0.55f, 0.30f } : math::Vec3{ 0.38f, 0.20f, 0.12f };
+            const auto base = static_cast<uint32_t>(vertices.size());
+            for (uint32_t vertex : face)
+            {
+                vertices.push_back({ positions[vertex], color, {}, normal });
+            }
+            for (uint32_t corner = 1; corner + 1 < face.size(); ++corner)
+            {
+                indices.push_back(base);
+                indices.push_back(base + (reverse ? corner + 1 : corner));
+                indices.push_back(base + (reverse ? corner : corner + 1));
+            }
+        }
+        if (scale <= 0.0f || indices.empty())
+        {
+            return false;
+        }
+        shape.m_HalfExtents = half * scale;
+        shape.m_Geometry = CreateRef<MeshGeometry>(std::move(vertices), std::move(indices));
+    }
+    if (std::abs(volume - boxVolume) > boxVolume * 1.0e-6)
+    {
+        return false;
+    }
+    m_Shapes = std::move(shapes);
+    return true;
 }
 
 void DestructionWallScene::OnCreate()
@@ -52,6 +174,14 @@ void DestructionWallScene::OnCreate()
         ? LegacyMeshResourceCreation::Deferred
         : LegacyMeshResourceCreation::Immediate;
     m_Cube = PrimitiveMeshFactory::CreateCube(creation);
+    m_UseFragments = BuildFragmentShapes();
+    if (m_UseFragments)
+    {
+        for (auto& shape : m_Shapes)
+        {
+            shape.m_Mesh = CreateRef<Mesh>(shape.m_Geometry, creation);
+        }
+    }
     m_MarkerMaterial = createMaterial({ 0.1f, 1.0f, 3.0f });
 
     CreateWall(light, dark, floorMaterial);
@@ -160,6 +290,11 @@ void DestructionWallScene::OnEvent(Event& event)
     {
         return;
     }
+    if (key.GetKeyCode() == Key::B)
+    {
+        ResetWall();
+        m_UseFragments = m_UseFragments == false && m_Shapes[0].m_Mesh != nullptr;
+    }
     if (key.GetKeyCode() == Key::R)
     {
         ResetWall();
@@ -218,7 +353,7 @@ void DestructionWallScene::Shoot(float x, float y)
     {
         if (block.m_Entity == hit.HitEntity)
         {
-            if (block.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Static)
+            if (block.m_IsReleased == false)
             {
                 QueueHit({ block.m_Entity, hit.Point, direction, hit.Normal });
             }
@@ -237,6 +372,25 @@ void DestructionWallScene::ResetWall()
     for (Block& block : m_Wall)
     {
         auto& body = block.m_Entity.GetComponent<RigidBodyComponent>();
+        if (block.m_IsReleased && m_UseFragments)
+        {
+            for (Entity& fragment : block.m_Fragments)
+            {
+                DestroyEntity(fragment);
+                fragment = {};
+            }
+            ColliderComponent collider{};
+            collider.Type = ColliderType::Box;
+            collider.HalfExtents = block.m_Entity.GetComponent<TransformComponent>().Scale * 0.5f;
+            collider.StaticFriction = 0.12f;
+            collider.DynamicFriction = 0.10f;
+            block.m_Entity.AddComponent<ColliderComponent>(collider);
+            if (block.m_Entity.HasComponent<MeshRendererComponent>())
+            {
+                block.m_Entity.GetComponent<MeshRendererComponent>().Mesh = m_Cube;
+            }
+        }
+        block.m_IsReleased = false;
         body.SetBodyType(BodyType::Static);
         // 物理姿勢も戻し、次の解放時に前回の回転が再利用されるのを防ぎます。
         body.Orientation = math::Quat::Identity();
@@ -292,17 +446,16 @@ void DestructionWallScene::ApplyHit(const WallHit& hit)
     const auto target = std::find_if(m_Wall.begin(), m_Wall.end(),
         [&](const Block& block) { return block.m_Entity == hit.m_Block; });
     if (target == m_Wall.end() || IsEntityAlive(hit.m_Block) == false
-        || hit.m_Block.GetComponent<RigidBodyComponent>().Type != BodyType::Static)
+        || target->m_IsReleased)
     {
         return;
     }
 
     for (Block& block : m_Wall)
     {
-        auto& body = block.m_Entity.GetComponent<RigidBodyComponent>();
         const auto offset = block.m_InitialCenter - hit.m_Point;
         const float distance = offset.Length();
-        if (body.Type != BodyType::Static || (block.m_Entity != hit.m_Block && distance > m_Radius))
+        if (block.m_IsReleased || (block.m_Entity != hit.m_Block && distance > m_Radius))
         {
             continue;
         }
@@ -322,9 +475,54 @@ void DestructionWallScene::ApplyHit(const WallHit& hit)
         }
         const float ratio = m_Radius > 0.0f ? std::min(distance / m_Radius, 1.0f) : 0.0f;
         const float strength = m_Impulse * (1.0f - 0.75f * ratio);
-        body.SetBodyType(BodyType::Dynamic);
+        ReleaseBlock(block, direction * strength, point);
         ++m_DirectCount;
-        GetPhysicsWorld().AddImpulseAtPoint(*this, block.m_Entity, direction * strength, point);
+    }
+}
+
+void DestructionWallScene::ReleaseBlock(Block& block, const math::Vec3& impulse, const math::Vec3& point)
+{
+    block.m_IsReleased = true;
+    if (m_UseFragments == false)
+    {
+        block.m_Entity.GetComponent<RigidBodyComponent>().SetBodyType(BodyType::Dynamic);
+        GetPhysicsWorld().AddImpulseAtPoint(*this, block.m_Entity, impulse, point);
+        return;
+    }
+
+    // 親は支持グラフの識別子として保持し、描画と衝突だけを子へ移します。
+    const auto collider = block.m_Entity.GetComponent<ColliderComponent>();
+    block.m_Entity.RemoveComponent<ColliderComponent>();
+    Ref<Material> material;
+    if (block.m_Entity.HasComponent<MeshRendererComponent>())
+    {
+        auto& renderer = block.m_Entity.GetComponent<MeshRendererComponent>();
+        material = renderer.Material;
+        renderer.Mesh.reset();
+    }
+    for (int index = 0; index < s_FragmentCount; ++index)
+    {
+        const auto& shape = m_Shapes[index];
+        Entity fragment = CreateEntity("Wall Fragment");
+        block.m_Fragments[index] = fragment;
+        auto& transform = fragment.GetComponent<TransformComponent>();
+        transform.Position = block.m_InitialCenter + shape.m_Center;
+        // 頂点に寸法を含めているため、親の Scale は適用しません。
+        if (material != nullptr)
+        {
+            fragment.AddComponent<MeshRendererComponent>(MeshRendererComponent{ shape.m_Mesh, material });
+        }
+        RigidBodyComponent body{};
+        body.SetBodyType(BodyType::Dynamic);
+        body.SetMass(m_Mass * shape.m_MassFraction);
+        fragment.AddComponent<RigidBodyComponent>(body);
+        auto fragmentCollider = collider;
+        fragmentCollider.HalfExtents = shape.m_HalfExtents;
+        fragment.AddComponent<ColliderComponent>(fragmentCollider);
+        if (impulse.Length() > 0.0f)
+        {
+            GetPhysicsWorld().AddImpulseAtPoint(*this, fragment, impulse * shape.m_MassFraction, point);
+        }
     }
 }
 
@@ -337,7 +535,7 @@ void DestructionWallScene::ReleaseUnsupportedBlocks()
     int count = 0;
     const auto visit = [&](int index)
     {
-        if (supported[index] == false && m_Wall[index].m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Static)
+        if (supported[index] == false && m_Wall[index].m_IsReleased == false)
         {
             supported[index] = true;
             queue[count++] = index;
@@ -359,10 +557,9 @@ void DestructionWallScene::ReleaseUnsupportedBlocks()
     // 探索中は状態を変更せず、崩落分には射撃の衝撃を加えずに重力と接触に任せます。
     for (int index = 0; index < s_Columns * s_Rows; ++index)
     {
-        auto& body = m_Wall[index].m_Entity.GetComponent<RigidBodyComponent>();
-        if (supported[index] == false && body.Type == BodyType::Static)
+        if (supported[index] == false && m_Wall[index].m_IsReleased == false)
         {
-            body.SetBodyType(BodyType::Dynamic);
+            ReleaseBlock(m_Wall[index], {}, {});
             ++m_CollapseCount;
         }
     }
@@ -410,6 +607,12 @@ void DestructionWallScene::OnRender()
         RenderCommand::SetClearColor(0.1f, 0.1f, 0.3f, 1.0f);
         RenderCommand::Clear();
     }
+    // CPU側の描画処理だけを計測し、GPU完了待ちを追加しないようにします。
+    std::chrono::steady_clock::time_point renderStart;
+    if (m_Measurement.has_value())
+    {
+        renderStart = std::chrono::steady_clock::now();
+    }
     Renderer::BeginScene(*pCamera);
     RenderEntities();
     if (m_Hit.has_value())
@@ -417,20 +620,24 @@ void DestructionWallScene::OnRender()
         DrawHit(*m_Hit);
     }
     EndRenderScene(this);
+    if (m_Measurement.has_value())
+    {
+        const auto elapsed = std::chrono::steady_clock::now() - renderStart;
+        m_Measurement->m_RenderMilliseconds += std::chrono::duration<double, std::milli>(elapsed).count();
+    }
     if (m_Measurement.has_value() && ++m_Measurement->m_Frames == 120)
     {
         const auto& measurement = *m_Measurement;
         const auto elapsed = std::chrono::steady_clock::now() - measurement.m_FrameStart;
         const double frameMs = std::chrono::duration<double, std::milli>(elapsed).count() / measurement.m_Frames;
-        const auto dynamicCount = std::count_if(m_Wall.begin(), m_Wall.end(), [](const Block& block)
-        {
-            return block.m_Entity.GetComponent<RigidBodyComponent>().Type == BodyType::Dynamic;
-        });
+        const int released = m_DirectCount + m_CollapseCount;
+        const int dynamicCount = released * (m_UseFragments ? s_FragmentCount : 1);
         std::cout << "Wall dynamic=" << dynamicCount << " direct=" << m_DirectCount
-            << " collapsed=" << m_CollapseCount << " supported=" << m_Wall.size() - dynamicCount
+            << " collapsed=" << m_CollapseCount << " supported=" << m_Wall.size() - released
             << " peakContacts=" << measurement.m_PeakContacts
             << " steps=" << measurement.m_Steps << " stepMs="
             << measurement.m_StepMilliseconds / std::max(1u, measurement.m_Steps)
+            << " renderMs=" << measurement.m_RenderMilliseconds / measurement.m_Frames
             << " frameMs=" << frameMs << std::endl;
         m_Measurement.reset();
     }
