@@ -330,6 +330,11 @@
     <ClInclude Include="Raven\Physics\Coupling\ConservativeGridTransfer.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Coupling\SoftRigidBodyExchange.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Coupling\ThermalExchange.h"><Filter>Raven\Physics\Coupling</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Debug\ConservationDebugPanel.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Debug\ConservationDebugReport.cpp"><Filter>Raven\Physics\Debug</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Debug\ConservationDebugReport.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\PhysicsConservationMonitor.cpp"><Filter>Raven\Physics</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\PhysicsConservationMonitor.h"><Filter>Raven\Physics</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Debug\PhysicsDebugImmediatePanel.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Debug\PhysicsDebugOverlayFont.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Debug\PhysicsDebugRenderer.cpp"><Filter>Raven\Physics\Debug</Filter></ClCompile>

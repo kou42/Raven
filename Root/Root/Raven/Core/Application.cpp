@@ -5,6 +5,7 @@
 #include "Raven/UI/Navigation/UIScreen.h"
 #include "Raven/Renderer/RendererFrameDiagnostics.h"
 #include "Raven/Scene/SceneGame.h"
+#include "Raven/Physics/Debug/ConservationDebugPanel.h"
 #include "Raven/Physics/Debug/PhysicsDebugImmediatePanel.h"
 #include "../Renderer/Renderer.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
@@ -1741,6 +1742,18 @@ void Application::Run()
                         game->GetPhysicsDebugSettings(),
                         m_PhysicsDebugImmediateFont != nullptr ? m_PhysicsDebugImmediateFont : m_RuntimeUIFont,
                         math::Vec2(24.0f, 300.0f), game->GetSDFDebugStatus());
+                    const auto* pMonitor = game->GetPhysicsSimulationWorld().GetConservationMonitor();
+                    if (pMonitor != nullptr)
+                    {
+                        const auto* pReport = pMonitor->GetReport(*game);
+                        ph::DrawConservationDebugPanel(m_ImmediateUI, pReport,
+                            m_PhysicsDebugImmediateFont != nullptr ? m_PhysicsDebugImmediateFont : m_RuntimeUIFont,
+                            math::Vec2(24.0f, 24.0f));
+                        if (pReport != nullptr)
+                        {
+                            ph::RecordConservationCounters(*pReport);
+                        }
+                    }
                 }
                 if (m_ImmediateUI.EndFrame() == false)
                 {

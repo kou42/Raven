@@ -107,6 +107,8 @@
     <RavenRuntimeSource Include="Raven\Physics\Continuum\AveragedNodalPressure.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumDynamicsParticipant.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Debug\ConservationDebugReport.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\PhysicsConservationMonitor.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumTypes.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\ContinuumWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\HyperelasticStatic.cpp" />
@@ -437,6 +439,9 @@
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\ConservativeGridTransfer.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\SoftRigidBodyExchange.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\ThermalExchange.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Debug\ConservationDebugPanel.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Debug\ConservationDebugReport.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\PhysicsConservationMonitor.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugImmediatePanel.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugOverlayFont.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugRenderer.h" />

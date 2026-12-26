@@ -2,7 +2,7 @@
 
 作成日: 2026-12-25 JST  
 調査基準: master b840cce8044ab6296eb9d417b1c5ec926ec8468d（PR #591 マージ済み）。  
-状態: **実装計画案・未承認**。本書の作成承認は各 C++ マイルストーンの開始承認ではない。既存の Phase / CC / MP / CM / CA / AN / EI 等の番号とは独立する。PSI は Physics Subsystem Integration を表す。
+状態: **PSI00〜PSI12の採用範囲を実施（2026-12-26）**。結果は[PSI11の結果](PhysicsSubsystemIntegrationResults.md)と[終了監査](../Conservation/Audit/ConservationImplementationStatus.md#7-psi00psi12-終了監査2026-12-26)にある。以下は開始前の計画で、各IDは個別に承認を得て進めた。既存の Phase / CC / MP / CM / CA / AN / EI 等の番号とは独立する。PSI は Physics Subsystem Integration を表す。
 
 ## 1. 目標と終了時の姿
 
@@ -145,4 +145,4 @@ Observation/Balance は新規候補であり既存の同責務型が見つかれ
 
 既存の [Numerical Architecture](../Architecture/NumericalArchitecture.md)、[ConservationBudget 理論仕様](../Conservation/Multiphysics/ConservationBudget.md)、[Continuumロードマップ](../../../roadmap/new/computational_science/Raven_Continuum_Roadmap.md)、[Advanced Numerical](../../../roadmap/new/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[Stochastic](../../../roadmap/new/computational_science/Raven_Stochastic_Roadmap.md)、[Engine Integration](../../../roadmap/new/computational_science/Raven_Engine_Integration_Roadmap.md) を正本とし、結果の重複記録はリンクで避ける。
 
-次は **PSI00 の開始承認**。固定SHAの検証を実施し、既存API契約・診断対象・観測タイミング・性能基準を確定した後、PSI01 の開始票を提出する。本計画作成時点では、基準コード・既存文書・プロジェクト登録・テスト入口の静的照合のみ。新規C++、実行結果、API採用、工数/日程は未確定。
+（計画作成時の記述。現在の次の候補は[終了監査の7.5](../Conservation/Audit/ConservationImplementationStatus.md#75-次に承認を求める候補)を参照。）次は **PSI00 の開始承認**。固定SHAの検証を実施し、既存API契約・診断対象・観測タイミング・性能基準を確定した後、PSI01 の開始票を提出する。本計画作成時点では、基準コード・既存文書・プロジェクト登録・テスト入口の静的照合のみ。新規C++、実行結果、API採用、工数/日程は未確定。

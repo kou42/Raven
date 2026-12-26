@@ -1279,6 +1279,8 @@ D:.
     |   |   |   |   ConservationObservationController.cpp
     |   |   |   |   ConservationObservationController.h
     |   |   |   |   Contact.h
+    |   |   |   |   PhysicsConservationMonitor.cpp
+    |   |   |   |   PhysicsConservationMonitor.h
     |   |   |   |   PhysicsSimulationWorld.cpp
     |   |   |   |   PhysicsSimulationWorld.h
     |   |   |   |   PhysicsType.h
@@ -1436,6 +1438,9 @@ D:.
     |   |   |   |       ThermalExchange.h
     |   |   |   |
     |   |   |   +---Debug
+    |   |   |   |       ConservationDebugPanel.h
+    |   |   |   |       ConservationDebugReport.cpp
+    |   |   |   |       ConservationDebugReport.h
     |   |   |   |       PhysicsDebugImmediatePanel.h
     |   |   |   |       PhysicsDebugOverlayFont.h
     |   |   |   |       PhysicsDebugRenderer.cpp
@@ -1731,6 +1736,8 @@ D:.
     |   |   |   |       PhysicsFieldSelfTests.cpp
     |   |   |   |       PhysicsFieldSelfTests.h
     |   |   |   |       PhysicsFrameAllocatorSelfTests.cpp
+    |   |   |   |       PhysicsConservationMonitorSelfTests.cpp
+    |   |   |   |       PhysicsConservationMonitorSelfTests.h
     |   |   |   |       PhysicsSimulationWorldSelfTests.cpp
     |   |   |   |       PhysicsSimulationWorldSelfTests.h
     |   |   |   |       RagdollAnimationVelocitySelfTests.cpp

@@ -1,6 +1,7 @@
 #include "Raven/Physics/Conservation/Observation/ConservationCollector.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numeric>
 #include <tuple>
@@ -10,6 +11,9 @@ namespace Raven::ph::conservation
 namespace
 {
 using Validity = ConservationValidity;
+
+constexpr std::size_t QuantityCount = static_cast<std::size_t>(ConservedQuantity::ElectricCharge) + 1;
+constexpr std::size_t TermCount = static_cast<std::size_t>(EnergyTerm::Thermal) + 1;
 
 // 同じ物理自由度を別adapterが別のownerで報告しても二重計上しない。
 auto Order(const ConservationKey& key)
@@ -118,10 +122,39 @@ void Fail(ConservationQuantityCoverage& result, CollectionError error, Validity 
     result.m_Validity = validity;
 }
 
-void PrepareOrder(std::vector<std::size_t>& order, std::size_t count)
+// 入力の添字をOrderの順に並べる。
+// 観測は質点ごとに各量を渡すため、量と項で分けるだけで順序が揃うことが多い。揃わない場合だけ比較で並べ替える。
+template <typename TGetKey>
+void SortByKey(std::vector<std::size_t>& order, std::size_t count, TGetKey getKey)
 {
+    constexpr std::size_t GroupCount = QuantityCount * TermCount + 1;
+    const auto getGroup = [&](std::size_t index)
+    {
+        const ConservationKey& key = getKey(index);
+        const auto quantity = static_cast<std::size_t>(key.m_Quantity);
+        const auto term = static_cast<std::size_t>(key.m_Term);
+        // 範囲外のkeyは呼び出し側が拒否する。ここでは配列の外へ書かないことだけを保証する。
+        return quantity < QuantityCount && term < TermCount ? quantity * TermCount + term : GroupCount - 1;
+    };
+    std::array<std::size_t, GroupCount> offsets{};
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        ++offsets[getGroup(i)];
+    }
+    std::exclusive_scan(offsets.begin(), offsets.end(), offsets.begin(), std::size_t{0});
     order.resize(count);
-    std::iota(order.begin(), order.end(), std::size_t{0});
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        order[offsets[getGroup(i)]++] = i;
+    }
+    const auto isLess = [&](std::size_t a, std::size_t b)
+    {
+        return Order(getKey(a)) < Order(getKey(b));
+    };
+    if (std::is_sorted(order.begin(), order.end(), isLess) == false)
+    {
+        std::sort(order.begin(), order.end(), isLess);
+    }
 }
 }
 
@@ -199,10 +232,9 @@ ConservationSnapshot ConservationCollector::Collect(const ConservationSelection&
     }
 
     const auto expected = selection.m_Expected;
-    PrepareOrder(m_ExpectedOrder, expected.size());
-    std::sort(m_ExpectedOrder.begin(), m_ExpectedOrder.end(), [&](std::size_t a, std::size_t b)
+    SortByKey(m_ExpectedOrder, expected.size(), [&](std::size_t index) -> const ConservationKey&
     {
-        return Order(expected[a].m_Key) < Order(expected[b].m_Key);
+        return expected[index].m_Key;
     });
     bool hasEnergyTerms = false;
     bool hasTotalEnergy = false;
@@ -246,10 +278,9 @@ ConservationSnapshot ConservationCollector::Collect(const ConservationSelection&
         return invalid();
     }
 
-    PrepareOrder(m_InputOrder, contributions.size());
-    std::sort(m_InputOrder.begin(), m_InputOrder.end(), [&](std::size_t a, std::size_t b)
+    SortByKey(m_InputOrder, contributions.size(), [&](std::size_t index) -> const ConservationKey&
     {
-        return Order(contributions[a].m_Source.m_Key) < Order(contributions[b].m_Source.m_Key);
+        return contributions[index].m_Source.m_Key;
     });
     auto next = m_ExpectedOrder.begin();
     for (std::size_t position = 0; position < m_InputOrder.size(); ++position)

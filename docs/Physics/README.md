@@ -18,7 +18,8 @@
 - 詳細設計: [CC01](Conservation/Design/ConservationCore.md) / [MP01](Conservation/Design/MassProperties.md) / [MP02](Conservation/Design/RigidBodyMassPropertiesIntegration.md) / [MP03](Conservation/Design/CenterOfMassIntegration.md)
 
 ## 計画・進捗
-- [物理サブシステム統合ロードマップ（PSI00〜PSI12・未承認案）](Roadmap/PhysicsSubsystemIntegrationRoadmap.md) / [Codex 実装指示書](Roadmap/PhysicsSubsystemIntegrationImplementationGuide.md) / [検証計画](Roadmap/PhysicsSubsystemIntegrationValidationPlan.md)
+- [物理サブシステム統合ロードマップ（PSI00〜PSI12）](Roadmap/PhysicsSubsystemIntegrationRoadmap.md) / [Codex 実装指示書](Roadmap/PhysicsSubsystemIntegrationImplementationGuide.md) / [検証計画](Roadmap/PhysicsSubsystemIntegrationValidationPlan.md)
+- [統合診断の結果（PSI11）](Roadmap/PhysicsSubsystemIntegrationResults.md) / [G01〜G13の終了監査（PSI12）](Conservation/Audit/ConservationImplementationStatus.md#7-psi00psi12-終了監査2026-12-26)
 - [数値物理基盤の設計修正ロードマップ](Roadmap/PhysicsNumericalArchitectureRoadmap.md)（採用範囲の Phase 0〜10 完了）
 - [実装進捗・検証記録](Roadmap/ImplementationProgress.md)
 - [計算科学 Master Roadmap](../../roadmap/new/computational_science/Raven_Computational_Science_Roadmap.md)
