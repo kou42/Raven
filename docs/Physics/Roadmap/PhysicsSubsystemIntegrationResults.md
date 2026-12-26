@@ -101,7 +101,7 @@ Windowsは`0c4e9948`で実行した。以後の変更は文書だけ。
 | 環境 | 結果 |
 |---|---|
 | Linux clang++ 18（-O2）、g++ 13（ASan/UBSan） | I01〜I05、I07と、保存量、連成、World、FEMの既存試験が合格。指摘なし |
-| 監視を壊した変異28件（Linux） | 26件を検出。残る2件は、系全体の判定で内部の不一致を使う処理と、Ledgerが区間を拒否した場合の処理。どちらもこの試験では起きない |
+| 監視を壊した変異29件（Linux） | 27件を検出。残る2件は、系全体の判定で内部の不一致を使う処理と、Ledgerが区間を拒否した場合の処理。今回の試験では検出できなかった |
 | Windows Debug / Release のビルド | エラー0。変更したファイルの警告0（Debugの警告はリンカーのLNK4098） |
 | `Root.exe`の21引数 | Debugは21件合格。Releaseは18件合格。`--test-fluid-sph`、`--test-softbody-integrated`、`--test-physics-collision`はDebugだけに含まれる |
 | `test-windows-continuum`、`-advanced-numerical`、`-stochastic`、`-math` Debug / Release | 合格 |
