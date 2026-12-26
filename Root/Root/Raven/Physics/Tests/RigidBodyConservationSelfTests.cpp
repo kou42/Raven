@@ -184,14 +184,81 @@ bool MeasureDrift(const char* pName, int frequency, math::Vec3 velocity, math::V
         rotation.Add(Difference(std::get<Vector>(snapshot.Find(Quantity::AngularMomentum)->m_Value), angularMomentum));
         energy.Add(std::get<double>(snapshot.FindEnergyTerm(conservation::EnergyTerm::Kinetic)->m_Value) - kinetic);
     }
-    // 重力・減衰のあるケースも初期値との差を記録する。外部交換を観測していないため収支判定は行わない。
+    // 重力・減衰のあるケースは初期値との差を記録する。外部交換を観測していないため収支判定は行わない。
     std::cout << pName << " dt=1/" << frequency << " steps=" << steps;
     mass.Print("M", steps);
     linear.Print("P", steps);
     rotation.Print("L", steps);
     energy.Print("K", steps);
     std::cout << '\n';
-    return true;
+    if (hasGravity || damping > 0.0f)
+    {
+        return true;
+    }
+    // 自由運動では、10秒間の変化を初期値の0.1%以内に収める。Lの0.1%は、姿勢の更新ごとに残るfloatの丸めを含む。
+    constexpr double relativeTolerance = 1e-3;
+    const double angularScale = std::hypot(angularMomentum.m_X, angularMomentum.m_Y, angularMomentum.m_Z);
+    return mass.m_Max == 0.0 && linear.m_Max <= relativeTolerance * std::hypot(momentum.m_X, momentum.m_Y, momentum.m_Z)
+        && rotation.m_Max <= relativeTolerance * angularScale && energy.m_Max <= relativeTolerance * kinetic;
+}
+
+// 軸対称の剛体は、角速度が角運動量のまわりを |L| / I1 で歳差運動する。その厳密解との差を返す。
+double MeasurePrecessionError(int frequency, CenterOfMassMode mode)
+{
+    // 半辺(1,1,2)、質量3の主慣性は(5,5,2)。
+    constexpr double transverse = 5.0;
+    constexpr double axial = 2.0;
+    const math::Vec3 initial{1, 0, 2};
+    Scene scene;
+    auto& world = scene.GetPhysicsWorld();
+    Entity entity = CreateBody(scene, ColliderType::Box, {}, {}, 0.0f, 3.0f);
+    entity.GetComponent<ColliderComponent>().HalfExtents = {1, 1, 2};
+    world.SetCenterOfMassMode(scene, entity, mode);
+    auto& body = entity.GetComponent<RigidBodyComponent>();
+    body.AngularVelocity = initial;
+    body.UseGravity = false;
+    body.LinearDamping = 0.0f;
+    body.AngularDamping = 0.0f;
+    for (int step = 0; step < frequency; ++step)
+    {
+        world.Step(scene, 1.0f / static_cast<float>(frequency));
+    }
+    // 1秒後の角速度をロドリゲスの公式で求める。
+    using MathDVec3 = math::DVec3;
+    const MathDVec3 omega{initial.x, initial.y, initial.z};
+    const MathDVec3 momentum{transverse * omega.x, transverse * omega.y, axial * omega.z};
+    const MathDVec3 axis = momentum * (1.0 / momentum.Length());
+    const double angle = momentum.Length() / transverse;
+    const MathDVec3 expected = omega * std::cos(angle) + MathDVec3::Cross(axis, omega) * std::sin(angle)
+        + axis * (MathDVec3::Dot(axis, omega) * (1.0 - std::cos(angle)));
+    const MathDVec3 actual{body.AngularVelocity.x, body.AngularVelocity.y, body.AngularVelocity.z};
+    return (actual - expected).Length();
+}
+
+bool TestPrecession(CenterOfMassMode mode)
+{
+    // 中点法の誤差は時間刻みの2乗に比例するため、刻みを半分にすると約1/4になる。
+    constexpr double minimumRatio = 3.5;
+    constexpr double maximumError = 1e-2;
+    const double coarse = MeasurePrecessionError(15, mode);
+    const double fine = MeasurePrecessionError(30, mode);
+    std::cout << "R10 precession error dt=1/15:" << coarse << " dt=1/30:" << fine << '\n';
+    return coarse <= maximumError && coarse >= minimumRatio * fine;
+}
+
+bool KeepsKinematicSpin()
+{
+    Scene scene;
+    Entity entity = CreateBody(scene, ColliderType::Box, {}, {}, 0.0f, 3.0f);
+    auto& body = entity.GetComponent<RigidBodyComponent>();
+    body.Type = BodyType::Kinematic;
+    body.AngularVelocity = {1, 2, 3};
+    constexpr int stepCount = 60;
+    for (int step = 0; step < stepCount; ++step)
+    {
+        scene.GetPhysicsWorld().Step(scene, 1.0f / stepCount);
+    }
+    return body.AngularVelocity == math::Vec3{1, 2, 3} && entity.GetComponent<TransformComponent>().Rotation != math::Vec3{};
 }
 }
 
@@ -343,6 +410,9 @@ bool RunRigidBodyConservationSelfTests()
         check(MeasureDrift("R08 principal", frequency, {}, {1, 0, 0}), "R08 principal");
         check(MeasureDrift("R10 RB06", frequency, {}, {1, 2, 3}), "R10 RB06");
     }
+    check(TestPrecession(CenterOfMassMode::LegacyOrigin), "R10 precession");
+    check(TestPrecession(CenterOfMassMode::ShapeCenter), "R10 precession with shape center");
+    check(KeepsKinematicSpin(), "R10 kinematic spin");
     check(MeasureDrift("R10 gravity", 60, {}, {}, true), "R10 gravity");
     check(MeasureDrift("R10 damping", 60, {1, 2, 0}, {1, 0, 0}, false, 0.1f), "R10 damping");
 
