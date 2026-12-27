@@ -18,7 +18,12 @@ namespace ph
 class PhysicsWorld;
 class PointGravityField;
 class DenseSDFSource;
+class GridTemperatureField;
 class SparseSDFSnapshot;
+namespace tests
+{
+struct JouleHeatingSceneTests;
+}
 
 // Physicsの3D可視化と画面左上のSolver Statistics Overlayを担当します。
 // Keyboard: H=Overlay, B=AABB, O=OBB, F=Fat AABB, T=Tree, P=Pair, C=Contact, N=Normal
@@ -70,6 +75,9 @@ public:
         int viewportWidth, int viewportHeight, const math::Vec3& color);
 
 private:
+    // 断面表示の線分を、描画せずに確認するSelf Test用です。
+    friend struct tests::JouleHeatingSceneTests;
+
     // Renderer::EndScene()から描画できるよう、生成済みPhysicsDebugRendererを登録します。
     // 所有権はRegistryへ移さず、各Rendererのconstructor/destructorで登録・解除します。
     static std::vector<PhysicsDebugRenderer*>& Registry();
@@ -84,6 +92,9 @@ private:
     void RenderWorldDebug(bool showVectorFields, bool showTemperatureFields, bool showSDF);
     void AddVectorFieldDebug(std::vector<DebugVertex>& vertices, std::vector<uint32_t>& indices) const;
     void AddTemperatureFieldDebug(std::vector<DebugVertex>& vertices, std::vector<uint32_t>& indices) const;
+    void AddGridTemperatureSlice(std::vector<DebugVertex>& vertices, std::vector<uint32_t>& indices,
+        const GridTemperatureField& field, float minimum, float maximum,
+        const math::Vec3& lowColor, const math::Vec3& highColor) const;
     void AddSDFDebug(std::vector<DebugVertex>& vertices, std::vector<uint32_t>& indices) const;
     // 2D OverlayにSolver統計と表示設定を描画します。
     void RenderOverlay();

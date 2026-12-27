@@ -45,6 +45,7 @@ struct PhysicsDebugSettings
     bool ShowGradientTemperatureField = false;
     bool ShowSphericalTemperatureField = false;
     bool ShowBoxTemperatureField = false;
+    bool ShowGridTemperatureField = false;
     bool ShowTemperatureInfluence = false;
     bool ShowTemperatureBounds = true;
     PhysicsFieldSlicePlane TemperatureSlicePlane = PhysicsFieldSlicePlane::XZ;
@@ -68,7 +69,8 @@ struct PhysicsDebugSettings
     bool HasVisibleTemperatureField() const
     {
         return ShowUniformTemperatureField || ShowGradientTemperatureField
-            || ShowSphericalTemperatureField || ShowBoxTemperatureField;
+            || ShowSphericalTemperatureField || ShowBoxTemperatureField
+            || ShowGridTemperatureField;
     }
 
     bool HasVisibleVectorField() const

@@ -1779,6 +1779,8 @@ D:.
     |   |   |   |       TemperatureFieldSelfTests.h
     |   |   |   |       ThermalConservationSelfTests.cpp
     |   |   |   |       ThermalConservationSelfTests.h
+    |   |   |   |       JouleHeatingSceneSelfTests.cpp
+    |   |   |   |       JouleHeatingSceneSelfTests.h
     |   |   |   |       ThermalContactSceneSelfTests.cpp
     |   |   |   |       ThermalContactSceneSelfTests.h
     |   |   |   |       ThermalExchangeSelfTests.cpp
@@ -1804,6 +1806,8 @@ D:.
     |   |   |       |   ThermalWorld.h
     |   |   |       |
     |   |   |       \---Debug
+    |   |   |               JouleHeatingScene.cpp
+    |   |   |               JouleHeatingScene.h
     |   |   |               ThermalContactScene.cpp
     |   |   |               ThermalContactScene.h
     |   |   |
