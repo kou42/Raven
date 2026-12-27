@@ -1486,6 +1486,10 @@ D:.
     |   |   |   |   |   MagneticField.cpp
     |   |   |   |   |   MagneticField.h
     |   |   |   |   |
+    |   |   |   |   +---Debug
+    |   |   |   |   |       YeeWaveScene.cpp
+    |   |   |   |   |       YeeWaveScene.h
+    |   |   |   |   |
     |   |   |   |   \---Spatial
     |   |   |   |           CoulombOctree.cpp
     |   |   |   |           CoulombOctree.h
@@ -1781,6 +1785,8 @@ D:.
     |   |   |   |       ThermalConservationSelfTests.h
     |   |   |   |       JouleHeatingSceneSelfTests.cpp
     |   |   |   |       JouleHeatingSceneSelfTests.h
+    |   |   |   |       YeeWaveSceneSelfTests.cpp
+    |   |   |   |       YeeWaveSceneSelfTests.h
     |   |   |   |       ThermalContactSceneSelfTests.cpp
     |   |   |   |       ThermalContactSceneSelfTests.h
     |   |   |   |       ThermalExchangeSelfTests.cpp
