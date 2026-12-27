@@ -123,6 +123,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Continuum\LinearTetElement.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\NeoHookeanMaterial.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\DebugTextOverlay.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Debug\DebugTrail.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsDebugRenderer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsDebugRendererCameraContext.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsFieldDebugDraw.cpp" />
@@ -131,6 +132,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\BarnesHutCoulombSolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\CoulombForce.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\Debug\YeeWaveScene.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\Debug\ChargedParticleScene.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectricField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectricPotentialField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectromagneticConservation.cpp" />
@@ -455,6 +457,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugImmediatePanel.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugOverlayFont.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\DebugTextOverlay.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Debug\DebugTrail.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugRenderer.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugSettings.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsFieldDebugDraw.h" />
@@ -463,6 +466,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\BarnesHutCoulombSolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\CoulombForce.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\Debug\YeeWaveScene.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\Debug\ChargedParticleScene.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectricCharge.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectricField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectricPotentialField.h" />
