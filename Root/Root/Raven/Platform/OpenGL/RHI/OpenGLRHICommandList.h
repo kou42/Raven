@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Raven/Renderer/RHI/RHICommandList.h"
+#include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 
 namespace Raven
 {
@@ -37,6 +38,50 @@ private:
     // DrawIndexedのPrimitiveTopologyとTexture / UniformのShader解決に使用します。
     // OpenGLはImmediate APIですが、Explicit APIのCommandListと同様に現在の描画stateを保持します。
     Ref<Pipeline> m_CurrentPipeline;
+};
+
+class OpenGLRHIDevice;
+
+// Default Target専用の共通Scene命令。既存Legacy CommandListとは状態追跡を共有しません。
+class OpenGLSceneCommandList final : public RHISceneCommandList
+{
+public:
+    OpenGLSceneCommandList(OpenGLSceneFrameLifecycle& frame, OpenGLRHIDevice& device);
+    OpenGLSceneCommandList(const OpenGLSceneCommandList&) = delete;
+    OpenGLSceneCommandList& operator=(const OpenGLSceneCommandList&) = delete;
+
+    bool SetViewport(int32_t x, int32_t y, uint32_t width, uint32_t height) override;
+    bool SetScissor(int32_t x, int32_t y, uint32_t width, uint32_t height) override;
+    bool DisableScissor() override;
+    bool ClearColor(const float color[4]) override;
+    bool BindPipeline(const Ref<RHIGraphicsPipeline>& pipeline) override;
+    bool BindMaterial(const RHIMaterialProperties& material) override;
+    bool SetClipTransform(const std::array<float, 16>& transform) override;
+    bool DrawIndexed(const Ref<RHIBuffer>& vertexBuffer, const Ref<RHIBuffer>& indexBuffer,
+        uint32_t indexCount, uint32_t firstIndex = 0) override;
+
+    bool SetEntityID(int32_t) override { return Fail(); }
+    bool BeginOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>&, const float[4]) override { return Fail(); }
+    bool EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>&) override { return Fail(); }
+    bool BeginEntityPickingPass(const Ref<RHIOffscreenRenderTarget>&, const RHIEntityPickingRequest&) override { return Fail(); }
+    bool EndEntityPickingPass(const Ref<RHIOffscreenRenderTarget>&, const RHIEntityPickingRequest&) override { return Fail(); }
+
+private:
+    bool PrepareRecording();
+    bool CheckNativeResult();
+    bool Fail();
+    bool HasBoundProgram() const;
+    void ApplyScissor(const RHIScenePixelRect& rect);
+
+    OpenGLSceneFrameLifecycle& m_Frame;
+    OpenGLRHIDevice& m_Device;
+    uint64_t m_Serial = 0;
+    uint32_t m_VertexArray = 0;
+    uint32_t m_Program = 0;
+    Ref<RHIGraphicsPipeline> m_Pipeline;
+    std::vector<uint32_t> m_EnabledLocations;
+    bool m_MaterialReady = false;
+    bool m_TransformReady = false;
 };
 
 } // namespace Raven

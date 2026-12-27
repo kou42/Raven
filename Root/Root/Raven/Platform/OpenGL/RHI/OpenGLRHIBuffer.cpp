@@ -3,6 +3,7 @@
 #include "Raven/Platform/OpenGL/OpenGLContext.h"
 
 #include <glad/glad.h>
+#include <GLFW/glfw3.h>
 
 namespace Raven
 {
@@ -25,7 +26,7 @@ GLenum ToOpenGLBufferUsage(RHIMemoryUsage usage)
 OpenGLRHIBuffer::OpenGLRHIBuffer(
     const RHIBufferSpecification& specification,
     const void* initialData)
-    : m_Specification(specification)
+    : m_Specification(specification), m_pCreationContext(glfwGetCurrentContext())
 {
     if (glGetError() != GL_NO_ERROR)
     {
@@ -138,6 +139,13 @@ bool OpenGLRHIBuffer::TryResize(std::size_t size, const void* data)
 
     m_Specification.Size = size;
     return true;
+}
+
+bool OpenGLRHIBuffer::CanBindInScene() const
+{
+    // Window管理下はsharing domainを比較し、外部Contextでは同一Contextだけを許可します。
+    return GetRendererID() != 0 && (HasLifetime() ||
+        (m_pCreationContext != nullptr && glfwGetCurrentContext() == m_pCreationContext));
 }
 
 std::uint32_t OpenGLRHIBuffer::GetRendererID() const

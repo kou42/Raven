@@ -62,6 +62,7 @@ public:
         if (opaquePipeline == nullptr || transparentPipeline == nullptr ||
             Draw(commands, opaquePipeline, transparentPipeline, items) == false)
         {
+            frame.AbortFrame();
             return RHIFrameResult::FatalError;
         }
         return FinishActiveFrame(frame);
@@ -90,8 +91,7 @@ public:
         {
             const RHISceneDrawItem& item = items[index];
             if (item.VertexBuffer == nullptr || item.IndexBuffer == nullptr ||
-                item.Material.Texture == nullptr ||
-                item.Material.SurfaceType == MaterialSurfaceType::Masked)
+                item.IndexCount == 0 || item.Material.SurfaceType == MaterialSurfaceType::Masked)
             {
                 return false;
             }

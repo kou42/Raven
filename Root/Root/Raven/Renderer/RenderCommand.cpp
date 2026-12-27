@@ -6,6 +6,8 @@
 #include "Raven/Renderer/Buffer/IndexBuffer.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
 #include "Raven/Renderer/Renderer.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLRHICommandList.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
 
 namespace Raven
 {
@@ -333,6 +335,17 @@ RHIDevice* RenderCommand::GetDevice()
     // Legacy Resource BridgeがGPU Resource生成をRHIDeviceへ委譲するための参照です。
     // 所有権はRenderCommandが保持し、呼び出し側へは非所有pointerだけを公開します。
     return s_Device.get();
+}
+
+Scope<RHISceneCommandList> RenderCommand::CreateSceneCommandList(RHISceneFrameLifecycle& frame)
+{
+    auto* pFrame = dynamic_cast<OpenGLSceneFrameLifecycle*>(&frame);
+    auto* pDevice = dynamic_cast<OpenGLRHIDevice*>(GetDevice());
+    if (pFrame == nullptr || pDevice == nullptr)
+    {
+        return nullptr;
+    }
+    return CreateScope<OpenGLSceneCommandList>(*pFrame, *pDevice);
 }
 
 }

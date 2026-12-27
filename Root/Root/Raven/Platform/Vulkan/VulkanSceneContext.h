@@ -44,6 +44,7 @@ public:
     bool CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const;
     const Ref<VulkanInstance>& GetComputeDeviceOwner() const { return m_Instance; }
     RHIFrameResult EndFrame() override;
+    void AbortFrame() override;
     RHIFrameResult Present() override;
     bool Resize(uint32_t width, uint32_t height) override;
     void Shutdown();
@@ -60,7 +61,8 @@ public:
 
     // RenderPass内のDynamic Viewport/Scissorを記録します。Pipeline側でDynamic Stateが必要です。
     bool SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-    bool SetScissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+    bool SetScissor(int32_t x, int32_t y, uint32_t width, uint32_t height);
+    bool DisableScissor();
     void SetClearColor(const float color[4]);
     // RenderPass中にColor Attachment全体を消去します。Frame外・Submit後は失敗します。
     // BeginFrame時のLoadOp Clearとは別に、Scene描画命令としてClearを発行する入口です。

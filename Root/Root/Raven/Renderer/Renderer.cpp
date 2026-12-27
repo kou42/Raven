@@ -152,7 +152,7 @@ bool BuildRHISceneMeshSnapshot(
     {
         material.Texture = defaultTexture;
     }
-    if (material.Texture == nullptr)
+    if (material.Texture == nullptr && (pDevice == nullptr || pDevice->GetBackend() != RHIBackend::OpenGL))
     {
         std::cerr << "[Renderer] Explicit Scene has no fallback Texture.\n";
         return false;
@@ -906,6 +906,10 @@ bool Renderer::PrepareRHISceneFrame(
     for (const RHISceneDrawItem& item : items)
     {
         const Ref<RHITexture>& texture = item.Material.Texture;
+        if (texture == nullptr)
+        {
+            continue; // Named Uniformの最小UnlitではTextureを使用しません。
+        }
         bool registered = false;
         for (const Ref<RHITexture>& existing : textures)
         {
@@ -944,6 +948,7 @@ RHIFrameResult Renderer::DrawPreparedRHISceneFrame(
         commands, preparedFrame.OpaquePipeline,
         preparedFrame.TransparentPipeline, preparedFrame.Items) == false)
     {
+        frame.AbortFrame();
         return RHIFrameResult::FatalError;
     }
 
@@ -955,6 +960,7 @@ RHIFrameResult Renderer::DrawPreparedRHISceneFrame(
                 preparedFrame.DebugLinePipeline,
                 preparedFrame.DebugLineItems) == false)
         {
+            frame.AbortFrame();
             return RHIFrameResult::FatalError;
         }
     }
@@ -962,6 +968,7 @@ RHIFrameResult Renderer::DrawPreparedRHISceneFrame(
     // Raven UI等の追加Passも同じCommandBufferへ記録し、End/Presentは最後に一度だけ行います。
     if (beforeFinish != nullptr && beforeFinish(commands) == false)
     {
+        frame.AbortFrame();
         return RHIFrameResult::FatalError;
     }
 

@@ -12,6 +12,7 @@
 #include "Raven/Scene/SceneManager.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHITexture.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLRHICommandList.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/UI/Text/UIFontAtlasBuilder.h"
 #include "Raven/UI/Core/UIContext.h"
@@ -157,7 +158,131 @@ bool TestUpload()
     return true;
 }
 
-bool TestOpenGLCommonGraphicsPipeline()
+class CommandTestWindow final : public Raven::Window
+{
+public:
+    explicit CommandTestWindow(GLFWwindow* pWindow) : m_pWindow(pWindow)
+    {
+        glfwGetFramebufferSize(m_pWindow, &m_Width, &m_Height);
+    }
+    void OnUpdate() override {}
+    void PollEvents() override {}
+    void Present() override { ++Presents; }
+    bool MakeContextCurrent() override
+    {
+        glfwMakeContextCurrent(m_pWindow);
+        return glfwGetCurrentContext() == m_pWindow;
+    }
+    bool SetFramebufferViewport() override
+    {
+        glViewport(0, 0, m_Width, m_Height);
+        return m_Width > 0 && m_Height > 0;
+    }
+    unsigned int GetWidth() const override { return static_cast<unsigned int>(m_Width); }
+    unsigned int GetHeight() const override { return static_cast<unsigned int>(m_Height); }
+    Raven::RHIBackend GetBackend() const override { return Raven::RHIBackend::OpenGL; }
+    Raven::WindowState GetState() const override { return Raven::WindowState::Normal; }
+    void SetTitle(const std::string&) override {}
+    void SetSize(unsigned int, unsigned int) override {}
+    void SetPosition(int, int) override {}
+    void Minimize() override {}
+    void Maximize() override {}
+    void Restore() override {}
+    void SetFullscreen(bool) override {}
+    void Show() override {}
+    void Hide() override {}
+    void Focus() override {}
+    void* GetNativeWindow() const override { return m_pWindow; }
+    void* GetPlatformWindowHandle() const override { return nullptr; }
+    void SetEventCallback(const EventCallbackFn&) override {}
+    void SetVSync(bool) override {}
+    bool IsVSync() const override { return false; }
+    int Presents = 0;
+
+private:
+    GLFWwindow* m_pWindow = nullptr;
+    int m_Width = 0;
+    int m_Height = 0;
+};
+
+bool TestOpenGLIndexedCommands(GLFWwindow* pWindow, Raven::OpenGLRHIDevice& device,
+    const Raven::Ref<Raven::RHIGraphicsPipeline>& pipeline)
+{
+    CommandTestWindow window(pWindow);
+    Raven::OpenGLSceneFrameLifecycle frame(window);
+    Raven::OpenGLSceneCommandList commands(frame, device);
+
+    // 先頭3 Indexは退化三角形です。赤が読めるのはfirstIndex=3で描いた場合だけです。
+    const float vertices[]{
+        -1, -1, 0, 1, 1, 1, 0, 0, 0, 0, 0,
+         3, -1, 0, 1, 1, 1, 0, 0, 0, 0, 0,
+        -1,  3, 0, 1, 1, 1, 0, 0, 0, 0, 0
+    };
+    const uint32_t indices[]{0, 0, 0, 0, 1, 2};
+    Raven::RHIBufferSpecification vertexSpecification{};
+    vertexSpecification.Size = sizeof(vertices);
+    vertexSpecification.Usage = Raven::RHIBufferUsage::Vertex;
+    Raven::RHIBufferSpecification indexSpecification{};
+    indexSpecification.Size = sizeof(indices);
+    indexSpecification.Usage = Raven::RHIBufferUsage::Index;
+    const auto vertex = device.CreateBuffer(vertexSpecification, vertices);
+    const auto index = device.CreateBuffer(indexSpecification, indices);
+    const float black[]{0, 0, 0, 1};
+    Raven::RHIMaterialProperties material;
+    material.Tint = {1, 0, 0, 1};
+    const std::array<float, 16> identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const uint32_t width = window.GetFramebufferWidth();
+    const uint32_t height = window.GetFramebufferHeight();
+
+    const bool oldScissor = glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE;
+    GLint previousScissor[4]{};
+    glGetIntegerv(GL_SCISSOR_BOX, previousScissor);
+    glScissor(2, 3, 4, 5);
+    glEnable(GL_SCISSOR_TEST);
+    const bool drawn = width >= 8 && height >= 8 && vertex != nullptr && index != nullptr &&
+        frame.BeginFrame() == Raven::RHIFrameResult::Success && commands.ClearColor(black) &&
+        commands.SetViewport(0, 0, width, height) &&
+        commands.SetScissor(-2, 0, width / 2 + 2, height / 2) &&
+        commands.BindPipeline(pipeline) && commands.BindMaterial(material) &&
+        commands.SetClipTransform(identity) && commands.DrawIndexed(vertex, index, 3, 3) &&
+        commands.DisableScissor() &&
+        frame.EndFrame() == Raven::RHIFrameResult::Success &&
+        frame.Present() == Raven::RHIFrameResult::Success;
+    GLint restored[4]{};
+    glGetIntegerv(GL_SCISSOR_BOX, restored);
+    const bool restoredState = restored[0] == 2 && restored[1] == 3 &&
+        restored[2] == 4 && restored[3] == 5 && glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE;
+    glScissor(previousScissor[0], previousScissor[1], previousScissor[2], previousScissor[3]);
+    if (oldScissor == false)
+    {
+        glDisable(GL_SCISSOR_TEST);
+    }
+    if (Check(drawn && restoredState, "draw Indexed Scene and restore GL clip") == false)
+    {
+        return false;
+    }
+
+    uint8_t upper[4]{};
+    uint8_t lower[4]{};
+    glReadPixels(static_cast<GLint>(width / 4), static_cast<GLint>(height * 3 / 4),
+        1, 1, GL_RGBA, GL_UNSIGNED_BYTE, upper);
+    glReadPixels(static_cast<GLint>(width / 4), static_cast<GLint>(height / 4),
+        1, 1, GL_RGBA, GL_UNSIGNED_BYTE, lower);
+    if (Check(glGetError() == GL_NO_ERROR && upper[0] == 255u && lower[0] == 0u,
+        "verify indexed color and top-left clip by readback") == false)
+    {
+        return false;
+    }
+
+    const bool invalidSuppressed = frame.BeginFrame() == Raven::RHIFrameResult::Success &&
+        commands.BindPipeline(pipeline) && commands.BindMaterial(material) && commands.SetClipTransform(identity) &&
+        commands.DrawIndexed(vertex, index, 0, 0) == false &&
+        commands.DrawIndexed(vertex, index, 3, 3) == false &&
+        frame.Present() == Raven::RHIFrameResult::FatalError && window.Presents == 1;
+    return Check(invalidSuppressed, "zero indices discard frame and suppress later draws");
+}
+
+bool TestOpenGLCommonGraphicsPipeline(GLFWwindow* pWindow)
 {
     Raven::RHIShaderAssetManager assets;
     const auto vertex = assets.Load("Raven/Assets/Shaders/Vertex/test.vert", Raven::RHIBackend::OpenGL);
@@ -169,6 +294,8 @@ bool TestOpenGLCommonGraphicsPipeline()
 
     Raven::OpenGLRHIDevice device;
     Raven::PipelineSpecification source;
+    source.DepthTest = false;
+    source.DepthWrite = false;
     Raven::Ref<Raven::RHIGraphicsPipeline> opaque;
     Raven::Ref<Raven::RHIGraphicsPipeline> transparent;
     if (Check(Raven::Renderer::CreateRHIScenePipelines(
@@ -195,7 +322,7 @@ bool TestOpenGLCommonGraphicsPipeline()
     const bool targetRejected = Check(device.CreateGraphicsPipeline(invalid) == nullptr,
         "reject mismatched default framebuffer sample count");
     glUseProgram(0);
-    return bound && layoutRejected && targetRejected;
+    return bound && layoutRejected && targetRejected && TestOpenGLIndexedCommands(pWindow, device, opaque);
 }
 
 bool TestFontAtlas()
@@ -1778,7 +1905,7 @@ int main(int argc, char** argv)
         return EXIT_FAILURE;
     }
     const bool initialized = Raven::RenderCommand::TryInit(Raven::RHIBackend::OpenGL);
-    const bool success = initialized == true && TestUpload() && TestOpenGLCommonGraphicsPipeline() &&
+    const bool success = initialized == true && TestUpload() && TestOpenGLCommonGraphicsPipeline(window) &&
         TestFontAtlas() && TestDetachedUIRendering(window, false) && TestDetachedUIRendering(window, true);
     // GPU ResourceはContextが生きている間に解放します。
     glfwDestroyWindow(window);

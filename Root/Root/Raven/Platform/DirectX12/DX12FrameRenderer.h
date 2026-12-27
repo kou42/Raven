@@ -20,6 +20,7 @@ public:
         DX12Fence& fence, uint64_t frameFenceValue);
     // Scene描画中はBackBufferをRENDER_TARGETに維持し、Draw完了後にPRESENTへ戻します。
     // Clear DemoはClearFrame互換入口から同じ遷移を使用します。
+    bool IsRenderTargetActive() const { return m_RenderTargetActive; }
     bool BeginRenderTarget(DX12SwapChain& swapChain, DX12CommandList& commandList);
     bool EndRenderTarget(DX12SwapChain& swapChain, DX12CommandList& commandList);
     // RenderTargetを開いたままClearします。Scene Drawはこの後に記録します。
