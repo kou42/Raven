@@ -48,7 +48,7 @@ public:
     bool SetMeshMaterial(std::size_t meshIndex, const std::array<float, 4>& tint,
         bool alphaBlend, const Ref<RHITexture>& texture);
     // 汎用MaterialのRHI Tint/TextureとSurfaceTypeをSceneへ反映します。
-    // Maskedは現行Shaderがalpha cutoff未対応のため失敗します。
+    // このデモのShaderが対応しないMasked、Directional Lit、任意ShaderのMaterialは失敗します。
     bool SetMeshMaterial(std::size_t meshIndex, const Material& material);
     // RendererがMaterial本体を保持せずに描画Snapshotを渡すための共通境界です。
     bool SetMeshMaterial(std::size_t meshIndex, const RHIMaterialProperties& properties);

@@ -38,6 +38,8 @@ private:
     VkDevice m_Device = VK_NULL_HANDLE;
     VkPipelineLayout m_Layout = VK_NULL_HANDLE;
     VkDescriptorSetLayout m_TextureSetLayout = VK_NULL_HANDLE;
+    // SceneMaterialConstants契約の場合だけ生成するset=1のLayoutです。
+    VkDescriptorSetLayout m_MaterialSetLayout = VK_NULL_HANDLE;
     VkPipeline m_Pipeline = VK_NULL_HANDLE;
     RHIGraphicsPipelineSpecification m_Specification;
 };

@@ -131,10 +131,11 @@ Windows Build CIではDebugとReleaseそれぞれで通常ビルドとこのCPU�
 - Game ViewがPicking Pass・Readback Slotなしで生成できることと、Picking生成失敗時のResource回収。
 - R32_SINT背景値`-1`、通常Color PassのDepthをLOADした遮蔽、TopLeftの非対称Pixel位置。
 - 重なったGeometryの最前面EntityIndex、完了前の非公開、2 Frame SlotのReadback、古いSequence破棄。
+- MaskedのCutoffとTint Alphaによる透明部分の除外、Material定数の予約件数超過の拒否。
 - Resizeに相当するTarget再生成時の未消費結果リセットと、Validation Errorが0件であること。
 
 WindowsではVulkan SDKとVisual Studio Developer PowerShellを使用し、リポジトリルートで次を実行します。
-通常アプリのMSBuildでもShaderは生成されますが、この独立テストでは必要な2 Shaderだけを明示的に生成します。
+通常アプリのMSBuildでもShaderは生成されますが、この独立テストでは必要な4 Shaderだけを明示的に生成します。
 
 ```powershell
 $repo = (Resolve-Path .).Path
@@ -144,16 +145,22 @@ New-Item -ItemType Directory -Force -Path $testOutput | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Vertex Shader compile failed" }
 & "$env:VULKAN_SDK/Bin/glslc.exe" Root/Root/Raven/Assets/Shaders/Vulkan/EntityPicking.frag -o Root/Root/Raven/Assets/Shaders/Vulkan/EntityPicking.frag.spv
 if ($LASTEXITCODE -ne 0) { throw "Picking Shader compile failed" }
+foreach ($name in @("SceneMaterial.vert", "SceneMaterialPicking.frag")) {
+    & "$env:VULKAN_SDK/Bin/glslc.exe" "Root/Root/Raven/Assets/Shaders/Vulkan/$name" -o "Root/Root/Raven/Assets/Shaders/Vulkan/$name.spv"
+    if ($LASTEXITCODE -ne 0) { throw "$name compile failed" }
+}
 $sources = @(
     "Root/Tests/VulkanEntityPickingGPUIntegrationTests.cpp",
     "Root/Root/Raven/Platform/Vulkan/VulkanDevice.cpp",
     "Root/Root/Raven/Platform/Vulkan/VulkanPhysicalDevice.cpp",
     "Root/Root/Raven/Platform/Vulkan/VulkanGraphicsPipeline.cpp",
+    "Root/Root/Raven/Platform/Vulkan/VulkanMaterialConstantBuffer.cpp",
     "Root/Root/Raven/Platform/Vulkan/VulkanOffscreenRenderTarget.cpp",
     "Root/Root/Raven/Platform/Vulkan/VulkanSceneRenderTarget.cpp",
     "Root/Root/Raven/Platform/Vulkan/VulkanSceneRHITexture.cpp",
     "Root/Root/Raven/Platform/Vulkan/VulkanSceneTexture.cpp",
     "Root/Root/Raven/Platform/Vulkan/VulkanSceneBuffer.cpp",
+    "Root/Root/Raven/Renderer/RHI/RHIMaterialProperties.cpp",
     "Root/Root/Raven/Renderer/RHI/RHIOffscreenRenderTarget.cpp"
 )
 & cl.exe /nologo /std:c++17 /EHsc /DGLFW_INCLUDE_NONE `
@@ -189,6 +196,9 @@ Push-Location Root/Root
 ../x64/Debug/RavenUIGPUTests.exe --vulkan-color
 Pop-Location
 ```
+
+`--vulkan-color` はMaterialの基準画像（Unlit Masked、Directional Lit、Lit Masked）も描画し、Resize前後の画素を比較します。
+同じ基準画像はOpenGLの通常GPUテスト（引数なし）でも比較します。DX12の画素比較は未実装です。
 
 `--vulkan-surface-formats` はWindow不要のCPU形式選択・transfer clear変換検証。
 `--vulkan-color` はCPU検証に加え、Main UNORMと補助Windowの強制SRGB Surface/UNORM View、

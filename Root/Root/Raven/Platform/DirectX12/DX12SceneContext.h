@@ -76,6 +76,8 @@ public:
     bool IsEntityPickingPassActive() const { return m_EntityPickingPassActive; }
     bool SetClipTransform(const std::array<float, 16>& transform);
     bool SetMaterialTint(const std::array<float, 4>& tint);
+    // b3のRHISceneMaterialConstantsを、先頭からのfloat単位の位置を指定して部分更新します。
+    bool SetMaterialConstants(const float* pValues, uint32_t count, uint32_t offset);
     bool SetEntityID(std::int32_t entityID);
     bool BindTexture(const Ref<RHITexture>& texture);
     // SwapChain Passを一時的に閉じ、同じCommandList内でEditor用off-screen Targetへ切り替えます。

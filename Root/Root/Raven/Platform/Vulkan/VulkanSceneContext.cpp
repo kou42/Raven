@@ -8,6 +8,7 @@
 #include <GLFW/glfw3.h>
 
 #include <limits>
+#include <utility>
 
 namespace Raven
 {
@@ -155,6 +156,8 @@ RHIFrameResult VulkanSceneContext::BeginFrame()
         return RHIFrameResult::FatalError;
     }
 
+    // 準備済みSnapshotは1回のBeginFrameに対応します。Acquire失敗時は破棄されるため持ち越しません。
+    const uint32_t materialDraws = std::exchange(m_PendingMaterialDraws, 0u);
     const uint32_t frame = m_FrameSync.GetCurrentFrameIndex();
     if (frame >= m_CommandBuffers.size() || m_CommandBuffers[frame] == nullptr)
     {
@@ -185,6 +188,13 @@ RHIFrameResult VulkanSceneContext::BeginFrame()
         return RHIFrameResult::FatalError;
     }
     m_RecordedBuffers[frame].clear();
+    // Fence完了後なので、このSlotのMaterial定数Bufferを再利用・再確保できます。
+    if (m_MaterialConstantBuffer.BeginFrame(GetDevice(), frame,
+        m_FrameSync.GetFrameCount(), materialDraws) == false)
+    {
+        m_FatalError = true;
+        return RHIFrameResult::FatalError;
+    }
     // このslotを使用したSubmitのFence完了後にだけHost Visible Bufferを読みます。
     for (const auto& target : m_RecordedOffscreenRenderTargets[frame])
     {
@@ -338,6 +348,8 @@ bool VulkanSceneContext::Resize(uint32_t width, uint32_t height)
         }
     }
     m_OffscreenRenderTargets.clear();
+    // Frame Slot数が変わり得るため、GPU完了後に解放して次のBeginFrameで作り直します。
+    m_MaterialConstantBuffer.Shutdown();
     m_RecordedOffscreenRenderTargets.clear();
     m_ActiveOffscreenRenderTarget.reset();
     m_RecordedBuffers.clear();
@@ -744,6 +756,9 @@ bool VulkanSceneContext::BindGraphicsPipeline(const Ref<RHIGraphicsPipeline>& pi
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
         nativePipeline->GetHandle());
     m_BoundGraphicsPipeline = nativePipeline;
+    // 前のPipelineで設定した値を、未設定のまま次のDrawへ使用しません。
+    m_MaterialConstantsReady = false;
+    m_NormalTransformReady = false;
     return true;
 }
 
@@ -961,6 +976,63 @@ bool VulkanSceneContext::SetMaterialTint(const std::array<float, 4>& tint)
     return true;
 }
 
+bool VulkanSceneContext::ReserveMaterialConstants(uint32_t drawCount)
+{
+    if (m_FrameActive == true || drawCount > std::numeric_limits<uint32_t>::max() - m_PendingMaterialDraws)
+    {
+        return false;
+    }
+    m_PendingMaterialDraws += drawCount;
+    return true;
+}
+
+bool VulkanSceneContext::UsesMaterialConstants() const
+{
+    return m_BoundGraphicsPipeline != nullptr && m_BoundGraphicsPipeline->IsValid() == true &&
+        m_BoundGraphicsPipeline->GetSpecification().BindingLayout ==
+            RHIGraphicsBindingLayout::SceneMaterialConstants;
+}
+
+bool VulkanSceneContext::SetMaterialConstants(const RHIMaterialProperties& material)
+{
+    if (GetActiveCommandBuffer() == VK_NULL_HANDLE || UsesMaterialConstants() == false)
+    {
+        return false;
+    }
+    const auto normalTransform = m_MaterialConstants.NormalTransform;
+    m_MaterialConstants = BuildRHISceneMaterialConstants(material);
+    m_MaterialConstants.NormalTransform = normalTransform;
+    m_MaterialConstantsReady = true;
+    return true;
+}
+
+bool VulkanSceneContext::SetNormalTransform(
+    const std::array<float, RHISceneMaterialConstants::NormalTransformFloatCount>& transform)
+{
+    if (GetActiveCommandBuffer() == VK_NULL_HANDLE || UsesMaterialConstants() == false)
+    {
+        return false;
+    }
+    m_MaterialConstants.NormalTransform = transform;
+    m_NormalTransformReady = true;
+    return true;
+}
+
+bool VulkanSceneContext::BindMaterialConstants(VkCommandBuffer commandBuffer)
+{
+    VkDescriptorSet descriptorSet = VK_NULL_HANDLE;
+    uint32_t offset = 0;
+    if (m_MaterialConstantsReady == false || m_NormalTransformReady == false ||
+        m_MaterialConstantBuffer.Write(m_ActiveFrame, m_MaterialConstants,
+            descriptorSet, offset) == false)
+    {
+        return false;
+    }
+    vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        m_BoundGraphicsPipeline->GetLayout(), 1, 1, &descriptorSet, 1, &offset);
+    return true;
+}
+
 bool VulkanSceneContext::SetClipTransform(const std::array<float, 16>& model)
 {
     VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
@@ -1018,6 +1090,10 @@ bool VulkanSceneContext::DrawIndexed(const VulkanSceneBuffer& vertexBuffer,
         (usePipelineVertexStride == true && vertexBuffer.GetVertexStride() != 1) ||
         vertexBuffer.GetCapacity() % vertexStride != 0 ||
         bindings[0].Stride != vertexStride)
+    {
+        return false;
+    }
+    if (UsesMaterialConstants() == true && BindMaterialConstants(commandBuffer) == false)
     {
         return false;
     }
@@ -1202,6 +1278,8 @@ void VulkanSceneContext::Shutdown()
     m_Buffers.clear();
     // Descriptorが参照するImageView/Samplerより先にPoolを解放します。
     DestroyTextureDescriptors();
+    m_MaterialConstantBuffer.Shutdown();
+    m_PendingMaterialDraws = 0;
     // off-screen FramebufferはScene RenderPassを借用するため、RenderPassより先に破棄します。
     for (const auto& weakTarget : m_OffscreenRenderTargets)
     {

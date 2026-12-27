@@ -43,7 +43,8 @@ public:
     void SetSurfaceType(MaterialSurfaceType surfaceType);
     MaterialSurfaceType GetSurfaceType() const;
 
-    void SetTexture(const std::string& name, Ref<Texture> texture, int slot);
+    // 負slotと、別名のTextureが使用中のslotは設定せずfalseを返します。
+    bool SetTexture(const std::string& name, Ref<Texture> texture, int slot);
 
     // Explicit API向けの最小Materialデータ。Legacy Texture Bindとは独立して保持します。
     // Texture未設定時はScene側の既定Textureを使用します。
@@ -53,6 +54,21 @@ public:
     {
         m_BaseColorTextureAsset = std::move(asset);
     }
+    // Legacy描画で使うBase Color Textureです。直接指定を優先し、なければAssetから解決します。
+    Ref<Texture> GetBaseColorTexture() const;
+
+    // Shaderを持たないMaterialの標準Shader種別です。標準Shader設定後はShader側の契約を優先します。
+    void SetShadingModel(MaterialShadingModel shadingModel) { m_ShadingModel = shadingModel; }
+    MaterialShadingModel GetShadingModel() const;
+    // MaskedだけがCutoffを参照します。非有限・負値は無視して直前の有効値を維持します。
+    void SetAlphaCutoff(float cutoff);
+    float GetAlphaCutoff() const { return m_AlphaCutoff; }
+    // 非有限値と長さ0の方向は無視して直前の有効値を維持します。
+    void SetDirectionalLight(const DirectionalLightSettings& light);
+    const DirectionalLightSettings& GetDirectionalLight() const { return m_Light; }
+
+    // Editor専用Shader(Picking/Outline)へ、描画対象Materialの切り抜き条件だけを写します。
+    void SetAlphaMaskUniformsFrom(const Material& source);
     void SetBaseColor(const std::array<float, 4>& color);
     const std::array<float, 4>& GetBaseColor() const { return m_BaseColor; }
     void SetAlpha(float alpha);
@@ -85,6 +101,9 @@ public:
 
 private:
     void SetUniformValue(const std::string& name, UniformValue value);
+    // 標準Shaderの正規値へ写す名前ならtrueを返します。型不一致も診断済みとしてtrueです。
+    bool TrySetStandardUniform(const std::string& name, const UniformValue& value);
+    void UploadStandardUniforms(const RHIMaterialProperties& properties) const;
     Ref<Pipeline> ResolveSurfacePipeline(MaterialSurfaceType surface) const;
     MaterialSurfaceType ResolveSurfaceType(float alpha) const;
     MaterialColorUniforms GetMaterialColorUniforms() const;
@@ -105,6 +124,12 @@ private:
     Ref<RHITexture> m_RHITexture;
     Ref<TextureAsset> m_BaseColorTextureAsset;
     std::array<float, 4> m_BaseColor = {1.0f, 1.0f, 1.0f, 1.0f};
+
+    MaterialShadingModel m_ShadingModel = MaterialShadingModel::Unlit;
+    float m_AlphaCutoff = 0.5f;
+    DirectionalLightSettings m_Light;
+    // 標準Shaderの対応表にないUniform/Textureを受け取った場合、任意Shader用Materialとして扱います。
+    bool m_HasCustomParameters = false;
 
     MaterialSurfaceType m_SurfaceType = MaterialSurfaceType::Opaque;
     bool m_SurfaceTypeExplicit = false;

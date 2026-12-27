@@ -110,7 +110,7 @@ public:
         textureRange.BaseShaderRegister = 0;
         textureRange.RegisterSpace = 0;
         textureRange.OffsetInDescriptorsFromTableStart = 0;
-        D3D12_ROOT_PARAMETER parameters[4]{};
+        D3D12_ROOT_PARAMETER parameters[5]{};
         parameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         parameters[0].Constants.ShaderRegister = 0;
         parameters[0].Constants.RegisterSpace = 0;
@@ -130,7 +130,14 @@ public:
         parameters[3].Constants.RegisterSpace = 0;
         parameters[3].Constants.Num32BitValues = 1;
         parameters[3].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        rootDescription.NumParameters = 4;
+        // b3: RHISceneMaterialConstants(24 DWORD)。Directional Lit/Masked用Shaderだけが宣言します。
+        parameters[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        parameters[4].Constants.ShaderRegister = 3;
+        parameters[4].Constants.RegisterSpace = 0;
+        parameters[4].Constants.Num32BitValues = sizeof(RHISceneMaterialConstants) / sizeof(float);
+        parameters[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+        rootDescription.NumParameters =
+            specification.BindingLayout == RHIGraphicsBindingLayout::SceneMaterialConstants ? 5 : 4;
         rootDescription.pParameters = parameters;
         D3D12_STATIC_SAMPLER_DESC sampler{};
         sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;

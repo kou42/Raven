@@ -102,6 +102,11 @@ public:
         return GetIdentity().IsLive() && m_Context.RebuildTextureDescriptors(textures, pipeline);
     }
 
+    bool PrepareSceneMaterialConstants(std::uint32_t drawCount) override
+    {
+        return GetIdentity().IsLive() && m_Context.ReserveMaterialConstants(drawCount);
+    }
+
     bool SupportsTexture(const RHITextureSpecification& specification) const override
     {
         return SupportsBaseLevelRGBA8SampledTexture(specification);

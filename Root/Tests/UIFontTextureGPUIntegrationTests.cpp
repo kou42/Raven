@@ -14,6 +14,7 @@
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHICommandList.h"
 #include "Raven/Renderer/Renderer.h"
+#include "Raven/Renderer/RHI/RHISceneDrawItemBuilder.h"
 #include "Raven/UI/Text/UIFontAtlasBuilder.h"
 #include "Raven/UI/Core/UIContext.h"
 #include "Raven/UI/Docking/UIDockSpace.h"
@@ -282,6 +283,176 @@ bool TestOpenGLIndexedCommands(GLFWwindow* pWindow, Raven::OpenGLRHIDevice& devi
     return Check(invalidSuppressed, "zero indices discard frame and suppress later draws");
 }
 
+// 画面を縦3列に分け、全Backendで同じ入力と期待色を使うMaterial描画の基準です。
+// 左: Unlit Masked(左半分だけ不透明)、中央: Directional Lit、右: 全体が切り抜かれるLit Masked。
+constexpr std::array<float, 4> MaterialReferenceClear{0.0f, 0.0f, 1.0f, 1.0f};
+
+bool BuildMaterialReference(Raven::RHIDevice& device, const Raven::RHIShaderBinary& unlitVertex,
+    const Raven::RHIShaderBinary& unlitFragment, const Raven::RHIShaderBinary& litVertex,
+    const Raven::RHIShaderBinary& litFragment, const Raven::math::Mat4& clipCorrection,
+    Raven::RHIMaterialPipelines& pipelines, std::vector<Raven::RHISceneDrawItem>& items)
+{
+    Raven::PipelineSpecification source;
+    source.Cull = Raven::CullMode::None;
+    if (Check(Raven::Renderer::CreateRHIMaterialPipelines(device, source, unlitVertex, unlitFragment,
+        litVertex, litFragment, pipelines), "create Masked/Directional Lit pipelines") == false)
+    {
+        return false;
+    }
+
+    // Local法線は+Xです。Modelの回転を法線へ適用しないと、光源に正対する色になりません。
+    const float vertices[]{
+        0, -1, -1, 1, 1, 1, 0, 0, 1, 0, 0,
+        0, -1,  1, 1, 1, 1, 1, 0, 1, 0, 0,
+        0,  1,  1, 1, 1, 1, 1, 1, 1, 0, 0,
+        0,  1, -1, 1, 1, 1, 0, 1, 1, 0, 0
+    };
+    // Local +Xから見て反時計回りです。
+    const uint32_t indices[]{0, 2, 1, 0, 3, 2};
+    Raven::RHIBufferSpecification vertexSpecification{};
+    vertexSpecification.Size = sizeof(vertices);
+    vertexSpecification.Usage = Raven::RHIBufferUsage::Vertex;
+    Raven::RHIBufferSpecification indexSpecification{};
+    indexSpecification.Size = sizeof(indices);
+    indexSpecification.Usage = Raven::RHIBufferUsage::Index;
+    Raven::RHITextureSpecification textureSpecification{};
+    textureSpecification.Width = 2u;
+    textureSpecification.GenerateMips = false;
+    const std::uint8_t cutout[]{255, 255, 255, 0, 255, 255, 255, 255};
+    const std::uint8_t opaque[]{255, 255, 255, 255, 255, 255, 255, 255};
+
+    Raven::RHISceneMesh mesh;
+    mesh.VertexBuffer = device.CreateBuffer(vertexSpecification, vertices);
+    mesh.IndexBuffer = device.CreateBuffer(indexSpecification, indices);
+    mesh.IndexCount = 6u;
+    const auto cutoutTexture = device.CreateTexture(textureSpecification, cutout, sizeof(cutout));
+    const auto opaqueTexture = device.CreateTexture(textureSpecification, opaque, sizeof(opaque));
+    if (Check(mesh.VertexBuffer != nullptr && mesh.IndexBuffer != nullptr &&
+        cutoutTexture != nullptr && opaqueTexture != nullptr, "create Material reference resources") == false)
+    {
+        return false;
+    }
+
+    std::vector<Raven::RHISceneMesh> meshes(3, mesh);
+    for (std::size_t column = 0; column < meshes.size(); ++column)
+    {
+        meshes[column].EntityID = static_cast<uint32_t>(column) + 1u;
+        // Local +XをWorld +Z、Local +ZをWorld -Xへ写す回転と、列ごとの縮小・移動です。
+        meshes[column].Model = {
+            0.0f, 0.0f, 1.0f, 0.0f,
+            0.0f, 1.0f, 0.0f, 0.0f,
+            -1.0f / 3.0f, 0.0f, 0.0f, 0.0f,
+            (static_cast<float>(column) * 2.0f - 2.0f) / 3.0f, 0.0f, 0.0f, 1.0f
+        };
+    }
+    meshes[0].Material.SurfaceType = Raven::MaterialSurfaceType::Masked;
+    meshes[0].Material.Tint = {0.0f, 1.0f, 0.0f, 1.0f};
+    meshes[0].Material.Texture = cutoutTexture;
+    auto& lit = meshes[1].Material;
+    lit.ShadingModel = Raven::MaterialShadingModel::DirectionalLit;
+    lit.Tint = {1.0f, 0.5f, 0.0f, 1.0f};
+    lit.Texture = opaqueTexture;
+    // World Normal(+Z)と60度をなす光源です。色は 0.2 + 0.8 * cos(60度) = 0.6倍になります。
+    lit.Light.Direction = {std::sqrt(3.0f), 0.0f, -1.0f};
+    lit.Light.Color = {1.0f, 1.0f, 1.0f};
+    lit.Light.Intensity = 0.8f;
+    lit.Light.AmbientIntensity = 0.2f;
+    meshes[2].Material = lit;
+    meshes[2].Material.SurfaceType = Raven::MaterialSurfaceType::Masked;
+    meshes[2].Material.Tint[3] = 0.4f;
+
+    const auto identity = Raven::math::Mat4::Identity();
+    items = Raven::RHISceneDrawItemBuilder::Build(identity, identity, meshes, clipCorrection);
+    for (auto& item : items)
+    {
+        item.Pipeline = pipelines.Resolve(item.Material);
+    }
+    return true;
+}
+
+// pixelsはRGBA8です。行の上下に依存しない高さ中央だけを比較します。
+bool CheckMaterialReference(const std::uint8_t* pPixels, uint32_t width, uint32_t height)
+{
+    struct Expected
+    {
+        float X;
+        std::array<int, 3> Color;
+        const char* Label;
+    };
+    const std::array<Expected, 4> samples{{
+        {1.0f / 12.0f, {0, 255, 0}, "Unlit Masked keeps opaque texels"},
+        {3.0f / 12.0f, {0, 0, 255}, "Unlit Masked discards transparent texels"},
+        {6.0f / 12.0f, {153, 77, 0}, "Directional Lit applies the world normal"},
+        {10.0f / 12.0f, {0, 0, 255}, "Lit Masked discards alpha below cutoff"}
+    }};
+    for (const auto& sample : samples)
+    {
+        const auto x = static_cast<uint32_t>(sample.X * static_cast<float>(width));
+        const auto* pPixel = pPixels + (static_cast<std::size_t>(height / 2u) * width + x) * 4u;
+        for (std::size_t channel = 0; channel < sample.Color.size(); ++channel)
+        {
+            if (std::abs(static_cast<int>(pPixel[channel]) - sample.Color[channel]) > 2)
+            {
+                std::cerr << "[FAIL] " << sample.Label << " RGB=" << static_cast<int>(pPixel[0]) << ','
+                    << static_cast<int>(pPixel[1]) << ',' << static_cast<int>(pPixel[2]) << '\n';
+                return false;
+            }
+        }
+        std::cout << "[PASS] " << sample.Label << '\n';
+    }
+    return true;
+}
+
+bool TestOpenGLMaterials(GLFWwindow* pWindow, Raven::OpenGLRHIDevice& device,
+    const Raven::RHIShaderBinary& unlitVertex, const Raven::RHIShaderBinary& unlitFragment)
+{
+    Raven::RHIShaderAssetManager assets;
+    const auto vertex = assets.Load("Raven/Assets/Shaders/Vertex/lit.vert", Raven::RHIBackend::OpenGL);
+    const auto fragment = assets.Load("Raven/Assets/Shaders/Fragment/lit.frag", Raven::RHIBackend::OpenGL);
+    if (Check(vertex != nullptr && fragment != nullptr, "load built-in Directional Lit GLSL") == false)
+    {
+        return false;
+    }
+    Raven::RHIMaterialPipelines pipelines;
+    std::vector<Raven::RHISceneDrawItem> items;
+    if (BuildMaterialReference(device, unlitVertex, unlitFragment, vertex->GetBinary(), fragment->GetBinary(),
+        Raven::math::Mat4::Identity(), pipelines, items) == false)
+    {
+        return false;
+    }
+
+    CommandTestWindow window(pWindow);
+    Raven::OpenGLSceneFrameLifecycle frame(window);
+    Raven::OpenGLSceneCommandList commands(frame, device);
+    const uint32_t width = window.GetFramebufferWidth();
+    const uint32_t height = window.GetFramebufferHeight();
+    // 共通のClearColorはDepthを消去しないため、直前のPipelineの状態に依存せず初期化します。
+    glDepthMask(GL_TRUE);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    if (Check(frame.BeginFrame() == Raven::RHIFrameResult::Success &&
+        commands.ClearColor(MaterialReferenceClear.data()) &&
+        Raven::RHISceneMeshRenderer::Draw(commands, pipelines.LitOpaque, pipelines.LitTransparent, items) &&
+        frame.EndFrame() == Raven::RHIFrameResult::Success &&
+        frame.Present() == Raven::RHIFrameResult::Success, "draw OpenGL Material reference") == false)
+    {
+        return false;
+    }
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4u);
+    glReadPixels(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height),
+        GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    if (Check(glGetError() == GL_NO_ERROR, "read OpenGL Material reference") == false ||
+        CheckMaterialReference(pixels.data(), width, height) == false)
+    {
+        return false;
+    }
+
+    // Lit用Programへ種別の異なるMaterialを渡した場合は、Frameを破棄して表示しません。
+    Raven::RHIMaterialProperties unlit;
+    return Check(frame.BeginFrame() == Raven::RHIFrameResult::Success &&
+        commands.BindPipeline(pipelines.LitOpaque) && commands.BindMaterial(unlit) == false &&
+        frame.Present() == Raven::RHIFrameResult::FatalError, "reject mismatched Material and program");
+}
+
 bool TestOpenGLCommonGraphicsPipeline(GLFWwindow* pWindow)
 {
     Raven::RHIShaderAssetManager assets;
@@ -322,7 +493,8 @@ bool TestOpenGLCommonGraphicsPipeline(GLFWwindow* pWindow)
     const bool targetRejected = Check(device.CreateGraphicsPipeline(invalid) == nullptr,
         "reject mismatched default framebuffer sample count");
     glUseProgram(0);
-    return bound && layoutRejected && targetRejected && TestOpenGLIndexedCommands(pWindow, device, opaque);
+    return bound && layoutRejected && targetRejected && TestOpenGLIndexedCommands(pWindow, device, opaque) &&
+        TestOpenGLMaterials(pWindow, device, vertex->GetBinary(), fragment->GetBinary());
 }
 
 bool TestFontAtlas()
@@ -791,6 +963,74 @@ bool CheckVulkanColorFrame(Raven::VulkanSceneContext& context)
     return matches;
 }
 
+bool CheckVulkanMaterialFrame(Raven::VulkanSceneContext& context)
+{
+    Raven::VulkanSceneRHIDevice device(context);
+    Raven::VulkanSceneCommandList commands(context);
+    Raven::RHIShaderAssetManager shaders;
+    const auto vertex = shaders.Load(
+        "Raven/Assets/Shaders/Vulkan/SceneMaterial.vert.spv", Raven::RHIBackend::Vulkan);
+    const auto fragment = shaders.Load(
+        "Raven/Assets/Shaders/Vulkan/SceneMaterial.frag.spv", Raven::RHIBackend::Vulkan);
+    Raven::RHIMaterialPipelines pipelines;
+    std::vector<Raven::RHISceneDrawItem> items;
+    if (Check(vertex != nullptr && fragment != nullptr, "load Vulkan Material shaders") == false ||
+        BuildMaterialReference(device, vertex->GetBinary(), fragment->GetBinary(), vertex->GetBinary(),
+            fragment->GetBinary(), Raven::RHISceneDrawItemBuilder::VulkanClipCorrection(), pipelines, items) == false)
+    {
+        return false;
+    }
+    std::vector<Raven::Ref<Raven::RHITexture>> textures;
+    for (const auto& item : items)
+    {
+        textures.push_back(item.Material.Texture);
+    }
+    const auto extent = context.GetExtent();
+    VulkanColorReadback readback(context.GetDevice());
+    context.SetClearColor(MaterialReferenceClear.data());
+    const auto count = static_cast<uint32_t>(items.size());
+    const auto render = [&](uint32_t reserved)
+    {
+        return device.PrepareSceneTextures(textures, pipelines.LitOpaque) && device.PrepareSceneMaterialConstants(reserved) &&
+            context.BeginFrame() == Raven::RHIFrameResult::Success &&
+            Raven::RHISceneMeshRenderer::Draw(commands, pipelines.LitOpaque, pipelines.LitTransparent, items);
+    };
+    if (Check(readback.Init(context.GetDevice().GetPhysicalDeviceHandle(),
+        static_cast<VkDeviceSize>(extent.width) * extent.height * 4u), "Vulkan Material readback") == false)
+    {
+        return false;
+    }
+    // 全Frame Slotを2回以上使い、予約件数の増加と領域の再利用でも同じ結果になることを確認します。
+    for (uint32_t index = 0; index < 6u; ++index)
+    {
+        // Readback先は1つだけなので、GPU実行中のFrameと重ならない最後のFrameだけをコピーします。
+        if (Check(render(count + index) &&
+            (index < 5u || context.CopyColorToBuffer(readback.Buffer, readback.Size)) &&
+            context.EndFrame() == Raven::RHIFrameResult::Success &&
+            context.Present() != Raven::RHIFrameResult::FatalError, "draw Vulkan Material reference") == false)
+        {
+            return false;
+        }
+    }
+    void* pMapped = nullptr;
+    if (Check(context.GetDevice().WaitIdle() && vkMapMemory(readback.Device, readback.Memory, 0,
+        readback.Size, 0, &pMapped) == VK_SUCCESS, "map Vulkan Material readback") == false)
+    {
+        return false;
+    }
+    auto* pPixels = static_cast<std::uint8_t*>(pMapped);
+    if (context.GetColorFormat() == VK_FORMAT_B8G8R8A8_UNORM)
+    {
+        for (std::size_t offset = 0; offset < readback.Size; offset += 4u)
+        {
+            std::swap(pPixels[offset], pPixels[offset + 2u]);
+        }
+    }
+    const bool matches = CheckMaterialReference(pPixels, extent.width, extent.height);
+    vkUnmapMemory(readback.Device, readback.Memory);
+    return matches;
+}
+
 bool TestVulkanColorOutput()
 {
     if (TestVulkanSurfaceFormats() == false) { return false; }
@@ -802,7 +1042,13 @@ bool TestVulkanColorOutput()
     Raven::VulkanSceneContext child;
     if (Check(main.Init(*mainWindow), "Vulkan UNORM color Context") == false ||
         Check(main.GetSurfaceFormat() == main.GetColorFormat(), "Vulkan default native UNORM Surface") == false ||
-        Check(CheckVulkanColorFrame(main), "Vulkan UNORM color bytes") == false) { return false; }
+        Check(CheckVulkanColorFrame(main), "Vulkan UNORM color bytes") == false ||
+        Check(CheckVulkanMaterialFrame(main), "Vulkan Material reference") == false) { return false; }
+    // Resizeで破棄したMaterial定数Bufferが、次のFrameで再生成されることを確認します。
+    mainWindow->SetSize(360, 280);
+    mainWindow->PollEvents();
+    if (Check(main.Resize(mainWindow->GetFramebufferWidth(), mainWindow->GetFramebufferHeight()) &&
+        CheckVulkanMaterialFrame(main), "Vulkan Material reference after Resize") == false) { return false; }
     if (Check(main.GetDevice().SupportsMutableSwapChainFormat(), "Vulkan mutable fallback capability required for this test") == false ||
         Check(child.Init(*childWindow, &main, VK_FORMAT_B8G8R8A8_SRGB), "Vulkan forced sRGB Surface fallback") == false ||
         Check(child.GetSurfaceFormat() == VK_FORMAT_B8G8R8A8_SRGB && child.GetColorFormat() == VK_FORMAT_B8G8R8A8_UNORM,

@@ -132,7 +132,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU04 | Buffer / Mesh / Revision | P1 | RU01 | 実装済み・検証待ち |
 | RU05 | Shader / Graphics Pipeline | P1 | RU01, RU03, RU04 | 実装済み・検証待ち |
 | RU06 | Graphics CommandList | P1 | RU05 | 実装済み・検証待ち |
-| RU07 | Material Snapshot / Shader Binding | P1 | RU02, RU03, RU05, RU06 | 未着手 |
+| RU07 | Material Snapshot / Shader Binding | P1 | RU02, RU03, RU05, RU06 | 実装済み・検証待ち |
 | RU08 | RenderTarget / Render Pass | P1 | RU01, RU03, RU06 | 未着手 |
 | RU09 | Scene Renderer / Queue | P1 | RU04, RU06, RU07, RU08 | 未着手 |
 | RU10 | UI / Debug描画 | P2 | RU08, RU09 | 未着手 |
@@ -469,18 +469,38 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU07-01: 既存RHIMaterialPropertiesを拡張/移管する形でBaseColor、SurfaceType、AlphaCutoff、用途付きTexture Binding、Shader/Parameter Layout、必要なMaterial Render Stateを表現。値の正本とGPU向け不変Snapshotを分け、不要な重複型を作らない。Shader固有のUniformValueはLayoutと型で検証する。
-- [ ] RU07-02: 白Texture等の既定値は用途ごとに定義し、未設定とロード/Binding失敗、異Deviceを区別する。Texture bindingは名前/slotの移行対応表、Texture/Sampler、複数Textureのスロット衝突、Shader側Bindingを検証する。
-- [ ] RU07-03: 既存UnlitとDirectional Lit/glTF BaseColor、AlphaCutoffを3 Backendで扱う最小Shader featureを選定・実装。MaskedはOpaque側のDepthWrite/Blend契約とfragment discard/cutoffを使用し、Picking/Outlineで透明部分の扱いを整合させる。未対応の任意Shaderは明示エラーまたは承認済みの明示Fallback。
-- [ ] RU07-04: Material SnapshotをSubmitした時点のMaterial値、Draw Parameter、Resource refs、Shader identity/revisionと対応するLayoutで構成。Dynamic object constants（Model/View/Projection、Tint override、ID）はDraw ItemまたはFrame/Pass側に保持し、Material値を上書きしない。
-- [ ] RU07-05: Renderer側でPipeline/Material Bindingを解決し、Legacy Bind / BindForSurfaceはAdapterとして同じ正本から値を生成。DX12/Vulkan DescriptorやConstant Bufferの準備はBeginFrame前を原則とし、Frame中の更新・参照寿命をRU01/RU06と一致させる。
-- [ ] RU07-06: 既存SnapshotのMasked拒否を削除するのはShader・Pipeline・対象Passの回帰が通ってから。関連する未対応診断を必要に応じ更新。
+- [x] RU07-01: 既存RHIMaterialPropertiesを拡張/移管する形でBaseColor、SurfaceType、AlphaCutoff、用途付きTexture Binding、Shader/Parameter Layout、必要なMaterial Render Stateを表現。値の正本とGPU向け不変Snapshotを分け、不要な重複型を作らない。Shader固有のUniformValueはLayoutと型で検証する。
+- [x] RU07-02: 白Texture等の既定値は用途ごとに定義し、未設定とロード/Binding失敗、異Deviceを区別する。Texture bindingは名前/slotの移行対応表、Texture/Sampler、複数Textureのスロット衝突、Shader側Bindingを検証する。
+- [x] RU07-03: 既存UnlitとDirectional Lit/glTF BaseColor、AlphaCutoffを3 Backendで扱う最小Shader featureを選定・実装。MaskedはOpaque側のDepthWrite/Blend契約とfragment discard/cutoffを使用し、Picking/Outlineで透明部分の扱いを整合させる。未対応の任意Shaderは明示エラーまたは承認済みの明示Fallback。
+- [x] RU07-04: Material SnapshotをSubmitした時点のMaterial値、Draw Parameter、Resource refs、Shader identity/revisionと対応するLayoutで構成。Dynamic object constants（Model/View/Projection、Tint override、ID）はDraw ItemまたはFrame/Pass側に保持し、Material値を上書きしない。
+- [x] RU07-05: Renderer側でPipeline/Material Bindingを解決し、Legacy Bind / BindForSurfaceはAdapterとして同じ正本から値を生成。DX12/Vulkan DescriptorやConstant Bufferの準備はBeginFrame前を原則とし、Frame中の更新・参照寿命をRU01/RU06と一致させる。
+- [x] RU07-06: 既存SnapshotのMasked拒否を削除するのはShader・Pipeline・対象Passの回帰が通ってから。関連する未対応診断を必要に応じ更新。
 
 **検証:** B1/B2、C1/C4。CPU: Material snapshot不変性、Texture0/1、欠落/重複Binding、型不一致、AlphaCutoffの境界、Pipeline選択、Per-draw override。G2/G3/G5: 同一Unlit/Litの参照色、RGBA Texture、glTFのOPAQUE/MASK/BLEND、Picking対象とDepth、透明の比較。Driver validationでBinding不一致がないこと。
 
 **完了条件:** 対象標準Materialが3 Backendで同一の意味を持ち、明示SurfaceTypeを尊重し、Masked・透明の仕様を満たす。未対応Custom Shaderは診断付きで明示拒否。Legacy/Explicitで別々にMaterial値を設定する必要がない。
 
 **注意:** 光源・PBR・Shader reflectionの全面再設計はしない。Material SnapshotのGPUコピーとCPU保持をどこまで分割するかは計測を基に決定。
+
+#### RU07 実装契約・検証記録
+
+| 項目 | 契約 |
+| --- | --- |
+| 正本とSnapshot | `Material` が種別（Unlit / Directional Lit / Custom）、Base Color、SurfaceType、AlphaCutoff、Directional Light、Base Color Textureを保持する。`GetRHIProperties` はSubmit時の値を `RHIMaterialProperties` へコピーし、以後のMaterial変更は登録済みDrawへ影響しない。 |
+| Uniform名の対応 | 標準Shaderの `u_Tint` / `u_Alpha` / `u_BaseColorFactor` / `u_Light*` / `u_AlphaCutoff` は正本の値へ変換する。型違い・非有限値は診断して直前の値を維持する。`u_HasBaseColorTexture` / `u_AlphaMaskEnabled` は正本から導出する。 |
+| Texture | 用途はBase Colorだけで、名前は `u_BaseColorTexture`、slotは0。負のslotと使用中slotへの別名の登録は拒否する。未設定は白Texture、設定済みで解決できないTextureと異DeviceのTextureは失敗とする。 |
+| Drawごとの値 | Clip変換、World Normal行列、Entity ID、解決済みPipelineは `RHISceneDrawItem` が保持する。色のoverrideはSubmit時にSnapshotへ反映し、共有Materialを変更しない。 |
+| Pipeline選択 | `RHIMaterialPipelines` がMaterial種別とSurfaceTypeから選ぶ。MaskedはOpaqueと同じDepth書き込み・Blend無効。UnlitのCullは従来の設定、Directional LitはLegacyと同じBack Cull。 |
+| 定数の渡し方 | `RHISceneMaterialConstants`（96 byte）。DX12はRoot Constant `b3`、Vulkanは `set = 1` のDynamic Uniform Buffer（Frame Slot別、件数はBeginFrame前に予約）、OpenGLは名前付きUniform。標準Unlitの既存Bindingは変更しない。 |
+| Picking / Outline | Maskedは通常描画と同じCutoffで透明部分を除外する。OpenGL Editorの既存Passにも同じ条件を渡す。 |
+| 未対応 | 任意Shader・任意ParameterのMaterialはExplicit経路で診断付きで拒否する。対応するPipelineがない場合も、標準Unlitへ置き換えずFrameの準備を失敗させる。 |
+
+- 通常のOpenGL SceneはLegacy Queueで描画しており、独自ShaderのUniform全体とLegacy TextureはSubmit時にコピーしない。Queueの統合とともにRU09で扱う。Offscreen PassでのOpenGL共通経路はRU08。
+- `Platform/Vulkan/VulkanSceneTriangleDemo` は専用Shaderのデモであり、Masked・Directional Lit・任意Shaderを引き続き拒否する。
+- DX12用の `SceneMaterial.*.dxil` は未コミット。通常のx64ビルドで `BuildSceneMaterial.ps1` が生成する。
+- CPU回帰（Linux、clang 18）: Snapshot不変性、AlphaCutoffの境界、型不一致、slotの重複・負値、Texture未設定と解決失敗と異Device、Pipeline選択、Drawごとの切り替え、Picking / Outlineの命令順、法線行列、未対応Materialの拒否を確認した。
+- ソフトウェアGPU（Mesa llvmpipe）: OpenGLとVulkanで、Unlit Masked、Directional Lit、Lit Maskedを同じ期待色と画素単位で比較し、誤差2/255以内で一致した。VulkanはResize後の再描画とMasked Pickingも確認し、同期検証を有効にしたValidation Layerのエラーは0件。
+- 検証待ち: Windows B1/B2、C1/C4全体、DX12のShader生成と描画、実機GPUでのG2/G3/G5（glTFのOPAQUE / MASK / BLEND、Editorでの選択とOutlineを含む）。
 
 ### RU08 — RenderTarget / Render Pass
 

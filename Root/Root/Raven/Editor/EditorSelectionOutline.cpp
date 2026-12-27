@@ -135,6 +135,12 @@ void EditorLayer::RenderSelectionOutlinePass(
         "u_Model",
         outlineTransform);
 
+    // Maskedの透明部分へOutline色を塗らないよう、描画Materialと同じ切り抜き条件を渡します。
+    if (meshRenderer.Material != nullptr)
+    {
+        m_SelectionOutlineMaterial->SetAlphaMaskUniformsFrom(*meshRenderer.Material);
+    }
+
     // OutlineもPickingと同様にRHI標準Material APIを使用します。
     // Editor PassからRendererAPIへの直接依存をなくし、将来Backend追加時の分岐を上位層へ持ち込みません。
     m_SelectionOutlineMaterial->Bind();

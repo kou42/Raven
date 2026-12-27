@@ -28,6 +28,7 @@
 
 #include <cassert>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <utility>
@@ -591,6 +592,14 @@ void TestGraphicsPipelineContractAndCache()
     changed = source;
     changed.FragmentShader.Code.clear();
     assert(changed.IsValidForBackend(RHIBackend::OpenGL) == false);
+    // Material定数の契約はDX12/Vulkan専用です。標準契約とはPipelineを共有しません。
+    changed = source;
+    changed.BindingLayout = RHIGraphicsBindingLayout::SceneMaterialConstants;
+    assert(cache.Find(identity, changed) == nullptr);
+    assert(changed.IsValidForBackend(RHIBackend::OpenGL) == false);
+    changed.VertexShader = MakeShaderBinary(RHIShaderBinaryFormat::SPIRV);
+    changed.FragmentShader = changed.VertexShader;
+    assert(changed.IsValidForBackend(RHIBackend::Vulkan));
     context = CreateRHILifetimeToken();
     assert(cache.Find({device, context}, source) == nullptr);
     cache.Remember({device, context}, pipeline);
@@ -751,6 +760,320 @@ void TestSubmittedMaterialColors(MockPipelineDevice& device)
     Renderer::BeginScene();
 }
 
+// Legacy Textureの有無だけを確認するため、GPU資源を持たないTextureです。
+class MockLegacyTexture final : public Texture
+{
+public:
+    void Bind(unsigned int) const override {}
+    void Unbind() const override {}
+    void SetData(const void*, std::size_t) override {}
+    unsigned int GetID() const override { return 1u; }
+    int GetWidth() const override { return 1; }
+    int GetHeight() const override { return 1; }
+    const TextureSpecification& GetSpecification() const override { return m_Specification; }
+
+private:
+    TextureSpecification m_Specification;
+};
+
+void TestMaterialParameterContract()
+{
+    // Cutoffは0と1超を許可し、非有限・負値・型違いでは直前の有効値を維持します。
+    Material material(CreateRef<MockColorShader>(MaterialColorUniforms::BaseColorFactor));
+    assert(material.GetAlphaCutoff() == 0.5f);
+    material.SetAlphaCutoff(0.0f);
+    assert(material.GetAlphaCutoff() == 0.0f);
+    material.SetUniform("u_AlphaCutoff", 1.5f);
+    assert(material.GetAlphaCutoff() == 1.5f);
+    material.SetAlphaCutoff(-0.1f);
+    material.SetAlphaCutoff(std::numeric_limits<float>::quiet_NaN());
+    material.SetUniform("u_AlphaCutoff", 1);
+    assert(material.GetAlphaCutoff() == 1.5f);
+
+    DirectionalLightSettings light;
+    light.Direction = {0.0f, 0.0f, -1.0f};
+    light.Intensity = 2.0f;
+    material.SetDirectionalLight(light);
+    material.SetUniform("u_LightDirection", math::Vec3{0.0f, 0.0f, 0.0f});
+    material.SetUniform("u_LightColor", 1.0f);
+    material.SetUniform("u_AmbientIntensity", 0.25f);
+    assert(material.GetDirectionalLight().Direction.z == -1.0f);
+    assert(material.GetDirectionalLight().Intensity == 2.0f);
+    assert(material.GetDirectionalLight().AmbientIntensity == 0.25f);
+    assert(material.GetShadingModel() == MaterialShadingModel::DirectionalLit);
+
+    // slotの重複・負値は既存Bindingを変更せず拒否します。
+    const auto texture = CreateRef<MockLegacyTexture>();
+    assert(material.SetTexture("u_BaseColorTexture", texture, -1) == false);
+    assert(material.GetBaseColorTexture() == nullptr);
+    assert(material.GetRHIProperties().HasBaseColorTexture == false);
+    assert(material.SetTexture("u_BaseColorTexture", texture, 0));
+    assert(material.SetTexture("u_DetailTexture", texture, 0) == false);
+    assert(material.GetBaseColorTexture() == texture);
+    assert(material.GetRHIProperties().HasBaseColorTexture);
+    assert(material.GetShadingModel() == MaterialShadingModel::DirectionalLit);
+
+    // 標準Shaderが受け取らないParameterを持つMaterialは、標準Materialとして扱いません。
+    Material customParameter(CreateRef<MockColorShader>(MaterialColorUniforms::TintAndAlpha));
+    customParameter.SetUniform("u_Model", math::Mat4::Identity());
+    assert(customParameter.GetShadingModel() == MaterialShadingModel::Unlit);
+    customParameter.SetUniform("u_Time", 1.0f);
+    assert(customParameter.GetShadingModel() == MaterialShadingModel::Custom);
+
+    // 定数Blockの並びと、Masked以外ではCutoffが無効になることを確認します。
+    RHIMaterialProperties properties = material.GetRHIProperties();
+    properties.Tint[3] = 0.75f;
+    assert(properties.RequiresMaterialConstants());
+    auto constants = BuildRHISceneMaterialConstants(properties);
+    assert((constants.LightDirectionIntensity == std::array<float, 4>{0.0f, 0.0f, -1.0f, 2.0f}));
+    assert(constants.LightColorAmbient[3] == 0.25f);
+    assert((constants.Parameters == std::array<float, 4>{0.0f, 1.0f, 0.75f, 0.0f}));
+    properties.SurfaceType = MaterialSurfaceType::Masked;
+    properties.ShadingModel = MaterialShadingModel::Unlit;
+    constants = BuildRHISceneMaterialConstants(properties);
+    assert((constants.Parameters == std::array<float, 4>{1.5f, 0.0f, 0.75f, 0.0f}));
+    assert(RHIMaterialProperties{}.RequiresMaterialConstants() == false);
+}
+
+void TestNormalTransform()
+{
+    // 非一様Scaleでは逆転置(1/2, 1, 1/4)に比例し、鏡映でも表面の外向きを維持します。
+    math::Mat4 model = math::Mat4::Identity();
+    model.m[0][0] = 2.0f;
+    model.m[2][2] = 4.0f;
+    auto normal = RHISceneDrawItemBuilder::BuildNormalTransform(model);
+    assert(normal[0] == 0.5f && normal[5] == 1.0f && normal[10] == 0.25f);
+    assert(normal[1] == 0.0f && normal[3] == 0.0f && normal[8] == 0.0f);
+    model.m[0][0] = -2.0f;
+    normal = RHISceneDrawItemBuilder::BuildNormalTransform(model);
+    assert(normal[0] == -0.5f && normal[5] == 1.0f && normal[10] == 0.25f);
+
+    // せん断 x' = x + y の逆転置は、row 1へ-1が現れます。転置の取り違えを検出します。
+    model = math::Mat4::Identity();
+    model.m[0][1] = 1.0f;
+    normal = RHISceneDrawItemBuilder::BuildNormalTransform(model);
+    assert(normal[1] == 0.0f && normal[4] == -1.0f && normal[0] == 1.0f && normal[5] == 1.0f);
+
+    // 1軸が潰れたModelでも、その軸方向の法線を有限値で返します。
+    model = math::Mat4::Identity();
+    model.m[2][2] = 0.0f;
+    normal = RHISceneDrawItemBuilder::BuildNormalTransform(model);
+    assert(std::all_of(normal.begin(), normal.end(), [](float value) { return std::isfinite(value); }));
+    assert(normal[10] == 1.0f);
+}
+
+void TestMaterialPipelinesAndDraw()
+{
+    for (const RHIBackend backend : {RHIBackend::DirectX12, RHIBackend::Vulkan, RHIBackend::OpenGL})
+    {
+        MockPipelineDevice device(backend);
+        const auto format = backend == RHIBackend::DirectX12 ? RHIShaderBinaryFormat::DXIL :
+            backend == RHIBackend::Vulkan ? RHIShaderBinaryFormat::SPIRV : RHIShaderBinaryFormat::GLSL;
+        const RHIShaderBinary unlit = MakeShaderBinary(format);
+        const RHIShaderBinary lit = MakeShaderBinary(format);
+        PipelineSpecification source{};
+        source.Cull = CullMode::None;
+        RHIMaterialPipelines pipelines;
+        assert(Renderer::CreateRHIMaterialPipelines(device, source, unlit, unlit, lit, lit, pipelines));
+        assert(device.Specifications.size() == 3u);
+        const auto& masked = pipelines.UnlitMasked->GetSpecification();
+        const auto& litOpaque = pipelines.LitOpaque->GetSpecification();
+        const auto& litTransparent = pipelines.LitTransparent->GetSpecification();
+        // Maskedの深度・Blendは不透明と同じで、表裏はUnlitの設定を維持します。
+        assert(masked.DepthWrite && masked.Blend == false && masked.Cull == CullMode::None);
+        assert(litOpaque.DepthWrite && litOpaque.Blend == false && litOpaque.Cull == CullMode::Back);
+        assert(litTransparent.DepthWrite == false && litTransparent.Blend);
+        for (const auto& specification : device.Specifications)
+        {
+            assert(specification.VertexAttributes.size() == 4u);
+            assert(specification.BindingLayout == GetRHIMaterialBindingLayout(backend));
+        }
+
+        RHIMaterialProperties material;
+        assert(pipelines.Resolve(material) == nullptr);
+        material.SurfaceType = MaterialSurfaceType::Masked;
+        assert(pipelines.Resolve(material) == pipelines.UnlitMasked);
+        material.ShadingModel = MaterialShadingModel::DirectionalLit;
+        assert(pipelines.Resolve(material) == pipelines.LitOpaque);
+        material.SurfaceType = MaterialSurfaceType::Transparent;
+        assert(pipelines.Resolve(material) == pipelines.LitTransparent);
+        material.ShadingModel = MaterialShadingModel::Custom;
+        assert(pipelines.Resolve(material) == nullptr);
+    }
+
+    // DX12/VulkanのPickingは同じMaterial定数契約を使い、整数Attachmentの条件を変えません。
+    MockPipelineDevice device(RHIBackend::Vulkan);
+    const RHIShaderBinary spirv = MakeShaderBinary(RHIShaderBinaryFormat::SPIRV);
+    Ref<RHIGraphicsPipeline> picking;
+    assert(Renderer::CreateRHIEntityPickingPipeline(device, {}, spirv, spirv, picking, true));
+    assert(picking->GetSpecification().BindingLayout == RHIGraphicsBindingLayout::SceneMaterialConstants);
+    assert(picking->GetSpecification().VertexAttributes.size() == 4u);
+    assert(picking->GetSpecification().ColorFormat == RHIColorFormat::R32Sint);
+
+    struct MaterialCommands final : RHISceneCommandList
+    {
+        std::vector<char> Calls;
+        std::vector<Ref<RHIGraphicsPipeline>> Pipelines;
+        std::vector<std::array<float, 4>> Tints;
+        bool SetViewport(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+        bool SetScissor(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+        bool ClearColor(const float[4]) override { return true; }
+        bool BindPipeline(const Ref<RHIGraphicsPipeline>& pipeline) override
+        {
+            Calls.push_back('P');
+            Pipelines.push_back(pipeline);
+            return true;
+        }
+        bool BindMaterial(const RHIMaterialProperties& material) override
+        {
+            Calls.push_back('M');
+            Tints.push_back(material.Tint);
+            return true;
+        }
+        bool SetNormalTransform(const std::array<float,
+            RHISceneMaterialConstants::NormalTransformFloatCount>&) override { Calls.push_back('N'); return true; }
+        bool SetClipTransform(const std::array<float, 16>&) override { Calls.push_back('C'); return true; }
+        bool SetEntityID(int32_t) override { Calls.push_back('E'); return true; }
+        bool DrawIndexed(const Ref<RHIBuffer>&, const Ref<RHIBuffer>&,
+            uint32_t, uint32_t) override { Calls.push_back('D'); return true; }
+        std::string Take()
+        {
+            std::string result(Calls.begin(), Calls.end());
+            Calls.clear();
+            Pipelines.clear();
+            Tints.clear();
+            return result;
+        }
+    };
+    const auto makePipeline = []()
+    {
+        return CreateRef<MockGraphicsPipeline>(RHIGraphicsPipelineSpecification{});
+    };
+    const Ref<RHIGraphicsPipeline> basic = makePipeline();
+    const Ref<RHIGraphicsPipeline> special = makePipeline();
+    std::vector<RHISceneDrawItem> items(3);
+    for (std::size_t index = 0; index < items.size(); ++index)
+    {
+        items[index].VertexBuffer = CreateRef<MockDrawBuffer>(RHIBufferSpecification{});
+        items[index].IndexBuffer = CreateRef<MockDrawBuffer>(RHIBufferSpecification{});
+        items[index].IndexCount = 3u;
+        items[index].EntityID = static_cast<uint32_t>(index) + 1u;
+    }
+    items[1].Material.SurfaceType = MaterialSurfaceType::Masked;
+    items[1].Material.Tint = {0.1f, 0.2f, 0.3f, 0.4f};
+    items[1].Pipeline = special;
+
+    MaterialCommands commands;
+    // Maskedだけ専用Pipelineへ切り替え、次の標準Unlitで元のPipelineへ戻します。
+    assert(RHISceneMeshRenderer::Draw(commands, basic, basic, items));
+    // 末尾のBindは、対象がなくても行う既存のTransparent Passの開始です。
+    assert(commands.Pipelines.size() == 4u && commands.Pipelines[1] == special &&
+        commands.Pipelines[2] == basic);
+    assert(commands.Take() == "PMCDPMNCDPMCDP");
+    // Entity IDは、同じ領域を使うTintより後に設定します。
+    assert(RHISceneMeshRenderer::DrawEntityPicking(commands, basic, items, special));
+    assert(commands.Take() == "PCEDPMNCEDPCED");
+    assert(RHISceneMeshRenderer::DrawEntityPicking(commands, basic, items) == false);
+    commands.Take();
+    // Outline色へ変更しても、切り抜き判定に使うAlphaは維持します。
+    assert(Renderer::DrawRHISelectionOutline(commands, basic, items, 2u, special));
+    assert(commands.Pipelines.size() == 1u && commands.Pipelines[0] == special);
+    assert((commands.Tints[0] == std::array<float, 4>{1.0f, 0.55f, 0.05f, 0.4f}));
+    assert(commands.Take() == "PMNCD");
+    assert(Renderer::DrawRHISelectionOutline(commands, basic, items, 2u) == false);
+
+    // 対応Pipelineがない場合とCustom Materialは、GPU命令を記録する前に拒否します。
+    commands.Take();
+    items[1].Pipeline.reset();
+    assert(RHISceneMeshRenderer::Draw(commands, basic, basic, items) == false);
+    items[1].Pipeline = special;
+    items[1].Material.ShadingModel = MaterialShadingModel::Custom;
+    assert(RHISceneMeshRenderer::Draw(commands, basic, basic, items) == false);
+    assert(commands.Take().empty());
+}
+
+void TestSubmittedMaterialSnapshot()
+{
+    struct IdentityCamera final : Camera
+    {
+        const math::Mat4& GetViewMatrix() const override { return Transform; }
+        const math::Mat4& GetProjectionMatrix() const override { return Transform; }
+        math::Mat4 Transform = math::Mat4::Identity();
+    };
+    const auto domain = CreateRHILifetimeToken();
+    MockTextureAssetDevice device(domain);
+    const auto mesh = PrimitiveMeshFactory::CreateCube(LegacyMeshResourceCreation::Deferred);
+    const auto white = CreateRef<MockDrawTexture>();
+    const IdentityCamera camera;
+    std::vector<RHISceneDrawItem> items;
+    const auto build = [&]()
+    {
+        items.clear();
+        return Renderer::BuildRHISceneDrawItems(white, camera.Transform, items, &device);
+    };
+    assert(mesh != nullptr && mesh->PrepareResources(device));
+
+    // Submit後のMaterial変更は、登録済みDrawのSnapshotへ影響しません。
+    const auto material = CreateRef<Material>();
+    material->SetShadingModel(MaterialShadingModel::DirectionalLit);
+    material->SetSurfaceType(MaterialSurfaceType::Masked);
+    material->SetAlphaCutoff(0.25f);
+    DirectionalLightSettings light;
+    light.Intensity = 3.0f;
+    material->SetDirectionalLight(light);
+    Renderer::BeginScene(camera);
+    Renderer::Draw(mesh, material, camera.Transform, 1u);
+    material->SetAlphaCutoff(0.75f);
+    light.Intensity = 9.0f;
+    material->SetDirectionalLight(light);
+    material->SetShadingModel(MaterialShadingModel::Unlit);
+    Renderer::Draw(mesh, material, camera.Transform, 2u);
+    assert(build() && items.size() == 2u);
+    assert(items[0].Material.ShadingModel == MaterialShadingModel::DirectionalLit);
+    assert(items[0].Material.AlphaCutoff == 0.25f && items[0].Material.Light.Intensity == 3.0f);
+    assert(items[1].Material.ShadingModel == MaterialShadingModel::Unlit);
+    assert(items[1].Material.AlphaCutoff == 0.75f && items[1].Material.Light.Intensity == 9.0f);
+    assert(items[0].NormalTransform[0] == 1.0f && items[0].Material.Texture == white);
+
+    // Pipelineが未準備のBackendでは、Masked/LitをOpaque Unlitへ置き換えません。
+    MockPipelineDevice pipelineDevice(RHIBackend::Vulkan);
+    const RHIShaderBinary spirv = MakeShaderBinary(RHIShaderBinaryFormat::SPIRV);
+    RHIMaterialPipelines pipelines;
+    assert(Renderer::CreateRHIMaterialPipelines(
+        pipelineDevice, {}, spirv, spirv, spirv, spirv, pipelines));
+    Renderer::PreparedRHISceneFrame frame;
+    assert(Renderer::PrepareRHISceneFrame(device, pipelines.LitOpaque, pipelines.LitTransparent,
+        white, camera.Transform, frame) == false);
+    assert(frame.Items.empty());
+
+    // 任意ShaderのMaterialは標準Shaderへ置換せず失敗します。
+    const auto custom = CreateRef<Material>();
+    custom->SetShadingModel(MaterialShadingModel::Custom);
+    Renderer::BeginScene(camera);
+    Renderer::Draw(mesh, custom, camera.Transform, 1u);
+    assert(build() == false && items.empty());
+
+    // 未設定Textureは白Texture、設定済みで解決できないTextureは失敗として区別します。
+    const auto textured = CreateRef<Material>();
+    Renderer::BeginScene(camera);
+    Renderer::Draw(mesh, textured, camera.Transform, 1u);
+    assert(build() && items[0].Material.Texture == white);
+    assert(textured->SetTexture("u_BaseColorTexture", CreateRef<MockLegacyTexture>(), 0));
+    Renderer::BeginScene(camera);
+    Renderer::Draw(mesh, textured, camera.Transform, 1u);
+    assert(build() == false);
+
+    // 別DeviceのTextureはBind前に拒否します。
+    const auto otherDomain = CreateRHILifetimeToken();
+    MockTextureAssetDevice otherDevice(otherDomain);
+    const auto foreign = CreateRef<Material>();
+    foreign->SetRHITexture(otherDevice.CreateTexture({}, nullptr, 0u));
+    Renderer::BeginScene(camera);
+    Renderer::Draw(mesh, foreign, camera.Transform, 1u);
+    assert(build() == false);
+    Renderer::BeginScene();
+}
+
 void TestResourceLifetimeAndCompletion()
 {
     struct MockResource final : RHIResource {};
@@ -813,6 +1136,10 @@ void RunExplicitSceneFrameSelfTests()
 {
     TestResourceLifetimeAndCompletion();
     TestMaterialColorContract();
+    TestMaterialParameterContract();
+    TestNormalTransform();
+    TestMaterialPipelinesAndDraw();
+    TestSubmittedMaterialSnapshot();
     TestTextureAssetDeviceCache();
     TestTextureAssetDecodedRGBA();
     TestMeshBufferRevisions();

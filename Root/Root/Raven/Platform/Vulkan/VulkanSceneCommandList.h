@@ -47,12 +47,15 @@ public:
     }
 
     // Material Snapshotを共通RHIのTextureとTintとしてBindします。
-    // Maskedは現行Shaderでalpha cutoff未実装のため拒否します。
+    // Cutoffや光源を受け取れないPipelineでは、Masked/Directional Litを拒否します。
     bool BindMaterial(const RHIMaterialProperties& material) override
     {
-        if (material.SurfaceType == MaterialSurfaceType::Masked ||
+        const bool usesMaterialConstants = m_Context.UsesMaterialConstants();
+        if (material.ShadingModel == MaterialShadingModel::Custom ||
+            (material.RequiresMaterialConstants() == true && usesMaterialConstants == false) ||
             material.Texture == nullptr ||
-            m_Context.BindTexture(material.Texture) == false)
+            m_Context.BindTexture(material.Texture) == false ||
+            (usesMaterialConstants == true && m_Context.SetMaterialConstants(material) == false))
         {
             return Record(false);
         }
@@ -62,6 +65,12 @@ public:
     bool SetMaterialTint(const std::array<float, 4>& tint)
     {
         return Record(m_Context.SetMaterialTint(tint));
+    }
+
+    bool SetNormalTransform(const std::array<float,
+        RHISceneMaterialConstants::NormalTransformFloatCount>& transform) override
+    {
+        return Record(m_Context.SetNormalTransform(transform));
     }
 
     bool SetClipTransform(const std::array<float, 16>& model) override
