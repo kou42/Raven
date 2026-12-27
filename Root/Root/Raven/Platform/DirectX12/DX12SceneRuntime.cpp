@@ -6,6 +6,11 @@
 namespace Raven
 {
 
+Ref<RHIComputeCommandEncoder> DX12SceneRuntime::CreateComputeCommandEncoder()
+{
+    return m_Initialized == true ? m_Device->CreateComputeCommandEncoder() : nullptr;
+}
+
 bool DX12SceneRuntime::CreateAuxiliaryUIWindow(Window& window)
 {
     if (m_Initialized == false || m_Device == nullptr || &window == m_Window ||
@@ -67,11 +72,14 @@ RHIFrameResult DX12SceneRuntime::RenderAuxiliaryUIWindow(Window& window, const U
     }
     DX12SceneCommandList target(state.Context);
     RHIStatisticsCommandList commands(target, RHIDrawScope::AuxiliaryWindow);
-    const bool drawn = state.Renderer.Draw(commands, m_UIPipeline, prepared);
-    // Draw失敗時も記録中Frameを閉じます。失敗したWindowはApplicationがClose予約します。
-    const bool ended = state.Context.EndFrame() == RHIFrameResult::Success;
-    const bool presented = ended == true && state.Context.Present() == RHIFrameResult::Success;
-    if (drawn == false || presented == false)
+    if (state.Renderer.Draw(commands, m_UIPipeline, prepared) == false)
+    {
+        // Mainと同じく、記録に失敗したFrameはSubmitもPresentもしません。
+        // 失敗したWindowはApplicationがClose予約します。
+        state.Context.AbortFrame();
+        return RHIFrameResult::FatalError;
+    }
+    if (RHISceneMeshRenderer::FinishActiveFrame(state.Context) != RHIFrameResult::Success)
     {
         return RHIFrameResult::FatalError;
     }
@@ -79,7 +87,7 @@ RHIFrameResult DX12SceneRuntime::RenderAuxiliaryUIWindow(Window& window, const U
     return RHIFrameResult::Success;
 }
 
-bool DX12SceneRuntime::SupportsOffscreenSceneRendering() const
+bool DX12SceneRuntime::SupportsSceneFrameCapture() const
 {
     return m_Initialized == true && m_Device != nullptr;
 }
@@ -88,7 +96,7 @@ Ref<RHIOffscreenRenderTarget>
 DX12SceneRuntime::CreateOffscreenRenderTarget(
     const RHIOffscreenRenderTargetSpecification& specification)
 {
-    if (SupportsOffscreenSceneRendering() == false)
+    if (SupportsSceneFrameCapture() == false)
     {
         return nullptr;
     }
@@ -97,7 +105,7 @@ DX12SceneRuntime::CreateOffscreenRenderTarget(
 
 bool DX12SceneRuntime::CaptureMainSceneFrame()
 {
-    if (SupportsOffscreenSceneRendering() == false ||
+    if (SupportsSceneFrameCapture() == false ||
         m_PreparedFrame != nullptr ||
         m_Context.GetActiveCommandList() != nullptr)
     {
@@ -116,7 +124,7 @@ bool DX12SceneRuntime::CaptureMainSceneFrame()
 bool DX12SceneRuntime::CaptureOffscreenSceneFrame(
     const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID)
 {
-    if (SupportsOffscreenSceneRendering() == false ||
+    if (SupportsSceneFrameCapture() == false ||
         renderTarget == nullptr || renderTarget->IsValid() == false ||
         m_PreparedFrame == nullptr ||
         m_Context.GetActiveCommandList() != nullptr)

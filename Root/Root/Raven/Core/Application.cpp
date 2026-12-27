@@ -1,7 +1,6 @@
 #include "Application.h"
 #include "Raven/Core/Input.h"
 #include "Raven/Diagnostics/DiagnosticMeasurement.h"
-#include "Raven/Platform/OpenGL/OpenGLContext.h"
 #include "Raven/UI/Navigation/UIScreen.h"
 #include "Raven/Renderer/RendererFrameDiagnostics.h"
 #include "Raven/Scene/SceneGame.h"
@@ -9,13 +8,9 @@
 #include "Raven/Physics/Debug/PhysicsDebugImmediatePanel.h"
 #include "../Renderer/Renderer.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
-#include "Raven/Renderer/RHI/RHIExplicitSceneRuntimeFactory.h"
-#include "Raven/Renderer/RHI/RHIDevice.h"
-#include "Raven/Renderer/RenderCommand.h"
-#ifdef _WIN32
-#include "Raven/Platform/DirectX12/DX12SceneContext.h"
-#include "Raven/Platform/DirectX12/DX12SceneRHIDevice.h"
-#endif
+#include "Raven/Renderer/RHI/RHISceneRuntimeFactory.h"
+#include "Raven/Renderer/RHI/RHICompute.h"
+#include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 #include "Raven/UI/Screens/LoadingScreen.h"
 #include "Raven/UI/Rendering/UIRenderer.h"
 #include "Raven/UI/Text/UIFontAtlasBuilder.h"
@@ -80,19 +75,7 @@ Application::Application()
 
 Ref<RHIComputeCommandEncoder> Application::CreateSceneComputeEncoder()
 {
-#ifdef _WIN32
-    if (auto* context = dynamic_cast<DX12SceneContext*>(m_SceneFrame); context != nullptr)
-    {
-        // Encoder は Device アダプターを所有せず、既存の Scene Context にフレーム作業を渡します。
-        DX12SceneRHIDevice device(*context);
-        return device.CreateComputeCommandEncoder();
-    }
-#endif
-    if (auto* device = RenderCommand::GetDevice(); device != nullptr)
-    {
-        return device->CreateComputeCommandEncoder();
-    }
-    return nullptr;
+    return m_SceneRuntime != nullptr ? m_SceneRuntime->CreateComputeCommandEncoder() : nullptr;
 }
 
 Application::Application(const ApplicationSpecification& specification)
@@ -149,61 +132,23 @@ Application::Application(const ApplicationSpecification& specification)
             return true;
         });
 
-    // Renderer/RuntimeはWindowと同じBackendを明示的に受け取ります。
-    // OpenGLはLegacy CommandList、DX12/VulkanはExplicit Runtimeを選択し、
-    // 未対応BackendをOpenGLへ暗黙fallbackせず初期化段階で失敗させます。
-    // Window初期化後、Scene/UI生成前にFrame境界の所有者を確定します。
-    const RHIBackend backend = m_Window->GetBackend();
-    const bool explicitBackend =
-        backend == RHIBackend::DirectX12 || backend == RHIBackend::Vulkan;
-
-    if (explicitBackend == true)
+    // RuntimeはWindowと同じBackendで生成し、未対応BackendをOpenGLへ暗黙fallbackせず
+    // 初期化段階で失敗させます。Context / Device / Frame Lifecycleは、どのBackendでも
+    // Runtimeが一つの所有境界で管理します。Scene/UI生成前にこの所有者を確定します。
+    m_SceneRuntime = RHISceneRuntimeFactory::Create(m_Window->GetBackend());
+    if (m_SceneRuntime == nullptr ||
+        m_SceneRuntime->Init(*m_Window,
+            specification.ExplicitScene.Pipeline,
+            specification.ExplicitScene.VertexShader,
+            specification.ExplicitScene.FragmentShader) == false)
     {
-        // DX12/VulkanはLegacy RenderCommandを生成せず、Scene Runtimeが
-        // Context / Device / Frame Lifecycleを一つの所有境界で管理します。
-        m_ExplicitSceneRuntime = RHIExplicitSceneRuntimeFactory::Create(backend);
-        if (m_ExplicitSceneRuntime == nullptr ||
-            m_ExplicitSceneRuntime->Init(*m_Window,
-                specification.ExplicitScene.Pipeline,
-                specification.ExplicitScene.VertexShader,
-                specification.ExplicitScene.FragmentShader) == false)
-        {
-            m_Running = false;
-            return;
-        }
-
-        m_SceneFrame = m_ExplicitSceneRuntime->GetFrameLifecycle();
-        if (m_SceneFrame == nullptr)
-        {
-            m_ExplicitSceneRuntime->Shutdown();
-            m_ExplicitSceneRuntime.reset();
-            m_Running = false;
-            return;
-        }
-
-        Renderer::SetExplicitSceneMode(true);
-
-        // Raven UIはCPU DrawListを構築し、Explicit Runtimeが同一Frameへ記録します。
+        // 部分生成したGPU Resourceを、Windowが有効な間に解放します。
+        ShutdownSceneRuntime();
+        m_Running = false;
+        return;
     }
-    else
-    {
-        // OpenGLは既存Legacy CommandListとApplication所有Lifecycleを維持します。
-        if (Renderer::TryInit(backend) == false)
-        {
-            m_Running = false;
-            return;
-        }
-
-        m_OwnedSceneFrame = RHISceneFrameLifecycle::Create(*m_Window);
-        m_SceneFrame = m_OwnedSceneFrame.get();
-        if (m_SceneFrame == nullptr)
-        {
-            m_Running = false;
-            return;
-        }
-        Renderer::SetSceneFrame(m_SceneFrame);
-        Renderer::SetExplicitSceneMode(false);
-    }
+    // 更新中に描画命令を発行しないBackendでは、SceneとLayerの描画要求をCPU Queueへ保持します。
+    Renderer::SetExplicitSceneMode(m_SceneRuntime->RecordsDuringUpdate() == false);
 
     // ========================================================================
     // Raven UI renderer lifecycle
@@ -398,11 +343,30 @@ void Application::ConfigureUIClipboard(UIContext& context, WindowID windowID)
         });
 }
 
+void Application::ShutdownSceneRuntime()
+{
+    // Scene Queueと即時描画用PipelineはRuntimeのDeviceで生成したため、Deviceより先に解放します。
+    Renderer::Shutdown();
+    if (m_SceneRuntime != nullptr)
+    {
+        m_SceneRuntime->Shutdown();
+        m_SceneRuntime.reset();
+    }
+    Renderer::SetExplicitSceneMode(false);
+}
+
 Application::~Application()
 {
     // ========================================================================
     // Shutdown order
     // ========================================================================
+    // Prepared Snapshot → Layer/Scene → 補助Window → Renderer → Runtime → Main Windowの順に解放します。
+    // Frameの途中で終了した場合も、記録中のFrameと準備済みの参照を最初に手放します。
+    if (m_SceneRuntime != nullptr)
+    {
+        m_SceneRuntime->DiscardPreparedFrame();
+    }
+
     // Application LayerはActive Sceneを借用している可能性があります。
     // Cloth/Jelly Demo LayerのようにOnDetach()でScene Entityを破棄するLayerがあるため、
     // Sceneより先にLayerをDetachして生成者自身へ破棄責務を返します。
@@ -446,26 +410,16 @@ Application::~Application()
     FlushPendingClosedUIChildren();
     assert(auxiliaryWindowsClosed == true);
 
-    // Frame境界が借用するMain Windowより先にBackend側のFrame状態を解放します。
-    Renderer::SetSceneFrame(nullptr);
-    m_SceneFrame = nullptr;
-    m_OwnedSceneFrame.reset();
-    if (m_ExplicitSceneRuntime != nullptr)
-    {
-        m_ExplicitSceneRuntime->DiscardPreparedFrame();
-        m_ExplicitSceneRuntime->Shutdown();
-        m_ExplicitSceneRuntime.reset();
-    }
-    Renderer::SetExplicitSceneMode(false);
+    // Main UIの描画ResourceはRuntimeのDeviceで生成したため、Deviceより先に解放します。
+    m_UIContext.SetRenderer(nullptr);
+    // Frame境界が借用するMain Windowより先にBackend側の状態を解放します。
+    ShutdownSceneRuntime();
 }
 
 WindowID Application::CreateUIWindow(const WindowSpecification& specification)
 {
-    const bool openGL = m_Window->GetBackend() == RHIBackend::OpenGL;
-    const bool explicitUI = (m_Window->GetBackend() == RHIBackend::DirectX12 ||
-        m_Window->GetBackend() == RHIBackend::Vulkan) && m_ExplicitSceneRuntime != nullptr;
-    if (m_RavenUIEnabled == false || specification.Backend != m_Window->GetBackend() ||
-        (openGL == false && explicitUI == false))
+    if (m_RavenUIEnabled == false || m_SceneRuntime == nullptr ||
+        specification.Backend != m_Window->GetBackend())
     {
         // 未対応Backendや異なるBackendのWindowへGPU資源を渡しません。
         return 0;
@@ -485,15 +439,9 @@ WindowID Application::CreateUIWindow(const WindowSpecification& specification)
         return 0;
     }
     Window* window = m_WindowManager.GetWindow(id);
-    if (window == nullptr ||
-        (openGL == true && window->MakeContextCurrent() == false) ||
-        (explicitUI == true && m_ExplicitSceneRuntime->CreateAuxiliaryUIWindow(*window) == false))
+    if (window == nullptr || m_SceneRuntime->CreateAuxiliaryUIWindow(*window) == false)
     {
         m_WindowManager.UnregisterWindow(id);
-        if (openGL == true)
-        {
-            m_Window->MakeContextCurrent();
-        }
         return 0;
     }
     auto context = CreateScope<UIContext>();
@@ -502,22 +450,15 @@ WindowID Application::CreateUIWindow(const WindowSpecification& specification)
     // Main Windowの設定を引き継ぎます。OS由来のDPIだけは各WindowのBeginFrameで同期します。
     context->SetTheme(m_UIContext.GetTheme());
     context->SetUserScale(m_UIContext.GetUserScale());
-    // VAOはContext間で共有されないため、補助WindowをCurrentにしてRendererを生成します。
-    if (openGL == true)
-    {
-        context->SetRenderer(UIRenderer::Create(window->GetBackend()));
-    }
-    // Explicit BackendのDrawListは共有DeviceのRuntimeへ渡し、UIContextはCPU Treeのみ所有します。
+    // DrawListはWindow別の描画Resourceを持つRuntimeへ渡し、UIContextはCPU Treeのみ所有します。
     m_AuxiliaryUIContexts.emplace(id, std::move(context));
     // CloseCleanupでGPU資産とUIContextを解放し、寿命をOS Windowより短くします。
-    const bool restored = openGL == false || m_Window->MakeContextCurrent();
-    // CleanupをLifecycleより先に登録し、途中失敗でもWindow破棄前にRendererを解放します。
     const bool cleanupRegistered = m_WindowManager.SetWindowCloseCleanup(id,
         [this, id](Window& closingWindow)
         {
-            if (m_ExplicitSceneRuntime != nullptr)
+            if (m_SceneRuntime != nullptr)
             {
-                m_ExplicitSceneRuntime->DestroyAuxiliaryUIWindow(closingWindow);
+                m_SceneRuntime->DestroyAuxiliaryUIWindow(closingWindow);
             }
             const auto it = m_AuxiliaryUIContexts.find(id);
             if (it == m_AuxiliaryUIContexts.end())
@@ -561,27 +502,13 @@ WindowID Application::CreateUIWindow(const WindowSpecification& specification)
                 }
             }
 
-            // Window破棄前にRendererを破棄します。OpenGLでは所属ContextがCurrentです。
             m_AuxiliaryUIContexts.erase(it);
         });
-    if (restored == false || cleanupRegistered == false ||
-        (openGL == true && m_WindowManager.AttachFrameLifecycle(id) == false))
+    if (cleanupRegistered == false)
     {
-        // 登録失敗時も補助WindowのContextでRendererを破棄します。
-        if (openGL == true)
-        {
-            window->MakeContextCurrent();
-        }
-        if (explicitUI == true)
-        {
-            m_ExplicitSceneRuntime->DestroyAuxiliaryUIWindow(*window);
-        }
+        m_SceneRuntime->DestroyAuxiliaryUIWindow(*window);
         m_AuxiliaryUIContexts.erase(id);
         m_WindowManager.UnregisterWindow(id);
-        if (openGL == true)
-        {
-            m_Window->MakeContextCurrent();
-        }
         return 0;
     }
     // 補助Window側にもMain Windowと同じIME取消/Caret通知を結びます。
@@ -1283,9 +1210,9 @@ void Application::SetScene(Scope<Scene> scene)
     // 起動時などFrame処理外の即時切り替えはSceneManagerへ委譲します。
     m_SceneManager.SetScene(std::move(scene));
 
-    if (m_ExplicitSceneRuntime != nullptr && PrepareAllScenesForExplicitRuntime() == false)
+    if (PrepareAllScenesForRuntime() == false)
     {
-        // Explicit Device用Mesh構築に失敗したSceneでFrameを開始しません。
+        // RuntimeのDevice用Mesh構築に失敗したSceneでFrameを開始しません。
         m_Running = false;
     }
 }
@@ -1300,7 +1227,7 @@ void Application::RequestSceneChange(Scope<Scene> scene)
 void Application::SetPersistentScene(Scope<Scene> scene)
 {
     m_SceneManager.SetPersistentScene(std::move(scene));
-    if (m_ExplicitSceneRuntime != nullptr && PrepareAllScenesForExplicitRuntime() == false)
+    if (PrepareAllScenesForRuntime() == false)
     {
         m_Running = false;
     }
@@ -1333,31 +1260,21 @@ bool Application::UnloadScene(SceneInstanceID sceneID)
 
 bool Application::SupportsExplicitEditorViewportRendering() const
 {
-    return m_ExplicitSceneRuntime != nullptr &&
-        m_ExplicitSceneRuntime->SupportsOffscreenSceneRendering() == true;
+    return m_SceneRuntime != nullptr &&
+        m_SceneRuntime->SupportsSceneFrameCapture() == true;
 }
 
 Ref<RHIOffscreenRenderTarget>
 Application::CreateEditorViewportRenderTarget(
     const RHIOffscreenRenderTargetSpecification& specification)
 {
-    if (m_ExplicitSceneRuntime == nullptr)
-    {
-        // OpenGLのDeviceはRenderCommandが所有します。未初期化または未対応ならnullptrです。
-        RHIDevice* device = RenderCommand::GetDevice();
-        return device != nullptr ? device->CreateOffscreenRenderTarget(specification) : nullptr;
-    }
-    if (SupportsExplicitEditorViewportRendering() == false)
-    {
-        return nullptr;
-    }
-    return m_ExplicitSceneRuntime->CreateOffscreenRenderTarget(specification);
+    return m_SceneRuntime != nullptr ? m_SceneRuntime->CreateOffscreenRenderTarget(specification) : nullptr;
 }
 
 bool Application::CaptureExplicitMainSceneFrame()
 {
     return SupportsExplicitEditorViewportRendering() == true &&
-        m_ExplicitSceneRuntime->CaptureMainSceneFrame() == true;
+        m_SceneRuntime->CaptureMainSceneFrame() == true;
 }
 
 bool Application::CaptureExplicitEditorViewportFrame(
@@ -1365,12 +1282,12 @@ bool Application::CaptureExplicitEditorViewportFrame(
 {
     return SupportsExplicitEditorViewportRendering() == true &&
         renderTarget != nullptr &&
-        m_ExplicitSceneRuntime->CaptureOffscreenSceneFrame(renderTarget, selectedEntityID) == true;
+        m_SceneRuntime->CaptureOffscreenSceneFrame(renderTarget, selectedEntityID) == true;
 }
 
-bool Application::PrepareAllScenesForExplicitRuntime()
+bool Application::PrepareAllScenesForRuntime()
 {
-    if (m_ExplicitSceneRuntime == nullptr)
+    if (m_SceneRuntime == nullptr)
     {
         return true;
     }
@@ -1381,7 +1298,7 @@ bool Application::PrepareAllScenesForExplicitRuntime()
         {
             if (prepared == true && instance.ScenePointer != nullptr)
             {
-                prepared = m_ExplicitSceneRuntime->PrepareScene(*instance.ScenePointer);
+                prepared = m_SceneRuntime->PrepareScene(*instance.ScenePointer);
             }
         });
     return prepared;
@@ -1529,6 +1446,34 @@ bool Application::HandleExplicitSceneResizeResult(bool resized,
     return false;
 }
 
+RHIFrameResult Application::CompleteSceneFrame(ISceneRuntime& runtime, uint32_t width, uint32_t height)
+{
+    const auto prepare = [&runtime]() { return runtime.PrepareFrame(); };
+    const auto drawPrepared = [&runtime]() { return runtime.DrawPreparedFrame(); };
+    RHIFrameResult result = RHIFrameResult::FatalError;
+    if (runtime.RecordsDuringUpdate() == true)
+    {
+        // Frameは更新前に開始済みです。二重に開始せず、残りの記録とEnd/Presentへ進みます。
+        if (prepare() == true)
+        {
+            result = drawPrepared();
+        }
+    }
+    else if (RHISceneFrameLifecycle* pFrame = runtime.GetFrameLifecycle(); pFrame != nullptr)
+    {
+        result = ExecuteExplicitSceneFrame(*pFrame, prepare, drawPrepared);
+    }
+
+    ExplicitSceneCallbacks callbacks;
+    callbacks.DiscardPrepared = [&runtime]() { runtime.DiscardPreparedFrame(); };
+    callbacks.Resize = [&runtime](uint32_t targetWidth, uint32_t targetHeight, bool)
+    {
+        return runtime.Resize(targetWidth, targetHeight);
+    };
+    return HandleExplicitSceneFrameResult(result, width, height, callbacks) == true
+        ? result : RHIFrameResult::FatalError;
+}
+
 int Application::RunExplicitScene(Window& window, RHISceneFrameLifecycle& frame,
     const ExplicitSceneCallbacks& callbacks)
 {
@@ -1626,19 +1571,17 @@ int Application::RunExplicitScene(Window& window, RHISceneFrameLifecycle& frame,
 
 void Application::Run()
 {
-    // Frame境界はConstructorでWindowと共に確定済みです。
+    // RuntimeはConstructorでWindowと共に確定済みです。
     // 初期化失敗時にはScene / Layerを実行しません。
-    if (m_Running == false || m_SceneFrame == nullptr)
+    if (m_Running == false || m_SceneRuntime == nullptr)
     {
         m_Running = false;
         return;
     }
     double previousTime = glfwGetTime();
 
-    uint32_t explicitWidth = m_Window->GetFramebufferWidth();
-    uint32_t explicitHeight = m_Window->GetFramebufferHeight();
-    OpenGLFrameTimer openGLFrameTimer(m_Window->GetBackend() == RHIBackend::OpenGL
-        ? static_cast<GLFWwindow*>(m_Window->GetNativeWindow()) : nullptr);
+    uint32_t renderWidth = m_Window->GetFramebufferWidth();
+    uint32_t renderHeight = m_Window->GetFramebufferHeight();
     while (m_Running)
     {
         const uint32_t width = m_Window->GetFramebufferWidth();
@@ -1659,22 +1602,19 @@ void Application::Run()
             previousTime = glfwGetTime();
             continue;
         }
-        if (m_ExplicitSceneRuntime != nullptr)
+        if (width != renderWidth || height != renderHeight)
         {
-            if (width != explicitWidth || height != explicitHeight)
+            // DX12のAcquireやVulkanのSuboptimal Acquireは旧寸法でも成功するため、
+            // 新Viewportを旧SwapChainへ記録する前に実Pixel寸法を一致させます。
+            // 旧ImageのGPU完了待機とRenderPass/PSO再生成はRuntimeへ委譲します。
+            m_SceneRuntime->DiscardPreparedFrame();
+            if (m_SceneRuntime->Resize(width, height) == false)
             {
-                // DX12のAcquireやVulkanのSuboptimal Acquireは旧寸法でも成功するため、
-                // 新Viewportを旧SwapChainへ記録する前に実Pixel寸法を一致させます。
-                // 旧ImageのGPU完了待機とRenderPass/PSO再生成はRuntimeへ委譲します。
-                m_ExplicitSceneRuntime->DiscardPreparedFrame();
-                if (m_ExplicitSceneRuntime->Resize(width, height) == false)
-                {
-                    m_Running = false;
-                    break;
-                }
-                explicitWidth = width;
-                explicitHeight = height;
+                m_Running = false;
+                break;
             }
+            renderWidth = width;
+            renderHeight = height;
         }
         // 現段階ではEscapeをApplication終了入力として扱います。
         // EditorのShortcut/Input routingが増えた段階では、入力責務を再整理する余地があります。
@@ -1714,20 +1654,16 @@ void Application::Run()
         // CPUProfilerもRenderer::BeginFrame()と同じ境界で、次frame開始時に直前frameを確定します。
         // Scene描画より前にResetすることで、Scene本体だけでなくPhysics / Animation Debug Overlayや
         // 後続Layerが発行した描画命令も同じframeのStatisticsとして集計できます。
-        if (m_ExplicitSceneRuntime == nullptr)
-        {
-            if (m_SceneFrame->BeginFrame() != RHIFrameResult::Success)
-            {
-                m_Running = false;
-                break;
-            }
-        }
         Renderer::BeginFrame();
         RendererFrameDiagnostics frameDiagnostics;
 
-        // Main Contextの描画命令を挟みます。補助WindowやPresentは計測境界の外です。
-        // Timestamp間にはCPUから次の命令を待つGPUの空き時間も含まれ得ます。
-        openGLFrameTimer.Begin();
+        // 更新中に描画命令を発行するBackendは、ここでFrameを開始します。
+        // それ以外のBackendは、更新後のCompleteSceneFrameでAcquireします。
+        if (m_SceneRuntime->BeginUpdate() != RHIFrameResult::Success)
+        {
+            m_Running = false;
+            break;
+        }
 
         // ====================================================================
         // Raven UI frame begin
@@ -1869,7 +1805,6 @@ void Application::Run()
             }
             m_UIContext.EndFrame();
         }
-        openGLFrameTimer.End();
 
         // Statistics更新後に前回の値Snapshotを置換します。描画しなかった補助Windowの
         // 古いFrameは追加せず、次Frameへ同じ値を繰り返し計上しません。
@@ -1881,100 +1816,36 @@ void Application::Run()
                 { m_MainWindowID, true, m_UIContext.GetLastFrameMetrics() });
         }
 
-        bool explicitFrameReady = true;
-        if (m_ExplicitSceneRuntime != nullptr)
+        // UIContext::EndFrameでRetained Tree -> DrawList変換が完了した後にSnapshotを渡します。
+        // DX12/VulkanはPrepareFrameがAcquire前にUI Buffer/Texture/Descriptorを準備し、
+        // DrawPreparedFrameがScene -> Debug -> Raven UI -> End/Presentを一度だけ実行します。
+        // OpenGLは更新中に記録を終えているため、End/Presentだけを行います。
+        m_SceneRuntime->SubmitUIFrame(
+            m_UIContext.GetDrawList(),
+            m_Window->GetFramebufferWidth(),
+            m_Window->GetFramebufferHeight(), m_UIContext.GetViewportSize());
+        const RHIFrameResult frameResult = CompleteSceneFrame(*m_SceneRuntime,
+            m_Window->GetFramebufferWidth(), m_Window->GetFramebufferHeight());
+        if (frameResult != RHIFrameResult::Success)
         {
-            // UIContext::EndFrameでRetained Tree -> DrawList変換が完了した後にSnapshotを渡します。
-            // PrepareFrameはAcquire前にUI Buffer/Texture/Descriptorを準備し、
-            // DrawPreparedFrameがScene -> Debug -> Raven UI -> End/Presentを一度だけ実行します。
-            m_ExplicitSceneRuntime->SubmitUIFrame(
-                m_UIContext.GetDrawList(),
-                m_Window->GetFramebufferWidth(),
-                m_Window->GetFramebufferHeight(), m_UIContext.GetViewportSize());
-
-            const RHIFrameResult explicitResult = ExecuteExplicitSceneFrame(
-                *m_SceneFrame,
-                [this]() { return m_ExplicitSceneRuntime->PrepareFrame(); },
-                [this]() { return m_ExplicitSceneRuntime->DrawPreparedFrame(); });
-
-            if (explicitResult != RHIFrameResult::Success)
-            {
-                m_CompletedUIFrameMetrics.Windows.clear();
-                m_ExplicitSceneRuntime->DiscardPreparedFrame();
-                if (explicitResult != RHIFrameResult::ResizeRequired ||
-                    m_ExplicitSceneRuntime->Resize(
-                        m_Window->GetFramebufferWidth(),
-                        m_Window->GetFramebufferHeight()) == false)
-                {
-                    m_Running = false;
-                    break;
-                }
-                // Present後の再生成は、このFrameでEditorが渡したViewport Textureも無効化します。
-                // 補助DrawListへ旧Textureを渡してFatal/Closeにせず、次FrameのEditor更新を待ちます。
-                explicitFrameReady = false;
-            }
+            m_CompletedUIFrameMetrics.Windows.clear();
         }
+        if (frameResult == RHIFrameResult::FatalError)
+        {
+            m_Running = false;
+            break;
+        }
+        // Present後の再生成は、このFrameでEditorが渡したViewport Textureも無効化します。
+        // 補助DrawListへ旧Textureを渡してFatal/Closeにせず、次FrameのEditor更新を待ちます。
+        const bool mainFramePresented = frameResult == RHIFrameResult::Success;
 
         // Layer更新中はMain UI FrameがActiveなのでTree移譲を行わず、ここで予約を処理します。
         // 補助Windowの描画反復前に生成を完了させ、unordered_mapの反復子無効化を防ぎます。
         FlushPendingUIDetaches();
 
-        // 補助WindowのUIは専用GL Context/VAOとWindow別DPI・Framebufferで描画します。
-        if (m_RavenUIEnabled == true &&
-            m_Window->GetBackend() == RHIBackend::OpenGL)
-        {
-            for (const auto& item : m_AuxiliaryUIContexts)
-            {
-                UIContext* ui = item.second.get();
-                bool drawn = false;
-                const bool presented = m_WindowManager.RenderWindow(item.first, m_MainWindowID,
-                    [this, ui, &drawn, windowID = item.first](Window& window)
-                    {
-                        drawn = true;
-                        // 補助WindowのClearはWindow/Platform境界へ委譲し、
-                        // ApplicationからOpenGL APIを直接呼びません。
-                        if (window.ClearDefaultFramebuffer(
-                            0.0f, 0.0f, 0.0f, 0.0f) == false)
-                        {
-                            return;
-                        }
-                        ui->BeginFrame(
-                            math::Vec2(static_cast<float>(window.GetWidth()),
-                                static_cast<float>(window.GetHeight())),
-                            math::Vec2(static_cast<float>(window.GetFramebufferWidth()),
-                                static_cast<float>(window.GetFramebufferHeight())),
-                            window.GetContentScaleX(), window.GetContentScaleY());
-                        auto uiAllocations = ui->MeasureAllocations();
-                        if (ui->GetPendingDPIFontCount() > 0u)
-                        {
-                            ui->RefreshPendingDPIFonts();
-                        }
-                        const RHIDrawScope mainScope =
-                            Renderer::SetStatisticsScope(RHIDrawScope::AuxiliaryWindow);
-                        // UIの描画命令を、Main WindowではなくこのWindowのFrameへ記録します。
-                        RHISceneFrameLifecycle* pMainFrame =
-                            RenderCommand::SetSceneFrame(m_WindowManager.GetFrameLifecycle(windowID));
-                        ui->EndFrame();
-                        RenderCommand::SetSceneFrame(pMainFrame);
-                        Renderer::SetStatisticsScope(mainScope);
-                    });
-                if (presented == true)
-                {
-                    m_CompletedUIFrameMetrics.Windows.push_back(
-                        { item.first, false, ui->GetLastFrameMetrics() });
-                }
-                else if (drawn == true)
-                {
-                    // DX12/Vulkanと同じく、描画に失敗した補助Windowを閉じ、Tabを元へ戻します。
-                    std::cerr << "[Raven UI] Auxiliary window rendering failed: " << item.first << '\n';
-                    m_WindowManager.RequestWindowClose(item.first);
-                }
-            }
-        }
-
-        // Explicit BackendはMainのEnd/Present後、同一Queue上へ補助UIを投入します。
-        // GL Contextを要求するWindowManager経路とは分け、最小化中は描画を待ちます。
-        if (m_RavenUIEnabled == true && m_ExplicitSceneRuntime != nullptr && explicitFrameReady == true)
+        // MainのEnd/Present後に、補助WindowのUIをWindow別のFrame境界・DPI・Framebufferで描画します。
+        // 最小化中は描画を待ちます。
+        if (m_RavenUIEnabled == true && mainFramePresented == true)
         {
             for (const auto& item : m_AuxiliaryUIContexts)
             {
@@ -1997,7 +1868,7 @@ void Application::Run()
                     ui.RefreshPendingDPIFonts();
                 }
                 ui.EndFrame();
-                const RHIFrameResult result = m_ExplicitSceneRuntime->RenderAuxiliaryUIWindow(
+                const RHIFrameResult result = m_SceneRuntime->RenderAuxiliaryUIWindow(
                     *window, ui.GetDrawList());
                 if (result == RHIFrameResult::Success)
                 {
@@ -2022,18 +1893,6 @@ void Application::Run()
         m_CompletedUIFrameMetrics.PeakElementCount = std::max(
             m_CompletedUIFrameMetrics.PeakElementCount, completedElementCount);
 
-        // Scene / Layer / Raven UIの全描画が完了した後にPresentします。
-        // イベント処理とPresentを分離し、OpenGLはApplication所有Lifecycle、
-        // DX12/VulkanはExplicit Runtime内でEnd/Presentを一度だけ実行します。
-        if (m_ExplicitSceneRuntime == nullptr)
-        {
-            if (m_SceneFrame->EndFrame() != RHIFrameResult::Success)
-            {
-                m_Running = false;
-                break;
-            }
-        }
-
         // GLFWのProcess共通Event Queueを一度処理し、補助WindowのCloseも安全に確定します。
         {
             Diagnostics::TraceScope trace("Application.PollEvents", Diagnostics::DiagnosticCategory::RHI);
@@ -2041,17 +1900,6 @@ void Application::Run()
         }
         // Window外でMouse Upを取りこぼしても、次FrameへDrag/Captureを残しません。
         CompleteReleasedUIWindowDrags();
-
-        if (m_ExplicitSceneRuntime == nullptr)
-        {
-            // Swap完了までのCPU時間です。VSyncやDriver側の待機を含み得ます。
-            Diagnostics::TraceScope trace("Application.MainPresent", Diagnostics::DiagnosticCategory::RHI);
-            if (m_SceneFrame->Present() != RHIFrameResult::Success)
-            {
-                m_Running = false;
-                break;
-            }
-        }
 
         // Scene / Layer / UIの更新・描画とPresentがすべて完了した後だけ、
         // Callback中に予約されたScene切り替えを反映します。
@@ -2074,8 +1922,7 @@ void Application::Run()
         if (m_SceneManager.FlushPendingSceneOperations() == true)
         {
             Scene* changedScene = m_SceneManager.GetActiveScene();
-            if (m_ExplicitSceneRuntime != nullptr &&
-                PrepareAllScenesForExplicitRuntime() == false)
+            if (PrepareAllScenesForRuntime() == false)
             {
                 m_Running = false;
                 break;

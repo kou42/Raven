@@ -57,6 +57,7 @@
     <Filter Include="Raven\Physics\Thermal\Debug" />
     <Filter Include="Raven\Platform" />
     <Filter Include="Raven\Platform\DirectX12" />
+    <Filter Include="Raven\Platform\OpenGL" />
     <Filter Include="Raven\Platform\Vulkan" />
     <Filter Include="Raven\Renderer" />
     <Filter Include="Raven\Renderer\Layer" />
@@ -599,6 +600,8 @@
     <ClInclude Include="Raven\Platform\Vulkan\RunVulkanSceneRuntimeDemo.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\RunVulkanSceneTriangleDemo.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\Vulkan\RunVulkanSceneTriangleDemo.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
+    <ClCompile Include="Raven\Platform\OpenGL\OpenGLSceneRuntime.cpp"><Filter>Raven\Platform\OpenGL</Filter></ClCompile>
+    <ClInclude Include="Raven\Platform\OpenGL\OpenGLSceneRuntime.h"><Filter>Raven\Platform\OpenGL</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanSceneRuntime.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\Vulkan\VulkanSceneRuntime.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanSceneTriangleDemo.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
@@ -617,8 +620,8 @@
     <ClInclude Include="Raven\Renderer\Mesh\Deformation\SoftBodyJellyMeshDeformer.h"><Filter>Raven\Renderer\Mesh\Deformation</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\Mesh\Deformation\WaveMeshDeformer.cpp"><Filter>Raven\Renderer\Mesh\Deformation</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\Mesh\Deformation\WaveMeshDeformer.h"><Filter>Raven\Renderer\Mesh\Deformation</Filter></ClInclude>
-    <ClCompile Include="Raven\Renderer\RHI\RHIExplicitSceneRuntimeFactory.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
-    <ClInclude Include="Raven\Renderer\RHI\RHIExplicitSceneRuntimeFactory.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
+    <ClCompile Include="Raven\Renderer\RHI\RHISceneRuntimeFactory.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
+    <ClInclude Include="Raven\Renderer\RHI\RHISceneRuntimeFactory.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Scene\Components.cpp"><Filter>Raven\Scene</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\Components.h"><Filter>Raven\Scene</Filter></ClInclude>
     <ClInclude Include="Raven\Scene\ComponentStorage.h"><Filter>Raven\Scene</Filter></ClInclude>

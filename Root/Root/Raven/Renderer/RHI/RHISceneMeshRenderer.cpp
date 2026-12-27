@@ -76,6 +76,8 @@ RHIFrameResult RHISceneMeshRenderer::FinishActiveFrame(RHISceneFrameLifecycle& f
     {
         return end;
     }
+    // Swap完了までのCPU時間です。VSyncやDriver側の待機を含み得ます。
+    Diagnostics::TraceScope trace("RHI.Present", Diagnostics::DiagnosticCategory::RHI);
     return frame.Present();
 }
 }

@@ -7,7 +7,7 @@
 #include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
-#include "Raven/Renderer/RHI/RHIExplicitSceneRuntimeFactory.h"
+#include "Raven/Renderer/RHI/RHISceneRuntimeFactory.h"
 #include "Raven/Renderer/RHI/RHIExplicitSceneSpecification.h"
 #include "Raven/Scene/SceneCamera.h"
 #include "Raven/Scene/Scene.h"
@@ -49,7 +49,7 @@ int RunDX12SceneRuntimeDemo()
     pipelineSpecification.DebugName = "DX12 Normal Mesh Scene";
 
     std::cout << "[DX12 Scene Demo] Initializing runtime...\n" << std::flush;
-    Scope<IExplicitSceneRuntime> runtime = RHIExplicitSceneRuntimeFactory::Create(RHIBackend::DirectX12);
+    Scope<ISceneRuntime> runtime = RHISceneRuntimeFactory::Create(RHIBackend::DirectX12);
     ExplicitCubeSceneDemo demo;
 
     // Shader/Pipeline設定はBackendごとに保持し、初期化・失敗時の解放順序は共通化します。
@@ -64,7 +64,7 @@ int RunDX12SceneRuntimeDemo()
     };
     hooks.OnBeforeShutdown = [&demo]() { demo.Shutdown(); };
 
-    const auto initializeScene = [&demo](IExplicitSceneRuntime& sceneRuntime)
+    const auto initializeScene = [&demo](ISceneRuntime& sceneRuntime)
     {
         if (demo.Init("DX12", sceneRuntime.GetWidth(), sceneRuntime.GetHeight()) == false)
         {

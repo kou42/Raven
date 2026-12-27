@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Raven/Renderer/RHI/IExplicitSceneRuntime.h"
+#include "Raven/Renderer/RHI/ISceneRuntime.h"
 
 #include "DX12SceneCommandList.h"
 #include "DX12SceneRHIDevice.h"
@@ -27,7 +27,7 @@ namespace Raven
 
 // VulkanSceneRuntimeと同じ共通Renderer QueueをDX12 Sceneへ流すRuntimeです。
 // native Resourceの生成・破棄はContext/Deviceに閉じ込めます。
-class DX12SceneRuntime final : public IExplicitSceneRuntime
+class DX12SceneRuntime final : public ISceneRuntime
 {
 public:
     DX12SceneRuntime() = default;
@@ -156,12 +156,13 @@ public:
         return scene.PrepareRHIMeshes(*m_Device);
     }
 
-    bool SupportsOffscreenSceneRendering() const override;
+    bool SupportsSceneFrameCapture() const override;
     Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(
         const RHIOffscreenRenderTargetSpecification& specification) override;
     bool CaptureMainSceneFrame() override;
     bool CaptureOffscreenSceneFrame(
         const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID) override;
+    Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() override;
     bool CreateAuxiliaryUIWindow(Window& window) override;
     void DestroyAuxiliaryUIWindow(Window& window) override;
     RHIFrameResult RenderAuxiliaryUIWindow(Window& window, const UIDrawList& drawList) override;
@@ -245,21 +246,6 @@ public:
         m_PreparedUI = {};
         // FatalErrorでもDevice破棄は所有元Applicationの終了処理に委譲します。
         return result;
-    }
-
-    RHIFrameResult DrawFrame()
-    {
-        if (PrepareFrame() == false)
-        {
-            return RHIFrameResult::FatalError;
-        }
-        const RHIFrameResult begin = m_Context.BeginFrame();
-        if (begin != RHIFrameResult::Success)
-        {
-            m_PreparedFrame.reset();
-            return begin;
-        }
-        return DrawPreparedFrame();
     }
 
     bool Resize(uint32_t width, uint32_t height) override

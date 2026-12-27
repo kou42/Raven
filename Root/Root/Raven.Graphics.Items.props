@@ -84,9 +84,8 @@
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUFourierTransform.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Compute\GPUFFTConvolution.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\ClearBackendDemo.cpp" />
-    <RavenGraphicsSource Include="Raven\Renderer\RHI\IExplicitSceneRuntime.cpp" />
+    <RavenGraphicsSource Include="Raven\Renderer\RHI\ISceneRuntime.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIExplicitComputeFrame.cpp" />
-    <RavenGraphicsSource Include="Raven\Renderer\RHI\RHILegacyBackendFactory.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIOffscreenRenderTarget.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIResource.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHISceneDrawItemBuilder.cpp" />
@@ -183,7 +182,7 @@
     <RavenGraphicsHeader Include="Raven\Renderer\Renderer.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RendererFrameDiagnostics.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\ClearBackendDemo.h" />
-    <RavenGraphicsHeader Include="Raven\Renderer\RHI\IExplicitSceneRuntime.h" />
+    <RavenGraphicsHeader Include="Raven\Renderer\RHI\ISceneRuntime.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHI.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIBuffer.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIClearContext.h" />
@@ -206,7 +205,6 @@
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIFrameLifecycle.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIGraphicsPipeline.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIGraphicsPipelineSpecification.h" />
-    <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHILegacyBackendFactory.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIMaterialProperties.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIOffscreenRenderTarget.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIResource.h" />

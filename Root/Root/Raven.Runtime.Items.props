@@ -247,6 +247,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Thermal\ThermalWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Platform\DirectX12\DX12SceneRuntime.cpp" />
     <RavenRuntimeSource Include="Raven\Platform\DirectX12\RunDX12SceneRuntimeDemo.cpp" />
+    <RavenRuntimeSource Include="Raven\Platform\OpenGL\OpenGLSceneRuntime.cpp" />
     <RavenRuntimeSource Include="Raven\Platform\Vulkan\RunVulkanSceneRuntimeDemo.cpp" />
     <RavenRuntimeSource Include="Raven\Platform\Vulkan\RunVulkanSceneTriangleDemo.cpp" />
     <RavenRuntimeSource Include="Raven\Platform\Vulkan\VulkanSceneRuntime.cpp" />
@@ -257,7 +258,7 @@
     <RavenRuntimeSource Include="Raven\Renderer\Mesh\Deformation\SoftBodyClothDeformer.cpp" />
     <RavenRuntimeSource Include="Raven\Renderer\Mesh\Deformation\SoftBodyJellyMeshDeformer.cpp" />
     <RavenRuntimeSource Include="Raven\Renderer\Mesh\Deformation\WaveMeshDeformer.cpp" />
-    <RavenRuntimeSource Include="Raven\Renderer\RHI\RHIExplicitSceneRuntimeFactory.cpp" />
+    <RavenRuntimeSource Include="Raven\Renderer\RHI\RHISceneRuntimeFactory.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\Components.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\Debug\EditorBackendComparisonScene.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\Entity.cpp" />
@@ -583,6 +584,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\ThermalWorld.h" />
     <RavenRuntimeHeader Include="Raven\Platform\DirectX12\DX12SceneRuntime.h" />
     <RavenRuntimeHeader Include="Raven\Platform\DirectX12\RunDX12SceneRuntimeDemo.h" />
+    <RavenRuntimeHeader Include="Raven\Platform\OpenGL\OpenGLSceneRuntime.h" />
     <RavenRuntimeHeader Include="Raven\Platform\Vulkan\RunVulkanSceneRuntimeDemo.h" />
     <RavenRuntimeHeader Include="Raven\Platform\Vulkan\RunVulkanSceneTriangleDemo.h" />
     <RavenRuntimeHeader Include="Raven\Platform\Vulkan\VulkanSceneRuntime.h" />
@@ -595,7 +597,7 @@
     <RavenRuntimeHeader Include="Raven\Renderer\Mesh\Deformation\SoftBodyClothDeformer.h" />
     <RavenRuntimeHeader Include="Raven\Renderer\Mesh\Deformation\SoftBodyJellyMeshDeformer.h" />
     <RavenRuntimeHeader Include="Raven\Renderer\Mesh\Deformation\WaveMeshDeformer.h" />
-    <RavenRuntimeHeader Include="Raven\Renderer\RHI\RHIExplicitSceneRuntimeFactory.h" />
+    <RavenRuntimeHeader Include="Raven\Renderer\RHI\RHISceneRuntimeFactory.h" />
     <RavenRuntimeHeader Include="Raven\Scene\Components.h" />
     <RavenRuntimeHeader Include="Raven\Scene\ComponentStorage.h" />
     <RavenRuntimeHeader Include="Raven\Scene\ComponentView.h" />

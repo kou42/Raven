@@ -13,7 +13,7 @@
 #include "Raven/Scene/SceneFactory.h"
 #include "Raven/Scene/SceneTransitionController.h"
 #include "Raven/Scene/SceneStreamingController.h"
-#include "Raven/Renderer/RHI/IExplicitSceneRuntime.h"
+#include "Raven/Renderer/RHI/ISceneRuntime.h"
 #include "Raven/Renderer/RHI/RHIExplicitSceneSpecification.h"
 #include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Renderer.h"
@@ -49,7 +49,7 @@ struct ApplicationSpecification
     WindowProps WindowProperties{};
     bool EnableRavenUI = true;
     // DX12/Vulkan通常Applicationで使用するScene Pipeline/Shader設定です。
-    // OpenGL Legacy経路では参照しません。
+    // OpenGLはMaterialごとにPipelineを選ぶため参照しません。
     RHIExplicitSceneSpecification ExplicitScene{};
     // 既存Editor UIへ重ねるため、Physics Debug Panelは明示的に有効化します。
     bool EnablePhysicsDebugImmediatePanel = false;
@@ -79,6 +79,11 @@ public:
         RHISceneFrameLifecycle& frame,
         const std::function<bool()>& prepare,
         const std::function<RHIFrameResult()>& drawPrepared);
+
+    // 通常Applicationの1 Frameを、更新後のPrepareからPresentまで進めます。
+    // 失敗時は準備済みSnapshotを破棄し、ResizeRequiredならRuntimeを再生成します。
+    // 再生成できない場合はFatalErrorを返します。呼び出し側は重ねてEnd/Presentしません。
+    static RHIFrameResult CompleteSceneFrame(ISceneRuntime& runtime, uint32_t width, uint32_t height);
 
     // Explicit Backendの独立Scene用Loopです。WindowとRuntimeは呼び出し元が所有します。
     // onSceneはRenderer Queueへ描画要求を積み、resizeはSwapChainとCameraを同期します。
@@ -115,7 +120,7 @@ public:
     // Callbackは移譲後も有効なRuntime実体を参照する必要があります（Scope変数は参照しません）。
     // GPU ResourceをWindowより先に破棄し、終了順序をBackend間で統一します。
     static int RunOwnedExplicitScene(Scope<Window> window,
-        Scope<IExplicitSceneRuntime> runtime, const ExplicitSceneCallbacks& callbacks)
+        Scope<ISceneRuntime> runtime, const ExplicitSceneCallbacks& callbacks)
     {
         if (window == nullptr || runtime == nullptr)
         {
@@ -163,7 +168,7 @@ public:
     };
 
     static int RunOwnedExplicitScene(Scope<Window> window,
-        Scope<IExplicitSceneRuntime> runtime, const ExplicitSceneHooks& hooks)
+        Scope<ISceneRuntime> runtime, const ExplicitSceneHooks& hooks)
     {
         if (window == nullptr || runtime == nullptr)
         {
@@ -182,7 +187,7 @@ public:
             return 1;
         }
 
-        IExplicitSceneRuntime* runtimeHandle = runtime.get();
+        ISceneRuntime* runtimeHandle = runtime.get();
         uint32_t resizedWidth = runtimeHandle->GetWidth();
         uint32_t resizedHeight = runtimeHandle->GetHeight();
         ExplicitSceneCallbacks callbacks;
@@ -221,10 +226,10 @@ public:
     // onInitializeSceneはScene構築とPrepareSceneを担当し、成功・失敗を問わず
     // Scene参照はRuntimeのDevice破棄より前にOnBeforeShutdownで解放します。
     static int RunInitializedExplicitScene(Scope<Window> window,
-        Scope<IExplicitSceneRuntime> runtime,
+        Scope<ISceneRuntime> runtime,
         const RHIExplicitSceneSpecification& sceneSpecification,
         const ExplicitSceneHooks& hooks,
-        const std::function<bool(IExplicitSceneRuntime&)>& onInitializeScene)
+        const std::function<bool(ISceneRuntime&)>& onInitializeScene)
     {
         if (window == nullptr || runtime == nullptr)
         {
@@ -349,7 +354,7 @@ public:
     Ref<RHIComputeCommandEncoder> CreateSceneComputeEncoder();
 
     // EditorLayerはRuntime本体を借用せず、Backend非依存のViewport操作だけをApplicationへ依頼します。
-    // Targetの生成は全Backend共通です。Capture系はExplicit Runtimeを使うBackendだけが対応し、
+    // Targetの生成は全Backend共通です。Capture系は更新後に描画を記録するBackendだけが対応し、
     // 未対応Backendではfalse/nullptrを返して別の経路へ暗黙fallbackしません。
     bool SupportsExplicitEditorViewportRendering() const;
     Ref<RHIOffscreenRenderTarget> CreateEditorViewportRenderTarget(
@@ -418,15 +423,13 @@ public:
 
 private:
     void ConfigureUIClipboard(UIContext& context, WindowID windowID);
-    bool PrepareAllScenesForExplicitRuntime();
+    bool PrepareAllScenesForRuntime();
+    void ShutdownSceneRuntime();
     bool m_Running = true;
     std::unique_ptr<Window> m_Window;
-    // Main Windowに紐づくFrame境界をApplicationが所有し、Windowより先に破棄します。
-    // OpenGLではApplicationがLifecycleを所有し、Explicit RuntimeではRuntime所有物を借用します。
-    // 所有Scopeと利用Pointerを分け、DX12/Vulkan RuntimeのFrame境界を二重解放しない構造にします。
-    Scope<RHISceneFrameLifecycle> m_OwnedSceneFrame;
-    Scope<IExplicitSceneRuntime> m_ExplicitSceneRuntime;
-    RHISceneFrameLifecycle* m_SceneFrame = nullptr;
+    // Device・Frame境界・補助Windowの描画Resourceは、全BackendでRuntimeが所有します。
+    // Main Windowより先に破棄します。
+    Scope<ISceneRuntime> m_SceneRuntime;
     // ManagerはMain Windowを借用登録します。宣言順によりManagerが先に破棄されます。
     WindowManager m_WindowManager;
     WindowID m_MainWindowID = 0;

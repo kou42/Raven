@@ -201,8 +201,8 @@
     <ClInclude Include="Raven\Renderer\Compute\GPUFFTConvolution.h"><Filter>Raven\Renderer\Compute</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\ClearBackendDemo.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\ClearBackendDemo.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
-    <ClCompile Include="Raven\Renderer\RHI\IExplicitSceneRuntime.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
-    <ClInclude Include="Raven\Renderer\RHI\IExplicitSceneRuntime.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
+    <ClCompile Include="Raven\Renderer\RHI\ISceneRuntime.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
+    <ClInclude Include="Raven\Renderer\RHI\ISceneRuntime.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClInclude Include="Raven\Renderer\RHI\RHI.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClInclude Include="Raven\Renderer\RHI\RHIBuffer.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClInclude Include="Raven\Renderer\RHI\RHIClearContext.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
@@ -215,8 +215,6 @@
     <ClInclude Include="Raven\Renderer\RHI\RHIFrameLifecycle.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClInclude Include="Raven\Renderer\RHI\RHIGraphicsPipeline.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClInclude Include="Raven\Renderer\RHI\RHIGraphicsPipelineSpecification.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
-    <ClCompile Include="Raven\Renderer\RHI\RHILegacyBackendFactory.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
-    <ClInclude Include="Raven\Renderer\RHI\RHILegacyBackendFactory.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHIOffscreenRenderTarget.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHIOffscreenRenderTarget.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHIResource.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
