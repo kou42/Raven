@@ -7,6 +7,7 @@ Prepare → BeginFrame(Acquire) → Drawの順序と各失敗経路、
 さらに`RHISceneMeshRenderer::FinishActiveFrame`のSubmit → Present順序、
 Submit失敗時のPresent抑止、両段階のResizeRequired/FatalError伝播、
 Window寸法変更時のResize失敗によるSnapshot破棄を検証します。
+通常Sceneの描画順、描画先別の統計、MaterialごとのPipeline選択、準備失敗時のQueue破棄も含みます。
 
 Visual Studio Developer PowerShell / Developer Command Promptで、リポジトリのルートから実行してください。
 

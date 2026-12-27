@@ -8,9 +8,11 @@
 #include "Raven/Renderer/RHI/RHIClearContext.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
+#include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 #include "Raven/Renderer/RHI/RHISceneDrawItemBuilder.h"
 #include "Raven/Renderer/RHI/RHISceneMeshRenderer.h"
+#include "Raven/Renderer/RHI/RHIScenePipelineCache.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/Camera/Camera.h"
@@ -200,7 +202,9 @@ public:
 
     Ref<RHIBuffer> CreateBuffer(const RHIBufferSpecification& specification, const void*) override
     {
-        return CreateRef<MockDrawBuffer>(specification);
+        auto buffer = CreateRef<MockDrawBuffer>(specification);
+        buffer->SetLifetime(GetIdentity());
+        return buffer;
     }
 
     Ref<RHIGraphicsPipeline> CreateGraphicsPipeline(
@@ -222,6 +226,12 @@ public:
         const RHITextureSpecification&, const void*, std::size_t) override
     {
         return nullptr;
+    }
+
+    bool PrepareSceneTextures(const std::vector<Ref<RHITexture>>&,
+        const Ref<RHIGraphicsPipeline>&) override
+    {
+        return true;
     }
 
     std::vector<RHIGraphicsPipelineSpecification> Specifications;
@@ -520,6 +530,18 @@ void TestSceneCommandContract()
     assert(glFrame.SetRecordingCleanup([&restored] { ++restored; return true; }));
     assert(glFrame.EndFrame() == RHIFrameResult::Success && restored == 2);
     assert(glFrame.Present() == RHIFrameResult::Success && window.PresentCalls == 1);
+
+    // 記録だけを終えても、同じFrameで次の記録とPresentを続けられます。復元の失敗ではFrameを破棄します。
+    assert(glFrame.BeginFrame() == RHIFrameResult::Success);
+    const auto firstRecording = glFrame.GetRecordingSerial();
+    assert(glFrame.SetRecordingCleanup([&restored] { ++restored; return true; }));
+    assert(glFrame.FinishRecording() && restored == 3 && glFrame.GetRecordingSerial() != firstRecording);
+    assert(glFrame.EndFrame() == RHIFrameResult::Success && restored == 3);
+    assert(glFrame.Present() == RHIFrameResult::Success && window.PresentCalls == 2);
+    assert(glFrame.FinishRecording() == false);
+    assert(glFrame.BeginFrame() == RHIFrameResult::Success);
+    assert(glFrame.SetRecordingCleanup([] { return false; }));
+    assert(glFrame.FinishRecording() == false && glFrame.Present() == RHIFrameResult::FatalError);
 }
 
 void TestGraphicsPipelineContractAndCache()
@@ -1130,11 +1152,290 @@ void TestResourceLifetimeAndCompletion()
     failedFrame.reset();
     assert(tracked.expired());
 }
+
+// Local AABBの8頂点を個別に変換し、最も奥の点までの深さを求める比較用の実装です。
+float FarthestCornerDepth(const math::Mat4& modelView,
+    const std::array<float, 3>& minimum, const std::array<float, 3>& maximum)
+{
+    float farthest = std::numeric_limits<float>::lowest();
+    for (int corner = 0; corner < 8; ++corner)
+    {
+        const float x = (corner & 1) != 0 ? maximum[0] : minimum[0];
+        const float y = (corner & 2) != 0 ? maximum[1] : minimum[1];
+        const float z = (corner & 4) != 0 ? maximum[2] : minimum[2];
+        farthest = std::max(farthest, -(modelView.m[2][0] * x + modelView.m[2][1] * y +
+            modelView.m[2][2] * z + modelView.m[2][3]));
+    }
+    return farthest;
+}
+
+void TestTransparentSort()
+{
+    constexpr float maximumDepth = (std::numeric_limits<float>::max)();
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const std::array<float, 3> origin{};
+    const std::array<float, 3> minimum{-1.0f, -2.0f, -0.5f};
+    const std::array<float, 3> maximum{3.0f, 1.0f, 4.0f};
+    const auto near = [](float left, float right) { return std::abs(left - right) < 1.0e-4f; };
+
+    // 回転、非一様Scale、鏡映、Cameraの位置と向きのどれを変えても8頂点の計算と一致します。
+    const std::vector<math::Mat4> models{
+        math::Mat4::Identity(),
+        math::Mat4::Translation({ 2.0f, -3.0f, -7.0f }) * math::Mat4::RotationY(0.7f) *
+            math::Mat4::RotationX(-1.1f),
+        math::Mat4::RotationZ(0.4f) * math::Mat4::RotationX(0.9f) * math::Mat4::Scaling({ 0.2f, 5.0f, 3.0f }),
+        math::Mat4::RotationY(2.2f) * math::Mat4::Scaling({ -1.0f, 2.0f, 0.5f })
+    };
+    const std::vector<math::Mat4> views{
+        math::Mat4::Identity(),
+        math::Mat4::Translation({ 0.0f, -4.0f, -20.0f }),
+        math::Mat4::RotationY(3.0f) * math::Mat4::RotationX(0.3f) * math::Mat4::Translation({ 5.0f, 1.0f, 9.0f })
+    };
+    for (const math::Mat4& view : views)
+    {
+        for (const math::Mat4& model : models)
+        {
+            assert(near(RHISceneDrawItemBuilder::ComputeSortDepth(view * model, minimum, maximum),
+                FarthestCornerDepth(view * model, minimum, maximum)));
+        }
+    }
+
+    // Boundsを取得できないMeshはEntity原点を代表点にします。
+    const math::Mat4 behind = math::Mat4::Translation({ 9.0f, 9.0f, -6.0f });
+    assert(RHISceneDrawItemBuilder::ComputeSortDepth(behind, origin, origin) == 6.0f);
+    // 非有限値は、どの成分に現れても最も遠い扱いです。
+    for (const float invalid : { nan, infinity, -infinity })
+    {
+        math::Mat4 broken = behind;
+        broken.m[2][3] = invalid;
+        assert(RHISceneDrawItemBuilder::ComputeSortDepth(broken, minimum, maximum) == maximumDepth);
+        broken = behind;
+        broken.m[2][0] = invalid;
+        assert(RHISceneDrawItemBuilder::ComputeSortDepth(broken, minimum, maximum) == maximumDepth);
+        assert(RHISceneDrawItemBuilder::ComputeSortDepth(behind, { 0.0f, 0.0f, invalid }, maximum) == maximumDepth);
+    }
+
+    // 不透明とMaskedは登録順、透明は遠い順です。同じ深さは登録順を保ちます。
+    std::vector<RHISceneDrawItem> items(8);
+    const std::array<float, 8> depths{ 1.0f, 2.0f, 50.0f, 7.0f, 7.0f, nan, 9.0f, infinity };
+    const std::array<MaterialSurfaceType, 8> surfaces{
+        MaterialSurfaceType::Transparent, MaterialSurfaceType::Transparent, MaterialSurfaceType::Masked,
+        MaterialSurfaceType::Transparent, MaterialSurfaceType::Transparent, MaterialSurfaceType::Transparent,
+        MaterialSurfaceType::Opaque, MaterialSurfaceType::Transparent
+    };
+    for (std::size_t index = 0; index < items.size(); ++index)
+    {
+        items[index].SortDepth = depths[index];
+        items[index].Material.SurfaceType = surfaces[index];
+    }
+    assert((RHISceneMeshRenderer::BuildDrawOrder(items) == std::vector<std::size_t>{2, 6, 5, 7, 3, 4, 1, 0}));
+    assert(RHISceneMeshRenderer::BuildDrawOrder({}).empty());
+}
+
+// Drawの成否だけを制御し、残りの命令は成功させます。
+class MockStatisticsCommands final : public RHISceneCommandList
+{
+public:
+    bool SetViewport(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+    bool SetScissor(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+    bool ClearColor(const float[4]) override { return true; }
+    bool BindPipeline(const Ref<RHIGraphicsPipeline>&) override { return true; }
+    bool BindMaterial(const RHIMaterialProperties&) override { return true; }
+    bool SetClipTransform(const std::array<float, 16>&) override { return true; }
+    bool DrawIndexed(const Ref<RHIBuffer>&, const Ref<RHIBuffer>&, uint32_t, uint32_t) override
+    {
+        return FailDraw == false;
+    }
+    bool BeginOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>&, const float[4]) override { return true; }
+    bool EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>&) override { return true; }
+    bool BeginEntityPickingPass(const Ref<RHIOffscreenRenderTarget>&,
+        const RHIEntityPickingRequest&) override { return true; }
+    bool EndEntityPickingPass(const Ref<RHIOffscreenRenderTarget>&,
+        const RHIEntityPickingRequest&) override { return true; }
+
+    bool FailDraw = false;
+};
+
+void TestDrawStatistics()
+{
+    RHIGraphicsPipelineSpecification specification{};
+    specification.Topology = PrimitiveTopology::Triangles;
+    const auto triangles = CreateRef<MockGraphicsPipeline>(specification);
+    specification.Topology = PrimitiveTopology::Lines;
+    const auto lines = CreateRef<MockGraphicsPipeline>(specification);
+
+    Renderer::PreparedRHISceneFrame prepared;
+    prepared.OpaquePipeline = triangles;
+    prepared.TransparentPipeline = triangles;
+    prepared.DebugLinePipeline = lines;
+    RHISceneDrawItem item;
+    item.VertexBuffer = CreateRef<MockDrawBuffer>(RHIBufferSpecification{});
+    item.IndexBuffer = CreateRef<MockDrawBuffer>(RHIBufferSpecification{});
+    item.IndexCount = 6u;
+    prepared.Items.assign(2u, item);
+    prepared.DebugLineItems.assign(1u, item);
+
+    // off-screen View、Picking、UIに相当する追加Drawも、描画先ごとに数えます。
+    const auto drawOverlays = [&](RHISceneCommandList& commands)
+    {
+        const float clear[4]{};
+        return commands.BeginOffscreenRenderTarget(nullptr, clear) && commands.BindPipeline(triangles) &&
+            commands.DrawIndexed(item.VertexBuffer, item.IndexBuffer, 30u, 0u) &&
+            commands.EndOffscreenRenderTarget(nullptr) && commands.BeginEntityPickingPass(nullptr, {}) &&
+            commands.DrawIndexed(item.VertexBuffer, item.IndexBuffer, 9u, 0u) &&
+            commands.EndEntityPickingPass(nullptr, {}) && commands.BindPipeline(triangles) &&
+            commands.DrawIndexed(item.VertexBuffer, item.IndexBuffer, 3u, 0u);
+    };
+    MockStatisticsCommands commands;
+    MockSceneFrameLifecycle frame;
+    Renderer::BeginFrame();
+    assert(Renderer::DrawPreparedRHISceneFrame(frame, commands, prepared, drawOverlays) == RHIFrameResult::Success);
+    const RendererStatistics drawn = Renderer::GetStatistics();
+    assert(drawn.Main.DrawCalls == 4u && drawn.Main.IndexCount == 21u && drawn.Main.TriangleCount == 5u);
+    assert(drawn.Offscreen.DrawCalls == 2u && drawn.Offscreen.IndexCount == 39u &&
+        drawn.Offscreen.TriangleCount == 13u);
+    assert(drawn.AuxiliaryWindow.DrawCalls == 0u);
+    assert(drawn.DrawCalls == 6u && drawn.IndexCount == 60u && drawn.TriangleCount == 18u);
+
+    // 途中のDraw失敗、追加Passの失敗、Presentの失敗では、記録済みのDrawも数えません。
+    commands.FailDraw = true;
+    assert(Renderer::DrawPreparedRHISceneFrame(frame, commands, prepared) == RHIFrameResult::FatalError);
+    commands.FailDraw = false;
+    assert(Renderer::DrawPreparedRHISceneFrame(frame, commands, prepared,
+        [](RHISceneCommandList&) { return false; }) == RHIFrameResult::FatalError);
+    frame.PresentResult = RHIFrameResult::ResizeRequired;
+    assert(Renderer::DrawPreparedRHISceneFrame(frame, commands, prepared) == RHIFrameResult::ResizeRequired);
+    assert(Renderer::GetStatistics().DrawCalls == 6u);
+
+    // 補助Windowの区分は合計にも含めます。
+    RHIStatisticsCommandList auxiliary(commands, RHIDrawScope::AuxiliaryWindow);
+    assert(auxiliary.BindPipeline(triangles) && auxiliary.DrawIndexed(item.VertexBuffer, item.IndexBuffer, 3u, 0u));
+    Renderer::RecordDraws(auxiliary);
+    assert(Renderer::SetStatisticsScope(RHIDrawScope::AuxiliaryWindow) == RHIDrawScope::Main);
+    Renderer::RecordIndexedDraw(6u, PrimitiveTopology::Triangles);
+    assert(Renderer::SetStatisticsScope(RHIDrawScope::Main) == RHIDrawScope::AuxiliaryWindow);
+    assert(Renderer::GetStatistics().AuxiliaryWindow.DrawCalls == 2u);
+    assert(Renderer::GetStatistics().AuxiliaryWindow.TriangleCount == 3u);
+    assert(Renderer::GetStatistics().DrawCalls == 8u);
+
+    // 次のFrameを開始すると、完了したFrameの値として参照できます。
+    Renderer::BeginFrame();
+    assert(Renderer::GetStatistics().DrawCalls == 0u && Renderer::GetCompletedStatistics().DrawCalls == 8u);
+}
+
+void TestScenePipelineSelection()
+{
+    struct IdentityCamera final : Camera
+    {
+        const math::Mat4& GetViewMatrix() const override { return Transform; }
+        const math::Mat4& GetProjectionMatrix() const override { return Transform; }
+        math::Mat4 Transform = math::Mat4::Identity();
+    };
+    class StatePipeline final : public Pipeline
+    {
+    public:
+        explicit StatePipeline(const PipelineSpecification& specification) : m_Specification(specification) {}
+        void Bind() const override {}
+        void Unbind() const override {}
+        const PipelineSpecification& GetSpecification() const override { return m_Specification; }
+        Ref<Shader> GetShader() const override { return nullptr; }
+
+    private:
+        PipelineSpecification m_Specification;
+    };
+
+    MockPipelineDevice device(RHIBackend::Vulkan);
+    const RHIShaderBinary spirv = MakeShaderBinary(RHIShaderBinaryFormat::SPIRV);
+    RHIScenePipelineCache cache;
+    RHISceneShaderSet shaders;
+    shaders.Unlit = { spirv, spirv };
+    shaders.DirectionalLit = { spirv, spirv };
+    cache.SetShaders(shaders);
+    const auto fallback = CreateRef<MockGraphicsPipeline>(RHIGraphicsPipelineSpecification{});
+    const auto white = CreateRef<MockDrawTexture>();
+    const auto mesh = PrimitiveMeshFactory::CreateCube(LegacyMeshResourceCreation::Deferred);
+    const IdentityCamera camera;
+    Renderer::PreparedRHISceneFrame frame;
+    const auto prepare = [&]()
+    {
+        return Renderer::PrepareRHISceneFrame(
+            device, fallback, fallback, white, camera.Transform, frame, {}, &cache);
+    };
+
+    PipelineSpecification source{};
+    source.Cull = CullMode::Front;
+    source.DepthCompare = DepthCompareOperator::LessEqual;
+    source.DepthWrite = false;
+    const auto material = CreateRef<Material>(CreateRef<StatePipeline>(source));
+    // Stateが1項目だけ異なる場合も、別のPipelineとして扱います。
+    source.Cull = CullMode::None;
+    const auto otherMaterial = CreateRef<Material>(CreateRef<StatePipeline>(source));
+    source.DepthTest = false;
+    const auto depthMaterial = CreateRef<Material>(CreateRef<StatePipeline>(source));
+
+    // DrawごとにMaterialの描画Stateを使います。同じStateのDrawは同じPipelineを共有します。
+    Renderer::BeginScene(camera);
+    Renderer::Draw(mesh, material, camera.Transform, 1u);
+    Renderer::Draw(mesh, otherMaterial, camera.Transform, 2u);
+    Renderer::Draw(mesh, material, camera.Transform, 3u);
+    material->SetSurfaceType(MaterialSurfaceType::Transparent);
+    Renderer::Draw(mesh, material, camera.Transform, 4u);
+    Renderer::Draw(mesh, CreateRef<Material>(), camera.Transform, 5u);
+    Renderer::Draw(mesh, depthMaterial, camera.Transform, 6u);
+    assert(prepare() && frame.Items.size() == 6u);
+    const auto findItem = [&frame](uint32_t entityID) -> const RHISceneDrawItem&
+    {
+        return *std::find_if(frame.Items.begin(), frame.Items.end(),
+            [entityID](const RHISceneDrawItem& item) { return item.EntityID == entityID; });
+    };
+    const auto& first = findItem(1u).Pipeline->GetSpecification();
+    assert(first.Cull == CullMode::Front && first.DepthCompare == DepthCompareOperator::LessEqual);
+    // DepthWriteとBlendは全Backend共通で、Materialの値ではなくSurface分類から決めます。
+    assert(first.DepthWrite && first.Blend == false);
+    const auto& second = findItem(2u).Pipeline->GetSpecification();
+    assert(second.Cull == CullMode::None && second.DepthTest);
+    assert(findItem(6u).Pipeline->GetSpecification().DepthTest == false);
+    assert(findItem(3u).Pipeline == findItem(1u).Pipeline);
+    const auto& transparent = findItem(4u).Pipeline->GetSpecification();
+    assert(transparent.Cull == CullMode::Front && transparent.DepthWrite == false && transparent.Blend);
+    // Pipelineを持たないMaterialは、呼び出し側の既定Pipelineで描きます。
+    assert(findItem(5u).Pipeline == nullptr);
+    assert(device.Specifications.size() == 4u);
+
+    // Sceneを切り替えても同じStateは再利用し、前のSceneの描画は残しません。
+    Renderer::BeginScene(camera);
+    Renderer::Draw(mesh, otherMaterial, camera.Transform, 8u);
+    Renderer::BeginScene(camera);
+    Renderer::Draw(mesh, otherMaterial, camera.Transform, 9u);
+    assert(prepare() && frame.Items.size() == 1u && frame.Items[0].EntityID == 9u);
+    assert(device.Specifications.size() == 4u);
+
+    // 非有限の変換と、Indexを持たないMeshは登録しません。同じSceneの他のDrawは残します。
+    math::Mat4 broken = camera.Transform;
+    broken.m[0][0] = std::numeric_limits<float>::quiet_NaN();
+    const auto empty = CreateRef<Mesh>(CreateRef<MeshGeometry>(), LegacyMeshResourceCreation::Deferred);
+    Renderer::BeginScene(camera);
+    Renderer::Draw(mesh, otherMaterial, broken, 10u);
+    Renderer::Draw(empty, otherMaterial, camera.Transform, 11u);
+    Renderer::Draw(mesh, otherMaterial, camera.Transform, 12u);
+    assert(prepare() && frame.Items.size() == 1u && frame.Items[0].EntityID == 12u);
+
+    // Shaderのない種別は別のShaderへ置き換えず、登録済みの描画も次のFrameへ持ち越しません。
+    otherMaterial->SetSurfaceType(MaterialSurfaceType::Masked);
+    Renderer::BeginScene(camera);
+    Renderer::Draw(mesh, otherMaterial, camera.Transform, 13u);
+    assert(prepare() == false && frame.Items.empty());
+    Renderer::BeginScene();
+}
 } // namespace
 
 void RunExplicitSceneFrameSelfTests()
 {
     TestResourceLifetimeAndCompletion();
+    TestTransparentSort();
+    TestDrawStatistics();
+    TestScenePipelineSelection();
     TestMaterialColorContract();
     TestMaterialParameterContract();
     TestNormalTransform();

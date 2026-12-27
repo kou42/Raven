@@ -44,7 +44,7 @@ Legacy / Explicit RHI に分かれている公開API、Resource生成・更新�
 | Command | `Renderer/RHI/RHICommandList.h` はLegacy Pipeline/Texture/VertexArray・void・左下Scissor。 `Renderer/RHI/RHISceneFrameLifecycle.h` のRHISceneCommandListはRHI型・bool・左上Scissor。 | Explicit側を本流にOpenGL Adapter。命令・結果・Pass・座標規則。RU06 |
 | Material Snapshot | `Renderer/RHI/RHIMaterialProperties.h` はTint / Texture / SurfaceTypeのみ。`Renderer/RHI/RHISceneMeshRenderer.h` がMaskedを拒否。 | BaseColor、AlphaCutoff、複数Binding、Unlit/Lit、Unsupported診断。RU07 |
 | Offscreen / Editor | `Platform/DirectX12/DX12SceneRuntime.cpp`, `Platform/Vulkan/VulkanSceneRuntime.cpp`, `Renderer/RHI/RHIOffscreenRenderTarget.h`, `Editor/EditorLayer.cpp`: Explicit Offscreen、非同期Picking、Outlineあり。 | OpenGL Framebufferとの共通契約。RenderTarget互換、非同期Readback、Resize。RU08 |
-| Scene Queue | `Renderer/Renderer.cpp`: 共通受付とOpenGL即時Flush、Explicit Prepare。透明DepthはAABB最奥点。 `Renderer/RHI/RHISceneDrawItemBuilder.cpp` はLocal Bounds中心、RHISceneMeshRendererは別ソート。 | 同一Snapshot・ソート・統計・Draw/Pass/Queueの統一。RU09 |
+| Scene Queue | `Renderer/Renderer.cpp`: 共通受付とOpenGL即時Flush、Explicit Prepare。透明DepthはAABB最奥点。 `Renderer/RHI/RHISceneDrawItemBuilder.cpp` はLocal Bounds中心、RHISceneMeshRendererは別ソート。 | 同一Snapshot・ソート・統計・Draw/Pass/Queueの統一。RU09（2026-12-28に実装。現状は5章のRU09記録を参照） |
 | UI / Debug | `UI/Rendering/UIGeometryBuilder.h` を双方のUI Backendで利用。Explicit CPU DrawData/Buffer/Texture経路、RendererのDebug Line Queueあり。 | OpenGLのTexture/State経路との収束、World/Overlay Depth、DPI、Frame単位Resource。RU10 |
 | Frame / 複数Window | `Core/Application.cpp`, `Renderer/RHI/IExplicitSceneRuntime.h`, `Renderer/RHI/RHISceneFrameLifecycle.h`: 共通LifecycleとExplicit Runtimeが存在。DX12/Vulkan補助Windowあり。 | Legacy / Explicit Application分岐、Window/Device/Swapchain所有、Prepare/Acquire/Submit/Presentの一本化。RU01/RU11 |
 | Compute | `Renderer/RHI/RHICompute.h`, `RHIExplicitComputeFrame.h`, 各BackendのCompute実装、`Renderer/Compute/`。 | RHI Computeを再実装せずGraphicsとの利用状態、Completion、Capabilityを守る。RU01/RU12 |
@@ -134,7 +134,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU06 | Graphics CommandList | P1 | RU05 | 実装済み・検証待ち |
 | RU07 | Material Snapshot / Shader Binding | P1 | RU02, RU03, RU05, RU06 | 実装済み・検証待ち |
 | RU08 | RenderTarget / Render Pass | P1 | RU01, RU03, RU06 | 実装済み・検証待ち |
-| RU09 | Scene Renderer / Queue | P1 | RU04, RU06, RU07, RU08 | 未着手 |
+| RU09 | Scene Renderer / Queue | P1 | RU04, RU06, RU07, RU08 | 実装済み・検証待ち |
 | RU10 | UI / Debug描画 | P2 | RU08, RU09 | 未着手 |
 | RU11 | Application / Frame Lifecycle | P1 | RU01, RU08, RU09, RU10 | 未着手 |
 | RU12 | Compute連携 / Multi-pass Rendering | P2 | RU01, RU06, RU08, RU11 | 未着手 |
@@ -190,8 +190,8 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | 検索対象 | 所在・実行上の役割 | 移行先 |
 |---|---|---|
 | `SetRHITint` / `SetRHITexture` / `GetRHIProperties` | 宣言とアクセサは `Renderer/Material/Material.h`。Tintの設定元は `Scene/Debug/EditorBackendComparisonScene.cpp` と `Scene/ExplicitCubeSceneDemo.h`。Texture setterは基準の製品コードに呼び出しなし。読み出しは `Renderer/Renderer.cpp` のSnapshotと `Platform/Vulkan/VulkanSceneTriangleDemo.cpp` のデモ経路。 | RU02/RU03/RU07 |
-| `HasLegacyPipeline` / `IsExplicitSceneMode` | 前者はMaterial宣言、RendererのLegacy描画判定、比較Scene・ExplicitCubeの生成、`Core/Tests/ExplicitSceneFrameSelfTests.cpp` の回帰。後者はRendererのモード判定を `SceneGame`、`SceneTitle`、比較Scene、`DestructionWallScene`、`DebugTextOverlay`、`PhysicsDebugRenderer` が参照。 | RU05/RU09/RU10/RU11 |
-| `LegacyMeshResourceCreation` / `BuildLegacyResources` / `SyncRHIResources` | Mesh内部でLegacy Resourceの構築を選択。PrimitiveMeshFactory、SceneGame、比較Scene、ExplicitCube、DestructionWallが生成条件を渡す。Explicit側では `Scene/Scene.cpp` とRendererがMesh Revisionを同期。Explicit FrameとDam Breakにテスト参照あり。 | RU04/RU09/RU12 |
+| `HasLegacyPipeline` / `IsExplicitSceneMode` | 前者はMaterial宣言、RendererのLegacy描画判定、比較Scene・ExplicitCubeの生成、`Core/Tests/ExplicitSceneFrameSelfTests.cpp` の回帰。後者はRendererのモード判定を `SceneGame`、`SceneTitle`、比較Scene、`DestructionWallScene`、`DebugTextOverlay`、`PhysicsDebugRenderer` が参照。RU09後にSceneで残る参照は、SceneGameのSDF Compute記録とDam Breakの水面生成（どちらもRU12）だけ。Debug描画の3クラスはRU10。 | RU05/RU09/RU10/RU11 |
+| `LegacyMeshResourceCreation` / `BuildLegacyResources` / `SyncRHIResources` | Mesh内部でLegacy Resourceの構築を選択。PrimitiveMeshFactory、SceneGame、比較Scene、ExplicitCube、DestructionWallが生成条件を渡す。Explicit側では `Scene/Scene.cpp` とRendererがMesh Revisionを同期。Explicit FrameとDam Breakにテスト参照あり。RU09後、Sceneは生成条件を渡さない。残るのは比較Scene・ExplicitCubeの引数と、描画Resourceを作らないSelf Testの指定。 | RU04/RU09/RU12 |
 | `GetLegacyTexture` / `SetRHIRenderTargetTexture` | UITextureView、UIGeometryBuilder、UITessellator、OpenGLUIRendererでLegacy Textureを解決。EditorViewportRavenPanelはUIImageへExplicit ViewportのRHI Textureを渡す。UIからView参照を失効させる境界も追跡対象。 | RU03/RU08/RU10 |
 | `RenderCommand` | OpenGL Device/CommandListの入口。Application/WindowManager、Renderer、Mesh/Material/Texture、OpenGLUIRenderer、Sandbox、SceneGame・比較Scene、Physics DebugとAstro/EM/Fluid/SoftBody/Thermalデモが使用。Platform内のOpenGL Buffer/Texture adapterはnative実装境界。 | RU01/RU04/RU05/RU06/RU09/RU10/RU11/RU12/RU13 |
 | Factory | `RHILegacyBackendFactory` はOpenGL Device/CommandList、`RHIExplicitSceneRuntimeFactory` はDX12/Vulkan Runtimeを作成し、未対応の組み合わせではnullを返す。PrimitiveMeshFactoryとLitMaterialFactoryは生成callerの互換対象。PlatformのDX12FactoryおよびVulkan Device/SwapChain生成はnative所有境界。 | RU01/RU04/RU05/RU07/RU11 |
@@ -559,18 +559,51 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU09-01: BeginScene/Draw/EndSceneとRendererのCamera Contextを、共通Submission Queue、Submit時点のMaterial/Transform/Entity ID/Sort情報、PrepareFrameのResource解決、確定済みDraw Itemへ接続。Scene切替・main/offscreen複数QueueのSnapshotは混同しない。
-- [ ] RU09-02: Draw ItemごとのMaterial/Shader/Vertex LayoutからPipelineを解決し、Opaque/Masked/Transparent別Passを生成。Depth/Blend/AlphaBlendの契約をRU07と一致させ、Transparent Drawを遠方から安定ソートする。GPU依存のPipeline切替はRendererが管理。
-- [ ] RU09-03: 透明ソートの共通関数を実装。既存OpenGLのAABB最奥Depth案を比較し、回転、非一様Scale、同一Depth、空Bounds、Camera位置/向き、実描画の不正値をテストして規則を確定。Explicitの中心Depthと符号の違いをなくし、Sortを1箇所で実施。
-- [ ] RU09-04: Draw/PassごとのStatsを実発行命令から集計。Line/PointをTriangle Countへ含めない。失敗・Skipped/未対応Drawを成功として計上しない。Main/Offscreen/補助Windowの集計範囲を明記し、既存Diagnosticsと比較。
-- [ ] RU09-05: SceneGame / Comparison / ExplicitCube / Editor / Sandbox / Dynamic Meshの通常描画entryを共通化。IsExplicitSceneMode/HasLegacyPipelineで通常Sceneが独自分岐する箇所を段階移行。旧即時描画はRU10/RU12の特殊用途に限定し、対応表を更新。
-- [ ] RU09-06: Frame開始・終了・PresentをScene Rendererが独自に重複発行しないことを確認。現行RuntimeのFinishActiveFrameの所有はRU11で一本化し、移行時には二重呼び出ししない。失敗時QueueとPrepared Snapshotを破棄。
+- [x] RU09-01: BeginScene/Draw/EndSceneとRendererのCamera Contextを、共通Submission Queue、Submit時点のMaterial/Transform/Entity ID/Sort情報、PrepareFrameのResource解決、確定済みDraw Itemへ接続。Scene切替・main/offscreen複数QueueのSnapshotは混同しない。
+- [x] RU09-02: Draw ItemごとのMaterial/Shader/Vertex LayoutからPipelineを解決し、Opaque/Masked/Transparent別Passを生成。Depth/Blend/AlphaBlendの契約をRU07と一致させ、Transparent Drawを遠方から安定ソートする。GPU依存のPipeline切替はRendererが管理。
+- [x] RU09-03: 透明ソートの共通関数を実装。既存OpenGLのAABB最奥Depth案を比較し、回転、非一様Scale、同一Depth、空Bounds、Camera位置/向き、実描画の不正値をテストして規則を確定。Explicitの中心Depthと符号の違いをなくし、Sortを1箇所で実施。
+- [x] RU09-04: Draw/PassごとのStatsを実発行命令から集計。Line/PointをTriangle Countへ含めない。失敗・Skipped/未対応Drawを成功として計上しない。Main/Offscreen/補助Windowの集計範囲を明記し、既存Diagnosticsと比較。
+- [x] RU09-05: SceneGame / Comparison / ExplicitCube / Editor / Sandbox / Dynamic Meshの通常描画entryを共通化。IsExplicitSceneMode/HasLegacyPipelineで通常Sceneが独自分岐する箇所を段階移行。旧即時描画はRU10/RU12の特殊用途に限定し、対応表を更新。
+- [x] RU09-06: Frame開始・終了・PresentをScene Rendererが独自に重複発行しないことを確認。現行RuntimeのFinishActiveFrameの所有はRU11で一本化し、移行時には二重呼び出ししない。失敗時QueueとPrepared Snapshotを破棄。
 
 **検証:** B1/B2、C1/C2/C3。Mockで同一のDraw Item/順序/Depth/Blend/Stats、AABB最奥vs中心の順序差、共有Material、Scene切替/Offscreen captureとSubmit失敗。G1/G2/G3/G5で静的・動的Scene、Lit/Masked/透明、Editor Viewport/Picking/Outlineを比較。
 
 **完了条件:** 3 Backendの通常Sceneは同じ公開APIと同じDraw Item/ソート/Surface分類を利用し、上位Sceneの描画分岐に依存しない。複数ViewとShaderが仕様どおり描画され、計測カウンタが実際のDrawと一致する。
 
 **注意:** Draw Call削減やバッチ化を理由にTransparent順序やEntity ID、Pickingを変更しない。Render Graph/ECS刷新を同じRUに混ぜない。
+
+#### RU09 実装契約・検証記録
+
+| 項目 | 契約 |
+| --- | --- |
+| 描画経路 | 通常Sceneは3 Backendとも `Renderer::BeginScene/Draw/EndScene` → `PrepareRHISceneFrame` → `RHISceneDrawItem` → `RHISceneMeshRenderer` で描く。DX12/VulkanはFrameの描画時、OpenGLは `EndScene` で記録する。OpenGLはScene Viewなど、`RenderCommand` が開いたoff-screen Passの内側にも記録できる。 |
+| Snapshot | Submit時にMaterialの値、Transform、Entity ID、Pipelineの参照を保存する。Queueは `BeginScene` と準備の完了で空になり、別のScene・Viewの描画と混ざらない。 |
+| Pipeline選択 | `RHIScenePipelineCache` が、MaterialのTopology、Cull、FrontFace、DepthTest、DepthCompareと標準Shaderの種別からDrawごとに選ぶ。DepthWriteとBlendはMaterialの値ではなくSurface分類で決める。Pipelineを持たないMaterialはRuntimeの既定Pipelineを使う。 |
+| 描画順 | Opaque/Maskedは登録順。Transparentは、Local AABBの8頂点のうち最も奥の点までのView空間の深さで遠い順に並べ、同じ深さは登録順を保つ。並べ替えは `RHISceneMeshRenderer::BuildDrawOrder` だけで行う。Boundsを取得できないMeshはEntity原点を使う。 |
+| 不正値 | 変換行列が非有限のDrawは、登録時に診断を1回出して除外する。深さが非有限のDraw Itemは最も遠い扱いにする。Indexが0件のMeshは登録しない。 |
+| 統計 | 発行に成功したDrawだけを、Main、off-screen（Scene/Game View、Outline、Pickingを含む）、補助Windowに分けて数え、合計も保持する。DX12/VulkanはPresentまで成功したFrameだけを反映する。Triangle Listだけを三角形数へ加える。Editorの表示は直前に完了したFrameの値を使う。 |
+| 失敗時 | Draw Itemの準備か記録に失敗すると、QueueとDraw Itemを破棄してFrameを中断する。一部だけを描いたFrameは表示しない。OpenGLもDX12/Vulkanと同じ結果になる。 |
+| Frame境界 | Begin/End/PresentはApplicationとRuntimeが所有する。OpenGLのScene記録は `OpenGLSceneFrameLifecycle::FinishRecording` で記録だけを終え、Frameを閉じない。 |
+| Sceneの共通入口 | `Renderer::ClearSceneTarget`、`ResizeSceneViewport`、`CreateUnlitScenePipeline` がBackendの違いを吸収する。DX12/VulkanのClear色はRuntimeの設定を使い、Sceneが渡す色は使わない（従来どおり）。 |
+
+**Legacy描画の残存対応表**
+
+| 対象 | 条件・理由 | 移行先 |
+| --- | --- | --- |
+| Scene QueueのLegacy描画（OpenGLのみ） | 独自Shaderまたは共通契約にないUniformを持つMaterial、`MeshGeometry` を持たないMesh、TrianglesとLines以外のTopology、寿命を追跡しない外部Context。理由ごとに1回診断を出す。描画順は共通Draw Itemと合わせて決める。 | RU13 |
+| OpenGLのPicking / Selection Outline | 専用ShaderのMaterialで描く。Pickingは通常描画と深度を一致させるため、同じ式のClip行列を使う。 | RU13 |
+| `PhysicsDebugRenderer`、`AnimationDebugOverlayRenderer`、`DebugTextOverlay`、`OpenGLUIRenderer` | OpenGLでは即時描画。 | RU10 |
+| `FluidSurfaceRenderer`、`FluidSPHDemoLayer` のResident粒子描画 | GLを直接呼ぶため、統計に含まれない。 | RU12 |
+| `SandboxLayer` | 即時描画の検証用Layer。`main.cpp` はHeaderを参照するだけで、生成していない。 | RU13 |
+
+- **表示の変更点:** DX12/Vulkanの透明ソートはBoundsの中心から最も奥の点へ変わり、MaterialのCullとDepthCompareが反映される。OpenGLの半透明は、描画先のAlphaへの合成式が他Backendと同じSource Overになる。RGBの式は変わらない。
+- `SceneGame` が読み込んでいた `mountain1.png` のTextureは、どのMaterialも参照していなかったため、Sceneでの保持を取りやめた。
+- CPU回帰（Linux、clang 18）: 描画順（回転、非一様Scale、鏡映、Camera位置・向き、同じ深さ、空Bounds、非有限値）、統計の区分と失敗時の除外、Pipeline選択、共有Material、Scene切り替え、準備失敗時の破棄、記録だけを終えたFrameの継続を確認した。
+- ソフトウェアGPU（Mesa llvmpipe）: OpenGLの新しい統合テストで、従来経路との色差が各成分1以下であること、共通描画の間にLegacy描画を挟んだ透明順、off-screen Viewへの描画、Frame破棄と次Frameでの復帰を確認した。VulkanはMaterial描画、Picking、補助Windowの既存テストをValidation Layerのエラー0件で通過した。
+- 一時的な検証用Windowで8種のScene（`SceneGame`、Dam Break、Joule Heating、Thermal Contact、Astro Orbit、Charged Particle、Yee Wave、SoftBody Squeeze）をOpenGLとVulkanで実行した。OpenGLは同じ状態のSceneを従来経路と共通経路で続けて描き、5種は色差が各成分1以下だった。2以上の差が出た色成分（全3,072,000件中）は `SceneGame` が597件、Joule Heatingが3件、Dam Breakが231件。Dam Breakは従来経路同士の比較でも216件の差が出る。`SceneGame` とJoule Heatingの差の原因は特定していない。
+- 同じWindowでEditorLayer込みの `EditorBackendComparisonScene` を実行し、20点のPickingがOpenGLとVulkanで同じEntityを返した。Scene Viewの画素は、RU08時点と比べてVulkanが同一、OpenGLが色差1以下だった。検証用コードはリポジトリに含めていない。
+- CPU時間: 338 Drawの場面をllvmpipeで計測したが、最適化ビルドの2回の結果で従来経路と共通経路の大小が逆になり、差を判定できなかった。
+- 検証待ち: Windows B1/B2、C1/C2/C3全体、DX12の描画、実機GPUでのG1/G2/G3/G5、実機での性能差。
 
 ### RU10 — Raven UI / Debug描画
 

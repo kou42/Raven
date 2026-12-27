@@ -43,6 +43,7 @@ if ($LASTEXITCODE -ne 0) { throw "GPU Texture統合テストが失敗しまし�
 
 実行ファイルの配置先は既存の`OutDir`設定によって変わる場合があります。
 共通Offscreen Target（描画の上下、Picking、Resize、GL状態の復元、失敗時にWindowへ描画しないこと）も同じ実行で確認します。
+通常Sceneの共通Draw Item描画（従来経路との画素比較、透明順、off-screen View、統計、失敗後の復帰）も含みます。
 Font Atlasの実GPU生成も検証する場合は`RAVEN_UI_TEST_FONT`に実在するTTF/TTCを指定してください。
 未指定時はFont Atlas部分のみ明示的にスキップします。
 
