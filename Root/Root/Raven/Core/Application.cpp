@@ -1926,9 +1926,11 @@ void Application::Run()
             for (const auto& item : m_AuxiliaryUIContexts)
             {
                 UIContext* ui = item.second.get();
-                m_WindowManager.RenderWindow(item.first, m_MainWindowID,
-                    [this, ui, windowID = item.first](Window& window)
+                bool drawn = false;
+                const bool presented = m_WindowManager.RenderWindow(item.first, m_MainWindowID,
+                    [this, ui, &drawn, windowID = item.first](Window& window)
                     {
+                        drawn = true;
                         // 補助WindowのClearはWindow/Platform境界へ委譲し、
                         // ApplicationからOpenGL APIを直接呼びません。
                         if (window.ClearDefaultFramebuffer(
@@ -1949,11 +1951,24 @@ void Application::Run()
                         }
                         const RHIDrawScope mainScope =
                             Renderer::SetStatisticsScope(RHIDrawScope::AuxiliaryWindow);
+                        // UIの描画命令を、Main WindowではなくこのWindowのFrameへ記録します。
+                        RHISceneFrameLifecycle* pMainFrame =
+                            RenderCommand::SetSceneFrame(m_WindowManager.GetFrameLifecycle(windowID));
                         ui->EndFrame();
+                        RenderCommand::SetSceneFrame(pMainFrame);
                         Renderer::SetStatisticsScope(mainScope);
-                        m_CompletedUIFrameMetrics.Windows.push_back(
-                            { windowID, false, ui->GetLastFrameMetrics() });
                     });
+                if (presented == true)
+                {
+                    m_CompletedUIFrameMetrics.Windows.push_back(
+                        { item.first, false, ui->GetLastFrameMetrics() });
+                }
+                else if (drawn == true)
+                {
+                    // DX12/Vulkanと同じく、描画に失敗した補助Windowを閉じ、Tabを元へ戻します。
+                    std::cerr << "[Raven UI] Auxiliary window rendering failed: " << item.first << '\n';
+                    m_WindowManager.RequestWindowClose(item.first);
+                }
             }
         }
 
