@@ -433,6 +433,8 @@
     <ClInclude Include="Raven\Gltf\Tests\GltfSkinAccessorSelfTests.h"><Filter>Raven\Gltf\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Astro\Tests\AstroGravityBenchmark.cpp"><Filter>Raven\Physics\Astro\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Astro\Tests\AstroGravityBenchmark.h"><Filter>Raven\Physics\Astro\Tests</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Astro\Tests\AstroOrbitSceneSelfTests.cpp"><Filter>Raven\Physics\Astro\Tests</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Astro\Tests\AstroOrbitSceneSelfTests.h"><Filter>Raven\Physics\Astro\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.cpp"><Filter>Raven\Physics\Astro\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Astro\Tests\AstroWorldSelfTests.h"><Filter>Raven\Physics\Astro\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Tests\CapsuleCollisionSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>

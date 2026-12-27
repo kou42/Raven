@@ -1307,6 +1307,10 @@ D:.
     |   |   |   |   |   OrbitalDiagnostics.cpp
     |   |   |   |   |   OrbitalDiagnostics.h
     |   |   |   |   |
+    |   |   |   |   +---Debug
+    |   |   |   |   |       AstroOrbitScene.cpp
+    |   |   |   |   |       AstroOrbitScene.h
+    |   |   |   |   |
     |   |   |   |   +---Gravity
     |   |   |   |   |       BarnesHutGravitySolver.cpp
     |   |   |   |   |       BarnesHutGravitySolver.h
@@ -1321,6 +1325,8 @@ D:.
     |   |   |   |   \---Tests
     |   |   |   |           AstroGravityBenchmark.cpp
     |   |   |   |           AstroGravityBenchmark.h
+    |   |   |   |           AstroOrbitSceneSelfTests.cpp
+    |   |   |   |           AstroOrbitSceneSelfTests.h
     |   |   |   |           AstroWorldSelfTests.cpp
     |   |   |   |           AstroWorldSelfTests.h
     |   |   |   |

@@ -68,6 +68,7 @@
     <RavenRuntimeSource Include="Raven\Gltf\StaticSceneSpawner.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\AstroConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\AstroWorld.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Astro\Debug\AstroOrbitScene.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\Gravity\BarnesHutGravitySolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\Gravity\DirectGravitySolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\OrbitalDiagnostics.cpp" />
@@ -387,6 +388,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroVector.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\CelestialBody.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Astro\Debug\AstroOrbitScene.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\Gravity\BarnesHutGravitySolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\Gravity\DirectGravitySolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\Gravity\GravitySolver.h" />
