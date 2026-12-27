@@ -184,6 +184,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\PoissonOperator.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Field\SparseSDF.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\Debug\FluidSPHDemoLayer.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Fluid\Debug\DamBreakScene.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\Debug\RunGPUGridFluidDemo.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\FluidSpatialHashGrid.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Fluid\GPUGridFluid.cpp" />
@@ -510,6 +511,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\Debug\FluidBuoyancyDebugOverlayLayer.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\Debug\FluidCouplingPreset.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\Debug\FluidSPHDemoLayer.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Fluid\Debug\DamBreakScene.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\Debug\RunGPUGridFluidDemo.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\FluidCouplingBinding.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Fluid\FluidParticle.h" />

@@ -463,6 +463,8 @@
     <ClInclude Include="Raven\Physics\Fluid\Debug\FluidCouplingPreset.h"><Filter>Raven\Physics\Fluid\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Fluid\Debug\FluidSPHDemoLayer.cpp"><Filter>Raven\Physics\Fluid\Debug</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Fluid\Debug\FluidSPHDemoLayer.h"><Filter>Raven\Physics\Fluid\Debug</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Fluid\Debug\DamBreakScene.cpp"><Filter>Raven\Physics\Fluid\Debug</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Fluid\Debug\DamBreakScene.h"><Filter>Raven\Physics\Fluid\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Fluid\Debug\RunGPUGridFluidDemo.cpp"><Filter>Raven\Physics\Fluid\Debug</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Fluid\Debug\RunGPUGridFluidDemo.h"><Filter>Raven\Physics\Fluid\Debug</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Fluid\FluidCouplingBinding.h"><Filter>Raven\Physics\Fluid</Filter></ClInclude>

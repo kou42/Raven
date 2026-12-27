@@ -1531,6 +1531,8 @@ D:.
     |   |   |   |   \---Debug
     |   |   |   |           FluidBuoyancyDebugOverlayLayer.h
     |   |   |   |           FluidCouplingPreset.h
+    |   |   |   |           DamBreakScene.cpp
+    |   |   |   |           DamBreakScene.h
     |   |   |   |           FluidSPHDemoLayer.cpp
     |   |   |   |           FluidSPHDemoLayer.h
     |   |   |   |           RunGPUGridFluidDemo.cpp
@@ -1787,6 +1789,8 @@ D:.
     |   |   |   |       JouleHeatingSceneSelfTests.h
     |   |   |   |       YeeWaveSceneSelfTests.cpp
     |   |   |   |       YeeWaveSceneSelfTests.h
+    |   |   |   |       DamBreakSceneSelfTests.cpp
+    |   |   |   |       DamBreakSceneSelfTests.h
     |   |   |   |       ThermalContactSceneSelfTests.cpp
     |   |   |   |       ThermalContactSceneSelfTests.h
     |   |   |   |       ThermalExchangeSelfTests.cpp
