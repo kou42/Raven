@@ -106,8 +106,6 @@ void ThermalContactScene::OnCreate()
 
     PipelineSpecification pipeline{};
     pipeline.DebugName = "Thermal Contact";
-    pipeline.Shader = m_Shaders.Load("ThermalContact", "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
     pipeline.Topology = PrimitiveTopology::Triangles;
     pipeline.Cull = CullMode::None;
     pipeline.FrontFaceMode = FrontFace::CounterClockwise;
@@ -117,7 +115,7 @@ void ThermalContactScene::OnCreate()
     pipeline.Blend = true;
     const auto createMaterial = [&]()
     {
-        auto material = CreateRef<Material>(Pipeline::Create(pipeline));
+        auto material = CreateRef<Material>(Renderer::CreateUnlitScenePipeline(pipeline));
         material->SetUniform("u_Alpha", 1.0f);
         return material;
     };
@@ -128,10 +126,7 @@ void ThermalContactScene::OnCreate()
     const Ref<Material> floorMaterial = createMaterial();
     floorMaterial->SetUniform("u_Tint", math::Vec3{ 0.3f, 0.45f, 0.8f });
 
-    const auto creation = Renderer::IsExplicitSceneMode() == true
-        ? LegacyMeshResourceCreation::Deferred
-        : LegacyMeshResourceCreation::Immediate;
-    CreateBodies(PrimitiveMeshFactory::CreateCube(creation), floorMaterial);
+    CreateBodies(PrimitiveMeshFactory::CreateCube(), floorMaterial);
 }
 
 void ThermalContactScene::CreateBodies(const Ref<Mesh>& cube, const Ref<Material>& floorMaterial)
@@ -342,11 +337,7 @@ void ThermalContactScene::OnRender()
     {
         return;
     }
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        RenderCommand::SetClearColor(0.06f, 0.07f, 0.09f, 1.0f);
-        RenderCommand::Clear();
-    }
+    Renderer::ClearSceneTarget(0.06f, 0.07f, 0.09f, 1.0f);
     Renderer::BeginScene(*pCamera);
     RenderEntities();
     DrawBodies();

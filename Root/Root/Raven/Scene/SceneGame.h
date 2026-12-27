@@ -1,6 +1,5 @@
 ﻿#include "Raven/Scene/Scene.h"
 #include "Raven/Scene/SceneViewportRenderer.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Renderer/Buffer/VertexArray.h"
 #include "Raven/Renderer/Texture/Texture.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
@@ -179,8 +178,6 @@ private:
     bool m_SettingsBackRequested = false;
     bool m_ReturnToTitleRequested = false;
 
-    ShaderLibrary m_ShaderLibrary;
-    Ref<Shader> m_Shader;
     Ref<VertexArray> m_VertexArray;
     Ref<Mesh> m_Mesh;
     Ref<Material> m_Material;
@@ -190,9 +187,6 @@ private:
 
     Ref<Mesh> m_SphereMesh;
     Ref<Mesh> m_BoxMesh;
-
-    TextureLibrary m_TextureLibrary;
-    Ref<Texture> m_Texture;
 
     // ========================================================================
     // SceneGame-owned Entity handles

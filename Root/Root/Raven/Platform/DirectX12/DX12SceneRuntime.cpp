@@ -65,12 +65,18 @@ RHIFrameResult DX12SceneRuntime::RenderAuxiliaryUIWindow(Window& window, const U
     {
         return RHIFrameResult::FatalError;
     }
-    DX12SceneCommandList commands(state.Context);
+    DX12SceneCommandList target(state.Context);
+    RHIStatisticsCommandList commands(target, RHIDrawScope::AuxiliaryWindow);
     const bool drawn = state.Renderer.Draw(commands, m_UIPipeline, prepared);
     // Draw失敗時も記録中Frameを閉じます。失敗したWindowはApplicationがClose予約します。
     const bool ended = state.Context.EndFrame() == RHIFrameResult::Success;
     const bool presented = ended == true && state.Context.Present() == RHIFrameResult::Success;
-    return drawn == true && presented == true ? RHIFrameResult::Success : RHIFrameResult::FatalError;
+    if (drawn == false || presented == false)
+    {
+        return RHIFrameResult::FatalError;
+    }
+    Renderer::RecordDraws(commands);
+    return RHIFrameResult::Success;
 }
 
 bool DX12SceneRuntime::SupportsOffscreenSceneRendering() const
@@ -134,7 +140,7 @@ bool DX12SceneRuntime::PrepareCurrentSceneFrame(
 {
     if (Renderer::PrepareRHISceneFrame(*m_Device, m_OpaquePipeline,
         m_TransparentPipeline, m_DefaultTexture,
-        DX12ClipCorrection(), outFrame, m_MaterialPipelines) == false ||
+        DX12ClipCorrection(), outFrame, m_MaterialPipelines, &m_ScenePipelines) == false ||
         Renderer::PrepareRHIDebugLines(*m_Device, m_DefaultTexture,
             m_DebugLinePipeline, DX12ClipCorrection(),
             outFrame.DebugLineItems) == false)

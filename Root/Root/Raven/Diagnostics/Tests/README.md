@@ -202,7 +202,8 @@ Live Objectsのnative report、Device初期化等の他の既存メッセージ�
 | StepWithSelfCollisions末尾 | ParticleTriangle.Candidates / NarrowPhase | 全iterationの仕事量合計 |
 | 同上 | ParticleTriangle.DetailedCollected | 詳細収集あり=1、未収集=0 |
 | 同上（詳細収集時のみ） | ParticleTriangle.Constraints / Corrections | 既存のConstraintCount / PositionCorrectionCount |
-| Renderer Frame終了 | DrawCalls / Indices / Triangles | 既存RendererStatisticsの発行済み描画量 |
+| Renderer Frame終了 | DrawCalls / Indices / Triangles | 既存RendererStatisticsの発行済み描画量（全描画先の合計） |
+| 同上 | Main.DrawCalls / Offscreen.DrawCalls / AuxiliaryWindow.DrawCalls | 描画先別の内訳。加算するとDrawCallsに一致 |
 | 同上 | RHI.LiveWrappers | RHIResourceを継承する生存C++ラッパー数 |
 
 接頭辞はそれぞれ`Physics.Collision.*` / `Physics.Solver.*` / `SoftBody.*` / `Renderer.*`。内側ループではログを発行せず、計算済みの値をStep末尾等で渡す。候補・制約仕事量はcatch-upの複数Stepを合算できるが、Topology規模・反復設定・生存数はsnapshot値として扱い、単純合算して実体数と解釈しない。

@@ -106,8 +106,6 @@ void AstroOrbitScene::OnCreate()
 
     PipelineSpecification pipeline{};
     pipeline.DebugName = "Astro Orbit";
-    pipeline.Shader = m_Shaders.Load("AstroOrbit", "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
     pipeline.Topology = PrimitiveTopology::Triangles;
     pipeline.Cull = CullMode::None;
     pipeline.FrontFaceMode = FrontFace::CounterClockwise;
@@ -117,16 +115,13 @@ void AstroOrbitScene::OnCreate()
     pipeline.Blend = true;
     const auto createMaterial = [&](const math::Vec3& tint)
     {
-        auto material = CreateRef<Material>(Pipeline::Create(pipeline));
+        auto material = CreateRef<Material>(Renderer::CreateUnlitScenePipeline(pipeline));
         material->SetUniform("u_Tint", tint);
         material->SetUniform("u_Alpha", 1.0f);
         return material;
     };
 
-    const auto creation = Renderer::IsExplicitSceneMode() == true
-        ? LegacyMeshResourceCreation::Deferred
-        : LegacyMeshResourceCreation::Immediate;
-    CreateBodies(PrimitiveMeshFactory::CreateSphere(16, 24, creation),
+    CreateBodies(PrimitiveMeshFactory::CreateSphere(16, 24),
         { createMaterial({ 1.0f, 0.75f, 0.2f }), createMaterial({ 0.3f, 0.65f, 1.0f }),
             createMaterial({ 0.9f, 0.9f, 0.9f }) });
 }
@@ -316,11 +311,7 @@ void AstroOrbitScene::OnRender()
     {
         return;
     }
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        RenderCommand::SetClearColor(0.02f, 0.03f, 0.07f, 1.0f);
-        RenderCommand::Clear();
-    }
+    Renderer::ClearSceneTarget(0.02f, 0.03f, 0.07f, 1.0f);
     Renderer::BeginScene(*pCamera);
     RenderEntities();
     DrawTrails();

@@ -9,6 +9,8 @@
 #include "Raven/Renderer/RHI/RHITypes.h"
 #include "Raven/Renderer/Shader/ShaderTypes.h"
 
+#include <functional>
+
 namespace Raven
 {
 
@@ -44,6 +46,7 @@ public:
         const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request);
     static bool EndEntityPickingPass(
         const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request);
+    static bool IsOffscreenRenderTargetActive();
     static RHIRenderTargetState CaptureRenderTargetState();
     static void RestoreRenderTargetState(const RHIRenderTargetState& state);
     static void SetViewport(int32_t x, int32_t y, uint32_t width, uint32_t height);
@@ -78,9 +81,20 @@ public:
     static RHIDevice* GetDevice();
     static Scope<RHISceneCommandList> CreateSceneCommandList(RHISceneFrameLifecycle& frame);
 
+    // OpenGLの通常Sceneを共通Scene命令で描くため、Applicationが所有するFrameを借用します。
+    // Frameの開始・終了・Presentは所有者だけが行います。破棄前にnullptrを設定してください。
+    static void SetSceneFrame(RHISceneFrameLifecycle* pFrame);
+    // 開始済みのFrameと、現在の描画先へ共通Scene命令を記録できる場合だけtrueです。
+    static bool CanRecordScene();
+    // 共通Scene命令を記録し、終了時にLegacy描画用の状態へ戻します。失敗したFrameは破棄します。
+    static bool RecordScene(const std::function<bool(RHISceneCommandList&)>& record);
+    // 描画準備に失敗したFrameを破棄し、描きかけの内容をPresentしないようにします。
+    static void AbortSceneFrame();
+
 private:
     static Scope<RHIDevice> s_Device;
     static Scope<RHICommandList> s_CommandList;
+    static RHISceneFrameLifecycle* s_pSceneFrame;
 
     // Draw統計は実際にbindされているPipelineのTopologyを基準に集計します。
     // Backend固有stateをRendererへ問い合わせず、RenderCommandが発行した命令列と同じ状態を保持します。

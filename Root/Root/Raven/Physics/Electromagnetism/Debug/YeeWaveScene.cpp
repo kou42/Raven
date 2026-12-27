@@ -80,8 +80,6 @@ void YeeWaveScene::OnCreate()
 
     PipelineSpecification pipeline{};
     pipeline.DebugName = "Yee Wave";
-    pipeline.Shader = m_Shaders.Load("YeeWave", "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
     pipeline.Topology = PrimitiveTopology::Triangles;
     pipeline.Cull = CullMode::None;
     pipeline.FrontFaceMode = FrontFace::CounterClockwise;
@@ -89,15 +87,12 @@ void YeeWaveScene::OnCreate()
     pipeline.DepthWrite = true;
     pipeline.DepthCompare = DepthCompareOperator::Less;
     pipeline.Blend = true;
-    auto material = CreateRef<Material>(Pipeline::Create(pipeline));
+    auto material = CreateRef<Material>(Renderer::CreateUnlitScenePipeline(pipeline));
     material->SetUniform("u_Tint", math::Vec3{ 1.0f, 1.0f, 1.0f });
     material->SetUniform("u_Alpha", 1.0f);
 
     m_Geometry = CreateGeometry();
-    const auto creation = Renderer::IsExplicitSceneMode() == true
-        ? LegacyMeshResourceCreation::Deferred
-        : LegacyMeshResourceCreation::Immediate;
-    m_Mesh = CreateRef<Mesh>(m_Geometry, creation);
+    m_Mesh = CreateRef<Mesh>(m_Geometry);
     Entity surface = CreateEntity("Electric Field Surface");
     surface.AddComponent<MeshRendererComponent>(MeshRendererComponent{ m_Mesh, material });
 
@@ -321,12 +316,7 @@ void YeeWaveScene::OnRender()
         return;
     }
     UpdateGeometry();
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        m_Mesh->SyncGeometry();
-        RenderCommand::SetClearColor(0.05f, 0.06f, 0.08f, 1.0f);
-        RenderCommand::Clear();
-    }
+    Renderer::ClearSceneTarget(0.05f, 0.06f, 0.08f, 1.0f);
     Renderer::BeginScene(*pCamera);
     RenderEntities();
     EndRenderScene(this);

@@ -17,6 +17,7 @@
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
 #include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
+#include "Raven/Renderer/Renderer.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
 #include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Components.h"
@@ -313,20 +314,8 @@ void CharacterControllerDemoLayer::OnAttach()
         return;
     }
 
-    ShaderLibrary shaderLibrary{};
-    Ref<Shader> shader = shaderLibrary.Load(
-        "CharacterControllerDemo",
-        "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
-    if (shader == nullptr)
-    {
-        m_CharacterMesh.reset();
-        return;
-    }
-
     PipelineSpecification pipelineSpecification{};
     pipelineSpecification.DebugName = "Character Controller Demo Pipeline";
-    pipelineSpecification.Shader = shader;
     pipelineSpecification.Topology = PrimitiveTopology::Triangles;
     pipelineSpecification.Cull = CullMode::None;
     pipelineSpecification.FrontFaceMode = FrontFace::CounterClockwise;
@@ -335,7 +324,14 @@ void CharacterControllerDemoLayer::OnAttach()
     pipelineSpecification.DepthCompare = DepthCompareOperator::Less;
     pipelineSpecification.Blend = true;
 
-    m_CharacterMaterial = CreateRef<Material>(Pipeline::Create(pipelineSpecification));
+    const Ref<Pipeline> pipeline = Renderer::CreateUnlitScenePipeline(pipelineSpecification);
+    if (pipeline == nullptr)
+    {
+        m_CharacterMesh.reset();
+        return;
+    }
+
+    m_CharacterMaterial = CreateRef<Material>(pipeline);
     m_CharacterMaterial->SetUniform("u_Tint", math::Vec3{ 0.20f, 0.65f, 1.00f });
     m_CharacterMaterial->SetUniform("u_Alpha", 1.0f);
 

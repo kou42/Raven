@@ -86,21 +86,8 @@ void SoftBodyJellyDemoLayer::OnAttach()
         return;
     }
 
-    ShaderLibrary shaderLibrary{};
-    Ref<Shader> shader = shaderLibrary.Load(
-        "SoftBodyJellyDemo",
-        "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
-
-    if (shader == nullptr && Renderer::IsExplicitSceneMode() == false)
-    {
-        m_JellyMesh.reset();
-        return;
-    }
-
     PipelineSpecification pipelineSpecification{};
     pipelineSpecification.DebugName = "SoftBody Jelly Demo Pipeline";
-    pipelineSpecification.Shader = shader;
     pipelineSpecification.Topology = PrimitiveTopology::Triangles;
     pipelineSpecification.Cull = CullMode::None;
     pipelineSpecification.FrontFaceMode = FrontFace::CounterClockwise;
@@ -109,10 +96,17 @@ void SoftBodyJellyDemoLayer::OnAttach()
     pipelineSpecification.DepthCompare = DepthCompareOperator::Less;
     pipelineSpecification.Blend = true;
 
+    const Ref<Pipeline> pipeline = Renderer::CreateUnlitScenePipeline(pipelineSpecification);
+    if (pipeline == nullptr)
+    {
+        m_JellyMesh.reset();
+        return;
+    }
+
     // Jellyは専用Materialを持たせます。
     // SceneGameの共通Materialとu_Tint状態を共有すると、Sphere等の描画時Uniform変更の影響を
     // 受けるため、SoftBody表示色は独立Materialで固定します。
-    m_JellyMaterial = CreateRef<Material>(Pipeline::Create(pipelineSpecification));
+    m_JellyMaterial = CreateRef<Material>(pipeline);
     m_JellyMaterial->SetUniform("u_Tint", math::Vec3{ 0.35f, 0.85f, 0.55f });
     m_JellyMaterial->SetUniform("u_Alpha", 1.0f);
 

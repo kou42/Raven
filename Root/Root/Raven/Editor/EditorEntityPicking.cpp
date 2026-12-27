@@ -91,11 +91,14 @@ void EditorLayer::RenderEntityPickingPass(
 
 void EditorLayer::DrawPickableEntities(Scene& scene, const Camera& camera)
 {
+    // 通常描画と同じく、Clip行列をCPUで合成してu_Modelへ渡します。Shader内で行列を掛けると
+    // 丸めが異なり、同じGeometryでも通常描画のDepthとLessEqualで一致しない場合があります。
     // Camera UniformはPass全体で共通です。
     // Renderer::BeginScene()/EndScene()を使うとDebug Overlayまで再描画されるため、
     // Picking PassではMaterialへ直接設定し、Mesh::Draw()だけを発行します。
-    m_EntityPickingMaterial->SetUniform("u_View", camera.GetViewMatrix());
-    m_EntityPickingMaterial->SetUniform("u_Projection", camera.GetProjectionMatrix());
+    m_EntityPickingMaterial->SetUniform("u_View", math::Mat4::Identity());
+    m_EntityPickingMaterial->SetUniform("u_Projection", math::Mat4::Identity());
+    const math::Mat4 viewProjection = camera.GetProjectionMatrix() * camera.GetViewMatrix();
 
     // ========================================================================
     // ECS Entity ID rendering
@@ -129,7 +132,7 @@ void EditorLayer::DrawPickableEntities(Scene& scene, const Camera& camera)
             static_cast<int>(entity.GetIndex()));
         m_EntityPickingMaterial->SetUniform(
             "u_Model",
-            world);
+            viewProjection * world);
 
         // Maskedの透明部分を選択対象から外すため、描画Materialと同じ切り抜き条件を渡します。
         if (meshRenderer.Material != nullptr)
@@ -140,6 +143,8 @@ void EditorLayer::DrawPickableEntities(Scene& scene, const Camera& camera)
         // Editor専用Passも通常Materialと同じRHICommandList経路を利用します。
         // RendererAPI objectを受け渡さないことでPicking描画をBackend非依存のMaterial APIへ揃えます。
         m_EntityPickingMaterial->Bind();
+        // 共通Draw Itemは頂点配列を使わないため、更新されたMeshの頂点配列をここで同期します。
+        meshRenderer.Mesh->SyncGeometry();
         meshRenderer.Mesh->Draw();
     }
 }

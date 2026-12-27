@@ -185,13 +185,18 @@ bool VulkanSceneTriangleDemo::AddMesh(
     {
         mesh.Material.Texture = m_Textures.front();
     }
-    // ローカル中心を登録時に計算し、Camera移動時のソートは行列計算だけで済ませます。
+    // Local AABBを登録時に計算し、Camera移動時のソートは行列計算だけで済ませます。
+    if (vertices.empty() == false)
+    {
+        mesh.LocalMinimum = { vertices[0].Position[0], vertices[0].Position[1], vertices[0].Position[2] };
+        mesh.LocalMaximum = mesh.LocalMinimum;
+    }
     for (const Vertex& vertex : vertices)
     {
         for (std::size_t axis = 0; axis < 3; ++axis)
         {
-            mesh.LocalCenter[axis] += vertex.Position[axis] /
-                static_cast<float>(vertices.size());
+            mesh.LocalMinimum[axis] = std::min(mesh.LocalMinimum[axis], vertex.Position[axis]);
+            mesh.LocalMaximum[axis] = std::max(mesh.LocalMaximum[axis], vertex.Position[axis]);
         }
     }
     m_Meshes.push_back(std::move(mesh));

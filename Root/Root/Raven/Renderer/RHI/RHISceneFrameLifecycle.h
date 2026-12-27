@@ -194,6 +194,24 @@ public:
         return true;
     }
 
+    // 共通Scene命令の記録だけを終え、記録前の状態へ戻します。Frameは継続するため、
+    // 同じFrameでLegacy描画や次のSceneの記録を続けられます。復元に失敗したFrameは破棄します。
+    bool FinishRecording()
+    {
+        if (GetRecordingSerial() == 0)
+        {
+            return false;
+        }
+        if (RestoreRecordingState() == false)
+        {
+            AbortFrame();
+            return false;
+        }
+        // 番号を進め、終えた記録の状態を使い続けるCommandListが残らないようにします。
+        ++m_FrameSerial;
+        return true;
+    }
+
     void AbortFrame() override
     {
         RestoreRecordingState();

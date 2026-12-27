@@ -10,7 +10,6 @@
 #include "Raven/Physics/Fluid/Debug/FluidSurfaceRenderer.h"
 #include "Raven/Physics/Fluid/SceneFluidSimulation.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven
@@ -76,7 +75,6 @@ private:
     std::vector<std::string> BuildStatusLines() const;
 
     Application* m_pApplication = nullptr;
-    ShaderLibrary m_Shaders;
     ph::SceneFluidSimulation m_Simulation;
     // 計算本体と同じ水槽の境界を、箱との計算の後にもう一度適用するために使います。
     ph::SPHSolver m_Boundary;

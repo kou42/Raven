@@ -45,13 +45,16 @@ Ref<Shader> Shader::Create(const std::string& vertFilePath, const std::string& f
         }
         // Uniform名ではなく組み込みFragment Shaderのパスで契約を識別します。
         const auto fragment = std::filesystem::path(fragFilePath).lexically_normal().generic_string();
+        const auto vertex = std::filesystem::path(vertFilePath).lexically_normal().generic_string();
         if (fragment == "Raven/Assets/Shaders/Fragment/test.frag")
         {
             shader->m_MaterialColorUniforms = MaterialColorUniforms::TintAndAlpha;
+            shader->m_IsStandardMaterialShader = vertex == "Raven/Assets/Shaders/Vertex/test.vert";
         }
         else if (fragment == "Raven/Assets/Shaders/Fragment/lit.frag")
         {
             shader->m_MaterialColorUniforms = MaterialColorUniforms::BaseColorFactor;
+            shader->m_IsStandardMaterialShader = vertex == "Raven/Assets/Shaders/Vertex/lit.vert";
         }
         return shader;
     }

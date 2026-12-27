@@ -9,7 +9,6 @@
 #include "Raven/Math/MathVector.h"
 #include "Raven/Physics/Debug/DebugTextOverlay.h"
 #include "Raven/Physics/Thermal/ThermalBody.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven
@@ -68,7 +67,6 @@ private:
     std::vector<std::string> BuildStatusLines() const;
 
     Application* m_pApplication = nullptr;
-    ShaderLibrary m_Shaders;
     Ref<Mesh> m_Cube;
     // 温度ごとに色を変えるため、物体ごとに別のMaterialを持ちます。
     std::array<Ref<Material>, s_BodyCount> m_Materials{};

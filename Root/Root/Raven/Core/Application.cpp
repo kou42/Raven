@@ -201,6 +201,7 @@ Application::Application(const ApplicationSpecification& specification)
             m_Running = false;
             return;
         }
+        Renderer::SetSceneFrame(m_SceneFrame);
         Renderer::SetExplicitSceneMode(false);
     }
 
@@ -446,6 +447,7 @@ Application::~Application()
     assert(auxiliaryWindowsClosed == true);
 
     // Frame境界が借用するMain Windowより先にBackend側のFrame状態を解放します。
+    Renderer::SetSceneFrame(nullptr);
     m_SceneFrame = nullptr;
     m_OwnedSceneFrame.reset();
     if (m_ExplicitSceneRuntime != nullptr)
@@ -1945,7 +1947,10 @@ void Application::Run()
                         {
                             ui->RefreshPendingDPIFonts();
                         }
+                        const RHIDrawScope mainScope =
+                            Renderer::SetStatisticsScope(RHIDrawScope::AuxiliaryWindow);
                         ui->EndFrame();
+                        Renderer::SetStatisticsScope(mainScope);
                         m_CompletedUIFrameMetrics.Windows.push_back(
                             { windowID, false, ui->GetLastFrameMetrics() });
                     });

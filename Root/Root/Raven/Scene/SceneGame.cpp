@@ -673,38 +673,10 @@ void SceneGame::OnCreate()
     m_ReturnToTitleRequested = false;
 
     {
-        RAVEN_PROFILE_SCOPE("SceneGame.OnCreate.Assets");
-        if (Renderer::IsExplicitSceneMode() == false)
-    {
-        m_Shader = m_ShaderLibrary.Load(
-            "Test",
-            "Raven/Assets/Shaders/Vertex/test.vert",
-            "Raven/Assets/Shaders/Fragment/test.frag");
-        // Title→Game Async遷移でdecode/finalize済みなら同期File I/Oを行わず共有Assetを再利用します。
-        // 直接SceneGameを起動する検証経路では従来の同期Loadへfallbackします。
-        constexpr const char* kMountainTexturePath =
-            "Raven/Assets/Images/test/mountain1.png";
-        Ref<TextureAsset> textureAsset = m_Application != nullptr
-            ? m_Application->GetTextureAssetManager().Get(kMountainTexturePath)
-            : nullptr;
-        if (textureAsset != nullptr && textureAsset->GetTexture() != nullptr)
-        {
-            m_Texture = textureAsset->GetTexture();
-            m_TextureLibrary.Add("Mountain", m_Texture);
-        }
-        else
-        {
-            m_Texture = m_TextureLibrary.Load("Mountain", kMountainTexturePath);
-        }
-        }
-    }
-
-    {
         RAVEN_PROFILE_SCOPE("SceneGame.OnCreate.RenderResources");
 
     PipelineSpecification pipelineSpecification{};
     pipelineSpecification.DebugName = "SceneGame Geometry Pipeline";
-    pipelineSpecification.Shader = m_Shader;
     pipelineSpecification.Topology = PrimitiveTopology::Triangles;
     pipelineSpecification.Cull = CullMode::None;
     pipelineSpecification.FrontFaceMode = FrontFace::CounterClockwise;
@@ -713,7 +685,7 @@ void SceneGame::OnCreate()
     pipelineSpecification.DepthCompare = DepthCompareOperator::Less;
     pipelineSpecification.Blend = true;
 
-    m_Material = CreateRef<Material>(Pipeline::Create(pipelineSpecification));
+    m_Material = CreateRef<Material>(Renderer::CreateUnlitScenePipeline(pipelineSpecification));
 
     // ========================================================================
     // Runtime Camera Entity
@@ -739,11 +711,6 @@ void SceneGame::OnCreate()
 
     UpdateRuntimeCamera();
 
-    const LegacyMeshResourceCreation legacyCreation =
-        Renderer::IsExplicitSceneMode() == true ?
-        LegacyMeshResourceCreation::Deferred :
-        LegacyMeshResourceCreation::Immediate;
-
     Ref<MeshGeometry> floorGeometry;
     if (m_PreparedResources != nullptr && m_PreparedResources->FloorGeometry != nullptr)
     {
@@ -755,14 +722,14 @@ void SceneGame::OnCreate()
         floorGeometry = PrimitiveMeshFactory::CreateFloorGeometry();
     }
 
-    m_Mesh = CreateRef<Mesh>(floorGeometry, legacyCreation);
-    m_ShadowMesh = CreateRef<Mesh>(floorGeometry, legacyCreation);
+    m_Mesh = CreateRef<Mesh>(floorGeometry);
+    m_ShadowMesh = CreateRef<Mesh>(floorGeometry);
 
     PipelineSpecification shadowPipelineSpecification = pipelineSpecification;
     shadowPipelineSpecification.DebugName = "SceneGame Shadow Pipeline";
     shadowPipelineSpecification.DepthWrite = false;
     shadowPipelineSpecification.DepthCompare = DepthCompareOperator::LessEqual;
-    m_ShadowMaterial = CreateRef<Material>(Pipeline::Create(shadowPipelineSpecification));
+    m_ShadowMaterial = CreateRef<Material>(Renderer::CreateUnlitScenePipeline(shadowPipelineSpecification));
     // 半透明の影のPass分類は正規色と別に明示します。
     m_ShadowMaterial->SetSurfaceType(MaterialSurfaceType::Transparent);
     m_ShadowMaterial->SetBaseColor({0.0f, 0.0f, 0.0f, 0.35f});
@@ -772,16 +739,16 @@ void SceneGame::OnCreate()
         // Sphere/Cubeの頂点・Index生成はWorker Preparationで完了済みです。
         // Mesh化だけをMain Threadで行い、Legacy BackendのGPU Resource生成境界を守ります。
         m_SphereMesh = CreateRef<Mesh>(
-            m_PreparedResources->SphereGeometry, legacyCreation);
+            m_PreparedResources->SphereGeometry);
         m_BoxMesh = CreateRef<Mesh>(
-            m_PreparedResources->BoxGeometry, legacyCreation);
+            m_PreparedResources->BoxGeometry);
         // Floor/WaveもこのOnCreate内で利用するため、全Prepared Resource消費後に解放します。
     }
     else
     {
         // 直接SceneGameを生成するSelf Test/検証経路は従来どおり同期生成へfallbackします。
-        m_SphereMesh = PrimitiveMeshFactory::CreateSphere(24, 48, legacyCreation);
-        m_BoxMesh = PrimitiveMeshFactory::CreateCube(legacyCreation);
+        m_SphereMesh = PrimitiveMeshFactory::CreateSphere(24, 48);
+        m_BoxMesh = PrimitiveMeshFactory::CreateCube();
     }
 
     // Scene再初期化時にSphere Batchと入力状態を明示的に初期化します。
@@ -821,11 +788,11 @@ void SceneGame::OnCreate()
     Ref<Mesh> waveMesh;
     if (m_PreparedResources != nullptr && m_PreparedResources->WaveGeometry != nullptr)
     {
-        waveMesh = CreateRef<Mesh>(m_PreparedResources->WaveGeometry, legacyCreation);
+        waveMesh = CreateRef<Mesh>(m_PreparedResources->WaveGeometry);
     }
     else
     {
-        waveMesh = PrimitiveMeshFactory::CreateDynamicGrid(32, 32, legacyCreation);
+        waveMesh = PrimitiveMeshFactory::CreateDynamicGrid(32, 32);
     }
     Entity waveEntity = CreateEntity("WaveDeformationGrid");
     auto& waveTransform = waveEntity.GetComponent<TransformComponent>();
@@ -915,8 +882,6 @@ void SceneGame::OnDestroy()
     m_ShadowMaterial.reset();
     m_VertexArray.reset();
     m_ShadowVertexArray.reset();
-    m_Texture.reset();
-    m_Shader.reset();
     m_SphereMesh.reset();
     m_BoxMesh.reset();
 }
@@ -1074,13 +1039,7 @@ void SceneGame::OnRender()
 
 void SceneGame::RenderScene(const Camera& camera)
 {
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        // Legacy OpenGLでは従来どおりScene開始前にBackBufferをClearします。
-        // DX12/VulkanはRuntime側のRenderPass/Frame開始処理がClearを担当します。
-        RenderCommand::SetClearColor(0.1f, 0.1f, 0.3f, 1.0f);
-        RenderCommand::Clear();
-    }
+    Renderer::ClearSceneTarget(0.1f, 0.1f, 0.3f, 1.0f);
 
     // ここがScene描画におけるCameraの単一入口です。
     // Renderer::Draw()とRenderer::EndScene()内のDebug Passは、このContextを共通利用します。
@@ -1176,10 +1135,7 @@ void SceneGame::OnEvent(Event& e)
     if (e.GetEventType() == EventType::WindowResize)
     {
         auto& resizeEvent = static_cast<WindowResizeEvent&>(e);
-        if (Renderer::IsExplicitSceneMode() == false)
-        {
-            RenderCommand::SetViewport(0, 0, resizeEvent.GetWidth(), resizeEvent.GetHeight());
-        }
+        Renderer::ResizeSceneViewport(resizeEvent.GetWidth(), resizeEvent.GetHeight());
 
         m_ViewportWidth = static_cast<float>(resizeEvent.GetWidth());
         m_ViewportHeight = static_cast<float>(resizeEvent.GetHeight());

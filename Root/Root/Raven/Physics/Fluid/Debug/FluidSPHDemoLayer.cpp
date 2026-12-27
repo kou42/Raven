@@ -148,21 +148,8 @@ void FluidSPHDemoLayer::OnAttach()
         return;
     }
 
-    ShaderLibrary shaderLibrary{};
-    Ref<Shader> shader = shaderLibrary.Load(
-        "FluidSPHDemo",
-        "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
-    if (shader == nullptr && Renderer::IsExplicitSceneMode() == false)
-    {
-        m_ParticleMesh.reset();
-        m_DemoCubeMesh.reset();
-        return;
-    }
-
     PipelineSpecification pipelineSpecification{};
     pipelineSpecification.DebugName = "Fluid SPH Demo Pipeline";
-    pipelineSpecification.Shader = shader;
     pipelineSpecification.Topology = PrimitiveTopology::Triangles;
     pipelineSpecification.Cull = CullMode::None;
     pipelineSpecification.FrontFaceMode = FrontFace::CounterClockwise;
@@ -173,7 +160,7 @@ void FluidSPHDemoLayer::OnAttach()
 
     // GPU PipelineはParticle / 水槽 / Coupling確認Bodyで共有します。
     // Particleごとの密度色は結合Meshの頂点色へ格納し、MaterialとDraw Callは1つにまとめます。
-    m_ParticlePipeline = Pipeline::Create(pipelineSpecification);
+    m_ParticlePipeline = Renderer::CreateUnlitScenePipeline(pipelineSpecification);
     if (m_ParticlePipeline == nullptr)
     {
         m_ParticleMesh.reset();

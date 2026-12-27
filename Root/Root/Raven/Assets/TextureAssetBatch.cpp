@@ -1,6 +1,7 @@
 #include "Raven/Assets/TextureAssetBatch.h"
 
 #include "Raven/Assets/TextureAssetImporter.h"
+#include "Raven/Renderer/RHI/RHITypes.h"
 
 #include <utility>
 
@@ -69,7 +70,9 @@ bool TextureAssetBatch::Finalize(TextureAssetManager& manager, bool createRuntim
         {
             return false;
         }
-        if (createRuntimeTextures == true && asset->FinalizeRuntimeTexture() == false)
+        // Runtime TextureはOpenGLだけが使用します。他のBackendは、保持したPixelから描画時に生成します。
+        if (createRuntimeTextures == true && GetRHIBackend() == RHIBackend::OpenGL &&
+            asset->FinalizeRuntimeTexture() == false)
         {
             return false;
         }

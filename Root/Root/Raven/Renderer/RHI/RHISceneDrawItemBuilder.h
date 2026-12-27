@@ -20,7 +20,9 @@ struct RHISceneMesh
     // 0はScene Entityに属さない補助描画です。Picking Attachmentでは背景扱いにします。
     uint32_t EntityID = 0u;
     RHIMaterialProperties Material;
-    std::array<float, 3> LocalCenter = {0.0f, 0.0f, 0.0f};
+    // Local AABBです。Boundsを取得できないMeshでは両方を原点とし、Entity原点を代表点にします。
+    std::array<float, 3> LocalMinimum = {0.0f, 0.0f, 0.0f};
+    std::array<float, 3> LocalMaximum = {0.0f, 0.0f, 0.0f};
     std::array<float, 16> Model = {
         1.0f, 0.0f, 0.0f, 0.0f,
         0.0f, 1.0f, 0.0f, 0.0f,
@@ -45,8 +47,13 @@ public:
     static std::array<float, RHISceneMaterialConstants::NormalTransformFloatCount>
         BuildNormalTransform(const math::Mat4& model);
 
+    // Local AABBの8頂点のうち、最も奥にある点までのView空間の深さです。大きいほど遠方です。
+    // Projectionを使わないため、Backend間のClip空間の差に影響されません。
+    // 非有限値を含む場合は最大値を返し、有限な描画より先(最も遠い扱い)にします。
+    static float ComputeSortDepth(const math::Mat4& modelView,
+        const std::array<float, 3>& localMinimum, const std::array<float, 3>& localMaximum);
+
     // GPU操作前に描画データを値で構築し、Frame中のScene変更を参照しません。
-    // ソート深度はMeshごとに事前計算したLocalCenterを代表点とする近似です。
     static std::vector<RHISceneDrawItem> Build(
         const math::Mat4& view,
         const math::Mat4& projection,
