@@ -3,7 +3,7 @@
 #include <array>
 #include <memory>
 #include <string>
-#include <type_traits>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 #include <variant>
@@ -49,12 +49,15 @@ public:
     // Texture未設定時はScene側の既定Textureを使用します。
     void SetRHITexture(Ref<RHITexture> texture) { m_RHITexture = std::move(texture); }
     const Ref<RHITexture>& GetRHITexture() const { return m_RHITexture; }
-    void SetRHITint(const std::array<float, 4>& tint) { m_RHITint = tint; }
-    const std::array<float, 4>& GetRHITint() const { return m_RHITint; }
-    RHIMaterialProperties GetRHIProperties() const
-    {
-        return {m_RHITint, m_RHITexture, m_SurfaceType};
-    }
+    void SetBaseColor(const std::array<float, 4>& color);
+    const std::array<float, 4>& GetBaseColor() const { return m_BaseColor; }
+    void SetAlpha(float alpha);
+    float GetAlpha() const { return m_BaseColor[3]; }
+
+    void SetRHITint(const std::array<float, 4>& tint) { SetBaseColor(tint); }
+    const std::array<float, 4>& GetRHITint() const { return GetBaseColor(); }
+    RHIMaterialProperties GetRHIProperties(
+        const std::optional<std::array<float, 4>>& colorOverride = std::nullopt) const;
 
     void SetShader(Ref<Shader> shader);
     Ref<Shader> GetShader() const;
@@ -67,39 +70,21 @@ public:
     // MaterialSurfaceTypeに応じてAPI非依存のPipelineSpecificationを派生させるため、
     // OpenGL固有のDepthMask切り替えを上位Rendererへ漏らしません。
     void BindForSurface() const;
+    void BindForSurface(const RHIMaterialProperties& properties) const;
+    void Bind(const RHIMaterialProperties& properties) const;
 
     template<class T>
     void SetUniform(const std::string& name, const T& value)
     {
-
-        m_uniforms[name] = value;
-
-        // 既存Materialの段階移行用互換処理です。
-        // 現在のtest.frag系Materialはu_Alphaを共通契約としているため、明示SurfaceTypeが
-        // 設定されていない場合だけAlphaから透明分類を補完します。
-        // glTF等ではSetSurfaceType()を明示し、Shader Uniform名へ依存しない分類へ移行できます。
-        if constexpr (std::is_same_v<std::decay_t<T>, float>)
-        {
-            if (m_SurfaceTypeExplicit == false && name == "u_Alpha")
-            {
-                MaterialSurfaceType inferredType = MaterialSurfaceType::Opaque;
-                // α値が1.0より小さいなら透明判定に変更
-                if (value < 1.0f)
-                {
-                    inferredType = MaterialSurfaceType::Transparent;
-                }
-
-                if (m_SurfaceType != inferredType)
-                {
-                    m_SurfaceType = inferredType;
-                    m_SurfacePipeline = nullptr;
-                }
-            }
-        }
+        SetUniformValue(name, value);
     }
 
 private:
-    Ref<Pipeline> ResolveSurfacePipeline() const;
+    void SetUniformValue(const std::string& name, UniformValue value);
+    Ref<Pipeline> ResolveSurfacePipeline(MaterialSurfaceType surface) const;
+    MaterialSurfaceType ResolveSurfaceType(float alpha) const;
+    MaterialColorUniforms GetMaterialColorUniforms() const;
+    void BindResources(const Ref<Pipeline>& pipeline, const RHIMaterialProperties& properties) const;
 
     struct TextureBinding {
         //std::shared_ptr<Texture2D> texture;
@@ -112,16 +97,16 @@ private:
     Ref<Shader> m_shader;
     std::unordered_map<std::string, TextureBinding> m_textures;
     std::unordered_map<std::string, UniformValue> m_uniforms;
-    // RHI描画用の値。Legacy Shader Uniformとの自動同期は行いません。
+    // 色はLegacyの組み込みShaderとExplicit RHIで共有します。
     Ref<RHITexture> m_RHITexture;
-    std::array<float, 4> m_RHITint = {1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<float, 4> m_BaseColor = {1.0f, 1.0f, 1.0f, 1.0f};
 
     MaterialSurfaceType m_SurfaceType = MaterialSurfaceType::Opaque;
     bool m_SurfaceTypeExplicit = false;
 
     // Explicit API(D3D12/Vulkan)でも同じ設計を使えるよう、Surfaceごとの差分は
     // PipelineSpecificationから派生Pipelineとしてキャッシュします。
-    mutable Ref<Pipeline> m_SurfacePipeline;
+    mutable std::array<Ref<Pipeline>, 2> m_SurfacePipelines;
 };
 
 }

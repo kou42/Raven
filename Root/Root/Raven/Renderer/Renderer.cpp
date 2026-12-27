@@ -28,6 +28,7 @@ struct SceneRenderItem
 {
     Ref<Mesh> Mesh;
     Ref<Material> Material;
+    RHIMaterialProperties MaterialProperties;
     math::Mat4 Transform = math::Mat4::Identity();
     uint32_t EntityID = 0u;
     float SortDepth = 0.0f;
@@ -127,7 +128,7 @@ bool BuildRHISceneMeshSnapshot(
         return false;
     }
 
-    RHIMaterialProperties material = item.Material->GetRHIProperties();
+    RHIMaterialProperties material = item.MaterialProperties;
     if (material.SurfaceType == MaterialSurfaceType::Masked)
     {
         // Masked描画はalpha cutoff対応Shaderが揃うまでExplicit Scene RHI側で未対応です。
@@ -218,13 +219,12 @@ void DrawSceneItem(const SceneRenderItem& item, const RendererCameraContext& cam
         return;
     }
 
-    item.Material->SetUniform("u_View", cameraContext.View);
-    item.Material->SetUniform("u_Projection", cameraContext.Projection);
-    item.Material->SetUniform("u_Model", item.Transform);
-
-    // Scene PassではSurface分類から解決したPipelineを使います。
+    // Scene PassではSubmit時点のSurface分類から解決したPipelineを使います。
     // Debug Overlay等の即時描画はMaterial::Bind()のままなので、特殊なDepth/Blend stateを壊しません。
-    item.Material->BindForSurface();
+    item.Material->BindForSurface(item.MaterialProperties);
+    RenderCommand::UploadUniform("u_View", cameraContext.View);
+    RenderCommand::UploadUniform("u_Projection", cameraContext.Projection);
+    RenderCommand::UploadUniform("u_Model", item.Transform);
     item.Mesh->Draw();
 }
 
@@ -1001,20 +1001,28 @@ RHIFrameResult Renderer::DrawRHISceneFrame(
 void Renderer::Draw(const Ref<Mesh>& mesh, const Ref<Material>& material,
     const math::Mat4& transform, uint32_t entityID)
 {
+    Draw(mesh, material, transform, entityID, {});
+}
+
+void Renderer::Draw(const Ref<Mesh>& mesh, const Ref<Material>& material,
+    const math::Mat4& transform, uint32_t entityID, const DrawParameters& parameters)
+{
     if (mesh == nullptr || material == nullptr)
     {
         return;
     }
 
+    auto properties = material->GetRHIProperties(parameters.BaseColor);
     if (s_SceneQueueActive && s_CameraContext.Valid)
     {
         SceneRenderItem item{};
         item.Mesh = mesh;
         item.Material = material;
+        item.MaterialProperties = std::move(properties);
         item.Transform = transform;
         item.EntityID = entityID;
 
-        if (material->GetSurfaceType() == MaterialSurfaceType::Transparent)
+        if (item.MaterialProperties.SurfaceType == MaterialSurfaceType::Transparent)
         {
             item.SortDepth = ComputeTransparentSortDepth(
                 mesh,
@@ -1039,14 +1047,14 @@ void Renderer::Draw(const Ref<Mesh>& mesh, const Ref<Material>& material,
     // Immediate Draw compatibility path
     // ========================================================================
     // CameraなしSandbox、Debug/Layer等は既存どおりMaterial自身のPipelineを尊重して即時描画します。
+    material->Bind(properties);
     if (s_CameraContext.Valid)
     {
-        material->SetUniform("u_View", s_CameraContext.View);
-        material->SetUniform("u_Projection", s_CameraContext.Projection);
+        RenderCommand::UploadUniform("u_View", s_CameraContext.View);
+        RenderCommand::UploadUniform("u_Projection", s_CameraContext.Projection);
     }
 
-    material->SetUniform("u_Model", transform);
-    material->Bind();
+    RenderCommand::UploadUniform("u_Model", transform);
     mesh->Draw();
 }
 

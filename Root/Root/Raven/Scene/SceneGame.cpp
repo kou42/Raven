@@ -714,7 +714,6 @@ void SceneGame::OnCreate()
     pipelineSpecification.Blend = true;
 
     m_Material = CreateRef<Material>(Pipeline::Create(pipelineSpecification));
-    m_Material->SetUniform("u_Alpha", 1.0f);
 
     // ========================================================================
     // Runtime Camera Entity
@@ -764,10 +763,9 @@ void SceneGame::OnCreate()
     shadowPipelineSpecification.DepthWrite = false;
     shadowPipelineSpecification.DepthCompare = DepthCompareOperator::LessEqual;
     m_ShadowMaterial = CreateRef<Material>(Pipeline::Create(shadowPipelineSpecification));
-    // 半透明の影をu_Alphaの推論に依存せずTransparent Passへ分類します。
+    // 半透明の影のPass分類は正規色と別に明示します。
     m_ShadowMaterial->SetSurfaceType(MaterialSurfaceType::Transparent);
-    m_ShadowMaterial->SetUniform("u_Tint", math::Vec3{ 0.0f, 0.0f, 0.0f });
-    m_ShadowMaterial->SetUniform("u_Alpha", 0.35f);
+    m_ShadowMaterial->SetBaseColor({0.0f, 0.0f, 0.0f, 0.35f});
 
     if (m_PreparedResources != nullptr && m_PreparedResources->IsValid() == true)
     {
@@ -1111,8 +1109,9 @@ void SceneGame::RenderScene(const Camera& camera)
             continue;
         }
 
-        // SceneGame共通Materialを使う既存検証Entityだけは、従来どおりEntityごとのTintを設定します。
-        // Cloth/Jellyは専用Materialを所有しているため、ここで白へ上書きせずLayer側の色設定を保持します。
+        // SceneGame共通Materialを使うEntityだけに、描画単位の色を設定します。
+        // Cloth/Jellyの専用MaterialはLayer側で設定した正規色を使います。
+        Renderer::DrawParameters drawParameters;
         if (meshRenderer.Material == m_Material)
         {
             math::Vec3 tint{ 1.0f, 1.0f, 1.0f };
@@ -1127,8 +1126,7 @@ void SceneGame::RenderScene(const Camera& camera)
                 tint = { 1.0f, 0.65f, 0.30f };
             }
 
-            meshRenderer.Material->SetUniform("u_Tint", tint);
-            meshRenderer.Material->SetUniform("u_Alpha", 1.0f);
+            drawParameters.BaseColor = std::array<float, 4>{tint.x, tint.y, tint.z, 1.0f};
         }
 
         if (entity != m_FloorEntity
@@ -1149,7 +1147,7 @@ void SceneGame::RenderScene(const Camera& camera)
 
         // u_View/u_ProjectionはRenderer::Draw()がCamera Contextから設定します。
         Renderer::Draw(meshRenderer.Mesh, meshRenderer.Material,
-            world, entity.GetIndex());
+            world, entity.GetIndex(), drawParameters);
     }
 
     if (m_pFluidLayer != nullptr)

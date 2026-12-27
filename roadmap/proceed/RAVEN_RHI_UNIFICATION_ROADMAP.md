@@ -127,7 +127,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 |---|---|---|---|---|
 | RU00 | 現状監査・検証基準確定 | P0 | なし | 実装済み・検証待ち |
 | RU01 | Device / Resource / Lifetime契約 | P0 | RU00 | 実装済み・検証待ち |
-| RU02 | Material Color / Draw Item | P0 | RU00, RU01 | 未着手 |
+| RU02 | Material Color / Draw Item | P0 | RU00, RU01 | 実装済み・検証待ち |
 | RU03 | Texture / Texture Asset | P1 | RU01, RU02 | 未着手 |
 | RU04 | Buffer / Mesh / Revision | P1 | RU01 | 未着手 |
 | RU05 | Shader / Graphics Pipeline | P1 | RU01, RU03, RU04 | 未着手 |
@@ -304,18 +304,25 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU02-01: RGBAを1つの正規データにする（例: math::Vec4のBaseColor、Default=(1,1,1,1)）。`SetBaseColor/GetBaseColor/SetAlpha/GetAlpha` を設計。Alphaの非有限値・範囲外入力の扱いとHDR RGB可否は既存値域を確認し決定。現在のTintとBaseColorの意味が異なるShaderは明示マッピングする。
-- [ ] RU02-02: 旧SetRHITint・標準Shaderのu_Tint/u_Alpha/u_BaseColorFactorに限り互換経路を正規値へ委譲。RGBAの一部更新順序、最後の有効設定、型不一致診断を定義。`SetUniform` はCustom Shader用に維持し、同名Uniformの意味を全Shaderで強制変更しない。Legacy/RHI双方を別々に書き込む実装は禁止。
-- [ ] RU02-03: SurfaceTypeの明示設定はAlpha推論より優先。互換推論は既存標準契約のみでOpaque/Transparentを決定。Masked/AlphaCutoffは保持し、RU07まで未対応経路を明示する。
-- [ ] RU02-04: Renderer::DrawのSubmit時点で色/Surface分類を確定する、またはEntityごとのTint overrideを値で受け取るNamed Draw Parameterを追加。共有MaterialにView/Projection/Model/Tintを上書きせず、RendererのBindingでDrawごとの値を使用。行列と任意UniformのSnapshot寿命をRU07へ引継ぐ。
-- [ ] RU02-05: SceneGameの共有Materialの色設定、Comparison Sceneの二重設定、ExplicitCubeSceneDemo、DamBreak、LitMaterialFactory/glTFおよび他の標準色利用箇所を段階移行。
-- [ ] RU02-06: 既存Immediate Draw（Sandbox等）、Legacy Bind、Explicit Snapshotを壊さないようAdapterで接続。互換APIの削除はRU13。
+- [x] RU02-01: RGBAを1つの正規データにする（例: math::Vec4のBaseColor、Default=(1,1,1,1)）。`SetBaseColor/GetBaseColor/SetAlpha/GetAlpha` を設計。Alphaの非有限値・範囲外入力の扱いとHDR RGB可否は既存値域を確認し決定。現在のTintとBaseColorの意味が異なるShaderは明示マッピングする。
+- [x] RU02-02: 旧SetRHITint・標準Shaderのu_Tint/u_Alpha/u_BaseColorFactorに限り互換経路を正規値へ委譲。RGBAの一部更新順序、最後の有効設定、型不一致診断を定義。`SetUniform` はCustom Shader用に維持し、同名Uniformの意味を全Shaderで強制変更しない。Legacy/RHI双方を別々に書き込む実装は禁止。
+- [x] RU02-03: SurfaceTypeの明示設定はAlpha推論より優先。互換推論は既存標準契約のみでOpaque/Transparentを決定。Masked/AlphaCutoffは保持し、RU07まで未対応経路を明示する。
+- [x] RU02-04: Renderer::DrawのSubmit時点で色/Surface分類を確定する、またはEntityごとのTint overrideを値で受け取るNamed Draw Parameterを追加。共有MaterialにView/Projection/Model/Tintを上書きせず、RendererのBindingでDrawごとの値を使用。行列と任意UniformのSnapshot寿命をRU07へ引継ぐ。
+- [x] RU02-05: SceneGameの共有Materialの色設定、Comparison Sceneの二重設定、ExplicitCubeSceneDemo、DamBreak、LitMaterialFactory/glTFおよび他の標準色利用箇所を段階移行。
+- [x] RU02-06: 既存Immediate Draw（Sandbox等）、Legacy Bind、Explicit Snapshotを壊さないようAdapterで接続。互換APIの削除はRU13。
 
 **検証:** B1/B2、C1。CPU: Default、RGBA設定順、Alpha単独更新、SurfaceType明示設定・推論、Masked維持、独自同名Uniform非衝突、共有Materialで赤/緑/青の3 DrawをSubmit後描画して各値が保存されること、Draw後のMaterial変更で準備済みSnapshotが変化しないこと。G1/G2/G3: 固定Comparison、半透明影・水槽/Box色を確認。
 
 **完了条件:** 標準Materialの設定1回でLegacy/Explicitが同じ値を取得し、共有MaterialからEntity固有Draw値が漏れない。既存Surface分類・独自Uniformの挙動を維持。具体的な色差は同一Scene/描画契約のGPU回帰で確認。
 
 **注意:** 標準Shaderが異なるため、単なる変数名統合は不十分。Lit/Unlitの完全互換はRU07で行う。
+
+#### RU02 実装契約・検証記録
+
+- 正規のRGBAは `Material::GetBaseColor` に保存し、既定値は白。Alphaの有限値は0〜1に収め、非有限のRGBA設定は直前の有効値を維持する。頂点色補正などのため有限RGBは丸めない。旧 `SetRHITint`、組み込み `test.frag` の `u_Tint` / `u_Alpha`、組み込み `lit.frag` の `u_BaseColorFactor` はこの値へ委譲する。型不一致は診断して無視し、カスタムShaderの同名Uniformは通常のUniformとして扱う。ShaderなしのExplicit Materialは正規APIを使う。
+- `Renderer::Draw` は正規色またはEntityの色OverrideとSurface分類を値で保存し、明示Surfaceは常にAlpha推論より優先する。Legacy Passは保存値をBindし、Camera/Model行列はRendererが描画時にUploadする。Explicit Passは同じ保存値をSnapshotへ渡す。SceneGameのEntity別色、比較Scene、Explicit Cube、Dam Break、Lit/glTF共通Factoryをこの経路へ接続した。
+- Maskedの判定と既存LitのAlphaCutoffは保持し、ExplicitでのMasked描画はRU07まで既存どおり拒否する。カスタムUniform全体とLegacy Texture/PipelineのSnapshot化は後続RUの対象。個別のVulkan三角形デモの手動Tint APIは既存の0〜1入力制約を維持する。
+- `--test-explicit-frame` に正規色、互換設定順、入力検証、明示分類、カスタム同名Uniform、および共有Materialによる3件のSubmitから生成したDraw Itemの回帰を追加した。LinuxのGCC C++20で変更翻訳単位の構文を確認し、native呼び出しを置き換えたモックで正規色・Legacy Bind・Renderer Submitの回帰を実行した。WindowsのB1/B2・C1とG1/G2/G3の実機は検証待ち。
 
 ### RU03 — Texture / Texture Asset
 

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <array>
 #include <functional>
+#include <optional>
 
 #include "Raven/Core/Base.h"
 #include "Raven/Math/MathMatrix.h"
@@ -135,10 +137,18 @@ public:
         std::vector<RHISceneDrawItem>& outItems);
 
     static void DrawIndexed(const Ref<VertexArray>& vertexArray);
+    struct DrawParameters
+    {
+        // 色Overrideは描画単位の値です。共有Materialの正規色は変更しません。
+        std::optional<std::array<float, 4>> BaseColor;
+    };
+
     // entityIDはExplicit BackendのPicking Snapshotへだけ伝播します。
     // 0はShadow等の補助描画またはScene外の描画を表します。
     static void Draw(const Ref<Mesh>& mesh, const Ref<Material>& material,
         const math::Mat4& transform, uint32_t entityID = 0u);
+    static void Draw(const Ref<Mesh>& mesh, const Ref<Material>& material,
+        const math::Mat4& transform, uint32_t entityID, const DrawParameters& parameters);
 
     // 現在の通常Scene QueueをExplicit RHI用の値Snapshotへ変換します。
     // Buffer生成・更新はFrame開始前に完了している必要があり、ここではGPU操作を行いません。

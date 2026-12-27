@@ -29,7 +29,7 @@ public:
             Shutdown();
             return false;
         }
-        m_Material->SetRHITint({0.35f, 0.75f, 1.0f, 1.0f});
+        m_Material->SetBaseColor({0.35f, 0.75f, 1.0f, 1.0f});
         m_Material->SetSurfaceType(MaterialSurfaceType::Opaque);
 
         // Scene内のEntityは同じMeshとMaterialを共有します。

@@ -70,11 +70,8 @@ void EditorBackendComparisonScene::OnCreate()
     {
         material = CreateRef<Material>();
     }
-    // Legacy UniformとRHI Tintは別の契約です。両方を明示し、片方だけ既定値へ戻る差を防ぎます。
-    // Textureは使用せず、Explicit側は既存Runtimeの白Texture fallbackを利用します。
-    material->SetUniform("u_Tint", math::Vec3{1.0f, 1.0f, 1.0f});
-    material->SetUniform("u_Alpha", 1.0f);
-    material->SetRHITint({1.0f, 1.0f, 1.0f, 1.0f});
+    // 同じ正規色を両経路で使用します。Explicit側のTextureは白fallbackを利用します。
+    material->SetBaseColor({1.0f, 1.0f, 1.0f, 1.0f});
     material->SetSurfaceType(MaterialSurfaceType::Opaque);
 
     Entity camera = CreateEntity("Comparison Camera");

@@ -10,6 +10,9 @@
 #include "Raven/Renderer/RHI/RHISceneMeshRenderer.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/Renderer/Material/Material.h"
+#include "Raven/Renderer/Camera/Camera.h"
+#include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
+#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/UI/Text/UIFontAtlas.h"
 #include "Raven/Scene/Debug/EditorBackendComparisonScene.h"
 #include "Raven/Scene/SceneCameraSystem.h"
@@ -23,6 +26,7 @@
 #include <cassert>
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <utility>
 #include <vector>
 #include <sstream>
@@ -133,7 +137,33 @@ private:
     RHIGraphicsPipelineSpecification m_Specification;
 };
 
-// native Deviceを生成せず、RendererがBackend別に構築したPipeline入力契約だけを記録します。
+class MockDrawBuffer final : public RHIBuffer
+{
+public:
+    explicit MockDrawBuffer(const RHIBufferSpecification& specification)
+        : m_Specification(specification)
+    {
+    }
+
+    bool TrySetData(const void*, std::size_t, std::size_t) override { return false; }
+    bool TryResize(std::size_t, const void*) override { return false; }
+    const RHIBufferSpecification& GetSpecification() const override { return m_Specification; }
+
+private:
+    RHIBufferSpecification m_Specification;
+};
+
+class MockDrawTexture final : public RHITexture
+{
+public:
+    void SetData(const void*, std::size_t) override {}
+    const RHITextureSpecification& GetSpecification() const override { return m_Specification; }
+
+private:
+    RHITextureSpecification m_Specification;
+};
+
+// native Deviceを生成せず、RendererがBackend別に構築したPipeline入力契約を記録します。
 class MockPipelineDevice final : public RHIDevice
 {
 public:
@@ -147,9 +177,9 @@ public:
         return m_Backend;
     }
 
-    Ref<RHIBuffer> CreateBuffer(const RHIBufferSpecification&, const void*) override
+    Ref<RHIBuffer> CreateBuffer(const RHIBufferSpecification& specification, const void*) override
     {
-        return nullptr;
+        return CreateRef<MockDrawBuffer>(specification);
     }
 
     Ref<RHIGraphicsPipeline> CreateGraphicsPipeline(
@@ -186,6 +216,92 @@ RHIShaderBinary MakeShaderBinary(RHIShaderBinaryFormat format)
     binary.Code = { 1u };
     return binary;
 }
+class MockColorShader final : public Shader
+{
+public:
+    explicit MockColorShader(MaterialColorUniforms uniforms) : m_Uniforms(uniforms) {}
+    MaterialColorUniforms GetMaterialColorUniforms() const override { return m_Uniforms; }
+    void Bind() const override {}
+    void Unbind() const override {}
+    void SetInt(const std::string&, int) override {}
+    void SetFloat(const std::string&, float) override {}
+    void SetFloat3(const std::string&, float, float, float) override {}
+    void SetFloat4(const std::string&, float, float, float, float) override {}
+
+private:
+    MaterialColorUniforms m_Uniforms;
+};
+
+void TestMaterialColorContract()
+{
+    const std::array<float, 4> white{1.0f, 1.0f, 1.0f, 1.0f};
+    Material material(CreateRef<MockColorShader>(MaterialColorUniforms::TintAndAlpha));
+    assert(material.GetBaseColor() == white);
+    assert(material.GetSurfaceType() == MaterialSurfaceType::Opaque);
+
+    material.SetUniform("u_Alpha", 0.25f);
+    material.SetUniform("u_Tint", math::Vec3{1.5f, 0.5f, 0.0f});
+    assert((material.GetBaseColor() == std::array<float, 4>{1.5f, 0.5f, 0.0f, 0.25f}));
+    assert(material.GetSurfaceType() == MaterialSurfaceType::Transparent);
+    material.SetUniform("u_Alpha", 1);
+    material.SetAlpha(std::numeric_limits<float>::infinity());
+    assert(material.GetAlpha() == 0.25f);
+    material.SetRHITint({0.0f, 0.0f, 1.0f, 2.0f});
+    assert((material.GetRHIProperties().Tint == std::array<float, 4>{0.0f, 0.0f, 1.0f, 1.0f}));
+    material.SetSurfaceType(MaterialSurfaceType::Masked);
+    material.SetAlpha(-0.5f);
+    assert(material.GetAlpha() == 0.0f && material.GetSurfaceType() == MaterialSurfaceType::Masked);
+
+    Material lit(CreateRef<MockColorShader>(MaterialColorUniforms::BaseColorFactor));
+    lit.SetUniform("u_BaseColorFactor", math::Vec4{0.1f, 0.2f, 0.3f, 0.4f});
+    assert((lit.GetRHIProperties().Tint == std::array<float, 4>{0.1f, 0.2f, 0.3f, 0.4f}));
+    assert(lit.GetSurfaceType() == MaterialSurfaceType::Transparent);
+
+    Material custom(CreateRef<MockColorShader>(MaterialColorUniforms::Custom));
+    custom.SetUniform("u_Tint", math::Vec3{0.0f, 0.0f, 0.0f});
+    custom.SetUniform("u_Alpha", 0.0f);
+    custom.SetUniform("u_BaseColorFactor", math::Vec4{0.0f, 0.0f, 0.0f, 0.0f});
+    assert(custom.GetBaseColor() == white && custom.GetSurfaceType() == MaterialSurfaceType::Opaque);
+}
+
+void TestSubmittedMaterialColors(MockPipelineDevice& device)
+{
+    struct IdentityCamera final : Camera
+    {
+        const math::Mat4& GetViewMatrix() const override { return Transform; }
+        const math::Mat4& GetProjectionMatrix() const override { return Transform; }
+        math::Mat4 Transform = math::Mat4::Identity();
+    };
+
+    const auto mesh = PrimitiveMeshFactory::CreateCube(LegacyMeshResourceCreation::Deferred);
+    const auto material = CreateRef<Material>();
+    const auto texture = CreateRef<MockDrawTexture>();
+    assert(mesh != nullptr && mesh->BuildRHIResources(device) == true);
+    const IdentityCamera camera;
+    Renderer::BeginScene(camera);
+
+    const std::array<float, 4> red{1.0f, 0.0f, 0.0f, 1.0f};
+    const std::array<float, 4> green{0.0f, 1.0f, 0.0f, 1.0f};
+    const std::array<float, 4> translucentBlue{0.0f, 0.0f, 1.0f, 0.5f};
+    Renderer::Draw(mesh, material, camera.Transform, 1u, {red});
+    material->SetBaseColor(green);
+    Renderer::Draw(mesh, material, camera.Transform, 2u);
+    Renderer::Draw(mesh, material, camera.Transform, 3u, {translucentBlue});
+    assert(material->GetBaseColor() == green);
+    material->SetSurfaceType(MaterialSurfaceType::Masked);
+    material->SetBaseColor({0.0f, 0.0f, 0.0f, 0.0f});
+
+    std::vector<RHISceneDrawItem> items;
+    assert(Renderer::BuildRHISceneDrawItems(texture, camera.Transform, items) == true);
+    assert(items.size() == 3);
+    assert(items[0].EntityID == 1u && items[0].Material.Tint == red);
+    assert(items[1].EntityID == 2u && items[1].Material.Tint == green);
+    assert(items[2].EntityID == 3u && items[2].Material.Tint == translucentBlue);
+    assert(items[0].Material.SurfaceType == MaterialSurfaceType::Opaque);
+    assert(items[2].Material.SurfaceType == MaterialSurfaceType::Transparent);
+    Renderer::BeginScene();
+}
+
 void TestResourceLifetimeAndCompletion()
 {
     struct MockResource final : RHIResource {};
@@ -247,6 +363,9 @@ void TestResourceLifetimeAndCompletion()
 void RunExplicitSceneFrameSelfTests()
 {
     TestResourceLifetimeAndCompletion();
+    TestMaterialColorContract();
+    MockPipelineDevice colorDevice(RHIBackend::DirectX12);
+    TestSubmittedMaterialColors(colorDevice);
 
     // 比較SceneのCPU構成はGPUなしでも生成でき、経過時間やBackend専用Demoに依存しません。
     const PipelineSpecification comparisonPipeline = EditorBackendComparisonScene::GetPipelineSpecification();
