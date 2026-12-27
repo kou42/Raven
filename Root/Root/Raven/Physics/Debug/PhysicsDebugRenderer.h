@@ -61,10 +61,15 @@ public:
     void SetDenseSDFSources(const DenseSDFSource* signedSource, const DenseSDFSource* unsignedSource);
     void SetSparseSDFSnapshot(Ref<const SparseSDFSnapshot> snapshot);
 
-private:
     // 線描画専用頂点。TexcoordはOverlayフォント描画の将来拡張用に保持します。
     struct DebugVertex { math::Vec3 Position{}; math::Vec3 Color{1,1,1}; math::Vec2 Texcoord{}; };
 
+    // 5x7 Debug FontをLine Primitiveへ展開し、NDC座標でOverlay文字列を構築します。
+    static void AddOverlayText(std::vector<DebugVertex>& vertices, std::vector<uint32_t>& indices,
+        const std::string& text, float pixelX, float pixelY, float pixelScale,
+        int viewportWidth, int viewportHeight, const math::Vec3& color);
+
+private:
     // Renderer::EndScene()から描画できるよう、生成済みPhysicsDebugRendererを登録します。
     // 所有権はRegistryへ移さず、各Rendererのconstructor/destructorで登録・解除します。
     static std::vector<PhysicsDebugRenderer*>& Registry();
@@ -97,11 +102,6 @@ private:
         const OBB& bounds, const math::Vec3& color);
     static void AddPointMarker(std::vector<DebugVertex>& vertices, std::vector<uint32_t>& indices,
         const math::Vec3& position, float radius, const math::Vec3& color);
-
-    // 5x7 Debug FontをLine Primitiveへ展開し、NDC座標でOverlay文字列を構築します。
-    static void AddOverlayText(std::vector<DebugVertex>& vertices, std::vector<uint32_t>& indices,
-        const std::string& text, float pixelX, float pixelY, float pixelScale,
-        int viewportWidth, int viewportHeight, const math::Vec3& color);
 
 private:
     // Scene / PhysicsWorldは所有せず参照のみです。
