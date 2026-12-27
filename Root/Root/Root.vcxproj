@@ -228,6 +228,11 @@
     <None Include="Raven\Assets\Shaders\Vulkan\EntityPicking.frag.spv" />
     <None Include="Raven\Assets\Shaders\Vulkan\SelectionOutline.frag.spv" />
     <None Include="Raven\Assets\Shaders\DirectX12\SceneMesh.outline.ps.dxil" />
+    <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterial.vert.spv" />
+    <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterial.frag.spv" />
+    <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterialPicking.frag.spv" />
+    <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterialOutline.frag.spv" />
+    <None Include="Raven\Assets\Shaders\DirectX12\BuildSceneMaterial.ps1" />
     <None Include="Raven\Assets\Shaders\Fragment\test.frag" />
     <None Include="Raven\Assets\Shaders\Fragment\texture_test.frag" />
     <None Include="Raven\Assets\Shaders\Glsl\FlatColor.glsl" />
@@ -267,6 +272,10 @@
     <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SceneTriangle.frag" />
     <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\EntityPicking.frag" />
     <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SelectionOutline.frag" />
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SceneMaterial.vert" />
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SceneMaterial.frag" />
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SceneMaterialPicking.frag" />
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SceneMaterialOutline.frag" />
     <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\UI.vert" />
     <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\UI.frag" />
   </ItemGroup>
@@ -274,6 +283,7 @@
        UI専用Test構成はScene Runtimeを起動しないためDXCを要求しません。 -->
   <ItemGroup Condition="'$(Platform)'=='x64' and '$(RavenUITest)'!='true' and '$(RavenUIGPUTest)'!='true'">
     <DX12SceneShaderSource Include="$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMesh.hlsl" />
+    <DX12SceneMaterialShaderSource Include="$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMaterial.hlsl" />
     <DX12UIShaderSource Include="$(ProjectDir)Raven\Assets\Shaders\DirectX12\UI.hlsl" />
   </ItemGroup>
   <Target Name="CompileDX12SceneShaders" BeforeTargets="ClCompile"
@@ -281,6 +291,12 @@
           Inputs="@(DX12SceneShaderSource)"
           Outputs="$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMesh.vs.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMesh.ps.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMesh.picking.ps.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMesh.outline.ps.dxil">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)Raven\Assets\Shaders\DirectX12\BuildSceneMesh.ps1&quot;" />
+  </Target>
+  <Target Name="CompileDX12SceneMaterialShaders" BeforeTargets="ClCompile"
+          Condition="'@(DX12SceneMaterialShaderSource)'!=''"
+          Inputs="@(DX12SceneMaterialShaderSource)"
+          Outputs="$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMaterial.vs.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMaterial.ps.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMaterial.picking.ps.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMaterial.outline.ps.dxil">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)Raven\Assets\Shaders\DirectX12\BuildSceneMaterial.ps1&quot;" />
   </Target>
   <Target Name="CompileDX12UIShaders" BeforeTargets="ClCompile"
           Condition="'@(DX12UIShaderSource)'!=''"

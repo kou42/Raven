@@ -22,6 +22,17 @@ powershell -ExecutionPolicy Bypass -File Raven/Assets/Shaders/DirectX12/BuildSce
 - `Raven/Assets/Shaders/DirectX12/SceneMesh.ps.dxil`（`PSMain`, `ps_6_0`）
 - `Raven/Assets/Shaders/DirectX12/SceneMesh.picking.ps.dxil`（`PickingPSMain`, `ps_6_0`）
 
+## Masked / Directional Lit Material
+
+`SceneMaterial.hlsl` はalpha cutoffとDirectional Lightに対応するMaterial用Shaderです。
+Root Constant `b3` で `RHISceneMaterialConstants`（24 DWORD）を受け取ります。MSBuildの
+`CompileDX12SceneMaterialShaders` が `BuildSceneMaterial.ps1` を呼び出し、
+`SceneMaterial.{vs,ps,picking.ps,outline.ps}.dxil` を生成します。
+DXILがない場合もUnlit SceneとUIは起動しますが、Masked / Directional Litを含むFrameは
+診断を出力して拒否します。
+
+## 起動
+
 生成後、Visual StudioでRavenをビルドし、実行時の作業ディレクトリを
 `Root/Root` にして `--scene-dx12` を渡します。
 

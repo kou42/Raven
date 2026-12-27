@@ -174,6 +174,36 @@
     <None Include="Raven\Assets\Shaders\DirectX12\SceneMesh.outline.ps.dxil">
       <Filter>Raven\Assets\Shaders\DirectX12</Filter>
     </None>
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SceneMaterial.vert">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </VulkanSceneShader>
+    <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterial.vert.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SceneMaterial.frag">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </VulkanSceneShader>
+    <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterial.frag.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SceneMaterialPicking.frag">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </VulkanSceneShader>
+    <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterialPicking.frag.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SceneMaterialOutline.frag">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </VulkanSceneShader>
+    <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterialOutline.frag.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
+    <DX12SceneMaterialShaderSource Include="$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMaterial.hlsl">
+      <Filter>Raven\Assets\Shaders\DirectX12</Filter>
+    </DX12SceneMaterialShaderSource>
+    <None Include="Raven\Assets\Shaders\DirectX12\BuildSceneMaterial.ps1">
+      <Filter>Raven\Assets\Shaders\DirectX12</Filter>
+    </None>
     <None Include="..\Tests\VulkanEntityPickingGPUIntegrationTests.cpp">
       <Filter>Raven\Platform\Vulkan</Filter>
     </None>
