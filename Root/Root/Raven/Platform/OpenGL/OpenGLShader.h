@@ -6,6 +6,9 @@
 
 #include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Core/Base.h"
+#include "Raven/Renderer/RHI/RHIResource.h"
+
+struct GLFWwindow;
 
 #include <glad/glad.h>
 
@@ -14,7 +17,7 @@ namespace Raven
 
 // GLSLのcompile/linkとOpenGL uniform更新を担当するBackend実装です。
 // Renderer層にはShader抽象APIだけを残し、OpenGL固有型とGL handleはPlatform層へ閉じ込めます。
-class OpenGLShader : public Shader
+class OpenGLShader : public Shader, private RHIResource
 {
 public:
     enum ShaderType
@@ -27,7 +30,17 @@ public:
 public:
     OpenGLShader(const std::string& filepath);
     OpenGLShader(const std::string& vertexFilePath, const std::string& fragFilePath);
-    ~OpenGLShader();
+    struct SourceStages
+    {
+        std::string Vertex;
+        std::string Fragment;
+    };
+
+    explicit OpenGLShader(SourceStages sources);
+    ~OpenGLShader() override;
+
+    bool IsUsable() const;
+    unsigned int GetProgramID() const { return m_RendererID; }
 
     virtual void Bind() const override;
     virtual void Unbind() const override;
@@ -52,6 +65,7 @@ private:
 
 private:
     unsigned int m_RendererID = 0;
+    GLFWwindow* m_pUntrackedOwner = nullptr;
 };
 
 } // namespace Raven

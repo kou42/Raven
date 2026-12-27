@@ -3,6 +3,7 @@
 #include "Raven/Core/Application.h"
 #include "Raven/Assets/TextureAsset.h"
 #include "Raven/Assets/TextureAssetImporter.h"
+#include "Raven/Assets/RHIShaderAsset.h"
 #include "Raven/UI/Core/UITextureView.h"
 #include "Raven/Renderer/RHI/RHIClearContext.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
@@ -446,6 +447,83 @@ public:
     bool ContextSpecific = false;
 };
 
+void TestGraphicsPipelineContractAndCache()
+{
+    const auto makeGLSL = [](const char* source)
+    {
+        RHIShaderBinary binary;
+        binary.Format = RHIShaderBinaryFormat::GLSL;
+        binary.Code.assign(source, source + std::char_traits<char>::length(source));
+        return binary;
+    };
+    const auto vertex = makeGLSL("void main() { gl_Position = vec4(0.0); }");
+    const RHIShaderAsset firstVertex("standard.vert", RHIBackend::OpenGL, vertex);
+    const RHIShaderAsset reloadedVertex("standard.vert", RHIBackend::OpenGL, vertex);
+    assert(firstVertex.IsValid() && reloadedVertex.IsValid());
+    assert(firstVertex.GetBinary().AssetPath == reloadedVertex.GetBinary().AssetPath);
+    assert(firstVertex.GetBinary().Revision != reloadedVertex.GetBinary().Revision);
+
+    RHIGraphicsPipelineSpecification source;
+    source.VertexShader = firstVertex.GetBinary();
+    source.FragmentShader = makeGLSL("out vec4 color; void main() { color = vec4(1.0); }");
+    source.BindingLayout = GetRHIGraphicsBindingLayout(RHIBackend::OpenGL);
+    source.VertexBindings = {{0u, MeshVertex::UploadStride}};
+    source.VertexAttributes = {{0u, 0u, ShaderDataType::Float3, MeshVertex::PositionOffset}};
+    source.ColorFormat = RHIColorFormat::RGBA8Unorm;
+    source.DepthFormat = RHIDepthFormat::D24UnormS8Uint;
+    source.DepthTest = true;
+    assert(source.IsValidForBackend(RHIBackend::OpenGL));
+    assert(source.IsValidForBackend(RHIBackend::Vulkan) == false);
+    assert(source.IsValidForBackend(RHIBackend::DirectX12) == false);
+
+    const auto device = CreateRHILifetimeToken();
+    auto context = CreateRHILifetimeToken();
+    const RHIContextIdentity identity{device, context};
+    RHIGraphicsPipelineCache cache;
+    assert(cache.Find(identity, source) == nullptr);
+    const auto pipeline = CreateRef<MockGraphicsPipeline>(source);
+    cache.Remember(identity, pipeline);
+    auto changed = source;
+    changed.DebugName = "label only";
+    assert(cache.Find(identity, changed) == pipeline);
+    changed.VertexShader = reloadedVertex.GetBinary();
+    assert(cache.Find(identity, changed) == nullptr);
+    changed = source;
+    changed.VertexAttributes[0].Offset = MeshVertex::ColorOffset;
+    assert(cache.Find(identity, changed) == nullptr);
+    changed.VertexAttributes[0].Offset = MeshVertex::UploadStride;
+    assert(changed.IsValidForBackend(RHIBackend::OpenGL) == false);
+    changed = source;
+    changed.BindingLayout = RHIGraphicsBindingLayout::SceneTextureAndConstants;
+    assert(cache.Find(identity, changed) == nullptr);
+    assert(changed.IsValidForBackend(RHIBackend::OpenGL) == false);
+    changed = source;
+    changed.AlphaBlend = RHIAlphaBlendMode::SourceAlphaWeighted;
+    assert(cache.Find(identity, changed) == nullptr);
+    changed = source;
+    changed.ColorFormat = RHIColorFormat::RGBA8Srgb;
+    assert(cache.Find(identity, changed) == nullptr);
+    changed.SampleCount = 4;
+    assert(cache.Find(identity, changed) == nullptr);
+    changed = source;
+    changed.SampleCount = 0;
+    assert(changed.IsValidForBackend(RHIBackend::OpenGL) == false);
+    changed = source;
+    changed.DepthFormat = RHIDepthFormat::None;
+    assert(changed.IsValidForBackend(RHIBackend::OpenGL) == false);
+    changed = source;
+    changed.VertexShader.EntryPoint = "alternate";
+    assert(changed.IsValidForBackend(RHIBackend::OpenGL) == false);
+    changed = source;
+    changed.FragmentShader.Code.clear();
+    assert(changed.IsValidForBackend(RHIBackend::OpenGL) == false);
+    context = CreateRHILifetimeToken();
+    assert(cache.Find({device, context}, source) == nullptr);
+    cache.Remember({device, context}, pipeline);
+    cache.Clear();
+    assert(cache.Find({device, context}, source) == nullptr);
+}
+
 void TestMeshBufferRevisions()
 {
     auto mainDomain = CreateRHILifetimeToken();
@@ -664,6 +742,7 @@ void RunExplicitSceneFrameSelfTests()
     TestTextureAssetDeviceCache();
     TestTextureAssetDecodedRGBA();
     TestMeshBufferRevisions();
+    TestGraphicsPipelineContractAndCache();
     MockPipelineDevice colorDevice(RHIBackend::DirectX12);
     TestSubmittedMaterialColors(colorDevice);
 

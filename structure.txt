@@ -2061,6 +2061,7 @@ D:.
     |   |   |   |       RHIExplicitSceneRuntimeFactory.h
     |   |   |   |       RHIExplicitSceneSpecification.h
     |   |   |   |       RHIFrameLifecycle.h
+    |   |   |   |       RHIGraphicsPipeline.cpp
     |   |   |   |       RHIGraphicsPipeline.h
     |   |   |   |       RHIGraphicsPipelineSpecification.h
     |   |   |   |       RHILegacyBackendFactory.cpp

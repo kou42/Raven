@@ -15,6 +15,12 @@ public:
     RHIComputeCapabilities QueryComputeCapabilities() const override;
     Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() override;
 
+    Ref<RHIGraphicsPipeline> CreateGraphicsPipeline(
+        const RHIGraphicsPipelineSpecification& specification) override;
+    bool GetGraphicsPipelineTarget(RHIGraphicsPipelineTarget& target) const override;
+    // RU05検証用のBind境界。共通Draw/CommandListへの接続はRU06で行います。
+    bool BindGraphicsPipeline(const Ref<RHIGraphicsPipeline>& pipeline) const;
+
     Ref<RHIBuffer> CreateBuffer(
         const RHIBufferSpecification& specification,
         const void* initialData = nullptr) override;
@@ -25,6 +31,9 @@ public:
         const RHITextureSpecification& specification,
         const void* initialData = nullptr,
         std::size_t initialDataSize = 0) override;
+
+private:
+    RHIGraphicsPipelineCache m_GraphicsPipelineCache;
 };
 
 } // namespace Raven

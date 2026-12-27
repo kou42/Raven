@@ -46,6 +46,7 @@ bool ExplicitUIRenderer::CreatePipeline(
     }
 
     RHIGraphicsPipelineSpecification specification{};
+    specification.BindingLayout = GetRHIGraphicsBindingLayout(device.GetBackend());
     specification.VertexShader = vertexShader;
     specification.FragmentShader = fragmentShader;
     specification.VertexBindings.push_back({ 0u, sizeof(UIVertex) });

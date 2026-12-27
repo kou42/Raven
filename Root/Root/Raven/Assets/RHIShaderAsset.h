@@ -16,6 +16,7 @@ struct RHIShaderAssetSpecification
     std::string VulkanPath;
     std::string DirectX12Path;
     std::string EntryPoint = "main";
+    std::string OpenGLPath;
 };
 
 class RHIShaderAsset
@@ -55,6 +56,9 @@ public:
         const std::string& sourcePath,
         RHIBackend backend,
         const std::string& entryPoint = "main") const;
+
+    Ref<RHIShaderAsset> Reload(const std::string& sourcePath, RHIBackend backend,
+        const std::string& entryPoint = "main");
 
     bool Exists(
         const std::string& sourcePath,

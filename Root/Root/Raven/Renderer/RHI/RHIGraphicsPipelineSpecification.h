@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -17,14 +18,38 @@ enum class RHIShaderBinaryFormat
 {
     None = 0,
     SPIRV,
-    DXIL
+    DXIL,
+    GLSL
 };
+
+inline RHIShaderBinaryFormat GetRHIShaderFormat(RHIBackend backend)
+{
+    switch (backend)
+    {
+    case RHIBackend::OpenGL: return RHIShaderBinaryFormat::GLSL;
+    case RHIBackend::DirectX12: return RHIShaderBinaryFormat::DXIL;
+    case RHIBackend::Vulkan: return RHIShaderBinaryFormat::SPIRV;
+    default: return RHIShaderBinaryFormat::None;
+    }
+}
 
 struct RHIShaderBinary
 {
     RHIShaderBinaryFormat Format = RHIShaderBinaryFormat::None;
     std::vector<uint8_t> Code;
     std::string EntryPoint = "main";
+    // Assetは論理Pathと読込世代を持ちます。直接指定されたShaderもbyte列で識別します。
+    std::string AssetPath;
+    uint64_t Revision = 0;
+
+    bool operator==(const RHIShaderBinary&) const = default;
+    bool IsValidFor(RHIBackend backend) const
+    {
+        return Format != RHIShaderBinaryFormat::None && Format == GetRHIShaderFormat(backend) &&
+            Code.empty() == false && EntryPoint.empty() == false &&
+            (Format != RHIShaderBinaryFormat::GLSL ||
+                (EntryPoint == "main" && std::find(Code.begin(), Code.end(), uint8_t{0}) == Code.end()));
+    }
 };
 
 // VertexBufferのBufferLayoutとは独立した、Pipeline作成時に固定する入力宣言。
@@ -35,12 +60,16 @@ struct RHIVertexAttribute
     uint32_t Binding = 0;
     ShaderDataType Type = ShaderDataType::None;
     uint32_t Offset = 0;
+
+    bool operator==(const RHIVertexAttribute&) const = default;
 };
 
 struct RHIVertexBinding
 {
     uint32_t Binding = 0;
     uint32_t Stride = 0;
+
+    bool operator==(const RHIVertexBinding&) const = default;
 };
 
 enum class RHIColorFormat
@@ -69,9 +98,15 @@ struct RHIGraphicsPipelineTarget
     RHIDepthFormat DepthFormat = RHIDepthFormat::None;
     uint32_t SampleCount = 1;
 
+    bool operator==(const RHIGraphicsPipelineTarget&) const = default;
     bool IsValid() const
     {
-        return ColorFormat != RHIColorFormat::None && SampleCount > 0;
+        const bool colorValid = ColorFormat == RHIColorFormat::RGBA8Unorm ||
+            ColorFormat == RHIColorFormat::BGRA8Unorm || ColorFormat == RHIColorFormat::RGBA8Srgb ||
+            ColorFormat == RHIColorFormat::BGRA8Srgb || ColorFormat == RHIColorFormat::R32Sint;
+        const bool depthValid = DepthFormat == RHIDepthFormat::None ||
+            DepthFormat == RHIDepthFormat::D24UnormS8Uint || DepthFormat == RHIDepthFormat::D32Float;
+        return colorValid && depthValid && SampleCount > 0;
     }
 };
 
@@ -83,6 +118,19 @@ enum class RHIAlphaBlendMode
     SourceOver = 0,
     SourceAlphaWeighted
 };
+
+// 既存Backendが固定で実装しているBinding契約です。任意のDescriptor Layoutは後続RUで扱います。
+enum class RHIGraphicsBindingLayout
+{
+    SceneTextureAndConstants,
+    OpenGLNamedUniforms
+};
+
+inline RHIGraphicsBindingLayout GetRHIGraphicsBindingLayout(RHIBackend backend)
+{
+    return backend == RHIBackend::OpenGL ? RHIGraphicsBindingLayout::OpenGLNamedUniforms :
+        RHIGraphicsBindingLayout::SceneTextureAndConstants;
+}
 
 // Sceneの描画先とShader入力を含むGraphics Pipelineの共通作成情報。
 // ColorFormatは実際のScene RenderTargetと一致させる必要がある。
@@ -111,6 +159,10 @@ struct RHIGraphicsPipelineSpecification
     uint32_t SampleCount = 1;
 
     std::string DebugName = "Unnamed RHI Graphics Pipeline";
+    RHIGraphicsBindingLayout BindingLayout = RHIGraphicsBindingLayout::SceneTextureAndConstants;
+
+    RHIGraphicsPipelineTarget GetTarget() const { return {ColorFormat, DepthFormat, SampleCount}; }
+    bool HasSamePipelineKey(const RHIGraphicsPipelineSpecification& other) const;
 
     // native API呼び出し前に共通の入力不備を検出します。
     // Format/RenderPass/Root SignatureなどBackend固有の互換性は別途確認が必要です。
@@ -120,30 +172,15 @@ struct RHIGraphicsPipelineSpecification
         {
             return false;
         }
-        RHIShaderBinaryFormat requiredFormat = RHIShaderBinaryFormat::None;
-        switch (backend)
-        {
-        case RHIBackend::Vulkan:
-            requiredFormat = RHIShaderBinaryFormat::SPIRV;
-            break;
-        case RHIBackend::DirectX12:
-            requiredFormat = RHIShaderBinaryFormat::DXIL;
-            break;
-        case RHIBackend::OpenGL:
-        case RHIBackend::DirectX11:
-        case RHIBackend::None:
-        default:
-            return false;
-        }
-
-        if (VertexShader.Format != requiredFormat ||
-            FragmentShader.Format != requiredFormat ||
-            VertexShader.Code.empty() == true ||
-            FragmentShader.Code.empty() == true ||
-            VertexShader.EntryPoint.empty() == true ||
-            FragmentShader.EntryPoint.empty() == true ||
-            ColorFormat == RHIColorFormat::None ||
-            SampleCount == 0 ||
+        const auto expectedBinding = GetRHIGraphicsBindingLayout(backend);
+        if (VertexShader.IsValidFor(backend) == false ||
+            FragmentShader.IsValidFor(backend) == false ||
+            BindingLayout != expectedBinding || GetTarget().IsValid() == false ||
+            (Topology != PrimitiveTopology::Triangles && Topology != PrimitiveTopology::Lines) ||
+            (Cull != CullMode::None && Cull != CullMode::Back && Cull != CullMode::Front) ||
+            (FrontFaceMode != FrontFace::Clockwise && FrontFaceMode != FrontFace::CounterClockwise) ||
+            DepthCompare < DepthCompareOperator::Never || DepthCompare > DepthCompareOperator::Always ||
+            (ColorFormat == RHIColorFormat::R32Sint && Blend == true) ||
             (DepthTest == true && DepthFormat == RHIDepthFormat::None) ||
             (DepthWrite == true && DepthFormat == RHIDepthFormat::None))
         {

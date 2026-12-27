@@ -2,12 +2,139 @@
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIBuffer.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHITexture.h"
 #include "Raven/Platform/OpenGL/OpenGLContext.h"
+#include "Raven/Platform/OpenGL/OpenGLPipeline.h"
+#include "Raven/Platform/OpenGL/OpenGLShader.h"
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
+#include <iostream>
+#include <limits>
+
 namespace Raven
 {
+
+namespace
+{
+class OpenGLGraphicsPipeline final : public RHIGraphicsPipeline
+{
+public:
+    OpenGLGraphicsPipeline(const RHIGraphicsPipelineSpecification& specification,
+        const Ref<OpenGLShader>& shader)
+        : m_Specification(specification),
+          m_LegacyState(MakeLegacySpecification(specification, shader)),
+          m_pOwnerWindow(glfwGetCurrentContext())
+    {
+    }
+
+    const RHIGraphicsPipelineSpecification& GetSpecification() const override { return m_Specification; }
+
+    bool CanBind(const RHIContextIdentity& identity) const
+    {
+        // 外部GLFWのSmoke Testでも、異なるContextへPipelineを渡せないようにします。
+        return HasLifetime() ? IsCompatibleWith(identity) :
+            m_pOwnerWindow != nullptr && m_pOwnerWindow == glfwGetCurrentContext();
+    }
+
+    void Bind() const { m_LegacyState.BindWithAlpha(m_Specification.AlphaBlend); }
+
+private:
+    static PipelineSpecification MakeLegacySpecification(
+        const RHIGraphicsPipelineSpecification& source, const Ref<OpenGLShader>& shader)
+    {
+        PipelineSpecification specification;
+        specification.Shader = shader;
+        specification.Topology = source.Topology;
+        specification.Cull = source.Cull;
+        specification.FrontFaceMode = source.FrontFaceMode;
+        specification.DepthCompare = source.DepthCompare;
+        specification.DepthTest = source.DepthTest;
+        specification.DepthWrite = source.DepthWrite;
+        specification.Blend = source.Blend;
+        return specification;
+    }
+
+    RHIGraphicsPipelineSpecification m_Specification;
+    OpenGLPipeline m_LegacyState;
+    GLFWwindow* m_pOwnerWindow = nullptr;
+};
+
+GLint ReadAttachment(GLenum attachment, GLenum property)
+{
+    GLint value = 0;
+    glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment, property, &value);
+    return value;
+}
+
+GLenum ToOpenGLVertexType(ShaderDataType type)
+{
+    switch (type)
+    {
+    case ShaderDataType::Float: return GL_FLOAT;
+    case ShaderDataType::Float2: return GL_FLOAT_VEC2;
+    case ShaderDataType::Float3: return GL_FLOAT_VEC3;
+    case ShaderDataType::Float4: return GL_FLOAT_VEC4;
+    case ShaderDataType::Int: return GL_INT;
+    case ShaderDataType::Int2: return GL_INT_VEC2;
+    case ShaderDataType::Int3: return GL_INT_VEC3;
+    case ShaderDataType::Int4: return GL_INT_VEC4;
+    default: return GL_NONE;
+    }
+}
+
+bool SupportsVertexLayout(const RHIGraphicsPipelineSpecification& specification)
+{
+    if (specification.VertexBindings.size() > 1 ||
+        (specification.VertexBindings.empty() == false &&
+            (specification.VertexBindings.front().Binding != 0 ||
+                specification.VertexBindings.front().Stride >
+                    static_cast<uint32_t>((std::numeric_limits<GLsizei>::max)()))))
+    {
+        return false;
+    }
+    GLint maxAttributes = 0;
+    glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &maxAttributes);
+    return std::all_of(specification.VertexAttributes.begin(), specification.VertexAttributes.end(),
+        [maxAttributes](const RHIVertexAttribute& attribute)
+        {
+            return maxAttributes > 0 && attribute.Location < static_cast<uint32_t>(maxAttributes) &&
+                attribute.Offset % sizeof(float) == 0 && ToOpenGLVertexType(attribute.Type) != GL_NONE;
+        });
+}
+
+bool MatchesLinkedVertexInputs(GLuint program, const std::vector<RHIVertexAttribute>& layout)
+{
+    GLint inputCount = 0;
+    GLint maxNameLength = 0;
+    glGetProgramiv(program, GL_ACTIVE_ATTRIBUTES, &inputCount);
+    glGetProgramiv(program, GL_ACTIVE_ATTRIBUTE_MAX_LENGTH, &maxNameLength);
+    if (inputCount > 0 && maxNameLength <= 0)
+    {
+        return false;
+    }
+
+    std::vector<GLchar> name(static_cast<std::size_t>(std::max(maxNameLength, 1)));
+    for (GLint index = 0; index < inputCount; ++index)
+    {
+        GLint elements = 0;
+        GLenum type = GL_NONE;
+        glGetActiveAttrib(program, static_cast<GLuint>(index), maxNameLength, nullptr,
+            &elements, &type, name.data());
+        const GLint location = glGetAttribLocation(program, name.data());
+        const auto expected = std::find_if(layout.begin(), layout.end(), [location](const auto& attribute)
+        {
+            return location >= 0 && attribute.Location == static_cast<uint32_t>(location);
+        });
+        if (elements != 1 || expected == layout.end() || ToOpenGLVertexType(expected->Type) != type)
+        {
+            return false;
+        }
+    }
+    // MeshのUV/Normal等、リンク後に非アクティブな宣言は既存Packed Layoutを維持できます。
+    return true;
+}
+} // namespace
 
 RHIBackend OpenGLRHIDevice::GetBackend() const
 {
@@ -17,6 +144,119 @@ RHIBackend OpenGLRHIDevice::GetBackend() const
 RHIContextIdentity OpenGLRHIDevice::GetIdentity() const
 {
     return OpenGLContext::GetCurrentIdentity();
+}
+
+bool OpenGLRHIDevice::GetGraphicsPipelineTarget(RHIGraphicsPipelineTarget& target) const
+{
+    target = {};
+    if (glfwGetCurrentContext() == nullptr || glGetFramebufferAttachmentParameteriv == nullptr ||
+        glGetError() != GL_NO_ERROR)
+    {
+        return false;
+    }
+
+    GLint framebuffer = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    // RU05で扱うのは既存WindowのDefault Targetです。任意FBOはRU08で接続します。
+    if (framebuffer != 0)
+    {
+        return false;
+    }
+
+    GLboolean doubleBuffered = GL_FALSE;
+    glGetBooleanv(GL_DOUBLEBUFFER, &doubleBuffered);
+    const GLenum color = doubleBuffered == GL_TRUE ? GL_BACK_LEFT : GL_FRONT_LEFT;
+    if (ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) != GL_UNSIGNED_NORMALIZED ||
+        ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE) != 8 ||
+        ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE) != 8 ||
+        ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_BLUE_SIZE) != 8 ||
+        ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE) != 8)
+    {
+        return false;
+    }
+
+    RHIGraphicsPipelineTarget current;
+    const auto encoding = ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING);
+    current.ColorFormat = encoding == GL_SRGB && glIsEnabled(GL_FRAMEBUFFER_SRGB) == GL_TRUE ?
+        RHIColorFormat::RGBA8Srgb : RHIColorFormat::RGBA8Unorm;
+
+    if (ReadAttachment(GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_NONE)
+    {
+        const GLint bits = ReadAttachment(GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE);
+        if (bits == 24 && ReadAttachment(GL_STENCIL, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_NONE &&
+            ReadAttachment(GL_STENCIL, GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE) == 8)
+        {
+            current.DepthFormat = RHIDepthFormat::D24UnormS8Uint;
+        }
+        else if (bits == 32 && ReadAttachment(GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) == GL_FLOAT)
+        {
+            current.DepthFormat = RHIDepthFormat::D32Float;
+        }
+        else
+        {
+            return false;
+        }
+    }
+
+    GLint samples = 0;
+    glGetIntegerv(GL_SAMPLES, &samples);
+    current.SampleCount = static_cast<uint32_t>(std::max(samples, 1));
+    if (glGetError() != GL_NO_ERROR)
+    {
+        return false;
+    }
+    target = current;
+    return true;
+}
+
+Ref<RHIGraphicsPipeline> OpenGLRHIDevice::CreateGraphicsPipeline(
+    const RHIGraphicsPipelineSpecification& specification)
+{
+    RHIGraphicsPipelineTarget target;
+    if (specification.IsValidForBackend(GetBackend()) == false ||
+        GetGraphicsPipelineTarget(target) == false || target != specification.GetTarget() ||
+        target.SampleCount != 1 || SupportsVertexLayout(specification) == false)
+    {
+        std::cerr << "[OpenGL RHI] Unsupported graphics pipeline specification or target.\n";
+        return nullptr;
+    }
+
+    const auto identity = GetIdentity();
+    if (auto cached = m_GraphicsPipelineCache.Find(identity, specification); cached != nullptr)
+    {
+        return cached;
+    }
+
+    auto shader = CreateRef<OpenGLShader>(OpenGLShader::SourceStages{
+        {specification.VertexShader.Code.begin(), specification.VertexShader.Code.end()},
+        {specification.FragmentShader.Code.begin(), specification.FragmentShader.Code.end()}
+    });
+    if (shader->IsUsable() == false ||
+        MatchesLinkedVertexInputs(shader->GetProgramID(), specification.VertexAttributes) == false)
+    {
+        std::cerr << "[OpenGL RHI] Shader compile/link or vertex layout validation failed.\n";
+        return nullptr;
+    }
+
+    auto pipeline = CreateRef<OpenGLGraphicsPipeline>(specification, shader);
+    pipeline->SetLifetime(identity, true, true);
+    m_GraphicsPipelineCache.Remember(identity, pipeline);
+    return pipeline;
+}
+
+bool OpenGLRHIDevice::BindGraphicsPipeline(const Ref<RHIGraphicsPipeline>& pipeline) const
+{
+    const auto native = std::dynamic_pointer_cast<OpenGLGraphicsPipeline>(pipeline);
+    RHIGraphicsPipelineTarget target;
+    if (native == nullptr || native->CanBind(GetIdentity()) == false ||
+        GetGraphicsPipelineTarget(target) == false ||
+        target != native->GetSpecification().GetTarget())
+    {
+        std::cerr << "[OpenGL RHI] Graphics pipeline does not match the current context or target.\n";
+        return false;
+    }
+    native->Bind();
+    return glGetError() == GL_NO_ERROR;
 }
 
 Ref<RHIBuffer> OpenGLRHIDevice::CreateBuffer(

@@ -342,6 +342,7 @@ bool VulkanSceneContext::Resize(uint32_t width, uint32_t height)
             pipeline->Shutdown();
         }
     }
+    m_GraphicsPipelineCache.Clear();
     m_GraphicsPipelines.clear();
     m_RenderTarget.Shutdown();
     if (m_SwapChain.Recreate(width, height, m_VSync) == false ||
@@ -667,6 +668,12 @@ Ref<RHIGraphicsPipeline> VulkanSceneContext::CreateGraphicsPipeline(
         return nullptr;
     }
 
+    const auto identity = GetIdentity();
+    if (auto cached = m_GraphicsPipelineCache.Find(identity, specification); cached != nullptr)
+    {
+        return cached;
+    }
+
     auto pipeline = CreateRef<VulkanGraphicsPipeline>();
     // 色出力はnative SurfaceではなくUNORM ViewのRenderPassと一致させます。
     // SRGB fallback時もここだけnative形式へ戻さず、SceneとUIで同じ出力契約を維持します。
@@ -679,7 +686,8 @@ Ref<RHIGraphicsPipeline> VulkanSceneContext::CreateGraphicsPipeline(
     {
         return nullptr;
     }
-    pipeline->SetLifetime(GetIdentity(), true, true);
+    pipeline->SetLifetime(identity, true, true);
+    m_GraphicsPipelineCache.Remember(identity, pipeline);
     m_GraphicsPipelines.push_back(pipeline);
     return pipeline;
 }
@@ -1215,6 +1223,7 @@ void VulkanSceneContext::Shutdown()
             pipeline->Shutdown();
         }
     }
+    m_GraphicsPipelineCache.Clear();
     m_GraphicsPipelines.clear();
     m_FrameSync.Shutdown();
     m_CommandBuffers.clear();
