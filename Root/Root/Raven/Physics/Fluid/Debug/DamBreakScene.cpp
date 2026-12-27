@@ -49,6 +49,9 @@ constexpr float PressureStiffness = 500.0f;
 // SPHSolverの粘性は動粘性係数(m2/s)として働きます。実際の水より大きい値で計算を安定させています。
 constexpr float KinematicViscosity = 0.15f;
 
+// 水面を描くときの球の半径です。隣の球と重なり、すき間が見えない大きさにします。
+constexpr float SurfaceParticleRadius = 0.8f * ParticleSpacing;
+
 constexpr float BoxSize = 0.7f;
 constexpr float DropHeight = 4.0f;
 constexpr float CameraPitch = -0.2f;
@@ -161,12 +164,37 @@ void DamBreakScene::OnCreate()
 
     m_ParticleGeometry = CreateParticleGeometry();
     m_ParticleMesh = CreateRef<Mesh>(m_ParticleGeometry, creation);
-    Entity water = CreateEntity("Water Particles");
-    water.AddComponent<MeshRendererComponent>(
+    m_Water = CreateEntity("Water Particles");
+    m_Water.AddComponent<MeshRendererComponent>(
         MeshRendererComponent{ m_ParticleMesh, createMaterial({ 1.0f, 1.0f, 1.0f }) });
 
     CreateCamera();
+    CreateSurface();
     ResetFluid();
+}
+
+void DamBreakScene::CreateSurface()
+{
+    if (Renderer::IsExplicitSceneMode() == true)
+    {
+        return;
+    }
+    auto surface = CreateScope<ph::FluidSurfaceRenderer>(SurfaceParticleRadius);
+    if (surface->Initialize() == true)
+    {
+        m_Surface = std::move(surface);
+        SetSurfaceVisible(true);
+    }
+}
+
+void DamBreakScene::SetSurfaceVisible(bool isVisible)
+{
+    m_IsSurfaceVisible = isVisible && m_Surface != nullptr;
+    if (static_cast<bool>(m_Water) == true)
+    {
+        // Meshを外したEntityは描画されません。計算に使う粒子には触れません。
+        m_Water.GetComponent<MeshRendererComponent>().Mesh = m_IsSurfaceVisible == true ? nullptr : m_ParticleMesh;
+    }
 }
 
 void DamBreakScene::CreateTank(const Ref<Mesh>& cube, const Ref<Material>& floorMaterial,
@@ -348,6 +376,10 @@ void DamBreakScene::OnEvent(Event& event)
     {
         m_IsPaused = m_IsPaused == false;
     }
+    if (key.GetKeyCode() == Key::V)
+    {
+        SetSurfaceVisible(m_IsSurfaceVisible == false);
+    }
     if (key.GetKeyCode() == Key::B)
     {
         SetBoxesPlaced(m_AreBoxesPlaced == false);
@@ -426,7 +458,11 @@ std::vector<std::string> DamBreakScene::BuildStatusLines() const
         m_ArrivalTime >= 0.0 ? format("WALL HIT: ", m_ArrivalTime, 2, " S") : "WALL HIT: -",
         "PARTICLES: " + std::to_string(m_Simulation.GetParticleCount()),
         format("FLUID STEP: ", m_Simulation.GetLastStepMilliseconds(), 1, " MS"),
-        m_AreBoxesPlaced == true ? "[B] REMOVE BOXES" : "[B] DROP BOXES",
+        m_IsSurfaceVisible == true
+            ? (m_Surface->GetGpuMilliseconds() >= 0.0
+                ? format("SURFACE GPU: ", m_Surface->GetGpuMilliseconds(), 2, " MS") : "SURFACE GPU: -")
+            : (m_Surface != nullptr ? "VIEW: PARTICLES" : "VIEW: PARTICLES ONLY"),
+        m_AreBoxesPlaced == true ? "[V] VIEW [B] REMOVE BOXES" : "[V] VIEW  [B] DROP BOXES",
         m_IsPaused == true ? "[SPACE] RESUME  [R] RESET" : "[SPACE] PAUSE  [R] RESET"
     };
 }
@@ -434,13 +470,20 @@ std::vector<std::string> DamBreakScene::BuildStatusLines() const
 void DamBreakScene::OnRender()
 {
     const auto& window = m_pApplication->GetWindow();
-    auto* pCamera = SceneCameraSystem::UpdatePrimaryCamera(*this,
-        static_cast<float>(window.GetWidth()), static_cast<float>(window.GetHeight()));
+    RenderView(static_cast<float>(window.GetWidth()), static_cast<float>(window.GetHeight()));
+}
+
+void DamBreakScene::RenderView(float width, float height)
+{
+    auto* pCamera = SceneCameraSystem::UpdatePrimaryCamera(*this, width, height);
     if (pCamera == nullptr)
     {
         return;
     }
-    UpdateParticleGeometry();
+    if (m_IsSurfaceVisible == false)
+    {
+        UpdateParticleGeometry();
+    }
     if (Renderer::IsExplicitSceneMode() == false)
     {
         m_ParticleMesh->SyncGeometry();
@@ -450,6 +493,11 @@ void DamBreakScene::OnRender()
     Renderer::BeginScene(*pCamera);
     RenderEntities();
     EndRenderScene(this);
+    if (m_IsSurfaceVisible == true)
+    {
+        // 水槽と箱の深度と比べるため、Sceneの描画が終わった後に重ねます。
+        m_Surface->Draw(m_Simulation.GetCpuParticles(), pCamera->GetViewMatrix(), pCamera->GetProjectionMatrix());
+    }
     m_StatusText.Draw(BuildStatusLines());
 }
 }
