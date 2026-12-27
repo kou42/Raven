@@ -1450,6 +1450,8 @@ D:.
     |   |   |   |       ConservationDebugReport.h
     |   |   |   |       DebugTextOverlay.cpp
     |   |   |   |       DebugTextOverlay.h
+    |   |   |   |       DebugTrail.cpp
+    |   |   |   |       DebugTrail.h
     |   |   |   |       DestructionWallScene.h
     |   |   |   |       PhysicsDebugImmediatePanel.h
     |   |   |   |       PhysicsDebugOverlayFont.h
@@ -1489,6 +1491,8 @@ D:.
     |   |   |   |   +---Debug
     |   |   |   |   |       YeeWaveScene.cpp
     |   |   |   |   |       YeeWaveScene.h
+    |   |   |   |   |       ChargedParticleScene.cpp
+    |   |   |   |   |       ChargedParticleScene.h
     |   |   |   |   |
     |   |   |   |   \---Spatial
     |   |   |   |           CoulombOctree.cpp
@@ -1791,6 +1795,8 @@ D:.
     |   |   |   |       YeeWaveSceneSelfTests.h
     |   |   |   |       DamBreakSceneSelfTests.cpp
     |   |   |   |       DamBreakSceneSelfTests.h
+    |   |   |   |       ChargedParticleSceneSelfTests.cpp
+    |   |   |   |       ChargedParticleSceneSelfTests.h
     |   |   |   |       ThermalContactSceneSelfTests.cpp
     |   |   |   |       ThermalContactSceneSelfTests.h
     |   |   |   |       ThermalExchangeSelfTests.cpp

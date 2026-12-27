@@ -75,6 +75,8 @@
 #include "Raven/Physics/Tests/ThermalContactSceneSelfTests.h"
 #include "Raven/Physics/Tests/YeeWaveSceneSelfTests.h"
 #include "Raven/Physics/Tests/DamBreakSceneSelfTests.h"
+#include "Raven/Physics/Tests/ChargedParticleSceneSelfTests.h"
+#include "Raven/Physics/Electromagnetism/Debug/ChargedParticleScene.h"
 #include "Raven/Physics/Electromagnetism/Debug/YeeWaveScene.h"
 #include "Raven/Physics/Fluid/Debug/DamBreakScene.h"
 #include "Raven/Physics/Thermal/Debug/JouleHeatingScene.h"
@@ -141,6 +143,7 @@ int main(int argc, char* argv[])
     bool jouleHeatingDemo = false;
     bool yeeWaveDemo = false;
     bool damBreakDemo = false;
+    bool chargedParticleDemo = false;
     bool physicsFieldDemo = false;
     bool editorBackendComparison = false;
     bool testSceneFluid = false;
@@ -354,6 +357,15 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-dam-break-demo")
         {
             return Raven::ph::tests::RunDamBreakSceneSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--particle-demo")
+        {
+            chargedParticleDemo = true;
+            continue;
+        }
+        if (backendArgument == "--test-particle-demo")
+        {
+            return Raven::ph::tests::RunChargedParticleSceneSelfTests() ? 0 : 1;
         }
 #ifdef _WIN32
         if (backendArgument == "--test-scene-simulation" || backendArgument == "--test-physics-collision" ||
@@ -828,7 +840,7 @@ int main(int argc, char* argv[])
         }
         else if (backendArgument != "--backend=opengl")
         {
-            std::cerr << "Unknown argument. Use --destruction-wall-demo, --astro-demo, --test-astro-demo, --thermal-demo, --test-thermal-demo, --joule-demo, --test-joule-demo, --em-wave-demo, --test-em-wave-demo, --dam-break-demo, --test-dam-break-demo, --backend=opengl, --backend=vulkan, --backend=dx12, "
+            std::cerr << "Unknown argument. Use --destruction-wall-demo, --astro-demo, --test-astro-demo, --thermal-demo, --test-thermal-demo, --joule-demo, --test-joule-demo, --em-wave-demo, --test-em-wave-demo, --dam-break-demo, --test-dam-break-demo, --particle-demo, --test-particle-demo, --backend=opengl, --backend=vulkan, --backend=dx12, "
                 "--editor-backend-comparison, --test-editor-viewport, --test-data-document-edit, "
                 "--test-flat-hash-map, --test-flat-hash-set, --test-memory-containers, --test-string, --test-name, "
                 "--test-animation-runtime, "
@@ -1101,7 +1113,7 @@ int main(int argc, char* argv[])
     }
 
     if (destructionWallDemo == true || softBodySqueezeDemo == true || astroOrbitDemo == true
-        || thermalContactDemo == true || jouleHeatingDemo == true || yeeWaveDemo == true || damBreakDemo == true)
+        || thermalContactDemo == true || jouleHeatingDemo == true || yeeWaveDemo == true || damBreakDemo == true || chargedParticleDemo == true)
     {
         applicationSpecification.EnableRavenUI = false;
     }
@@ -1147,6 +1159,12 @@ int main(int argc, char* argv[])
     if (damBreakDemo == true)
     {
         app.SetScene(Raven::CreateScope<Raven::DamBreakScene>(app));
+        app.Run();
+        return 0;
+    }
+    if (chargedParticleDemo == true)
+    {
+        app.SetScene(Raven::CreateScope<Raven::ChargedParticleScene>(app));
         app.Run();
         return 0;
     }

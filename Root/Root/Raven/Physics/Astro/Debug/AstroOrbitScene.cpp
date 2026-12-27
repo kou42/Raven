@@ -165,9 +165,8 @@ void AstroOrbitScene::ApplyPreset(AstroOrbitPreset preset)
 {
     m_Preset = preset;
     m_StepCount = 0u;
-    // 前の軌道の点を残さないよう、中身ではなく件数を戻して読み出し対象から外します。
-    m_TrailNext = 0u;
-    m_TrailCount = 0u;
+    // 前の軌道の点を残さないようにします。
+    m_Trail.Clear();
     const OrbitSetup setup = preset == AstroOrbitPreset::FigureEight ? CreateFigureEight() : CreateStarPlanetMoon();
 
     ph::AstroWorld& astro = GetPhysicsSimulationWorld().GetAstroWorld();
@@ -251,17 +250,12 @@ void AstroOrbitScene::OnAfterPhysicsStep()
         return;
     }
     // 表示を切っている間も記録し、再表示した時に途切れた軌跡にならないようにします。
+    std::array<math::Vec3, s_BodyCount> positions;
     for (std::size_t index = 0u; index < s_BodyCount; ++index)
     {
-        m_Trails[index][m_TrailNext] = m_Bodies[index].GetComponent<TransformComponent>().Position;
+        positions[index] = m_Bodies[index].GetComponent<TransformComponent>().Position;
     }
-    m_TrailNext = (m_TrailNext + 1u) % s_TrailCapacity;
-    m_TrailCount = std::min(m_TrailCount + 1u, s_TrailCapacity);
-}
-
-const math::Vec3& AstroOrbitScene::GetTrailPoint(std::size_t body, std::size_t age) const
-{
-    return m_Trails[body][(m_TrailNext + s_TrailCapacity - 1u - age) % s_TrailCapacity];
+    m_Trail.Record(positions);
 }
 
 void AstroOrbitScene::DrawTrails()
@@ -270,20 +264,11 @@ void AstroOrbitScene::DrawTrails()
     {
         return;
     }
-    TransformComponent transform{};
     for (std::size_t body = 0u; body < s_BodyCount; ++body)
     {
         // Explicit BackendはEntityが持つMeshだけをGPUへ用意するため、天体のMeshとMaterialを共用します。
         const auto& renderer = m_Bodies[body].GetComponent<MeshRendererComponent>();
-        for (std::size_t age = 0u; age < m_TrailCount; ++age)
-        {
-            // 古い点ほど小さくし、進む向きがわかるようにします。
-            const float fade = 1.0f - 0.7f * static_cast<float>(age) / static_cast<float>(s_TrailCapacity);
-            const float size = m_TrailPointSize * fade;
-            transform.Position = GetTrailPoint(body, age);
-            transform.Scale = { size, size, size };
-            Renderer::Draw(renderer.Mesh, renderer.Material, transform.GetTransform());
-        }
+        m_Trail.Draw(body, renderer.Mesh, renderer.Material, m_TrailPointSize);
     }
 }
 

@@ -486,6 +486,7 @@
     <ClCompile Include="Raven\Physics\Tests\JouleHeatingSceneSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\YeeWaveSceneSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\DamBreakSceneSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\Tests\ChargedParticleSceneSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\ThermalContactSceneSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\ThermalExchangeSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.cpp"><Filter>Raven\Physics\Tests</Filter></ClCompile>
@@ -503,6 +504,7 @@
     <ClInclude Include="Raven\Physics\Tests\JouleHeatingSceneSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\YeeWaveSceneSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\DamBreakSceneSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Tests\ChargedParticleSceneSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\ThermalContactSceneSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\ThermalExchangeSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.h"><Filter>Raven\Physics\Tests</Filter></ClInclude>

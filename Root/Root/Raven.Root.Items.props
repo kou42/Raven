@@ -85,6 +85,7 @@
     <RavenRootSource Include="Raven\Physics\Tests\JouleHeatingSceneSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\YeeWaveSceneSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\DamBreakSceneSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Physics\Tests\ChargedParticleSceneSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ThermalContactSceneSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ThermalExchangeSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.cpp" />
@@ -176,6 +177,7 @@
     <RavenRootHeader Include="Raven\Physics\Tests\JouleHeatingSceneSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\YeeWaveSceneSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\DamBreakSceneSelfTests.h" />
+    <RavenRootHeader Include="Raven\Physics\Tests\ChargedParticleSceneSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ThermalContactSceneSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ThermalExchangeSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\RigidBodyMassPropertiesSelfTests.h" />

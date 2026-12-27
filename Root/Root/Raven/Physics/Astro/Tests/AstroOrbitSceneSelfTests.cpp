@@ -142,13 +142,13 @@ struct AstroOrbitSceneTests
         constexpr float maximumSpacing = 1.0f;
         for (std::size_t body = 0u; body < states.size(); ++body)
         {
-            if ((AstroVector3(scene.GetTrailPoint(body, 0u)) - states[body].Position).Length() != 0.0)
+            if ((AstroVector3(scene.m_Trail.GetPoint(body, 0u)) - states[body].Position).Length() != 0.0)
             {
                 return false;
             }
-            for (std::size_t age = 1u; age < scene.m_TrailCount; ++age)
+            for (std::size_t age = 1u; age < scene.m_Trail.GetCount(); ++age)
             {
-                const auto offset = scene.GetTrailPoint(body, age) - scene.GetTrailPoint(body, age - 1u);
+                const auto offset = scene.m_Trail.GetPoint(body, age) - scene.m_Trail.GetPoint(body, age - 1u);
                 if (offset.Length() > maximumSpacing)
                 {
                     return false;
@@ -164,25 +164,25 @@ struct AstroOrbitSceneTests
         constexpr std::size_t capacity = AstroOrbitScene::s_TrailCapacity;
         AstroOrbitScene scene;
         scene.CreateBodies({}, {});
-        bool success = Check(scene.m_TrailCount == 0u, "Trail starts empty");
+        bool success = Check(scene.m_Trail.GetCount() == 0u, "Trail starts empty");
         Advance(scene, interval * 10);
-        success = Check(scene.m_TrailCount == 10u && IsTrailContinuous(scene), "Trail records at its interval")
+        success = Check(scene.m_Trail.GetCount() == 10u && IsTrailContinuous(scene), "Trail records at its interval")
             && success;
         // 上限の2.5倍まで進め、リングバッファの途中で折り返した状態を確認します。
         Advance(scene, interval * static_cast<int>(capacity * 5u / 2u - 10u));
-        success = Check(scene.m_TrailCount == capacity && scene.m_TrailNext == capacity / 2u
+        success = Check(scene.m_Trail.GetCount() == capacity
             && IsTrailContinuous(scene), "Trail keeps the newest points within its capacity") && success;
 
         Press(scene, Key::R);
-        success = Check(scene.m_TrailCount == 0u, "Reset clears the trail") && success;
+        success = Check(scene.m_Trail.GetCount() == 0u, "Reset clears the trail") && success;
         Advance(scene, interval * 3);
-        success = Check(scene.m_TrailCount == 3u && IsTrailContinuous(scene), "Trail restarts after reset") && success;
+        success = Check(scene.m_Trail.GetCount() == 3u && IsTrailContinuous(scene), "Trail restarts after reset") && success;
         Press(scene, Key::Tab);
-        success = Check(scene.m_TrailCount == 0u, "Switching clears the trail") && success;
+        success = Check(scene.m_Trail.GetCount() == 0u, "Switching clears the trail") && success;
 
         Press(scene, Key::T);
         Advance(scene, interval * 2);
-        success = Check(scene.m_IsTrailVisible == false && scene.m_TrailCount == 2u,
+        success = Check(scene.m_IsTrailVisible == false && scene.m_Trail.GetCount() == 2u,
             "Hidden trail keeps recording") && success;
         Press(scene, Key::T);
         return Check(scene.m_IsTrailVisible == true, "Trail is shown again") && success;
@@ -196,7 +196,7 @@ struct AstroOrbitSceneTests
         Advance(scene, 90);
         const BodyStates states = Capture(scene);
         const std::vector<std::string> lines = scene.BuildStatusLines();
-        const std::size_t trailCount = scene.m_TrailCount;
+        const std::size_t trailCount = scene.m_Trail.GetCount();
         bool success = Check(lines[1] == "TIME: 1.50 S", "Elapsed time follows the fixed steps");
 
         // 診断値は直前のステップの開始時点なので、1ステップ戻した状態から計算した値と比べます。
@@ -212,7 +212,7 @@ struct AstroOrbitSceneTests
         Press(scene, Key::Space);
         const std::vector<std::string> pausedLines = scene.BuildStatusLines();
         Advance(scene, 120);
-        success = Check(IsSame(Capture(scene), states) && scene.m_TrailCount == trailCount
+        success = Check(IsSame(Capture(scene), states) && scene.m_Trail.GetCount() == trailCount
             && scene.BuildStatusLines() == pausedLines && std::equal(lines.begin(), lines.end() - 1, pausedLines.begin()),
             "Pause keeps the orbit, trail, time and conserved quantities") && success;
 

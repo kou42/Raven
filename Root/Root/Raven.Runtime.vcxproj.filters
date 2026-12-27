@@ -345,6 +345,8 @@
     <ClInclude Include="Raven\Physics\Debug\PhysicsDebugImmediatePanel.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Debug\DebugTextOverlay.cpp"><Filter>Raven\Physics\Debug</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Debug\DebugTextOverlay.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Debug\DebugTrail.cpp"><Filter>Raven\Physics\Debug</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Debug\DebugTrail.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Debug\PhysicsDebugOverlayFont.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Debug\PhysicsDebugRenderer.cpp"><Filter>Raven\Physics\Debug</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Debug\PhysicsDebugRenderer.h"><Filter>Raven\Physics\Debug</Filter></ClInclude>
@@ -362,6 +364,8 @@
     <ClInclude Include="Raven\Physics\Electromagnetism\CoulombForce.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Electromagnetism\Debug\YeeWaveScene.cpp"><Filter>Raven\Physics\Electromagnetism\Debug</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Electromagnetism\Debug\YeeWaveScene.h"><Filter>Raven\Physics\Electromagnetism\Debug</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Electromagnetism\Debug\ChargedParticleScene.cpp"><Filter>Raven\Physics\Electromagnetism\Debug</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Electromagnetism\Debug\ChargedParticleScene.h"><Filter>Raven\Physics\Electromagnetism\Debug</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Electromagnetism\ElectricCharge.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Electromagnetism\ElectricField.cpp"><Filter>Raven\Physics\Electromagnetism</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Electromagnetism\ElectricField.h"><Filter>Raven\Physics\Electromagnetism</Filter></ClInclude>
