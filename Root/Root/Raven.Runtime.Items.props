@@ -232,6 +232,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Solver\ContactSolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Solver\JointVelocitySolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Spatial\LongRangeOctree.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Thermal\Debug\ThermalContactScene.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\GridTemperatureField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\TemperatureField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\TemperatureFieldRegistry.cpp" />
@@ -558,6 +559,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Solver\JointVelocitySolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Solver\SolverTemporaryAllocationCounter.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Spatial\LongRangeOctree.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Thermal\Debug\ThermalContactScene.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\GridTemperatureField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\TemperatureField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\TemperatureFieldRegistry.h" />

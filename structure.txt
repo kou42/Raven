@@ -1779,27 +1779,33 @@ D:.
     |   |   |   |       TemperatureFieldSelfTests.h
     |   |   |   |       ThermalConservationSelfTests.cpp
     |   |   |   |       ThermalConservationSelfTests.h
+    |   |   |   |       ThermalContactSceneSelfTests.cpp
+    |   |   |   |       ThermalContactSceneSelfTests.h
     |   |   |   |       ThermalExchangeSelfTests.cpp
     |   |   |   |       ThermalExchangeSelfTests.h
     |   |   |   |       ThermalWorldSelfTests.cpp
     |   |   |   |       ThermalWorldSelfTests.h
     |   |   |   |
     |   |   |   \---Thermal
-    |   |   |           GridTemperatureField.cpp
-    |   |   |           GridTemperatureField.h
-    |   |   |           TemperatureField.cpp
-    |   |   |           TemperatureField.h
-    |   |   |           TemperatureFieldRegistry.cpp
-    |   |   |           TemperatureFieldRegistry.h
-    |   |   |           ThermalBody.h
-    |   |   |           ThermalComponents.h
-    |   |   |           ThermalConservation.cpp
-    |   |   |           ThermalConservation.h
-    |   |   |           ThermalMaterial.h
-    |   |   |           ThermalSystem.cpp
-    |   |   |           ThermalSystem.h
-    |   |   |           ThermalWorld.cpp
-    |   |   |           ThermalWorld.h
+    |   |   |       |   GridTemperatureField.cpp
+    |   |   |       |   GridTemperatureField.h
+    |   |   |       |   TemperatureField.cpp
+    |   |   |       |   TemperatureField.h
+    |   |   |       |   TemperatureFieldRegistry.cpp
+    |   |   |       |   TemperatureFieldRegistry.h
+    |   |   |       |   ThermalBody.h
+    |   |   |       |   ThermalComponents.h
+    |   |   |       |   ThermalConservation.cpp
+    |   |   |       |   ThermalConservation.h
+    |   |   |       |   ThermalMaterial.h
+    |   |   |       |   ThermalSystem.cpp
+    |   |   |       |   ThermalSystem.h
+    |   |   |       |   ThermalWorld.cpp
+    |   |   |       |   ThermalWorld.h
+    |   |   |       |
+    |   |   |       \---Debug
+    |   |   |               ThermalContactScene.cpp
+    |   |   |               ThermalContactScene.h
     |   |   |
     |   |   +---Platform
     |   |   |   |   RHIDebugConfig.h
