@@ -11,6 +11,7 @@
 #include "Raven/Physics/Debug/PhysicsDebugOverlayFont.h"
 #include "Raven/Physics/Fluid/Debug/DamBreakScene.h"
 #include "Raven/Physics/Fluid/SPHSolver.h"
+#include "Raven/Renderer/Mesh/Mesh.h"
 #include "Raven/Scene/Components.h"
 
 namespace Raven::ph::tests
@@ -201,6 +202,44 @@ struct DamBreakSceneTests
         return Check(scene.m_AreBoxesPlaced == false, "Reset removes the boxes") && success;
     }
 
+    // 水面のShaderはGPUがないと動かせないため、ここでは表示の切り替えと計算結果だけを確認します。
+    static bool RunView()
+    {
+        DamBreakScene surface;
+        Create(surface);
+        surface.m_ParticleGeometry = surface.CreateParticleGeometry();
+        surface.m_ParticleMesh = CreateRef<Mesh>(
+            surface.m_ParticleGeometry, LegacyMeshResourceCreation::Deferred);
+        surface.m_Water = surface.CreateEntity("Water Particles");
+        surface.m_Water.AddComponent<MeshRendererComponent>(MeshRendererComponent{ surface.m_ParticleMesh, nullptr });
+        Press(surface, Key::V);
+        bool success = Check(surface.m_IsSurfaceVisible == false,
+            "Particles stay visible when the surface is unavailable");
+
+        surface.m_Surface = CreateScope<FluidSurfaceRenderer>(0.1f);
+        surface.SetSurfaceVisible(true);
+        const auto& renderer = surface.m_Water.GetComponent<MeshRendererComponent>();
+        bool isSwitched = surface.m_IsSurfaceVisible == true && renderer.Mesh == nullptr;
+
+        DamBreakScene particles;
+        Create(particles);
+        for (int step = 0; step < 120; ++step)
+        {
+            Advance(surface, 1);
+            Advance(particles, 1);
+            if (step % 20 == 19)
+            {
+                Press(surface, Key::V);
+            }
+        }
+        isSwitched = isSwitched && surface.m_IsSurfaceVisible == true && renderer.Mesh == nullptr;
+        Press(surface, Key::V);
+        isSwitched = isSwitched && surface.m_IsSurfaceVisible == false && renderer.Mesh == surface.m_ParticleMesh;
+        success = Check(isSwitched, "V switches between surface and particles") && success;
+        return Check(HasSamePositions(surface.m_Simulation.GetCpuParticles(), particles.m_Simulation.GetCpuParticles()),
+            "Changing the view does not change the simulation") && success;
+    }
+
     static bool RunStatus()
     {
         DamBreakScene scene;
@@ -208,7 +247,7 @@ struct DamBreakSceneTests
         constexpr std::size_t maximumLength = 25u;
         const auto unknownGlyph = detail::GetPhysicsDebugGlyph('?');
         bool isReadable = true;
-        for (int pass = 0; pass < 2; ++pass)
+        for (int pass = 0; pass < 3; ++pass)
         {
             for (const std::string& line : scene.BuildStatusLines())
             {
@@ -220,6 +259,8 @@ struct DamBreakSceneTests
                 }
             }
             scene.m_ArrivalTime = 1.7;
+            scene.m_Surface = CreateScope<FluidSurfaceRenderer>(0.1f);
+            scene.SetSurfaceVisible(pass == 0);
             Press(scene, Key::B);
             Press(scene, Key::Space);
         }
@@ -232,6 +273,7 @@ bool RunDamBreakSceneSelfTests()
     bool success = DamBreakSceneTests::RunDensity();
     success = DamBreakSceneTests::RunFlow() && success;
     success = DamBreakSceneTests::RunBoxes() && success;
+    success = DamBreakSceneTests::RunView() && success;
     return DamBreakSceneTests::RunStatus() && success;
 }
 }

@@ -223,6 +223,10 @@ D:.
     |   |   |   |   |       UI.vs.dxil
     |   |   |   |   |
     |   |   |   |   +---Fragment
+    |   |   |   |   |       FluidSurfaceComposite.frag
+    |   |   |   |   |       FluidSurfaceDepth.frag
+    |   |   |   |   |       FluidSurfaceSmooth.frag
+    |   |   |   |   |       FluidSurfaceThickness.frag
     |   |   |   |   |       SceneFluidParticles.frag
     |   |   |   |   |       lit.frag
     |   |   |   |   |       test.frag
@@ -238,6 +242,8 @@ D:.
     |   |   |   |   |       test.frag
     |   |   |   |   |
     |   |   |   |   +---Vertex
+    |   |   |   |   |       FluidSurfaceParticle.vert
+    |   |   |   |   |       FluidSurfaceScreen.vert
     |   |   |   |   |       SceneFluidParticles.vert
     |   |   |   |   |       lit.vert
     |   |   |   |   |       test.vert
@@ -1539,6 +1545,8 @@ D:.
     |   |   |   |           DamBreakScene.h
     |   |   |   |           FluidSPHDemoLayer.cpp
     |   |   |   |           FluidSPHDemoLayer.h
+    |   |   |   |           FluidSurfaceRenderer.cpp
+    |   |   |   |           FluidSurfaceRenderer.h
     |   |   |   |           RunGPUGridFluidDemo.cpp
     |   |   |   |           RunGPUGridFluidDemo.h
     |   |   |   |

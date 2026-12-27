@@ -7,6 +7,7 @@
 
 #include "Raven/Core/Base.h"
 #include "Raven/Physics/Debug/DebugTextOverlay.h"
+#include "Raven/Physics/Fluid/Debug/FluidSurfaceRenderer.h"
 #include "Raven/Physics/Fluid/SceneFluidSimulation.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
 #include "Raven/Renderer/Shader/Shader.h"
@@ -29,10 +30,12 @@ struct DamBreakSceneTests;
 // 水槽と水柱はLobovskyらの実験(arXiv:1308.0115、初期水深300 mm)を各辺10倍にした形です。
 // 先端位置と時刻を初期水深と重力で無次元化すると、大きさが違っても実験と比べられます。
 //
+// V     : 水面と粒子の表示を切り替える
 // B     : 軽い箱と重い箱を落とす。もう一度押すと取り除く
 // R     : 初期状態へ戻す
 // Space : 一時停止と再開
 //
+// 水面の表示はOpenGLだけで使えます。それ以外の環境では粒子を表示します。
 // 実験の仕切り板は上へ引き抜かれますが、このSceneでは最初から仕切りがない状態で始めます。
 class DamBreakScene final : public Scene
 {
@@ -63,6 +66,10 @@ private:
     void SetBoxesPlaced(bool isPlaced);
     void UpdateFront();
     void UpdateParticleGeometry();
+    void CreateSurface();
+    // 水面の表示へ切り替えられない環境では、粒子の表示のままにします。
+    void SetSurfaceVisible(bool isVisible);
+    void RenderView(float width, float height);
     double GetTime() const;
     // 時刻に sqrt(g / H) を掛けた無次元時刻です。
     double GetDimensionlessTime(double time) const;
@@ -85,6 +92,10 @@ private:
     std::vector<MeshVertex> m_ParticleTemplate;
     std::vector<MeshVertex> m_ParticleVertices;
     bool m_IsGeometryDirty = true;
+    Entity m_Water;
+    // 水面を描けない環境ではnullptrのままです。
+    Scope<ph::FluidSurfaceRenderer> m_Surface;
+    bool m_IsSurfaceVisible = false;
 
     Entity m_Camera;
     std::uint64_t m_StepCount = 0u;
