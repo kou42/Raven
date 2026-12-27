@@ -2,6 +2,8 @@
 
 #include "Raven/Core/Application.h"
 #include "Raven/Assets/TextureAsset.h"
+#include "Raven/Assets/TextureAssetImporter.h"
+#include "Raven/UI/Core/UITextureView.h"
 #include "Raven/Renderer/RHI/RHIClearContext.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
@@ -156,6 +158,11 @@ private:
 class MockDrawTexture final : public RHITexture
 {
 public:
+    explicit MockDrawTexture(const RHITextureSpecification& specification = {})
+        : m_Specification(specification)
+    {
+    }
+
     void SetData(const void*, std::size_t) override {}
     const RHITextureSpecification& GetSpecification() const override { return m_Specification; }
 
@@ -264,6 +271,128 @@ void TestMaterialColorContract()
     assert(custom.GetBaseColor() == white && custom.GetSurfaceType() == MaterialSurfaceType::Opaque);
 }
 
+class MockTextureAssetDevice final : public RHIDevice
+{
+public:
+    explicit MockTextureAssetDevice(const RHILifetimeToken& domain)
+        : m_Domain(domain)
+    {
+    }
+
+    RHIBackend GetBackend() const override { return RHIBackend::Vulkan; }
+    RHIContextIdentity GetIdentity() const override { return {m_Domain, m_Context}; }
+    Ref<RHIBuffer> CreateBuffer(const RHIBufferSpecification&, const void*) override
+    {
+        return nullptr;
+    }
+    bool SupportsTexture(const RHITextureSpecification& specification) const override
+    {
+        return SupportsBaseLevelRGBA8SampledTexture(specification);
+    }
+    Ref<RHITexture> CreateTexture(const RHITextureSpecification& specification,
+        const void*, std::size_t) override
+    {
+        ++Creations;
+        if (FailUpload == true)
+        {
+            return nullptr;
+        }
+        auto texture = CreateRef<MockDrawTexture>(specification);
+        texture->SetLifetime(GetIdentity(), true);
+        return texture;
+    }
+
+    void CloseContext() { m_Context.reset(); }
+    void OpenContext() { m_Context = CreateRHILifetimeToken(); }
+    bool FailUpload = false;
+    int Creations = 0;
+
+private:
+    std::weak_ptr<const RHILifetimeMarker> m_Domain;
+    RHILifetimeToken m_Context = CreateRHILifetimeToken();
+};
+
+void TestTextureAssetDeviceCache()
+{
+    auto mainDomain = CreateRHILifetimeToken();
+    auto separateDomain = CreateRHILifetimeToken();
+    MockTextureAssetDevice main(mainDomain);
+    MockTextureAssetDevice auxiliary(mainDomain);
+    MockTextureAssetDevice separate(separateDomain);
+    TextureAssetPixelData pixels;
+    pixels.Width = 1u;
+    pixels.Height = 2u;
+    pixels.Format = TextureFormat::RGBA8;
+    pixels.Pixels.resize(8);
+    pixels.AllowBaseLevelFallback = true;
+    const auto asset = CreateRef<TextureAsset>("test RGBA8", nullptr, pixels);
+    const auto view = UITextureView::FromAsset(asset, UITextureOrigin::BottomLeft);
+    std::uint32_t x = 42u;
+    std::uint32_t y = 42u;
+    assert(view.TryMapLogicalUVToPixel({0.0f, 0.0f}, x, y) && x == 0u && y == 1u);
+
+    main.FailUpload = true;
+    assert(view.ResolveRHITexture(main) == nullptr);
+    main.FailUpload = false;
+    const auto first = view.ResolveRHITexture(main);
+    assert(first != nullptr && main.Creations == 2);
+    assert(first->GetSpecification().GenerateMips == false);
+    assert(view.ResolveRHITexture(auxiliary) == first && auxiliary.Creations == 0);
+    assert(view.ResolveRHITexture(separate) != first && separate.Creations == 1);
+    main.CloseContext();
+    main.OpenContext();
+    assert(view.ResolveRHITexture(main) != first && main.Creations == 3);
+
+    const std::weak_ptr<RHITexture> otherDeviceTexture = view.ResolveRHITexture(separate);
+    separateDomain.reset();
+    assert(otherDeviceTexture.expired());
+
+    pixels.AllowBaseLevelFallback = false;
+    const TextureAsset strict("strict mip", nullptr, pixels);
+    assert(strict.CreateRHITexture(main) == nullptr && main.Creations == 3);
+    pixels.Pixels.resize(7);
+    assert(pixels.IsValid() == false);
+    const TextureAsset malformed("malformed", nullptr, pixels);
+    assert(malformed.CreateRHITexture(main) == nullptr && main.Creations == 3);
+    assert(GetRHITextureDataSize(RHITextureFormat::RGBA8, UINT32_MAX, UINT32_MAX) == 0);
+
+    pixels.Pixels.resize(8);
+    pixels.GenerateMips = false;
+    pixels.ColorSpace = RHITextureColorSpace::SRGB;
+    const TextureAsset unsupportedColorSpace("unsupported sRGB", nullptr, pixels);
+    assert(unsupportedColorSpace.CreateRHITexture(main) == nullptr && main.Creations == 3);
+    pixels.ColorSpace = RHITextureColorSpace::Linear;
+    pixels.Format = TextureFormat::RGB8;
+    pixels.Pixels.resize(6);
+    const TextureAsset unsupportedFormat("unsupported RGB8", nullptr, pixels);
+    assert(unsupportedFormat.CreateRHITexture(main) == nullptr && main.Creations == 3);
+}
+
+void TestTextureAssetDecodedRGBA()
+{
+    // 1x2 bottom-up BMP: 下端が青、上端が赤。Rendererへ渡すCPU画像は左上行からRGBAです。
+    const std::array<std::uint8_t, 62> bmp{
+        0x42, 0x4d, 62, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0,
+        40, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 24, 0,
+        0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        255, 0, 0, 0, 0, 0, 255, 0
+    };
+    const auto previousBackend = GetRHIBackend();
+    SetRHIBackend(RHIBackend::Vulkan);
+    const auto asset = TextureAssetImporter::ImportMemory(
+        bmp.data(), bmp.size(), "embedded base color", TextureAssetDecodeFormat::RGBA8);
+    SetRHIBackend(previousBackend);
+
+    assert(asset != nullptr && asset->GetTexture() == nullptr);
+    const auto& pixels = asset->GetPixelData();
+    const std::vector<std::byte> expected{
+        std::byte{255}, std::byte{0}, std::byte{0}, std::byte{255},
+        std::byte{0}, std::byte{0}, std::byte{255}, std::byte{255}
+    };
+    assert(pixels.Format == TextureFormat::RGBA8 && pixels.Pixels == expected);
+}
+
 void TestSubmittedMaterialColors(MockPipelineDevice& device)
 {
     struct IdentityCamera final : Camera
@@ -285,6 +414,16 @@ void TestSubmittedMaterialColors(MockPipelineDevice& device)
     const std::array<float, 4> translucentBlue{0.0f, 0.0f, 1.0f, 0.5f};
     Renderer::Draw(mesh, material, camera.Transform, 1u, {red});
     material->SetBaseColor(green);
+    const auto domain = CreateRHILifetimeToken();
+    MockTextureAssetDevice textureDevice(domain);
+    TextureAssetPixelData pixels;
+    pixels.Width = 1u;
+    pixels.Height = 1u;
+    pixels.Format = TextureFormat::RGBA8;
+    pixels.GenerateMips = false;
+    pixels.Pixels.resize(4);
+    const auto asset = CreateRef<TextureAsset>("draw base color", nullptr, std::move(pixels));
+    material->SetBaseColorTextureAsset(asset);
     Renderer::Draw(mesh, material, camera.Transform, 2u);
     Renderer::Draw(mesh, material, camera.Transform, 3u, {translucentBlue});
     assert(material->GetBaseColor() == green);
@@ -292,13 +431,19 @@ void TestSubmittedMaterialColors(MockPipelineDevice& device)
     material->SetBaseColor({0.0f, 0.0f, 0.0f, 0.0f});
 
     std::vector<RHISceneDrawItem> items;
-    assert(Renderer::BuildRHISceneDrawItems(texture, camera.Transform, items) == true);
+    // Asset指定済みDrawに解決失敗がある場合は白Textureへ置換しません。
+    assert(Renderer::BuildRHISceneDrawItems(texture, camera.Transform, items) == false);
+    assert(items.empty());
+    assert(Renderer::BuildRHISceneDrawItems(texture, camera.Transform, items, &textureDevice) == true);
     assert(items.size() == 3);
     assert(items[0].EntityID == 1u && items[0].Material.Tint == red);
     assert(items[1].EntityID == 2u && items[1].Material.Tint == green);
     assert(items[2].EntityID == 3u && items[2].Material.Tint == translucentBlue);
     assert(items[0].Material.SurfaceType == MaterialSurfaceType::Opaque);
     assert(items[2].Material.SurfaceType == MaterialSurfaceType::Transparent);
+    assert(items[0].Material.Texture == texture);
+    assert(items[1].Material.Texture != texture);
+    assert(items[1].Material.Texture == items[2].Material.Texture && textureDevice.Creations == 1);
     Renderer::BeginScene();
 }
 
@@ -364,6 +509,8 @@ void RunExplicitSceneFrameSelfTests()
 {
     TestResourceLifetimeAndCompletion();
     TestMaterialColorContract();
+    TestTextureAssetDeviceCache();
+    TestTextureAssetDecodedRGBA();
     MockPipelineDevice colorDevice(RHIBackend::DirectX12);
     TestSubmittedMaterialColors(colorDevice);
 

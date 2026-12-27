@@ -24,6 +24,9 @@ struct TextureAssetPixelData
     TextureFormat Format = TextureFormat::None;
     bool GenerateMips = true;
     std::vector<std::byte> Pixels;
+    // 画像Importerのmipは品質上の希望です。手動生成Assetは既定で厳密な仕様を要求します。
+    bool AllowBaseLevelFallback = false;
+    RHITextureColorSpace ColorSpace = RHITextureColorSpace::Linear;
 
     bool IsValid() const;
 };
@@ -45,14 +48,21 @@ public:
     bool HasPixelData() const;
     const TextureAssetPixelData& GetPixelData() const;
 
-    // Explicit Backend用TextureはAssetのdecode済みPixelから生成します。
-    // Legacy Textureのnative ID/readbackへ依存しないため、Backend間で同じSource内容を再利用できます。
+    // Render/Main ThreadでDeviceごとに解決します。Pixel内容はAsset instanceごとに不変です。
+    // Reload時はManagerから置換された新Assetが別Cacheを持ち、旧Draw参照はそのまま生存します。
     Ref<RHITexture> CreateRHITexture(RHIDevice& device) const;
 
 private:
+    struct CachedTexture
+    {
+        std::weak_ptr<const RHILifetimeMarker> SharingDomain;
+        Ref<RHITextureCacheSlot> Slot;
+    };
+
     std::string m_SourcePath;
     Ref<Texture> m_Texture;
     TextureAssetPixelData m_PixelData;
+    mutable std::vector<CachedTexture> m_DeviceTextures;
 };
 
 // 同じSource Assetを重複Importしないための最小Runtime Cacheです。
@@ -61,6 +71,8 @@ class TextureAssetManager
 {
 public:
     Ref<TextureAsset> Load(const std::string& sourcePath);
+    // 新しい内容の取得に失敗した場合、従来のAssetをCacheから外しません。
+    Ref<TextureAsset> Reload(const std::string& sourcePath);
 
     // Async Preparation等でdecode済みのCPU PixelをMain Thread側Cacheへ登録します。
     // GPU Texture生成は必要なRenderer境界で別途行い、WorkerからGraphics APIへ触れません。

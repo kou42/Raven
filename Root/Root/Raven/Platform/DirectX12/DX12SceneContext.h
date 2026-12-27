@@ -113,11 +113,12 @@ private:
     // 宣言順の逆順でQueue→Device→Factoryが解放されます。
     struct SharedDeviceState
     {
-        RHILifetimeToken Lifetime = CreateRHILifetimeToken();
         DX12Factory Factory;
         DX12Adapter Adapters;
         DX12Device Device;
         DX12CommandQueue Queue;
+        // GPU Fenceを待った後、native Deviceより先にAssetのCache参照を外します。
+        RHILifetimeToken Lifetime = CreateRHILifetimeToken();
     };
     std::shared_ptr<SharedDeviceState> m_Shared;
     RHILifetimeToken m_ContextLifetime;

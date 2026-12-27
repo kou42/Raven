@@ -24,7 +24,6 @@ public:
 
 private:
     void Invalidate(const void* initialData, std::size_t initialDataSize);
-    static std::uint32_t GetBytesPerPixel(RHITextureFormat format);
 
 private:
     unsigned int m_RendererID = 0;

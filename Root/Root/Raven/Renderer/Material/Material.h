@@ -49,6 +49,10 @@ public:
     // Texture未設定時はScene側の既定Textureを使用します。
     void SetRHITexture(Ref<RHITexture> texture) { m_RHITexture = std::move(texture); }
     const Ref<RHITexture>& GetRHITexture() const { return m_RHITexture; }
+    void SetBaseColorTextureAsset(Ref<TextureAsset> asset)
+    {
+        m_BaseColorTextureAsset = std::move(asset);
+    }
     void SetBaseColor(const std::array<float, 4>& color);
     const std::array<float, 4>& GetBaseColor() const { return m_BaseColor; }
     void SetAlpha(float alpha);
@@ -99,6 +103,7 @@ private:
     std::unordered_map<std::string, UniformValue> m_uniforms;
     // 色はLegacyの組み込みShaderとExplicit RHIで共有します。
     Ref<RHITexture> m_RHITexture;
+    Ref<TextureAsset> m_BaseColorTextureAsset;
     std::array<float, 4> m_BaseColor = {1.0f, 1.0f, 1.0f, 1.0f};
 
     MaterialSurfaceType m_SurfaceType = MaterialSurfaceType::Opaque;

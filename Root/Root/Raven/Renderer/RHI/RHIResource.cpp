@@ -1,9 +1,27 @@
 #include "Raven/Renderer/RHI/RHIResource.h"
+#include "Raven/Renderer/RHI/RHITexture.h"
+
+#include <algorithm>
+#include <vector>
 #include <atomic>
 
 namespace Raven
 {
-struct RHILifetimeMarker {};
+struct RHILifetimeMarker
+{
+    ~RHILifetimeMarker()
+    {
+        for (const auto& weakSlot : TextureCacheSlots)
+        {
+            if (const auto slot = weakSlot.lock(); slot != nullptr)
+            {
+                slot->Texture.reset();
+            }
+        }
+    }
+
+    mutable std::vector<std::weak_ptr<RHITextureCacheSlot>> TextureCacheSlots;
+};
 
 namespace
 {
@@ -14,6 +32,14 @@ std::atomic<std::uint64_t> s_LiveWrappers{ 0 };
 RHILifetimeToken CreateRHILifetimeToken()
 {
     return std::make_shared<const RHILifetimeMarker>();
+}
+
+void RegisterRHITextureCacheSlot(const RHILifetimeToken& domain,
+    const std::shared_ptr<RHITextureCacheSlot>& slot)
+{
+    std::erase_if(domain->TextureCacheSlots,
+        [](const auto& existing) { return existing.expired(); });
+    domain->TextureCacheSlots.push_back(slot);
 }
 
 bool RHIContextIdentity::IsLive() const noexcept

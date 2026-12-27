@@ -12,6 +12,12 @@ class Texture;
 class TextureAsset;
 struct TextureAssetPixelData;
 
+enum class TextureAssetDecodeFormat
+{
+    Source,
+    RGBA8
+};
+
 // Texture向けSource Asset Importerです。
 // Source Formatの判定・decodeをAssets層へ閉じ込め、Rendererにはdecode済みpixelだけを渡します。
 //
@@ -21,7 +27,8 @@ struct TextureAssetPixelData;
 class TextureAssetImporter
 {
 public:
-    static Ref<TextureAsset> Import(const std::string& sourcePath);
+    static Ref<TextureAsset> Import(const std::string& sourcePath,
+        TextureAssetDecodeFormat format = TextureAssetDecodeFormat::Source);
 
     // Worker Threadで利用できるCPU decode専用入口です。
     // Texture::Create等のRenderer/GPU Resource生成は行いません。
@@ -34,7 +41,8 @@ public:
     static Ref<TextureAsset> ImportMemory(
         const void* encodedData,
         std::size_t encodedSize,
-        const std::string& sourceIdentifier);
+        const std::string& sourceIdentifier,
+        TextureAssetDecodeFormat format = TextureAssetDecodeFormat::Source);
 
     static Ref<Texture> ImportTextureMemory(
         const void* encodedData,

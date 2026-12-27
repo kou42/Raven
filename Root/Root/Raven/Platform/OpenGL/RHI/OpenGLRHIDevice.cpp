@@ -38,15 +38,35 @@ Ref<RHIBuffer> OpenGLRHIDevice::CreateBuffer(
     return buffer;
 }
 
+bool OpenGLRHIDevice::SupportsTexture(const RHITextureSpecification& specification) const
+{
+    if (GetRHITextureDataSize(specification.Format, specification.Width, specification.Height) == 0 ||
+        specification.ColorSpace != RHITextureColorSpace::Linear)
+    {
+        return false;
+    }
+    const bool depth = specification.Format == RHITextureFormat::Depth24Stencil8;
+    switch (specification.Usage)
+    {
+    case RHITextureUsage::Sampled:
+        return depth == false &&
+            (specification.Format != RHITextureFormat::R32I || specification.GenerateMips == false);
+    case RHITextureUsage::RenderTarget:
+        return depth == false && specification.GenerateMips == false;
+    case RHITextureUsage::DepthStencil:
+        return depth == true && specification.GenerateMips == false;
+    default:
+        return false;
+    }
+}
+
 Ref<RHITexture> OpenGLRHIDevice::CreateTexture(
     const RHITextureSpecification& specification,
     const void* initialData,
     std::size_t initialDataSize)
 {
-    if (glfwGetCurrentContext() == nullptr || glad_glGenTextures == nullptr || specification.Width == 0
-        || specification.Height == 0
-        || specification.Format == RHITextureFormat::None
-        || specification.Usage == RHITextureUsage::None)
+    if (glfwGetCurrentContext() == nullptr || glad_glGenTextures == nullptr ||
+        SupportsTexture(specification) == false)
     {
         return nullptr;
     }

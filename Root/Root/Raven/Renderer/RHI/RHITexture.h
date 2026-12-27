@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 #include "Raven/Renderer/RHI/RHIResource.h"
@@ -21,6 +22,32 @@ enum class RHITextureFormat
     Depth24Stencil8
 };
 
+// CPU画像は密に詰めた行を持ちます。GPU行Pitchへの展開は各Backendが行います。
+inline std::size_t GetRHITextureDataSize(RHITextureFormat format,
+    std::uint32_t width, std::uint32_t height)
+{
+    std::size_t bytesPerPixel = 0;
+    switch (format)
+    {
+    case RHITextureFormat::R8: bytesPerPixel = 1; break;
+    case RHITextureFormat::RGB8: bytesPerPixel = 3; break;
+    case RHITextureFormat::RGBA8:
+    case RHITextureFormat::R32I:
+    case RHITextureFormat::Depth24Stencil8: bytesPerPixel = 4; break;
+    default: return 0;
+    }
+
+    const auto pixelCount = static_cast<std::uint64_t>(width) * height;
+    return pixelCount <= (std::numeric_limits<std::size_t>::max)() / bytesPerPixel
+        ? static_cast<std::size_t>(pixelCount) * bytesPerPixel : 0;
+}
+
+enum class RHITextureColorSpace
+{
+    Linear,
+    SRGB
+};
+
 // Textureの利用目的を明示し、Backendが適切な生成方法やstateを選択できるようにします。
 enum class RHITextureUsage
 {
@@ -38,7 +65,17 @@ struct RHITextureSpecification
     RHITextureUsage Usage = RHITextureUsage::Sampled;
     bool GenerateMips = true;
     std::string DebugName;
+    RHITextureColorSpace ColorSpace = RHITextureColorSpace::Linear;
 };
+
+inline bool SupportsBaseLevelRGBA8SampledTexture(const RHITextureSpecification& specification)
+{
+    return specification.Format == RHITextureFormat::RGBA8 &&
+        specification.Usage == RHITextureUsage::Sampled &&
+        specification.ColorSpace == RHITextureColorSpace::Linear &&
+        specification.GenerateMips == false &&
+        GetRHITextureDataSize(specification.Format, specification.Width, specification.Height) != 0;
+}
 
 // TextureのGPU Resource本体をGraphics APIから分離するためのRHI境界です。
 // 現段階では2D Texture全体の更新を対象とし、Samplerや部分更新は後続実装で追加します。
@@ -56,6 +93,11 @@ public:
         return false;
     }
     virtual const RHITextureSpecification& GetSpecification() const = 0;
+};
+
+struct RHITextureCacheSlot
+{
+    std::shared_ptr<RHITexture> Texture;
 };
 
 } // namespace Raven

@@ -1,6 +1,7 @@
 #include "Raven/UI/Rendering/ExplicitUIRenderer.h"
 
-#include "Raven/Assets/TextureAsset.h"
+#include <iostream>
+
 #include "Raven/Renderer/RHI/RHIDevice.h"
 
 #include <algorithm>
@@ -136,10 +137,11 @@ bool ExplicitUIRenderer::Prepare(RHIDevice& device, const UIDrawList& drawList,
     {
         outUI.Textures.push_back(
             command.UseTexture == true ?
-            ResolveTexture(device, command.TextureView, defaultTexture) :
+            command.TextureView.ResolveRHITexture(device) :
             defaultTexture);
         if (outUI.Textures.back() == nullptr)
         {
+            std::cerr << "[ExplicitUIRenderer] Failed to resolve a UI texture.\n";
             return false;
         }
     }
@@ -208,41 +210,4 @@ bool ExplicitUIRenderer::Draw(
     return true;
 }
 
-Ref<RHITexture> ExplicitUIRenderer::ResolveTexture(
-    RHIDevice& device,
-    const UITextureView& textureView,
-    const Ref<RHITexture>& defaultTexture)
-{
-    if (textureView.GetRHITexture() != nullptr)
-    {
-        return textureView.GetRHITexture();
-    }
-
-    const Ref<TextureAsset>& asset = textureView.GetAsset();
-    if (asset == nullptr || asset->HasPixelData() == false)
-    {
-        return defaultTexture;
-    }
-
-    const auto found = m_TextureCache.find(asset.get());
-    if (found != m_TextureCache.end())
-    {
-        return found->second;
-    }
-
-    Ref<RHITexture> texture = asset->CreateRHITexture(device);
-    if (texture == nullptr)
-    {
-        return nullptr;
-    }
-    m_TextureCache.emplace(asset.get(), texture);
-    m_CachedAssets.push_back(asset);
-    return texture;
-}
-
-void ExplicitUIRenderer::ClearTextureCache()
-{
-    m_TextureCache.clear();
-    m_CachedAssets.clear();
-}
 } // namespace Raven

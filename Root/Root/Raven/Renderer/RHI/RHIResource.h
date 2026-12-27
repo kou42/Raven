@@ -20,6 +20,11 @@ struct RHIContextIdentity
 
 RHILifetimeToken CreateRHILifetimeToken();
 
+struct RHITextureCacheSlot;
+// Render Threadで登録し、最後の共有Device/Context終了時にAsset側のGPU参照を外します。
+void RegisterRHITextureCacheSlot(const RHILifetimeToken& domain,
+    const std::shared_ptr<RHITextureCacheSlot>& slot);
+
 // ============================================================================
 // RHIResource
 // ============================================================================

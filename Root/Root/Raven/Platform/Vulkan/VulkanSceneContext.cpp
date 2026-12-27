@@ -1221,7 +1221,7 @@ void VulkanSceneContext::Shutdown()
     m_RenderTarget.Shutdown();
     m_SwapChain.Shutdown();
     m_Surface.Shutdown();
-    m_Instance.reset();
     m_SharingDomain.reset();
+    m_Instance.reset();
 }
 } // namespace Raven

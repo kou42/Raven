@@ -5,6 +5,7 @@
 
 #include "Raven/Assets/TextureAsset.h"
 #include "Raven/Renderer/Texture/Texture.h"
+#include "Raven/Renderer/RHI/RHITypes.h"
 
 #include <algorithm>
 #include <cctype>
@@ -12,6 +13,7 @@
 #include <iostream>
 #include <limits>
 #include <cstring>
+#include <utility>
 
 namespace Raven
 {
@@ -50,50 +52,6 @@ TextureFormat TextureFormatFromChannels(int channels)
     }
 }
 
-std::size_t GetBytesPerPixel(TextureFormat format)
-{
-    switch (format)
-    {
-    case TextureFormat::R8:
-        return 1u;
-    case TextureFormat::RGB8:
-        return 3u;
-    case TextureFormat::RGBA8:
-    case TextureFormat::R32I:
-    case TextureFormat::Depth24Stencil8:
-        return 4u;
-    case TextureFormat::None:
-    default:
-        return 0u;
-    }
-}
-
-std::size_t GetTextureDataSize(const TextureSpecification& specification)
-{
-    const std::size_t bytesPerPixel = GetBytesPerPixel(specification.Format);
-    if (bytesPerPixel == 0u)
-    {
-        return 0u;
-    }
-
-    const std::size_t width = static_cast<std::size_t>(specification.Width);
-    const std::size_t height = static_cast<std::size_t>(specification.Height);
-
-    // 外部Asset由来の寸法を掛け合わせるため、size_t overflowを事前に拒否します。
-    if (height != 0u && width > (std::numeric_limits<std::size_t>::max)() / height)
-    {
-        return 0u;
-    }
-
-    const std::size_t pixelCount = width * height;
-    if (pixelCount > (std::numeric_limits<std::size_t>::max)() / bytesPerPixel)
-    {
-        return 0u;
-    }
-
-    return pixelCount * bytesPerPixel;
-}
-
 Ref<Texture> CreateRuntimeTextureFromDecodedPixels(
     const unsigned char* data,
     int width,
@@ -130,7 +88,7 @@ Ref<Texture> CreateRuntimeTextureFromDecodedPixels(
     specification.Usage = TextureUsage::Sampled;
     specification.GenerateMips = true;
 
-    const std::size_t dataSize = GetTextureDataSize(specification);
+    const std::size_t dataSize = GetRHITextureDataSize(specification.Format, specification.Width, specification.Height);
     if (dataSize == 0u)
     {
         std::cerr << "Texture runtime data size calculation failed. source: "
@@ -158,12 +116,13 @@ TextureAssetPixelData CreateAssetPixelData(
     result.Height = static_cast<uint32_t>(height);
     result.Format = TextureFormatFromChannels(channels);
     result.GenerateMips = true;
+    result.AllowBaseLevelFallback = true;
 
     TextureSpecification specification{};
     specification.Width = result.Width;
     specification.Height = result.Height;
     specification.Format = result.Format;
-    const std::size_t dataSize = GetTextureDataSize(specification);
+    const std::size_t dataSize = GetRHITextureDataSize(specification.Format, specification.Width, specification.Height);
     if (dataSize == 0u)
     {
         return {};
@@ -295,12 +254,14 @@ TextureAssetPixelData TextureAssetImporter::DecodePixelData(const std::string& s
     return result;
 }
 
-Ref<TextureAsset> TextureAssetImporter::Import(const std::string& sourcePath)
+Ref<TextureAsset> TextureAssetImporter::Import(const std::string& sourcePath,
+    TextureAssetDecodeFormat format)
 {
     int width = 0;
     int height = 0;
     int channels = 0;
-    unsigned char* data = stbi_load(sourcePath.c_str(), &width, &height, &channels, 0);
+    const int requestedChannels = format == TextureAssetDecodeFormat::RGBA8 ? STBI_rgb_alpha : 0;
+    unsigned char* data = stbi_load(sourcePath.c_str(), &width, &height, &channels, requestedChannels);
     if (data == nullptr)
     {
         std::cerr << "TextureAssetImporter::Import failed. Source decode failed: "
@@ -308,27 +269,29 @@ Ref<TextureAsset> TextureAssetImporter::Import(const std::string& sourcePath)
         return nullptr;
     }
 
-    Ref<Texture> texture = CreateRuntimeTextureFromDecodedPixels(
-        data, width, height, channels, sourcePath);
-    TextureAssetPixelData pixelData =
-        CreateAssetPixelData(data, width, height, channels);
+    auto pixels = CreateAssetPixelData(data, width, height,
+        requestedChannels != 0 ? requestedChannels : channels);
     stbi_image_free(data);
+    if (pixels.IsValid() == false)
+    {
+        return nullptr;
+    }
 
-    if (texture == nullptr || texture->GetID() == 0 || pixelData.IsValid() == false)
+    auto asset = CreateRef<TextureAsset>(sourcePath, Ref<Texture>{}, std::move(pixels));
+    if (GetRHIBackend() == RHIBackend::OpenGL && asset->FinalizeRuntimeTexture() == false)
     {
         std::cerr << "TextureAssetImporter::Import failed. Runtime texture creation failed: "
                   << sourcePath << std::endl;
         return nullptr;
     }
-
-    return CreateRef<TextureAsset>(
-        sourcePath, texture, std::move(pixelData));
+    return asset;
 }
 
 Ref<TextureAsset> TextureAssetImporter::ImportMemory(
     const void* encodedData,
     std::size_t encodedSize,
-    const std::string& sourceIdentifier)
+    const std::string& sourceIdentifier,
+    TextureAssetDecodeFormat format)
 {
     if (encodedData == nullptr || encodedSize == 0u ||
         encodedSize > static_cast<std::size_t>((std::numeric_limits<int>::max)()))
@@ -339,32 +302,32 @@ Ref<TextureAsset> TextureAssetImporter::ImportMemory(
     int width = 0;
     int height = 0;
     int channels = 0;
+    const int requestedChannels = format == TextureAssetDecodeFormat::RGBA8 ? STBI_rgb_alpha : 0;
     const stbi_uc* bytes = static_cast<const stbi_uc*>(encodedData);
     unsigned char* data = stbi_load_from_memory(
-        bytes, static_cast<int>(encodedSize), &width, &height, &channels, 0);
+        bytes, static_cast<int>(encodedSize), &width, &height, &channels, requestedChannels);
     if (data == nullptr)
     {
         return nullptr;
     }
 
-    Ref<Texture> texture = CreateRuntimeTextureFromDecodedPixels(
-        data, width, height, channels, sourceIdentifier);
-    TextureAssetPixelData pixelData =
-        CreateAssetPixelData(data, width, height, channels);
+    auto pixels = CreateAssetPixelData(data, width, height,
+        requestedChannels != 0 ? requestedChannels : channels);
     stbi_image_free(data);
-
-    if (texture == nullptr || texture->GetID() == 0 || pixelData.IsValid() == false)
+    if (pixels.IsValid() == false)
     {
-        std::cerr << "TextureAssetImporter::ImportMemory failed. Runtime texture creation failed. source: "
-                  << sourceIdentifier << std::endl;
         return nullptr;
     }
 
-    // TextureAssetの既存SourcePath fieldは現段階では「Sourceを識別する文字列」としても利用します。
-    // AssetHandle/Registry導入時にPathとEmbedded Asset IDを型として分離できるよう、
-    // glTF側では実在しないPathへ変換せず論理Identifierをそのまま保持します。
-    return CreateRef<TextureAsset>(
-        sourceIdentifier, texture, std::move(pixelData));
+    // SourceIdentifierには埋め込み画像の論理識別子も保持します。
+    auto asset = CreateRef<TextureAsset>(sourceIdentifier, Ref<Texture>{}, std::move(pixels));
+    if (GetRHIBackend() == RHIBackend::OpenGL && asset->FinalizeRuntimeTexture() == false)
+    {
+        std::cerr << "TextureAssetImporter::ImportMemory failed. Runtime texture creation failed: "
+                  << sourceIdentifier << std::endl;
+        return nullptr;
+    }
+    return asset;
 }
 
 bool TextureAssetImporter::SupportsExtension(const std::string& extension)

@@ -2,34 +2,20 @@
 
 #include "Raven/Assets/TextureAssetImporter.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
+#include "Raven/Renderer/RenderCommand.h"
+
+#include <algorithm>
+#include <iostream>
 
 #include <utility>
 
 namespace Raven
 {
-namespace
-{
-RHITextureFormat ToRHITextureFormat(TextureFormat format)
-{
-    switch (format)
-    {
-    case TextureFormat::R8: return RHITextureFormat::R8;
-    case TextureFormat::RGB8: return RHITextureFormat::RGB8;
-    case TextureFormat::RGBA8: return RHITextureFormat::RGBA8;
-    case TextureFormat::R32I: return RHITextureFormat::R32I;
-    case TextureFormat::Depth24Stencil8: return RHITextureFormat::Depth24Stencil8;
-    case TextureFormat::None:
-    default: return RHITextureFormat::None;
-    }
-}
-} // namespace
-
 bool TextureAssetPixelData::IsValid() const
 {
-    return Width > 0u && Height > 0u && Format != TextureFormat::None &&
-        Pixels.empty() == false;
+    const auto size = GetRHITextureDataSize(Format, Width, Height);
+    return size != 0 && Pixels.size() == size;
 }
-
 
 TextureAsset::TextureAsset(std::string sourcePath, const Ref<Texture>& texture)
     : m_SourcePath(std::move(sourcePath)), m_Texture(texture)
@@ -55,7 +41,7 @@ const Ref<Texture>& TextureAsset::GetTexture() const
 
 bool TextureAsset::FinalizeRuntimeTexture()
 {
-    if (m_Texture != nullptr && m_Texture->GetID() != 0u)
+    if (m_Texture != nullptr && m_Texture->IsValid() == true)
     {
         return true;
     }
@@ -64,24 +50,26 @@ bool TextureAsset::FinalizeRuntimeTexture()
         return false;
     }
 
-    TextureSpecification specification{};
-    specification.Width = m_PixelData.Width;
-    specification.Height = m_PixelData.Height;
-    specification.Format = m_PixelData.Format;
-    specification.Usage = TextureUsage::Sampled;
-    specification.GenerateMips = m_PixelData.GenerateMips;
+    auto* pDevice = RenderCommand::GetDevice();
+    if (pDevice == nullptr || pDevice->GetBackend() != RHIBackend::OpenGL)
+    {
+        return false;
+    }
 
-    // Texture::CreateはGraphics Device/Contextを使用するため、この関数はMain Thread専用です。
-    m_Texture = Texture::Create(
-        specification, m_PixelData.Pixels.data(), m_PixelData.Pixels.size());
-    return m_Texture != nullptr && m_Texture->GetID() != 0u;
+    auto texture = Texture::FromRHITexture(CreateRHITexture(*pDevice));
+    if (texture == nullptr)
+    {
+        return false;
+    }
+    m_Texture = std::move(texture);
+    return true;
 }
 
 bool TextureAsset::IsValid() const
 {
     // Explicit BackendではLegacy Textureを生成せず、decode済みPixelから
     // 各RHI Deviceがnative Textureを生成します。どちらか一方が有効ならAssetとして扱います。
-    return (m_Texture != nullptr && m_Texture->GetID() != 0) ||
+    return (m_Texture != nullptr && m_Texture->IsValid() == true) ||
         m_PixelData.IsValid();
 }
 
@@ -102,22 +90,79 @@ Ref<RHITexture> TextureAsset::CreateRHITexture(RHIDevice& device) const
         return nullptr;
     }
 
-    const RHITextureFormat format = ToRHITextureFormat(m_PixelData.Format);
-    if (format == RHITextureFormat::None)
+    const RHIContextIdentity identity = device.GetIdentity();
+    const auto domain = identity.SharingDomain.lock();
+    std::erase_if(m_DeviceTextures, [&identity, &domain](const CachedTexture& entry)
     {
-        return nullptr;
+        const auto existing = entry.SharingDomain.lock();
+        return existing == nullptr || entry.Slot->Texture == nullptr ||
+            (existing == domain && entry.Slot->Texture->IsCompatibleWith(identity) == false);
+    });
+    if (domain != nullptr)
+    {
+        for (const auto& entry : m_DeviceTextures)
+        {
+            if (entry.SharingDomain.lock() == domain)
+            {
+                return entry.Slot->Texture;
+            }
+        }
     }
 
     RHITextureSpecification specification{};
     specification.Width = m_PixelData.Width;
     specification.Height = m_PixelData.Height;
-    specification.Format = format;
+    specification.Format = m_PixelData.Format;
     specification.Usage = RHITextureUsage::Sampled;
     specification.GenerateMips = m_PixelData.GenerateMips;
     specification.DebugName = m_SourcePath;
+    specification.ColorSpace = m_PixelData.ColorSpace;
+    if (device.SupportsTexture(specification) == false &&
+        specification.GenerateMips == true && m_PixelData.AllowBaseLevelFallback == true)
+    {
+        specification.GenerateMips = false;
+        if (device.SupportsTexture(specification) == true)
+        {
+            std::cerr << "[TextureAsset] Using base mip level: " << m_SourcePath << '\n';
+        }
+    }
+    if (device.SupportsTexture(specification) == false)
+    {
+        std::cerr << "[TextureAsset] Unsupported texture specification: " << m_SourcePath << '\n';
+        return nullptr;
+    }
 
-    return device.CreateTexture(
-        specification, m_PixelData.Pixels.data(), m_PixelData.Pixels.size());
+    // Font Atlas等がLegacy Bridgeを先に作った場合も互換Resourceを再利用します。
+    Ref<RHITexture> texture;
+    if (m_Texture != nullptr && domain != nullptr)
+    {
+        auto existing = m_Texture->GetRHITexture();
+        if (existing != nullptr && existing->HasLifetime() == true &&
+            existing->IsCompatibleWith(identity) == true)
+        {
+            const auto& current = existing->GetSpecification();
+            if (current.Width == specification.Width && current.Height == specification.Height &&
+                current.Format == specification.Format && current.Usage == specification.Usage &&
+                current.GenerateMips == specification.GenerateMips &&
+                current.ColorSpace == specification.ColorSpace)
+            {
+                texture = std::move(existing);
+            }
+        }
+    }
+    if (texture == nullptr)
+    {
+        texture = device.CreateTexture(
+            specification, m_PixelData.Pixels.data(), m_PixelData.Pixels.size());
+    }
+    if (texture != nullptr && domain != nullptr)
+    {
+        auto slot = CreateRef<RHITextureCacheSlot>();
+        slot->Texture = texture;
+        RegisterRHITextureCacheSlot(domain, slot);
+        m_DeviceTextures.push_back({domain, std::move(slot)});
+    }
+    return texture;
 }
 
 Ref<TextureAsset> TextureAssetManager::Load(const std::string& sourcePath)
@@ -128,6 +173,11 @@ Ref<TextureAsset> TextureAssetManager::Load(const std::string& sourcePath)
         return it->second;
     }
 
+    return Reload(sourcePath);
+}
+
+Ref<TextureAsset> TextureAssetManager::Reload(const std::string& sourcePath)
+{
     Ref<TextureAsset> asset = TextureAssetImporter::Import(sourcePath);
     if (asset == nullptr)
     {

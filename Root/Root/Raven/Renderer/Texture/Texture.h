@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "Raven/Core/Base.h"
+#include "Raven/Renderer/RHI/RHITexture.h"
 
 // Spriteは「画像」ではない
 // →Texture + Transform + Render情報などの組み合わせ
@@ -28,19 +29,7 @@ namespace Raven
 // TextureのピクセルフォーマットをRenderer共通の値として表します。
 // OpenGLのGL_RGB8 / GL_R32I / GL_DEPTH24_STENCIL8などを上位層へ公開せず、
 // 各RendererAPI実装側でネイティブ形式へ変換します。
-enum class TextureFormat
-{
-    None = 0,
-    R8,
-    RGB8,
-    RGBA8,
-
-    // Entity Picking等で整数IDを1 pixelにつき1値保持する用途です。
-    // OpenGLではGL_R32Iへ変換しますが、Renderer共通層はOpenGL定数を意識しません。
-    R32I,
-
-    Depth24Stencil8
-};
+using TextureFormat = RHITextureFormat;
 
 // Textureがどの用途で利用されるかをRenderer共通の値で明示します。
 // 同じRGBA8でも通常の画像TextureとFramebuffer Attachmentでは、
@@ -63,7 +52,7 @@ struct TextureSpecification
     bool GenerateMips = true;
 };
 
-// Texture生成の診断です。Pixel upload後のDriverエラーは現行void SetDataでは検知できません。
+// Texture生成と初期Pixel転送の失敗箇所を区別する診断です。
 enum class TextureCreationFailure
 {
     None,
@@ -111,6 +100,10 @@ public:
         TextureCreationFailure* outFailure
     );
 
+    // Bridgeは既存GPU Resourceを借用し、別のnative Textureを作りません。
+    static Ref<Texture> FromRHITexture(const Ref<RHITexture>& texture);
+    virtual Ref<RHITexture> GetRHITexture() const { return nullptr; }
+
     virtual void Bind(unsigned int slot = 0) const = 0;
     virtual void Unbind() const = 0;
 
@@ -129,6 +122,7 @@ public:
     // 既存コードとの互換性を維持するためRenderer側のIDを公開しています。
     // 現在のFramebufferの互換API整理後に、上位層からのRendererID直接参照を削除予定です。
     virtual unsigned int GetID() const = 0;
+    bool IsValid() const { return GetID() != 0; }
 
     virtual int GetWidth() const = 0;
     virtual int GetHeight() const = 0;

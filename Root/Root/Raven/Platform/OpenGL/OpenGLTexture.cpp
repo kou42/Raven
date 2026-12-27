@@ -14,26 +14,6 @@ namespace Raven
 namespace
 {
 
-RHITextureFormat ToRHITextureFormat(TextureFormat format)
-{
-    switch (format)
-    {
-    case TextureFormat::R8:
-        return RHITextureFormat::R8;
-    case TextureFormat::RGB8:
-        return RHITextureFormat::RGB8;
-    case TextureFormat::RGBA8:
-        return RHITextureFormat::RGBA8;
-    case TextureFormat::R32I:
-        return RHITextureFormat::R32I;
-    case TextureFormat::Depth24Stencil8:
-        return RHITextureFormat::Depth24Stencil8;
-    case TextureFormat::None:
-    default:
-        return RHITextureFormat::None;
-    }
-}
-
 RHITextureUsage ToRHITextureUsage(TextureUsage usage)
 {
     switch (usage)
@@ -72,6 +52,28 @@ OpenGLTexture::OpenGLTexture(const TextureSpecification& specification)
     // 既存Texture APIの寿命は維持しつつ、GPU Resource生成をRHIDeviceへ集約します。
     // これによりBridge自身がOpenGLRHITextureを直接生成せず、Backend選択をDevice境界へ閉じ込めます。
     m_RHITexture = device->CreateTexture(rhiSpecification);
+}
+
+OpenGLTexture::OpenGLTexture(const Ref<RHITexture>& texture)
+    : m_RHITexture(texture)
+{
+    const auto& specification = texture->GetSpecification();
+    m_Specification.Width = specification.Width;
+    m_Specification.Height = specification.Height;
+    m_Specification.Format = specification.Format;
+    m_Specification.GenerateMips = specification.GenerateMips;
+    switch (specification.Usage)
+    {
+    case RHITextureUsage::DepthStencil:
+        m_Specification.Usage = TextureUsage::DepthStencil;
+        break;
+    case RHITextureUsage::RenderTarget:
+        m_Specification.Usage = TextureUsage::RenderTarget;
+        break;
+    default:
+        m_Specification.Usage = TextureUsage::Sampled;
+        break;
+    }
 }
 
 void OpenGLTexture::SetData(const void* data, std::size_t dataSize)
@@ -144,9 +146,11 @@ RHITextureSpecification OpenGLTexture::ToRHISpecification(const TextureSpecifica
     RHITextureSpecification rhiSpecification{};
     rhiSpecification.Width = specification.Width;
     rhiSpecification.Height = specification.Height;
-    rhiSpecification.Format = ToRHITextureFormat(specification.Format);
+    rhiSpecification.Format = specification.Format;
     rhiSpecification.Usage = ToRHITextureUsage(specification.Usage);
-    rhiSpecification.GenerateMips = specification.GenerateMips;
+    // 既存Texture APIではAttachmentのGenerateMipsは無視されていました。
+    rhiSpecification.GenerateMips = specification.GenerateMips &&
+        specification.Usage == TextureUsage::Sampled && specification.Format != TextureFormat::R32I;
     rhiSpecification.DebugName = "Legacy OpenGL Texture Bridge";
     return rhiSpecification;
 }

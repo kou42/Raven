@@ -122,12 +122,17 @@ public:
         return true;
     }
 
+    bool SupportsTexture(const RHITextureSpecification& specification) const override
+    {
+        return SupportsBaseLevelRGBA8SampledTexture(specification);
+    }
+
     Ref<RHITexture> CreateTexture(
         const RHITextureSpecification& specification,
         const void* initialData = nullptr,
         std::size_t initialDataSize = 0) override
     {
-        if (GetIdentity().IsLive() == false ||
+        if (SupportsTexture(specification) == false || GetIdentity().IsLive() == false ||
             m_Context.GetActiveCommandList() != nullptr)
         {
             return nullptr;

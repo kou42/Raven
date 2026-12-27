@@ -1,7 +1,7 @@
 #include "Raven/UI/Core/UITextureView.h"
 
 #include "Raven/Assets/TextureAsset.h"
-#include "Raven/Renderer/RHI/RHITexture.h"
+#include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/Texture/Texture.h"
 
 #include <algorithm>
@@ -52,7 +52,7 @@ bool UITextureView::IsValid() const
     }
     if (m_SourceType == UITextureSourceType::LegacyTexture)
     {
-        return m_LegacyTexture != nullptr && m_LegacyTexture->GetID() != 0u &&
+        return m_LegacyTexture != nullptr && m_LegacyTexture->IsValid() == true &&
             GetWidth() > 0u && GetHeight() > 0u;
     }
     if (m_SourceType == UITextureSourceType::RHITexture)
@@ -133,6 +133,45 @@ const Ref<Texture>& UITextureView::GetLegacyTexture() const
 const Ref<RHITexture>& UITextureView::GetRHITexture() const
 {
     return m_RHITexture;
+}
+
+Ref<RHITexture> UITextureView::ResolveRHITexture(RHIDevice& device) const
+{
+    if (m_RHITexture != nullptr)
+    {
+        if (m_RHITexture->HasLifetime() == true &&
+            m_RHITexture->IsCompatibleWith(device.GetIdentity()) == false)
+        {
+            return nullptr;
+        }
+        return m_RHITexture;
+    }
+    if (m_Asset != nullptr)
+    {
+        return m_Asset->CreateRHITexture(device);
+    }
+    if (m_LegacyTexture != nullptr)
+    {
+        auto texture = m_LegacyTexture->GetRHITexture();
+        if (texture != nullptr && texture->IsCompatibleWith(device.GetIdentity()) == true)
+        {
+            return texture;
+        }
+    }
+    return nullptr;
+}
+
+Ref<Texture> UITextureView::ResolveLegacyTexture() const
+{
+    if (m_Asset != nullptr && m_Asset->FinalizeRuntimeTexture() == true)
+    {
+        return m_Asset->GetTexture();
+    }
+    if (m_RHITexture != nullptr)
+    {
+        return Texture::FromRHITexture(m_RHITexture);
+    }
+    return m_LegacyTexture;
 }
 
 math::Vec2 UITextureView::ResolveResourceUV(const math::Vec2& logicalUV) const
