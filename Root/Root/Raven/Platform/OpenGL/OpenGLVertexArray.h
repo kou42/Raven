@@ -1,6 +1,9 @@
 #pragma once
 
 #include "Raven/Renderer/Buffer/VertexArray.h"
+#include "Raven/Renderer/RHI/RHIResource.h"
+
+struct GLFWwindow;
 //#include "../../Core/Base.h"
 
 namespace Raven
@@ -16,6 +19,7 @@ public:
 
     virtual void Bind() const override;
     virtual void Unbind() const override;
+    bool IsUsable() const override;
 
     virtual void AddVertexBuffer(const Ref<VertexBuffer>& vertexBuffer) override;
 
@@ -29,7 +33,10 @@ public:
     }
 
 private:
-    uint32_t m_RendererID;
+    uint32_t m_RendererID = 0;
+    GLFWwindow* m_pOwnerWindow = nullptr;
+    RHIContextIdentity m_OwnerContext;
+    bool m_IsTrackedContext = false;
 
     std::vector<Ref<VertexBuffer>> m_VertexBuffers;
     Ref<IndexBuffer> m_IndexBuffer;

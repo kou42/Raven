@@ -6,6 +6,8 @@
 namespace Raven
 {
 
+class RHIBuffer;
+
 class VertexBuffer
 {
 public:
@@ -19,6 +21,7 @@ public:
     virtual const BufferLayout& GetLayout() const = 0;
     virtual void SetLayout(const BufferLayout& layout) = 0;
 
+    static Ref<VertexBuffer> FromRHIBuffer(const Ref<RHIBuffer>& buffer);
     static Ref<VertexBuffer> Create(const float* vertices, uint32_t size);
 
 };

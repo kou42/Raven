@@ -15,6 +15,7 @@ public:
 
     virtual void Bind() const = 0;
     virtual void Unbind() const = 0;
+    virtual bool IsUsable() const { return true; }
 
     virtual void AddVertexBuffer(const Ref<VertexBuffer>& vertexBuffer) = 0;
 

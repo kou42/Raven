@@ -12,6 +12,7 @@ class OpenGLIndexBuffer : public IndexBuffer
 {
 public:
     OpenGLIndexBuffer(const uint32_t* indices, uint32_t count);
+    explicit OpenGLIndexBuffer(const Ref<RHIBuffer>& buffer);
     ~OpenGLIndexBuffer() override = default;
 
     void Bind() const override;

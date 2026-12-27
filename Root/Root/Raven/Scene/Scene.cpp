@@ -461,19 +461,8 @@ bool Scene::PrepareRHIMeshes(RHIDevice& device)
             continue;
         }
 
-        if (mesh->AreRHIResourcesSynchronized() == true)
-        {
-            continue;
-        }
-
-        // Dynamic Fixed Topologyは既存Bufferへ頂点だけを同期します。
-        // 新規Mesh、Topology変更、別Device用の再構築では同期できないため、
-        // CPU Geometryから両Bufferを作り直して部分状態を残しません。
-        if (mesh->SyncRHIResources() == true)
-        {
-            continue;
-        }
-        if (mesh->BuildRHIResources(device) == false)
+        // 同じDevice世代への再準備はMesh側で差分だけを処理します。
+        if (mesh->PrepareResources(device) == false)
         {
             const Ref<MeshGeometry>& geometry = mesh->GetGeometry();
             std::cerr << "[Scene] Explicit Mesh resource creation failed. Entity="

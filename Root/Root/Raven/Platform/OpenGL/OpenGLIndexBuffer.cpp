@@ -14,6 +14,12 @@ OpenGLIndexBuffer::OpenGLIndexBuffer(const uint32_t* indices, uint32_t count)
     RecreateBuffer(indices, count);
 }
 
+OpenGLIndexBuffer::OpenGLIndexBuffer(const Ref<RHIBuffer>& buffer)
+    : m_RHIBuffer(buffer), m_Count(static_cast<uint32_t>(buffer->GetSpecification().Size / sizeof(uint32_t))),
+      m_Capacity(m_Count)
+{
+}
+
 void OpenGLIndexBuffer::Bind() const
 {
     if (m_RHIBuffer == nullptr)
@@ -64,8 +70,10 @@ void OpenGLIndexBuffer::SetData(const uint32_t* indices, uint32_t count)
     // RHI移行後はRHIBuffer::SetDataがBackend内部でglBufferSubData相当の更新を担当します。
     if (indices != nullptr && count <= m_Capacity)
     {
-        m_RHIBuffer->SetData(indices, dataSize);
-        m_Count = count;
+        if (m_RHIBuffer->TrySetData(indices, dataSize) == true)
+        {
+            m_Count = count;
+        }
         return;
     }
 
@@ -74,9 +82,11 @@ void OpenGLIndexBuffer::SetData(const uint32_t* indices, uint32_t count)
     //
     // EBO object名はVAOに保存されるため、容量拡張時もResource object自体は交換しません。
     // BackendのRHIBuffer::Resize()へstorage再確保を委譲し、既存VAOとの関連付けを維持します。
-    m_RHIBuffer->Resize(dataSize, indices);
-    m_Count = count;
-    m_Capacity = count;
+    if (m_RHIBuffer->TryResize(dataSize, indices) == true)
+    {
+        m_Count = count;
+        m_Capacity = count;
+    }
 }
 
 void OpenGLIndexBuffer::RecreateBuffer(const uint32_t* indices, uint32_t count)

@@ -390,7 +390,7 @@ void OpenGLRHICommandList::UploadUniform(const std::string& name, const UniformV
 
 void OpenGLRHICommandList::DrawIndexed(const Ref<VertexArray>& vertexArray, uint32_t indexCount, uint32_t firstIndex)
 {
-    if (vertexArray == nullptr)
+    if (vertexArray == nullptr || vertexArray->IsUsable() == false)
     {
         return;
     }

@@ -122,9 +122,8 @@ bool BuildRHISceneMeshSnapshot(
     const Ref<RHITexture>& defaultTexture,
     RHISceneMesh& outMesh, RHIDevice* pDevice)
 {
-    if (item.Mesh == nullptr || item.Material == nullptr ||
-        item.Mesh->AreRHIResourcesSynchronized() == false ||
-        item.Mesh->GetIndexCount() == 0)
+    const auto* pBuffers = item.Mesh != nullptr ? item.Mesh->GetSynchronizedBuffers(pDevice) : nullptr;
+    if (pBuffers == nullptr || item.Material == nullptr || pBuffers->IndexCount == 0)
     {
         std::cerr << "[Renderer] Explicit Scene snapshot rejected an invalid or unsynchronized Mesh.\n";
         return false;
@@ -160,9 +159,9 @@ bool BuildRHISceneMeshSnapshot(
     }
 
     RHISceneMesh snapshot{};
-    snapshot.VertexBuffer = item.Mesh->GetRHIVertexBuffer();
-    snapshot.IndexBuffer = item.Mesh->GetRHIIndexBuffer();
-    snapshot.IndexCount = item.Mesh->GetIndexCount();
+    snapshot.VertexBuffer = pBuffers->Vertex;
+    snapshot.IndexBuffer = pBuffers->Index;
+    snapshot.IndexCount = pBuffers->IndexCount;
     snapshot.EntityID = item.EntityID;
     snapshot.Material = std::move(material);
     snapshot.Model = RHISceneDrawItemBuilder::ToColumnMajor(item.Transform);
@@ -203,16 +202,8 @@ bool PrepareQueuedMeshResources(
             {
                 return false;
             }
-            if (preparedMeshes.insert(item.Mesh.get()).second == false ||
-                item.Mesh->AreRHIResourcesSynchronized() == true)
-            {
-                continue;
-            }
-            if (item.Mesh->SyncRHIResources() == true)
-            {
-                continue;
-            }
-            if (item.Mesh->BuildRHIResources(device) == false)
+            if (preparedMeshes.insert(item.Mesh.get()).second == true &&
+                item.Mesh->PrepareResources(device) == false)
             {
                 return false;
             }
@@ -235,6 +226,7 @@ void DrawSceneItem(const SceneRenderItem& item, const RendererCameraContext& cam
 
     // Scene PassではSubmit時点のSurface分類から解決したPipelineを使います。
     // Debug Overlay等の即時描画はMaterial::Bind()のままなので、特殊なDepth/Blend stateを壊しません。
+    item.Mesh->SyncGeometry();
     item.Material->BindForSurface(item.MaterialProperties);
     RenderCommand::UploadUniform("u_View", cameraContext.View);
     RenderCommand::UploadUniform("u_Projection", cameraContext.Projection);
@@ -700,19 +692,18 @@ bool Renderer::CreateRHIScenePipelines(
 
     // Mesh::BuildVertexUploadData()の
     // Position(3) + Color(3) + TexCoord(2) + Normal(3) と一致させます。
-    constexpr uint32_t floatSize = sizeof(float);
-    specification.VertexBindings = {{ 0, 11u * floatSize }};
+    specification.VertexBindings = {{ 0, MeshVertex::UploadStride }};
     specification.VertexAttributes = {
-        { 0, 0, ShaderDataType::Float3, 0 },
-        { 1, 0, ShaderDataType::Float3, 3u * floatSize },
-        { 2, 0, ShaderDataType::Float2, 6u * floatSize }
+        { 0, 0, ShaderDataType::Float3, MeshVertex::PositionOffset },
+        { 1, 0, ShaderDataType::Float3, MeshVertex::ColorOffset },
+        { 2, 0, ShaderDataType::Float2, MeshVertex::TexCoordOffset }
     };
     if (device.GetBackend() == RHIBackend::DirectX12)
     {
         // 現行DXILは未使用でもNORMAL Semanticを入力Signatureへ保持します。
         // Vulkan GLSLにはlocation 3が存在しないため、BackendごとのShader契約に合わせて分離します。
         specification.VertexAttributes.push_back(
-            { 3, 0, ShaderDataType::Float3, 8u * floatSize });
+            { 3, 0, ShaderDataType::Float3, MeshVertex::NormalOffset });
     }
 
     specification.Topology = source.Topology;
@@ -840,17 +831,16 @@ bool Renderer::CreateRHIEntityPickingPipeline(
     RHIGraphicsPipelineSpecification specification{};
     specification.VertexShader = vertexShader;
     specification.FragmentShader = fragmentShader;
-    constexpr uint32_t floatSize = sizeof(float);
-    specification.VertexBindings = {{ 0, 11u * floatSize }};
+    specification.VertexBindings = {{ 0, MeshVertex::UploadStride }};
     specification.VertexAttributes = {
-        { 0, 0, ShaderDataType::Float3, 0 },
-        { 1, 0, ShaderDataType::Float3, 3u * floatSize },
-        { 2, 0, ShaderDataType::Float2, 6u * floatSize }
+        { 0, 0, ShaderDataType::Float3, MeshVertex::PositionOffset },
+        { 1, 0, ShaderDataType::Float3, MeshVertex::ColorOffset },
+        { 2, 0, ShaderDataType::Float2, MeshVertex::TexCoordOffset }
     };
     if (device.GetBackend() == RHIBackend::DirectX12)
     {
         specification.VertexAttributes.push_back(
-            { 3, 0, ShaderDataType::Float3, 8u * floatSize });
+            { 3, 0, ShaderDataType::Float3, MeshVertex::NormalOffset });
     }
 
     specification.Topology = PrimitiveTopology::Triangles;
@@ -1061,6 +1051,7 @@ void Renderer::Draw(const Ref<Mesh>& mesh, const Ref<Material>& material,
     // Immediate Draw compatibility path
     // ========================================================================
     // CameraなしSandbox、Debug/Layer等は既存どおりMaterial自身のPipelineを尊重して即時描画します。
+    mesh->SyncGeometry();
     material->Bind(properties);
     if (s_CameraContext.Valid)
     {

@@ -115,7 +115,7 @@ public:
             return false;
         }
         // 別Deviceで生成したBufferを誤用しないよう、このRuntimeで再構築します。
-        return mesh->BuildRHIResources(*m_Device);
+        return mesh->PrepareResources(*m_Device);
     }
 
     bool PrepareScene(Scene& scene) override

@@ -13,6 +13,7 @@ class OpenGLVertexBuffer : public VertexBuffer
 {
 public:
     OpenGLVertexBuffer(const float* vertices, uint32_t size);
+    explicit OpenGLVertexBuffer(const Ref<RHIBuffer>& buffer);
     ~OpenGLVertexBuffer() override = default;
 
     void Bind() const override;
