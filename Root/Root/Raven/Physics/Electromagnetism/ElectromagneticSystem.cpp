@@ -30,6 +30,38 @@ bool CanReceiveForce(const RigidBodyComponent* rigidBody)
         && rigidBody->InverseMass > 0.0f;
 }
 
+struct Double3
+{
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+};
+
+Double3 ToDouble3(const math::Vec3& value)
+{
+    return { value.x, value.y, value.z };
+}
+
+Double3 operator+(const Double3& a, const Double3& b)
+{
+    return { a.x + b.x, a.y + b.y, a.z + b.z };
+}
+
+Double3 operator*(const Double3& value, double scale)
+{
+    return { value.x * scale, value.y * scale, value.z * scale };
+}
+
+double Dot(const Double3& a, const Double3& b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+Double3 Cross(const Double3& a, const Double3& b)
+{
+    return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+}
+
 void WakeRigidBody(RigidBodyComponent& rigidBody)
 {
     rigidBody.IsSleeping = false;
@@ -147,6 +179,20 @@ void ElectromagneticSystem::ApplyElectricFieldForces(Scene& scene) const
     }
 }
 
+math::Vec3 ElectromagneticSystem::EvaluateMagneticField(const math::Vec3& worldPosition) const
+{
+    math::Vec3 combinedMagneticField{};
+    for (const MagneticField* magneticField : m_MagneticFields)
+    {
+        if (magneticField == nullptr)
+        {
+            continue;
+        }
+        combinedMagneticField += magneticField->Evaluate(worldPosition);
+    }
+    return combinedMagneticField;
+}
+
 void ElectromagneticSystem::ApplyMagneticFieldForces(Scene& scene) const
 {
     if (m_MagneticFields.empty() == true)
@@ -169,15 +215,7 @@ void ElectromagneticSystem::ApplyMagneticFieldForces(Scene& scene) const
 
         // 磁場も線形に重ね合わせてからローレンツ力へ変換します。
         // Field評価には現在位置、外積にはfixed-step開始時点のLinearVelocityを使用します。
-        math::Vec3 combinedMagneticField{};
-        for (const MagneticField* magneticField : m_MagneticFields)
-        {
-            if (magneticField == nullptr)
-            {
-                continue;
-            }
-            combinedMagneticField += magneticField->Evaluate(transform.Position);
-        }
+        const math::Vec3 combinedMagneticField = EvaluateMagneticField(transform.Position);
 
         const math::Vec3 force = ComputeMagneticForce(
             electricCharge.ChargeCoulombs,
@@ -185,6 +223,62 @@ void ElectromagneticSystem::ApplyMagneticFieldForces(Scene& scene) const
             combinedMagneticField);
         rigidBody.Force += force;
         if (force.LengthSq() > 0.0f)
+        {
+            WakeRigidBody(rigidBody);
+        }
+    }
+}
+
+void ElectromagneticSystem::ApplyBorisMagneticForces(
+    Scene& scene, const math::Vec3& gravity, float fixedDeltaTime) const
+{
+    if (m_MagneticFields.empty() == true || std::isfinite(fixedDeltaTime) == false || fixedDeltaTime <= 0.0f)
+    {
+        return;
+    }
+
+    for (auto [entity, transform, rigidBody, collider, electricCharge]
+        : scene.View<TransformComponent, RigidBodyComponent, ColliderComponent, ElectricChargeComponent>())
+    {
+        static_cast<void>(entity);
+        static_cast<void>(collider);
+
+        if (electricCharge.IsEnabled == false
+            || electricCharge.ChargeCoulombs == 0.0
+            || CanReceiveForce(&rigidBody) == false)
+        {
+            continue;
+        }
+
+        const math::Vec3 magneticField = EvaluateMagneticField(transform.Position);
+        math::Vec3 acceleration = rigidBody.Force * rigidBody.InverseMass;
+        // 休眠中の剛体には積分時に重力が加わらないため、ここでも含めません。
+        if (rigidBody.UseGravity == true && rigidBody.IsSleeping == false)
+        {
+            acceleration += gravity;
+        }
+
+        // 回転の前後で速さを保つため、差を取る前の計算をdoubleで行います。
+        const Double3 halfTurn = ToDouble3(magneticField)
+            * (0.5 * electricCharge.ChargeCoulombs * rigidBody.InverseMass * fixedDeltaTime);
+        const Double3 before = ToDouble3(rigidBody.LinearVelocity) + ToDouble3(acceleration) * (0.5 * fixedDeltaTime);
+        const Double3 middle = before + Cross(before, halfTurn);
+        const double scale = 2.0 / (1.0 + Dot(halfTurn, halfTurn));
+        const Double3 change = Cross(middle, halfTurn) * scale;
+
+        // PhysicsWorldは v += F / m * dt で積分します。回転による速度変化がそのまま加わる力へ戻します。
+        const Double3 equivalent = change * (1.0 / (static_cast<double>(rigidBody.InverseMass) * fixedDeltaTime));
+        const math::Vec3 force{ static_cast<float>(equivalent.x), static_cast<float>(equivalent.y),
+            static_cast<float>(equivalent.z) };
+        if (std::isfinite(force.x) == false || std::isfinite(force.y) == false || std::isfinite(force.z) == false)
+        {
+            continue;
+        }
+        rigidBody.Force += force;
+
+        // 静止した剛体を重力分の回転だけで起こし続けないよう、起こす条件は従来の磁気力とそろえます。
+        if (ComputeMagneticForce(electricCharge.ChargeCoulombs, rigidBody.LinearVelocity, magneticField).LengthSq()
+            > 0.0f)
         {
             WakeRigidBody(rigidBody);
         }

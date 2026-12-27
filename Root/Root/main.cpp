@@ -605,6 +605,11 @@ int main(int argc, char* argv[])
                 std::cerr << "Electromagnetic grid self-tests failed.\n";
                 return 1;
             }
+            if (Raven::ph::tests::RunMagneticForceModeSelfTests() == false)
+            {
+                std::cerr << "Magnetic force mode self-tests failed.\n";
+                return 1;
+            }
             std::cout << "Electromagnetic self-tests passed.\n";
             return 0;
         }
