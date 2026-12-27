@@ -2,10 +2,12 @@
 // 通常アプリとは別のmainです。ビルド手順はRoot/Tests/README.mdを参照してください。
 #include "Raven/Platform/Vulkan/VulkanDevice.h"
 #include "Raven/Platform/Vulkan/VulkanGraphicsPipeline.h"
+#include "Raven/Platform/Vulkan/VulkanMaterialConstantBuffer.h"
 #include "Raven/Platform/Vulkan/VulkanOffscreenRenderTarget.h"
 #include "Raven/Platform/Vulkan/VulkanPhysicalDevice.h"
 #include "Raven/Platform/Vulkan/VulkanSceneBuffer.h"
 #include "Raven/Platform/Vulkan/VulkanSceneRenderTarget.h"
+#include "Raven/Platform/Vulkan/VulkanSceneTexture.h"
 
 #include <array>
 #include <cstdlib>
@@ -193,6 +195,45 @@ int main()
     };
     Raven::VulkanSceneBuffer vertexBuffer;
     Check(vertexBuffer.InitVertex(device, vertices, sizeof(vertices), 11u * sizeof(float)), "create triangle vertices");
+
+    // Masked用Picking Shaderは、TextureのAlphaとMaterial定数のCutoffで透明部分を除外します。
+    auto maskedInfo = pipelineInfo;
+    maskedInfo.VertexShader = LoadShader("Raven/Assets/Shaders/Vulkan/SceneMaterial.vert.spv");
+    maskedInfo.FragmentShader = LoadShader("Raven/Assets/Shaders/Vulkan/SceneMaterialPicking.frag.spv");
+    maskedInfo.BindingLayout = Raven::RHIGraphicsBindingLayout::SceneMaterialConstants;
+    maskedInfo.VertexAttributes.push_back({3u, 0u, Raven::ShaderDataType::Float3, 8u * sizeof(float)});
+    Raven::VulkanGraphicsPipeline maskedPipeline;
+    Check(maskedPipeline.Init(native, pickingPass, VK_FORMAT_R32_SINT, maskedInfo), "create masked picking pipeline");
+    const uint8_t halfAlpha[4] = {255u, 255u, 255u, 128u};
+    Raven::VulkanSceneTexture maskTexture;
+    Check(maskTexture.Init(device, 1u, 1u, halfAlpha), "create mask texture");
+    const VkDescriptorPoolSize texturePoolSize = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1u};
+    VkDescriptorPoolCreateInfo texturePoolInfo{};
+    texturePoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    texturePoolInfo.maxSets = 1u;
+    texturePoolInfo.poolSizeCount = 1u;
+    texturePoolInfo.pPoolSizes = &texturePoolSize;
+    VkDescriptorPool texturePool = VK_NULL_HANDLE;
+    Check(vkCreateDescriptorPool(native, &texturePoolInfo, nullptr, &texturePool) == VK_SUCCESS, "create mask pool");
+    const VkDescriptorSetLayout textureLayout = maskedPipeline.GetTextureSetLayout();
+    VkDescriptorSetAllocateInfo textureSetInfo{};
+    textureSetInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    textureSetInfo.descriptorPool = texturePool;
+    textureSetInfo.descriptorSetCount = 1u;
+    textureSetInfo.pSetLayouts = &textureLayout;
+    VkDescriptorSet textureSet = VK_NULL_HANDLE;
+    Check(vkAllocateDescriptorSets(native, &textureSetInfo, &textureSet) == VK_SUCCESS, "allocate mask set");
+    const VkDescriptorImageInfo maskImage = {maskTexture.GetSampler(), maskTexture.GetView(),
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet textureWrite{};
+    textureWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    textureWrite.dstSet = textureSet;
+    textureWrite.descriptorCount = 1u;
+    textureWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    textureWrite.pImageInfo = &maskImage;
+    vkUpdateDescriptorSets(native, 1u, &textureWrite, 0u, nullptr);
+    Raven::VulkanMaterialConstantBuffer materialConstants;
+
     VkCommandPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
     poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
@@ -213,7 +254,8 @@ int main()
     {
         Check(vkCreateFence(native, &fenceInfo, nullptr, &fence) == VK_SUCCESS, "create frame fence");
     }
-    const auto submit = [&](uint32_t slot, uint32_t x, uint32_t y, bool drawGeometry, bool overlap)
+    const auto submit = [&](uint32_t slot, uint32_t x, uint32_t y, bool drawGeometry, bool overlap,
+        const std::vector<Raven::RHIMaterialProperties>& maskedDraws = {})
     {
         Check(vkResetCommandBuffer(commands[slot], 0u) == VK_SUCCESS, "reset slot command buffer");
         Check(target.RequestEntityPicking(x, y, sequence), "request pixel");
@@ -256,6 +298,35 @@ int main()
                 transform[14] = -0.25f;
                 draw(77);
             }
+        }
+        if (maskedDraws.empty() == false)
+        {
+            Check(materialConstants.BeginFrame(device, slot, static_cast<uint32_t>(commands.size()),
+                static_cast<uint32_t>(maskedDraws.size())), "reserve material constants");
+            vkCmdBindPipeline(commands[slot], VK_PIPELINE_BIND_POINT_GRAPHICS, maskedPipeline.GetHandle());
+            const VkBuffer vertex = vertexBuffer.GetHandle();
+            const VkDeviceSize vertexOffset = 0u;
+            vkCmdBindVertexBuffers(commands[slot], 0u, 1u, &vertex, &vertexOffset);
+            vkCmdBindDescriptorSets(commands[slot], VK_PIPELINE_BIND_POINT_GRAPHICS,
+                maskedPipeline.GetLayout(), 0u, 1u, &textureSet, 0u, nullptr);
+            const std::array<float, 16> transform = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+            const auto stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+            vkCmdPushConstants(commands[slot], maskedPipeline.GetLayout(), stages, 0u, sizeof(transform), transform.data());
+            int32_t maskedID = 101;
+            VkDescriptorSet constantSet = VK_NULL_HANDLE;
+            uint32_t constantOffset = 0u;
+            for (const auto& material : maskedDraws)
+            {
+                Check(materialConstants.Write(slot, Raven::BuildRHISceneMaterialConstants(material),
+                    constantSet, constantOffset), "write material constants");
+                vkCmdBindDescriptorSets(commands[slot], VK_PIPELINE_BIND_POINT_GRAPHICS,
+                    maskedPipeline.GetLayout(), 1u, 1u, &constantSet, 1u, &constantOffset);
+                vkCmdPushConstants(commands[slot], maskedPipeline.GetLayout(), stages, 64u, sizeof(maskedID), &maskedID);
+                vkCmdDraw(commands[slot], 3u, 1u, 0u, 0u);
+                ++maskedID;
+            }
+            Check(materialConstants.Write(slot, {}, constantSet, constantOffset) == false,
+                "reject material constants over the reserved count");
         }
         Check(target.EndEntityPickingPass(commands[slot], slot, request), "copy requested pixel to slot readback");
         Check(target.End(commands[slot]), "restore color sampling layout");
@@ -300,6 +371,25 @@ int main()
     Check(target.ConsumeEntityPickingResult(sequence, id) == false, "old in-flight click discarded");
     complete(1u);
     expect(token, 77);
+
+    // Alpha 0.5のTextureに対し、Cutoffで残る場合・除外される場合・Tint Alphaとの積で除外される場合です。
+    Raven::RHIMaterialProperties kept;
+    kept.SurfaceType = Raven::MaterialSurfaceType::Masked;
+    kept.AlphaCutoff = 0.25f;
+    auto discarded = kept;
+    discarded.AlphaCutoff = 0.75f;
+    auto faded = kept;
+    faded.Tint[3] = 0.25f;
+    token = submit(0u, 4u, 4u, false, false, {kept, discarded, faded});
+    complete(0u);
+    expect(token, 101);
+    token = submit(1u, 4u, 4u, false, false, {discarded, kept, faded});
+    complete(1u);
+    expect(token, 102);
+    token = submit(0u, 4u, 4u, false, false, {discarded, faded});
+    complete(0u);
+    expect(token, -1);
+
     token = submit(0u, 4u, 4u, true, false);
     complete(0u);
     // ResizeのTarget交換で完了済みでも未消費の結果を持ち越しません。
@@ -309,6 +399,10 @@ int main()
     Check(target.Init(device, colorPass, VK_FORMAT_R8G8B8A8_UNORM, specification, pickingPass, 2u), "recreate resized target");
     Check(target.ConsumeEntityPickingResult(sequence, id) == false, "resize resets result mailbox");
     target.Shutdown();
+    materialConstants.Shutdown();
+    vkDestroyDescriptorPool(native, texturePool, nullptr);
+    maskTexture.Shutdown();
+    maskedPipeline.Shutdown();
     pipeline.Shutdown();
     vertexBuffer.Shutdown();
     for (VkFence fence : fences)
