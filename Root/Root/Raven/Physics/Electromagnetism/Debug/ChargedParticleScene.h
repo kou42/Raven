@@ -10,7 +10,6 @@
 #include "Raven/Physics/Debug/DebugTrail.h"
 #include "Raven/Physics/Electromagnetism/ElectromagneticSystem.h"
 #include "Raven/Physics/Electromagnetism/MagneticField.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven
@@ -80,7 +79,6 @@ private:
     std::vector<std::string> BuildStatusLines() const;
 
     Application* m_pApplication = nullptr;
-    ShaderLibrary m_Shaders;
     ph::DipoleMagneticField m_Field;
     std::array<Entity, s_ParticleCount> m_Particles;
     std::array<ParticleState, s_ParticleCount> m_States;

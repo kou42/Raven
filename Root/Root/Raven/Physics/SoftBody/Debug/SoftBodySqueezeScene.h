@@ -7,7 +7,6 @@
 #include "Raven/Core/Base.h"
 #include "Raven/Math/MathVector.h"
 #include "Raven/Physics/SoftBody/SoftBodyParticle.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven
@@ -73,7 +72,6 @@ private:
     };
 
     Application* m_pApplication = nullptr;
-    ShaderLibrary m_Shaders;
     Entity m_Camera;
     Entity m_Ball;
     Ref<Mesh> m_Cube;

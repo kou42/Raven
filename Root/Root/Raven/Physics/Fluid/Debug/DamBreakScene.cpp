@@ -130,8 +130,6 @@ void DamBreakScene::OnCreate()
 
     PipelineSpecification pipeline{};
     pipeline.DebugName = "Dam Break";
-    pipeline.Shader = m_Shaders.Load("DamBreak", "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
     pipeline.Topology = PrimitiveTopology::Triangles;
     pipeline.Cull = CullMode::None;
     pipeline.FrontFaceMode = FrontFace::CounterClockwise;
@@ -141,7 +139,7 @@ void DamBreakScene::OnCreate()
     pipeline.Blend = true;
     const auto createMaterial = [&](const math::Vec3& color)
     {
-        auto material = CreateRef<Material>(Pipeline::Create(pipeline));
+        auto material = CreateRef<Material>(Renderer::CreateUnlitScenePipeline(pipeline));
         material->SetBaseColor({color.x, color.y, color.z, 1.0f});
         return material;
     };
@@ -151,10 +149,7 @@ void DamBreakScene::OnCreate()
         return createMaterial({ color.x / 0.9f, color.y / 0.62f, color.z / 0.34f });
     };
 
-    const auto creation = Renderer::IsExplicitSceneMode() == true
-        ? LegacyMeshResourceCreation::Deferred
-        : LegacyMeshResourceCreation::Immediate;
-    m_Cube = PrimitiveMeshFactory::CreateCube(creation);
+    m_Cube = PrimitiveMeshFactory::CreateCube();
     for (std::size_t index = 0u; index < s_BoxCount; ++index)
     {
         m_BoxMaterials[index] = createCubeMaterial(Boxes[index].m_Color);
@@ -162,7 +157,7 @@ void DamBreakScene::OnCreate()
     CreateTank(m_Cube, createCubeMaterial({ 0.2f, 0.22f, 0.26f }), createCubeMaterial({ 0.12f, 0.14f, 0.18f }));
 
     m_ParticleGeometry = CreateParticleGeometry();
-    m_ParticleMesh = CreateRef<Mesh>(m_ParticleGeometry, creation);
+    m_ParticleMesh = CreateRef<Mesh>(m_ParticleGeometry);
     m_Water = CreateEntity("Water Particles");
     m_Water.AddComponent<MeshRendererComponent>(
         MeshRendererComponent{ m_ParticleMesh, createMaterial({ 1.0f, 1.0f, 1.0f }) });
@@ -483,12 +478,7 @@ void DamBreakScene::RenderView(float width, float height)
     {
         UpdateParticleGeometry();
     }
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        m_ParticleMesh->SyncGeometry();
-        RenderCommand::SetClearColor(0.05f, 0.06f, 0.08f, 1.0f);
-        RenderCommand::Clear();
-    }
+    Renderer::ClearSceneTarget(0.05f, 0.06f, 0.08f, 1.0f);
     Renderer::BeginScene(*pCamera);
     RenderEntities();
     EndRenderScene(this);

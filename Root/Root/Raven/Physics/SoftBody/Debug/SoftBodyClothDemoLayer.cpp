@@ -206,24 +206,10 @@ void SoftBodyClothDemoLayer::OnAttach()
         return;
     }
 
-    ShaderLibrary shaderLibrary{};
-    Ref<Shader> shader = shaderLibrary.Load(
-        "SoftBodyClothDemo",
-        "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
-
-    if (shader == nullptr && Renderer::IsExplicitSceneMode() == false)
-    {
-        m_ClothMesh.reset();
-        m_CollisionSphereMesh.reset();
-        return;
-    }
-
     // ClothとRigidBody Sphereは同じShader/Pipeline設定を利用します。
     // Clothは表裏の両方を確認したいためCullMode::Noneにしています。
     PipelineSpecification pipelineSpecification{};
     pipelineSpecification.DebugName = "SoftBody Cloth Demo Pipeline";
-    pipelineSpecification.Shader = shader;
     pipelineSpecification.Topology = PrimitiveTopology::Triangles;
     pipelineSpecification.Cull = CullMode::None;
     pipelineSpecification.FrontFaceMode = FrontFace::CounterClockwise;
@@ -232,14 +218,21 @@ void SoftBodyClothDemoLayer::OnAttach()
     pipelineSpecification.DepthCompare = DepthCompareOperator::Less;
     pipelineSpecification.Blend = true;
 
+    const Ref<Pipeline> pipeline = Renderer::CreateUnlitScenePipeline(pipelineSpecification);
+    if (pipeline == nullptr)
+    {
+        m_ClothMesh.reset();
+        m_CollisionSphereMesh.reset();
+        return;
+    }
+
     // MaterialをEntityごとに分ける理由は、u_TintがMaterialの可変状態だからです。
     // ClothとSphereが同じMaterialを共有すると、描画順によって色が上書きされます。
-    m_ClothMaterial = CreateRef<Material>(Pipeline::Create(pipelineSpecification));
+    m_ClothMaterial = CreateRef<Material>(pipeline);
     m_ClothMaterial->SetUniform("u_Tint", math::Vec3{ 0.35f, 0.65f, 1.0f });
     m_ClothMaterial->SetUniform("u_Alpha", 1.0f);
 
-    pipelineSpecification.DebugName = "SoftBody Coupling Sphere Pipeline";
-    m_RigidSphereMaterial = CreateRef<Material>(Pipeline::Create(pipelineSpecification));
+    m_RigidSphereMaterial = CreateRef<Material>(pipeline);
     m_RigidSphereMaterial->SetUniform("u_Tint", math::Vec3{ 0.95f, 0.45f, 0.20f });
     m_RigidSphereMaterial->SetUniform("u_Alpha", 1.0f);
 

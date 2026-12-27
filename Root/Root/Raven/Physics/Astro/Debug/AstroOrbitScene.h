@@ -9,7 +9,6 @@
 #include "Raven/Math/MathVector.h"
 #include "Raven/Physics/Debug/DebugTextOverlay.h"
 #include "Raven/Physics/Debug/DebugTrail.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven
@@ -69,7 +68,6 @@ private:
     std::vector<std::string> BuildStatusLines() const;
 
     Application* m_pApplication = nullptr;
-    ShaderLibrary m_Shaders;
     // Entityの所有者はSceneです。軌道を切り替えても作り直さず、状態だけを書き換えます。
     std::array<Entity, s_BodyCount> m_Bodies{};
     Entity m_Camera;

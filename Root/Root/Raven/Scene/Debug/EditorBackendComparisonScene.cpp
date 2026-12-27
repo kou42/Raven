@@ -136,12 +136,7 @@ void EditorBackendComparisonScene::RenderWithCamera(const Camera& camera)
     {
         return;
     }
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        // ExplicitのClearは既存Runtimeが所有します。SceneからGL Clearを発行しません。
-        RenderCommand::SetClearColor(0.1f, 0.1f, 0.3f, 1.0f);
-        RenderCommand::Clear();
-    }
+    Renderer::ClearSceneTarget(0.1f, 0.1f, 0.3f, 1.0f);
     Renderer::BeginScene(camera);
     RenderEntities();
     Scene::EndRenderScene();

@@ -136,8 +136,6 @@ void SoftBodySqueezeScene::OnCreate()
 
     PipelineSpecification pipeline{};
     pipeline.DebugName = "SoftBody Squeeze";
-    pipeline.Shader = m_Shaders.Load("SoftBodySqueeze", "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
     pipeline.Topology = PrimitiveTopology::Triangles;
     pipeline.Cull = CullMode::None;
     pipeline.FrontFaceMode = FrontFace::CounterClockwise;
@@ -147,7 +145,7 @@ void SoftBodySqueezeScene::OnCreate()
     pipeline.Blend = true;
     const auto createMaterial = [&](const math::Vec3& tint)
     {
-        auto material = CreateRef<Material>(Pipeline::Create(pipeline));
+        auto material = CreateRef<Material>(Renderer::CreateUnlitScenePipeline(pipeline));
         material->SetUniform("u_Tint", tint);
         material->SetUniform("u_Alpha", 1.0f);
         return material;
@@ -173,10 +171,7 @@ void SoftBodySqueezeScene::CreateRoom(const Ref<Material>& floorMaterial, const 
     // Materialを渡さないのはSelf Testだけです。描画Resourceなしで物理と操作を確認します。
     if (floorMaterial != nullptr && pillarMaterial != nullptr)
     {
-        const auto creation = Renderer::IsExplicitSceneMode() == true
-            ? LegacyMeshResourceCreation::Deferred
-            : LegacyMeshResourceCreation::Immediate;
-        m_Cube = PrimitiveMeshFactory::CreateCube(creation);
+        m_Cube = PrimitiveMeshFactory::CreateCube();
         const float width = 2.0f * RoomHalfSize;
         const float wallCenter = RoomHalfSize + WallThickness * 0.5f;
         addMesh("Floor", m_Cube, floorMaterial, { 0.0f, -0.05f, 0.0f }, { width, 0.1f, width });
@@ -189,7 +184,7 @@ void SoftBodySqueezeScene::CreateRoom(const Ref<Material>& floorMaterial, const 
         }
 
         const auto pillar = CreateRef<Mesh>(
-            CreateHollowCylinder(PillarRadius, PillarThickness, PillarHeight), creation);
+            CreateHollowCylinder(PillarRadius, PillarThickness, PillarHeight));
         addMesh("Left Pillar", pillar, pillarMaterial, { -PillarCenterX, 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f });
         addMesh("Right Pillar", pillar, pillarMaterial, { PillarCenterX, 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f });
     }
@@ -246,7 +241,7 @@ void SoftBodySqueezeScene::CreateBall(const Ref<Material>& material)
     }
 
     // Self TestではGPU Resourceを作らず、CPU Geometryだけで同じ更新経路を通します。
-    const auto creation = material == nullptr || Renderer::IsExplicitSceneMode() == true
+    const auto creation = material == nullptr
         ? LegacyMeshResourceCreation::Deferred
         : LegacyMeshResourceCreation::Immediate;
     const auto mesh = CreateRef<Mesh>(deformer->CreateGeometry(), creation);
@@ -411,11 +406,7 @@ void SoftBodySqueezeScene::OnRender()
     {
         return;
     }
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        RenderCommand::SetClearColor(0.1f, 0.14f, 0.22f, 1.0f);
-        RenderCommand::Clear();
-    }
+    Renderer::ClearSceneTarget(0.1f, 0.14f, 0.22f, 1.0f);
     Renderer::BeginScene(*pCamera);
     RenderEntities();
     EndRenderScene(this);

@@ -1,7 +1,6 @@
 ﻿#pragma once
 
 #include "Raven/Scene/Scene.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include <array>
 #include <optional>
 #include <chrono>
@@ -109,7 +108,6 @@ private:
     int m_DirectCount = 0;
     int m_CollapseCount = 0;
     Application* m_pApplication = nullptr;
-    ShaderLibrary m_Shaders;
     Entity m_Camera;
     Entity m_Floor;
     std::array<FragmentShape, s_FragmentCount> m_Shapes{};

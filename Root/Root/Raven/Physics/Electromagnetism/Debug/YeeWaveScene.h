@@ -8,7 +8,6 @@
 #include "Raven/Core/Base.h"
 #include "Raven/Physics/Debug/DebugTextOverlay.h"
 #include "Raven/Physics/Electromagnetism/YeeFDTD.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven
@@ -65,7 +64,6 @@ private:
     std::vector<std::string> BuildStatusLines() const;
 
     Application* m_pApplication = nullptr;
-    ShaderLibrary m_Shaders;
     Ref<MeshGeometry> m_Geometry;
     Ref<Mesh> m_Mesh;
     Entity m_Camera;

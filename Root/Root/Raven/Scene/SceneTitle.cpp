@@ -87,11 +87,9 @@ void SceneTitle::OnCreate()
                 },
                 [this, textureBatch]()
                 {
-                    // Legacy OpenGLではここでGPU Textureを生成します。
-                    // Explicit Backendはdecode済みPixelを後段RHI Texture生成へ渡します。
-                    const bool createRuntimeTextures = Renderer::IsExplicitSceneMode() == false;
+                    // OpenGLではここでGPU Textureを生成します。DX12/VulkanではPixelを保持し、描画時に生成します。
                     const bool finalized = textureBatch->Finalize(
-                        m_Application.GetTextureAssetManager(), createRuntimeTextures);
+                        m_Application.GetTextureAssetManager(), true);
                     return finalized;
                 },
                 [this, preparedResources]()

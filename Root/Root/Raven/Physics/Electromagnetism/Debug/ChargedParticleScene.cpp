@@ -92,8 +92,6 @@ void ChargedParticleScene::OnCreate()
 
     PipelineSpecification pipeline{};
     pipeline.DebugName = "Charged Particle";
-    pipeline.Shader = m_Shaders.Load("ChargedParticle", "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
     pipeline.Topology = PrimitiveTopology::Triangles;
     pipeline.Cull = CullMode::None;
     pipeline.FrontFaceMode = FrontFace::CounterClockwise;
@@ -103,16 +101,13 @@ void ChargedParticleScene::OnCreate()
     pipeline.Blend = true;
     const auto createMaterial = [&](const math::Vec3& tint)
     {
-        auto material = CreateRef<Material>(Pipeline::Create(pipeline));
+        auto material = CreateRef<Material>(Renderer::CreateUnlitScenePipeline(pipeline));
         material->SetUniform("u_Tint", tint);
         material->SetUniform("u_Alpha", 1.0f);
         return material;
     };
 
-    const auto creation = Renderer::IsExplicitSceneMode() == true
-        ? LegacyMeshResourceCreation::Deferred
-        : LegacyMeshResourceCreation::Immediate;
-    const Ref<Mesh> sphere = PrimitiveMeshFactory::CreateSphere(12, 18, creation);
+    const Ref<Mesh> sphere = PrimitiveMeshFactory::CreateSphere(12, 18);
 
     Entity planet = CreateEntity("Dipole");
     const float diameter = PlanetRadius * 2.0f;
@@ -121,7 +116,7 @@ void ChargedParticleScene::OnCreate()
         MeshRendererComponent{ sphere, createMaterial({ 0.3f, 0.45f, 0.4f }) });
     Entity lines = CreateEntity("Magnetic Field Lines");
     lines.AddComponent<MeshRendererComponent>(MeshRendererComponent{
-        CreateRef<Mesh>(CreateFieldLineGeometry(), creation), createMaterial({ 0.25f, 0.32f, 0.42f }) });
+        CreateRef<Mesh>(CreateFieldLineGeometry()), createMaterial({ 0.25f, 0.32f, 0.42f }) });
 
     std::array<Ref<Material>, s_ParticleCount> materials;
     for (std::size_t index = 0u; index < s_ParticleCount; ++index)
@@ -389,11 +384,7 @@ void ChargedParticleScene::OnRender()
     {
         return;
     }
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        RenderCommand::SetClearColor(0.02f, 0.03f, 0.06f, 1.0f);
-        RenderCommand::Clear();
-    }
+    Renderer::ClearSceneTarget(0.02f, 0.03f, 0.06f, 1.0f);
     Renderer::BeginScene(*pCamera);
     RenderEntities();
     DrawTrails();

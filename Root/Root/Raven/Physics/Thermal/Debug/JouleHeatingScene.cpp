@@ -83,8 +83,6 @@ void JouleHeatingScene::OnCreate()
 
     PipelineSpecification pipeline{};
     pipeline.DebugName = "Joule Heating";
-    pipeline.Shader = m_Shaders.Load("JouleHeating", "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
     pipeline.Topology = PrimitiveTopology::Triangles;
     pipeline.Cull = CullMode::None;
     pipeline.FrontFaceMode = FrontFace::CounterClockwise;
@@ -92,7 +90,7 @@ void JouleHeatingScene::OnCreate()
     pipeline.DepthWrite = true;
     pipeline.DepthCompare = DepthCompareOperator::Less;
     pipeline.Blend = true;
-    const Ref<Pipeline> sharedPipeline = Pipeline::Create(pipeline);
+    const Ref<Pipeline> sharedPipeline = Renderer::CreateUnlitScenePipeline(pipeline);
     for (std::size_t index = 0u; index < s_ColorCount; ++index)
     {
         // 青、黄、赤の順に変えます。Cube Meshの頂点色は橙色なので、代表的な面の色で割って打ち消します。
@@ -106,10 +104,7 @@ void JouleHeatingScene::OnCreate()
         m_Palette[index]->SetUniform("u_Tint", math::Vec3{ color.x / 0.9f, color.y / 0.62f, color.z / 0.34f });
         m_Palette[index]->SetUniform("u_Alpha", 1.0f);
     }
-    const auto creation = Renderer::IsExplicitSceneMode() == true
-        ? LegacyMeshResourceCreation::Deferred
-        : LegacyMeshResourceCreation::Immediate;
-    m_Cube = PrimitiveMeshFactory::CreateCube(creation);
+    m_Cube = PrimitiveMeshFactory::CreateCube();
 
     if (InitializeSimulation() == false)
     {
@@ -315,11 +310,7 @@ void JouleHeatingScene::OnRender()
     {
         return;
     }
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        RenderCommand::SetClearColor(0.06f, 0.07f, 0.09f, 1.0f);
-        RenderCommand::Clear();
-    }
+    Renderer::ClearSceneTarget(0.06f, 0.07f, 0.09f, 1.0f);
     Renderer::BeginScene(*pCamera);
     RenderEntities();
     DrawCells();

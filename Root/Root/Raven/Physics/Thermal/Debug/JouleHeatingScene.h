@@ -9,7 +9,6 @@
 #include "Raven/Core/Base.h"
 #include "Raven/Physics/Debug/DebugTextOverlay.h"
 #include "Raven/Physics/Debug/PhysicsDebugRenderer.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven
@@ -68,7 +67,6 @@ private:
     std::vector<std::string> BuildStatusLines() const;
 
     Application* m_pApplication = nullptr;
-    ShaderLibrary m_Shaders;
     Ref<Mesh> m_Cube;
     // 描画待ちのMaterialは上書きできません。セルごとには作らず、温度を段階に分けて共有します。
     std::array<Ref<Material>, s_ColorCount> m_Palette{};

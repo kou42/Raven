@@ -150,8 +150,6 @@ void DestructionWallScene::OnCreate()
     Scene::OnCreate();
     PipelineSpecification pipeline{};
     pipeline.DebugName = "Destruction Wall";
-    pipeline.Shader = m_Shaders.Load("Wall", "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
     pipeline.Topology = PrimitiveTopology::Triangles;
     pipeline.Cull = CullMode::None;
     pipeline.FrontFaceMode = FrontFace::CounterClockwise;
@@ -161,7 +159,7 @@ void DestructionWallScene::OnCreate()
     pipeline.Blend = true;
     const auto createMaterial = [&](const math::Vec3& tint)
     {
-        auto material = CreateRef<Material>(Pipeline::Create(pipeline));
+        auto material = CreateRef<Material>(Renderer::CreateUnlitScenePipeline(pipeline));
         material->SetUniform("u_Tint", tint);
         material->SetUniform("u_Alpha", 1.0f);
         return material;
@@ -170,16 +168,13 @@ void DestructionWallScene::OnCreate()
     const auto light = createMaterial({ 1.0f, 1.0f, 1.0f });
     const auto dark = createMaterial({ 0.75f, 0.75f, 0.75f });
     const auto floorMaterial = createMaterial({ 0.4f, 0.5f, 0.7f });
-    const auto creation = Renderer::IsExplicitSceneMode() == true
-        ? LegacyMeshResourceCreation::Deferred
-        : LegacyMeshResourceCreation::Immediate;
-    m_Cube = PrimitiveMeshFactory::CreateCube(creation);
+    m_Cube = PrimitiveMeshFactory::CreateCube();
     m_UseFragments = BuildFragmentShapes();
     if (m_UseFragments)
     {
         for (auto& shape : m_Shapes)
         {
-            shape.m_Mesh = CreateRef<Mesh>(shape.m_Geometry, creation);
+            shape.m_Mesh = CreateRef<Mesh>(shape.m_Geometry);
         }
     }
     m_MarkerMaterial = createMaterial({ 0.1f, 1.0f, 3.0f });
@@ -197,7 +192,7 @@ void DestructionWallScene::OnCreate()
         indices.push_back(index + 1);
         indices.push_back((index + 1) % sides + 1);
     }
-    m_DustMesh = CreateRef<Mesh>(CreateRef<MeshGeometry>(std::move(vertices), std::move(indices)), creation);
+    m_DustMesh = CreateRef<Mesh>(CreateRef<MeshGeometry>(std::move(vertices), std::move(indices)));
     pipeline.DepthWrite = false;
     for (int index = 0; index < s_FadeSteps; ++index)
     {
@@ -712,11 +707,7 @@ void DestructionWallScene::OnRender()
     {
         return;
     }
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        RenderCommand::SetClearColor(0.1f, 0.1f, 0.3f, 1.0f);
-        RenderCommand::Clear();
-    }
+    Renderer::ClearSceneTarget(0.1f, 0.1f, 0.3f, 1.0f);
     // CPU側の描画処理だけを計測し、GPU完了待ちを追加しないようにします。
     std::chrono::steady_clock::time_point renderStart;
     if (m_Measurement.has_value())
