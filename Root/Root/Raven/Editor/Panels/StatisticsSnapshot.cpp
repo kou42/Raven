@@ -225,7 +225,7 @@ StatisticsSnapshot CaptureStatisticsSnapshot(
     float deltaTime, const Window& window, const Scene* scene,
     const UIFrameMetrics* uiMetrics, const UICompletedFrameMetrics* completedUIFrames)
 {
-    const RendererStatistics& renderer = Renderer::GetStatistics();
+    const RendererStatistics& renderer = Renderer::GetCompletedStatistics();
     CPUProfiler& profiler = CPUProfiler::Get();
     StatisticsSnapshotInput input{};
     input.CompletedUIFrames = completedUIFrames;

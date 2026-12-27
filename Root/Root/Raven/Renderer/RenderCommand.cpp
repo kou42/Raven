@@ -17,6 +17,7 @@ namespace Raven
 // Renderer上位層から利用するための共通窓口として保持します。
 Scope<RHIDevice> RenderCommand::s_Device = nullptr;
 Scope<RHICommandList> RenderCommand::s_CommandList = nullptr;
+RHISceneFrameLifecycle* RenderCommand::s_pSceneFrame = nullptr;
 
 // Draw統計では実際にBindされているPipelineのPrimitiveTopologyが必要です。
 // CommandListへBindしたPipelineをRenderCommand側でも追跡し、Line / Point描画を
@@ -91,6 +92,11 @@ bool RenderCommand::EndEntityPickingPass(
 {
     return s_CommandList != nullptr &&
         s_CommandList->EndEntityPickingPass(renderTarget, request);
+}
+
+bool RenderCommand::IsOffscreenRenderTargetActive()
+{
+    return s_CommandList != nullptr && s_CommandList->IsOffscreenRenderTargetActive();
 }
 
 void RenderCommand::BindDefaultRenderTarget()
@@ -305,6 +311,11 @@ void RenderCommand::DrawIndexed(const Ref<VertexArray>& vertexArray, uint32_t in
         assert(s_CommandList);
         return;
     }
+    // 別Contextで生成された等で使用できないVertexArrayは、CommandListがDrawを発行しません。
+    if (vertexArray->IsUsable() == false)
+    {
+        return;
+    }
 
     // indexCount == 0 は「VAOのIndexBuffer全体を描画する」意味です。
     // 実際に発行されるIndex数へ解決してから統計へ記録することで、呼び出し経路によらず
@@ -367,11 +378,52 @@ Scope<RHISceneCommandList> RenderCommand::CreateSceneCommandList(RHISceneFrameLi
 {
     auto* pFrame = dynamic_cast<OpenGLSceneFrameLifecycle*>(&frame);
     auto* pDevice = dynamic_cast<OpenGLRHIDevice*>(GetDevice());
-    if (pFrame == nullptr || pDevice == nullptr)
+    auto* pLegacy = dynamic_cast<OpenGLRHICommandList*>(s_CommandList.get());
+    if (pFrame == nullptr || pDevice == nullptr || pLegacy == nullptr)
     {
         return nullptr;
     }
-    return CreateScope<OpenGLSceneCommandList>(*pFrame, *pDevice);
+    return CreateScope<OpenGLSceneCommandList>(*pFrame, *pDevice, pLegacy->GetOffscreenPass());
+}
+
+void RenderCommand::SetSceneFrame(RHISceneFrameLifecycle* pFrame)
+{
+    s_pSceneFrame = pFrame;
+}
+
+bool RenderCommand::CanRecordScene()
+{
+    if (s_pSceneFrame == nullptr)
+    {
+        return false;
+    }
+    const auto commands = CreateSceneCommandList(*s_pSceneFrame);
+    const auto* pCommands = dynamic_cast<const OpenGLSceneCommandList*>(commands.get());
+    return pCommands != nullptr && pCommands->CanBeginRecording();
+}
+
+bool RenderCommand::RecordScene(const std::function<bool(RHISceneCommandList&)>& record)
+{
+    auto* pFrame = dynamic_cast<OpenGLSceneFrameLifecycle*>(s_pSceneFrame);
+    const auto commands = pFrame != nullptr ? CreateSceneCommandList(*pFrame) : nullptr;
+    if (commands == nullptr || record == nullptr)
+    {
+        return false;
+    }
+    if (record(*commands) == false)
+    {
+        AbortSceneFrame();
+        return false;
+    }
+    return pFrame->FinishRecording();
+}
+
+void RenderCommand::AbortSceneFrame()
+{
+    if (s_pSceneFrame != nullptr)
+    {
+        s_pSceneFrame->AbortFrame();
+    }
 }
 
 }

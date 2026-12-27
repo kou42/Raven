@@ -140,6 +140,8 @@ void EditorLayer::RenderSelectionOutlinePass(const Camera& camera)
     // OutlineもPickingと同様にRHI標準Material APIを使用します。
     // Editor PassからRendererAPIへの直接依存をなくし、将来Backend追加時の分岐を上位層へ持ち込みません。
     m_SelectionOutlineMaterial->Bind();
+    // 共通Draw Itemは頂点配列を使わないため、更新されたMeshの頂点配列をここで同期します。
+    meshRenderer.Mesh->SyncGeometry();
     meshRenderer.Mesh->Draw();
 }
 

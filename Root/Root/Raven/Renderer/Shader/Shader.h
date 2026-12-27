@@ -35,12 +35,16 @@ public:
     {
         return m_MaterialColorUniforms;
     }
+    // 頂点・Fragmentとも組み込みの標準Material Shaderであり、同じ標準Shaderを使う
+    // 共通Draw Itemへ置き換えても結果が変わらない場合だけtrueです。
+    bool IsStandardMaterialShader() const { return m_IsStandardMaterialShader; }
 
     static Ref<Shader> Create(const std::string& filepath);
     static Ref<Shader> Create(const std::string& vertFilePath, const std::string& fragFilePath);
 
 private:
     MaterialColorUniforms m_MaterialColorUniforms = MaterialColorUniforms::Custom;
+    bool m_IsStandardMaterialShader = false;
 
 };
 

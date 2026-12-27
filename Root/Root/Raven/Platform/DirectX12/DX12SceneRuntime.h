@@ -10,6 +10,7 @@
 #include "Raven/Renderer/Mesh/Mesh.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/Renderer/RHI/RHISceneDrawItemBuilder.h"
+#include "Raven/Renderer/RHI/RHIScenePipelineCache.h"
 #include "Raven/Scene/Scene.h"
 #include "Raven/UI/Rendering/ExplicitUIRenderer.h"
 #include "Raven/UI/Core/UIDrawList.h"
@@ -282,6 +283,7 @@ public:
         m_PickingPipeline.reset();
         m_OutlinePipeline.reset();
         m_MaterialPipelines = {};
+        m_ScenePipelines.Clear();
         m_MaterialPickingPipeline.reset();
         m_MaterialOutlinePipeline.reset();
         m_UIPipeline.reset();
@@ -308,6 +310,7 @@ public:
         m_PickingPipeline.reset();
         m_OutlinePipeline.reset();
         m_MaterialPipelines = {};
+        m_ScenePipelines.Clear();
         m_MaterialPickingPipeline.reset();
         m_MaterialOutlinePipeline.reset();
         m_UIPipeline.reset();
@@ -443,6 +446,15 @@ private:
                 return false;
             }
         }
+        RHISceneShaderSet sceneShaders;
+        sceneShaders.Unlit = { m_VertexShader->GetBinary(), m_FragmentShader->GetBinary() };
+        if (HasMaterialShaders() == true)
+        {
+            // 1つのShaderがMaskedとDirectional Litの両方を、Material定数で切り替えます。
+            sceneShaders.UnlitMasked = { m_MaterialVertexShader->GetBinary(), m_MaterialFragmentShader->GetBinary() };
+            sceneShaders.DirectionalLit = sceneShaders.UnlitMasked;
+        }
+        m_ScenePipelines.SetShaders(std::move(sceneShaders));
         m_MaterialPipelines = std::move(materialPipelines);
         m_MaterialPickingPipeline = std::move(materialPicking);
         m_MaterialOutlinePipeline = std::move(materialOutline);
@@ -511,6 +523,8 @@ private:
     Ref<RHIGraphicsPipeline> m_PickingPipeline;
     Ref<RHIGraphicsPipeline> m_OutlinePipeline;
     RHIMaterialPipelines m_MaterialPipelines;
+    // MaterialごとのDepth/Cull等に合わせたPipelineです。Attachment形式に依存するためResizeで作り直します。
+    RHIScenePipelineCache m_ScenePipelines;
     Ref<RHIGraphicsPipeline> m_MaterialPickingPipeline;
     Ref<RHIGraphicsPipeline> m_MaterialOutlinePipeline;
     Ref<RHIShaderAsset> m_UIVertexShader;

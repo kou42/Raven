@@ -122,6 +122,8 @@ public:
         return false;
     }
 
+    virtual bool IsOffscreenRenderTargetActive() const { return false; }
+
     virtual RHIRenderTargetState CaptureRenderTargetState() const = 0;
     virtual void RestoreRenderTargetState(const RHIRenderTargetState& state) = 0;
 

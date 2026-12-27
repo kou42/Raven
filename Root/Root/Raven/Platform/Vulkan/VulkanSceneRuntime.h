@@ -4,6 +4,7 @@
 
 #include "Raven/Assets/RHIShaderAsset.h"
 #include "Raven/Renderer/Renderer.h"
+#include "Raven/Renderer/RHI/RHIScenePipelineCache.h"
 #include "Raven/Platform/Vulkan/VulkanSceneContext.h"
 #include "Raven/UI/Rendering/ExplicitUIRenderer.h"
 #include "Raven/UI/Core/UIDrawList.h"
@@ -119,6 +120,8 @@ private:
     Ref<RHIGraphicsPipeline> m_PickingPipeline;
     Ref<RHIGraphicsPipeline> m_OutlinePipeline;
     RHIMaterialPipelines m_MaterialPipelines;
+    // MaterialごとのDepth/Cull等に合わせたPipelineです。Attachment形式に依存するためResizeで作り直します。
+    RHIScenePipelineCache m_ScenePipelines;
     Ref<RHIGraphicsPipeline> m_MaterialPickingPipeline;
     Ref<RHIGraphicsPipeline> m_MaterialOutlinePipeline;
     Ref<RHIShaderAsset> m_UIVertexShader;

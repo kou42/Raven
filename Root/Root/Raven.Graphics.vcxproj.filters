@@ -226,6 +226,10 @@
     <ClInclude Include="Raven\Renderer\RHI\RHISceneFrameLifecycle.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHISceneMeshRenderer.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHISceneMeshRenderer.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
+    <ClCompile Include="Raven\Renderer\RHI\RHIDrawStatistics.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
+    <ClInclude Include="Raven\Renderer\RHI\RHIDrawStatistics.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
+    <ClCompile Include="Raven\Renderer\RHI\RHIScenePipelineCache.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
+    <ClInclude Include="Raven\Renderer\RHI\RHIScenePipelineCache.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHIGraphicsPipeline.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClCompile Include="Raven\Renderer\RHI\RHIMaterialProperties.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHIMaterialProperties.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>

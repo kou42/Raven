@@ -90,7 +90,9 @@
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIOffscreenRenderTarget.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIResource.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHISceneDrawItemBuilder.cpp" />
+    <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIDrawStatistics.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHISceneMeshRenderer.cpp" />
+    <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIScenePipelineCache.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIGraphicsPipeline.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIMaterialProperties.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIShaderBinaryLoader.cpp" />
@@ -210,7 +212,9 @@
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIResource.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHISceneDrawItemBuilder.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHISceneFrameLifecycle.h" />
+    <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIDrawStatistics.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHISceneMeshRenderer.h" />
+    <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIScenePipelineCache.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIShaderBinaryLoader.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHITexture.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHITypes.h" />

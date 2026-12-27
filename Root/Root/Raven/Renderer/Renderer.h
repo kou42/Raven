@@ -8,6 +8,7 @@
 #include "Raven/Math/MathMatrix.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
 #include "Raven/Renderer/RHI/RHITypes.h"
+#include "Raven/Renderer/RHI/RHIDrawStatistics.h"
 #include "Raven/Renderer/RHI/RHISceneMeshRenderer.h"
 
 #include <cstdint>
@@ -23,6 +24,7 @@ class RHIDevice;
 class RHIGraphicsPipeline;
 class RHISceneCommandList;
 class RHISceneFrameLifecycle;
+class RHIScenePipelineCache;
 class RHITexture;
 enum class RHIFrameResult;
 struct RHISceneDrawItem;
@@ -36,18 +38,18 @@ class VertexArray;
 // 1 frame中にRendererが実際に発行した描画量を保持します。
 // EditorのStatisticsPanelだけでなく、将来Profilerや自動テストからも参照できるよう
 // 表示処理と分離し、Rendererが集計するEngine統計データとして定義します。
-struct RendererStatistics
+//
+// 基底の値は全描画先の合計です。描画先別の内訳を加算すると合計に一致します。
+// 描画命令を発行できたDrawだけを数えます。DX12/Vulkanでは、さらにFrameのPresentまで
+// 成功した場合だけ反映します。GPU上での実行完了を表す値ではありません。
+struct RendererStatistics : RHIDrawStatistics
 {
-    uint32_t DrawCalls = 0;
-    uint32_t IndexCount = 0;
-    uint32_t TriangleCount = 0;
+    RHIDrawStatistics Main;
+    RHIDrawStatistics Offscreen;
+    RHIDrawStatistics AuxiliaryWindow;
 
-    void Reset()
-    {
-        DrawCalls = 0;
-        IndexCount = 0;
-        TriangleCount = 0;
-    }
+    void Reset() { *this = {}; }
+    void Add(RHIDrawScope scope, const RHIDrawStatistics& draws);
 };
 
 // ============================================================================
@@ -83,6 +85,18 @@ public:
     static void BeginScene();
     // Debug描画は呼び出し元が同期的に渡し、Rendererはコールバックを保持しません。
     static void EndScene(const std::function<void()>& drawDebugOverlay = {});
+
+    // OpenGLの通常Sceneが描画するFrameを借用します。所有者はFrameを破棄する前にnullptrを設定します。
+    static void SetSceneFrame(RHISceneFrameLifecycle* pFrame);
+    // 通常Sceneの描画先をClearします。DX12/VulkanではRuntimeがFrame開始時にClearするため、
+    // 色の指定は使用しません。Sceneは描画Backendを判定せずに呼び出せます。
+    static void ClearSceneTarget(float red, float green, float blue, float alpha);
+    // Window Resizeを即時描画のViewportへ反映します。DX12/VulkanではRuntimeのResizeが担当します。
+    static void ResizeSceneViewport(uint32_t width, uint32_t height);
+    // 標準Unlit Shaderを使う通常Scene用Pipelineを生成します。source.Shaderは無視します。
+    // OpenGLでShaderを読み込めない場合と、Pipelineを生成できない場合はnullptrを返します。
+    // DX12/VulkanではShaderをRuntimeが所有するため、描画Stateだけを保持します。
+    static Ref<Pipeline> CreateUnlitScenePipeline(const PipelineSpecification& source);
 
     // Explicit RuntimeではEndScene時にLegacy描画せず、QueueをPrepareFrameまで保持します。
     static void SetExplicitSceneMode(bool enabled);
@@ -211,6 +225,8 @@ public:
         std::vector<RHISceneDrawItem> DebugLineItems;
     };
 
+    // pScenePipelinesを渡すと、MaterialのPipelineが指定するDepth/Cull等からDrawごとに選択します。
+    // Pipelineを持たないMaterialには、従来どおり引数のPipelineを使用します。
     static bool PrepareRHISceneFrame(
         RHIDevice& device,
         const Ref<RHIGraphicsPipeline>& opaquePipeline,
@@ -218,7 +234,8 @@ public:
         const Ref<RHITexture>& defaultTexture,
         const math::Mat4& clipCorrection,
         PreparedRHISceneFrame& outFrame,
-        const RHIMaterialPipelines& materialPipelines = {});
+        const RHIMaterialPipelines& materialPipelines = {},
+        RHIScenePipelineCache* pScenePipelines = nullptr);
 
     // 呼び出し側がBeginFrameを実行済みのときに使用します。
     static RHIFrameResult DrawPreparedRHISceneFrame(
@@ -236,11 +253,22 @@ public:
         const Ref<RHITexture>& defaultTexture,
         const math::Mat4& clipCorrection);
 
+    // 現在のFrameでここまでに反映済みの統計です。
     static const RendererStatistics& GetStatistics();
+    // 直前に完了したFrameの統計です。DX12/VulkanはUI構築後に描画するため、表示にはこちらを使います。
+    static const RendererStatistics& GetCompletedStatistics();
+    // Legacy描画を1件記録します。描画先はoff-screen Passの有無と、現在の統計区分から決めます。
     static void RecordIndexedDraw(uint32_t indexCount, PrimitiveTopology topology);
+    // 成立したFrameの描画をまとめて反映します。
+    static void RecordDraws(const RHIStatisticsCommandList& commands);
+    static void RecordDraws(RHIDrawScope scope, const RHIDrawStatistics& draws);
+    // 補助Windowを描く間だけ区分を切り替え、直前の区分を返します。
+    static RHIDrawScope SetStatisticsScope(RHIDrawScope scope);
 
 private:
     static RendererStatistics s_Statistics;
+    static RendererStatistics s_CompletedStatistics;
+    static RHIDrawScope s_StatisticsScope;
     static RendererCameraContext s_CameraContext;
 };
 

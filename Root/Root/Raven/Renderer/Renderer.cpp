@@ -1,6 +1,7 @@
 ﻿#include "Raven/Diagnostics/Generated/MessageMetadata.generated.h"
 #include "Renderer.h"
 
+#include "Raven/Assets/RHIShaderAsset.h"
 #include "Raven/Assets/TextureAsset.h"
 
 #include "RenderCommand.h"
@@ -13,13 +14,20 @@
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHISceneDrawItemBuilder.h"
+#include "Raven/Renderer/RHI/RHIScenePipelineCache.h"
+#include "Raven/Renderer/Shader/Shader.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
+#include <cmath>
 #include <cstddef>
 #include <iostream>
-#include <limits>
+#include <iterator>
+#include <memory>
+#include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace Raven
@@ -33,7 +41,8 @@ struct SceneRenderItem
     RHIMaterialProperties MaterialProperties;
     math::Mat4 Transform = math::Mat4::Identity();
     uint32_t EntityID = 0u;
-    float SortDepth = 0.0f;
+    // Depth/Cull等の描画Stateです。Submit後にMaterialのPipelineを差し替えても影響を受けません。
+    Ref<Pipeline> SourcePipeline;
 };
 
 std::vector<SceneRenderItem> s_OpaqueQueue;
@@ -51,70 +60,43 @@ struct DebugLineBatch
 std::vector<DebugLineBatch> s_DebugLineQueue;
 RHIViewport s_FrameViewport{};
 
-float ComputeFallbackSortDepth(const math::Mat4& transform, const math::Mat4& view)
+// OpenGLの通常Sceneが使う標準ShaderとPipelineです。DX12/VulkanではRuntimeが同じ種類のCacheを所有します。
+RHIScenePipelineCache s_ImmediateScenePipelines;
+bool s_ImmediateSceneShadersReady = false;
+bool s_ReportedInvalidTransform = false;
+std::unordered_set<std::string> s_ReportedLegacyReasons;
+// 複数のSceneが同じ標準Unlit Shaderを共有します。使用するPipelineがなくなれば解放します。
+std::weak_ptr<Shader> s_UnlitSceneShader;
+
+bool IsFinite(const math::Mat4& matrix)
 {
-    const math::Vec4 worldPosition = transform * math::Vec4{ 0.0f, 0.0f, 0.0f, 1.0f };
-    const math::Vec4 viewPosition = view * worldPosition;
-
-    // RavenのView spaceではCamera前方が-Zなので、正のSortDepthへ変換します。
-    return -viewPosition.z;
-}
-
-float ComputeTransparentSortDepth(
-    const Ref<Mesh>& mesh,
-    const math::Mat4& transform,
-    const math::Mat4& view)
-{
-    if (mesh == nullptr)
+    for (const auto& row : matrix.m)
     {
-        return ComputeFallbackSortDepth(transform, view);
-    }
-
-    const Ref<MeshGeometry>& geometry = mesh->GetGeometry();
-    if (geometry == nullptr)
-    {
-        // Physics Debug等の低レベルMeshはMeshGeometryを持たない場合があります。
-        // 通常Scene Queueへ入った場合でも安全にEntity原点へフォールバックします。
-        return ComputeFallbackSortDepth(transform, view);
-    }
-
-    math::Vec3 localMinimum{};
-    math::Vec3 localMaximum{};
-    if (geometry->GetLocalBounds(localMinimum, localMaximum) == false)
-    {
-        return ComputeFallbackSortDepth(transform, view);
-    }
-
-    // ========================================================================
-    // Local AABB -> World/View space transparent sort key
-    // ========================================================================
-    // MeshのLocal Bounds 8頂点をWorldへ変換し、さらにView spaceへ移して最奥Depthを求めます。
-    // Entity原点だけでなくMeshの大きさ・回転・非一様ScaleをSortへ反映できるため、
-    // 水槽の壁のような大きい透明Meshと小さい透明Meshが混在する場合の順序が安定します。
-    // Projection/NDCを使わないためOpenGL / DirectX / Vulkan間のClip space差異にも依存しません。
-    float farthestDepth = std::numeric_limits<float>::lowest();
-
-    for (int xIndex = 0; xIndex < 2; ++xIndex)
-    {
-        for (int yIndex = 0; yIndex < 2; ++yIndex)
+        for (const float value : row)
         {
-            for (int zIndex = 0; zIndex < 2; ++zIndex)
+            if (std::isfinite(value) == false)
             {
-                const math::Vec3 localPoint{
-                    xIndex == 0 ? localMinimum.x : localMaximum.x,
-                    yIndex == 0 ? localMinimum.y : localMaximum.y,
-                    zIndex == 0 ? localMinimum.z : localMaximum.z
-                };
-
-                const math::Vec4 worldPoint = transform * math::Vec4{ localPoint, 1.0f };
-                const math::Vec4 viewPoint = view * worldPoint;
-                const float depth = -viewPoint.z;
-                farthestDepth = std::max(farthestDepth, depth);
+                return false;
             }
         }
     }
+    return true;
+}
 
-    return farthestDepth;
+void GetLocalBounds(const Ref<Mesh>& mesh,
+    std::array<float, 3>& outMinimum, std::array<float, 3>& outMaximum)
+{
+    // MeshGeometryや頂点を持たないMeshでは、Entity原点をTransparent sortの代表点にします。
+    outMinimum = {};
+    outMaximum = {};
+    math::Vec3 minimum{};
+    math::Vec3 maximum{};
+    if (mesh != nullptr && mesh->GetGeometry() != nullptr &&
+        mesh->GetGeometry()->GetLocalBounds(minimum, maximum) == true)
+    {
+        outMinimum = { minimum.x, minimum.y, minimum.z };
+        outMaximum = { maximum.x, maximum.y, maximum.z };
+    }
 }
 
 bool BuildRHISceneMeshSnapshot(
@@ -178,20 +160,8 @@ bool BuildRHISceneMeshSnapshot(
     snapshot.Material = std::move(material);
     snapshot.Model = RHISceneDrawItemBuilder::ToColumnMajor(item.Transform);
 
-    const Ref<MeshGeometry>& geometry = item.Mesh->GetGeometry();
-    math::Vec3 localMinimum{};
-    math::Vec3 localMaximum{};
-    if (geometry != nullptr &&
-        geometry->GetLocalBounds(localMinimum, localMaximum))
-    {
-        // Transparent sortの代表点には、Entity原点ではなくLocal Bounds中心を使用します。
-        const math::Vec3 localCenter = (localMinimum + localMaximum) * 0.5f;
-        snapshot.LocalCenter = {
-            localCenter.x,
-            localCenter.y,
-            localCenter.z
-        };
-    }
+    // Transparent sortでは、Entity原点ではなくLocal Boundsの最も奥の点を使用します。
+    GetLocalBounds(item.Mesh, snapshot.LocalMinimum, snapshot.LocalMaximum);
 
     outMesh = std::move(snapshot);
     return true;
@@ -212,37 +182,8 @@ bool BuildSceneMeshPipelineSpecification(
         return false;
     }
 
-    specification = {};
-    specification.BindingLayout = usesMaterialConstants == true ?
-        GetRHIMaterialBindingLayout(device.GetBackend()) :
-        GetRHIGraphicsBindingLayout(device.GetBackend());
-    specification.VertexShader = vertexShader;
-    specification.FragmentShader = fragmentShader;
-
-    // Mesh::BuildVertexUploadData()の
-    // Position(3) + Color(3) + TexCoord(2) + Normal(3) と一致させます。
-    specification.VertexBindings = {{ 0, MeshVertex::UploadStride }};
-    specification.VertexAttributes = {
-        { 0, 0, ShaderDataType::Float3, MeshVertex::PositionOffset },
-        { 1, 0, ShaderDataType::Float3, MeshVertex::ColorOffset },
-        { 2, 0, ShaderDataType::Float2, MeshVertex::TexCoordOffset }
-    };
-    if (device.GetBackend() == RHIBackend::DirectX12 || usesMaterialConstants == true)
-    {
-        // 現行DXILは未使用でもNORMAL Semanticを入力Signatureへ保持します。
-        // Vulkanの標準Unlit GLSLにはlocation 3が存在しないため、BackendごとのShader契約に合わせて分離します。
-        specification.VertexAttributes.push_back(
-            { 3, 0, ShaderDataType::Float3, MeshVertex::NormalOffset });
-    }
-
-    specification.Topology = source.Topology;
-    specification.Cull = source.Cull;
-    specification.FrontFaceMode = source.FrontFaceMode;
-    specification.DepthCompare = source.DepthCompare;
-    specification.DepthTest = source.DepthTest;
-    specification.ColorFormat = target.ColorFormat;
-    specification.DepthFormat = target.DepthFormat;
-    specification.SampleCount = target.SampleCount;
+    specification = RHIScenePipelineCache::BuildSpecification(device.GetBackend(), target, source,
+        vertexShader, fragmentShader, usesMaterialConstants);
     return true;
 }
 
@@ -325,42 +266,251 @@ void DrawSceneItem(const SceneRenderItem& item, const RendererCameraContext& cam
     item.Mesh->Draw();
 }
 
+// 共通Draw Itemで描けない理由を返します。描ける場合はnullptrです。
+const char* FindLegacyReason(const SceneRenderItem& item)
+{
+    const RHIMaterialProperties& material = item.MaterialProperties;
+    if (material.ShadingModel == MaterialShadingModel::Custom)
+    {
+        return "Material uses a custom shader or parameters";
+    }
+    const Ref<Shader> shader = item.SourcePipeline != nullptr ? item.SourcePipeline->GetShader() : nullptr;
+    if (shader != nullptr && shader->IsStandardMaterialShader() == false)
+    {
+        // Fragmentが標準でも、独自の頂点Shaderを標準Shaderへ置き換えません。
+        return "Material uses a custom vertex shader";
+    }
+    if (item.Mesh->GetGeometry() == nullptr)
+    {
+        return "Mesh has no MeshGeometry";
+    }
+    if (material.HasBaseColorTexture == true && material.Texture == nullptr && material.BaseColorAsset == nullptr)
+    {
+        return "Base Color texture has no RHI resource";
+    }
+    if (item.SourcePipeline != nullptr)
+    {
+        const PrimitiveTopology topology = item.SourcePipeline->GetSpecification().Topology;
+        if (topology != PrimitiveTopology::Triangles && topology != PrimitiveTopology::Lines)
+        {
+            return "Pipeline topology is not Triangles or Lines";
+        }
+    }
+    return nullptr;
+}
+
+void ReportLegacyReason(const std::string& reason)
+{
+    // 毎Frame・毎Drawの重複を避け、理由ごとに1回だけ報告します。
+    if (s_ReportedLegacyReasons.insert(reason).second == true)
+    {
+        std::cerr << "[Renderer] Scene drawing uses the legacy OpenGL path: " << reason << ".\n";
+    }
+}
+
+bool LoadImmediateSceneShaders()
+{
+    if (s_ImmediateSceneShadersReady == true)
+    {
+        return true;
+    }
+    const auto load = [](const char* path, RHIShaderBinary& outBinary)
+    {
+        RHIShaderAssetManager assets;
+        const Ref<RHIShaderAsset> asset = assets.Load(path, RHIBackend::OpenGL);
+        if (asset == nullptr || asset->IsValid() == false)
+        {
+            return false;
+        }
+        outBinary = asset->GetBinary();
+        return true;
+    };
+    // 標準Materialが使うLegacy Shaderと同じSourceです。MaskedはUnlitと同じShaderのUniformで切り替えます。
+    RHISceneShaderSet shaders;
+    if (load("Raven/Assets/Shaders/Vertex/test.vert", shaders.Unlit.Vertex) == false ||
+        load("Raven/Assets/Shaders/Fragment/test.frag", shaders.Unlit.Fragment) == false ||
+        load("Raven/Assets/Shaders/Vertex/lit.vert", shaders.DirectionalLit.Vertex) == false ||
+        load("Raven/Assets/Shaders/Fragment/lit.frag", shaders.DirectionalLit.Fragment) == false)
+    {
+        return false;
+    }
+    shaders.UnlitMasked = shaders.Unlit;
+    s_ImmediateScenePipelines.SetShaders(std::move(shaders));
+    s_ImmediateSceneShadersReady = true;
+    return true;
+}
+
+// 共通Scene命令を使えない場合に理由を返します。使える場合は、描画先の情報も更新します。
+const char* PrepareImmediateScenePass()
+{
+    if (RenderCommand::CanRecordScene() == false)
+    {
+        return "no active frame or an unsupported render target";
+    }
+    if (RenderCommand::GetDevice()->GetIdentity().IsLive() == false)
+    {
+        // 寿命を追跡しない外部Contextでは、MeshのRHI Bufferを準備できません。
+        return "rendering context is not managed by the engine";
+    }
+    if (LoadImmediateSceneShaders() == false)
+    {
+        return "standard scene shaders are unavailable";
+    }
+    if (s_ImmediateScenePipelines.SelectTarget(*RenderCommand::GetDevice()) == false)
+    {
+        return "render target format is unsupported";
+    }
+    return nullptr;
+}
+
+bool PrepareImmediateSceneFrame(Renderer::PreparedRHISceneFrame& outFrame)
+{
+    RHIDevice& device = *RenderCommand::GetDevice();
+    // EndSceneが閉じた受付を、Snapshot構築の間だけ戻します。PrepareRHISceneFrameが再び閉じます。
+    s_SceneQueueActive = true;
+    // Pipelineを持たないMaterial用の既定Stateです。
+    PipelineSpecification source{};
+    source.Cull = CullMode::None;
+    source.DebugName = "Default Scene Pipeline";
+    RHIMaterialProperties opaque;
+    RHIMaterialProperties transparent;
+    transparent.SurfaceType = MaterialSurfaceType::Transparent;
+    RHIMaterialProperties masked;
+    masked.SurfaceType = MaterialSurfaceType::Masked;
+
+    PipelineSpecification litSource = source;
+    litSource.Cull = CullMode::Back;
+    RHIMaterialProperties litOpaque;
+    litOpaque.ShadingModel = MaterialShadingModel::DirectionalLit;
+    RHIMaterialProperties litTransparent = litOpaque;
+    litTransparent.SurfaceType = MaterialSurfaceType::Transparent;
+
+    RHIMaterialPipelines materialPipelines;
+    materialPipelines.UnlitMasked = s_ImmediateScenePipelines.Resolve(device, source, masked);
+    materialPipelines.LitOpaque = s_ImmediateScenePipelines.Resolve(device, litSource, litOpaque);
+    materialPipelines.LitTransparent = s_ImmediateScenePipelines.Resolve(device, litSource, litTransparent);
+    return Renderer::PrepareRHISceneFrame(device,
+        s_ImmediateScenePipelines.Resolve(device, source, opaque),
+        s_ImmediateScenePipelines.Resolve(device, source, transparent),
+        nullptr, math::Mat4::Identity(), outFrame, materialPipelines, &s_ImmediateScenePipelines);
+}
+
+bool DrawImmediateSceneItems(const Renderer::PreparedRHISceneFrame& frame,
+    const std::vector<RHISceneDrawItem>& items)
+{
+    if (items.empty() == true)
+    {
+        return true;
+    }
+    const RHIDrawScope scope = RenderCommand::IsOffscreenRenderTargetActive() == true ?
+        RHIDrawScope::Offscreen : RHIDrawScope::Main;
+    RHIDrawStatistics draws;
+    const bool recorded = RenderCommand::RecordScene([&frame, &items, &draws, scope](RHISceneCommandList& target)
+        {
+            RHIStatisticsCommandList commands(target, scope);
+            if (RHISceneMeshRenderer::Draw(commands, frame.OpaquePipeline,
+                frame.TransparentPipeline, items) == false)
+            {
+                return false;
+            }
+            draws = commands.GetStatistics(scope);
+            return true;
+        });
+    if (recorded == true)
+    {
+        Renderer::RecordDraws(scope, draws);
+    }
+    return recorded;
+}
+
+// OpenGLはEndSceneで描画を完了します。共通Draw Itemで描けないMaterialがある場合も、
+// 描画順は全Draw Itemを並べてから決め、連続する共通描画の間へLegacy描画を挟みます。
 void FlushSceneRenderQueues(const RendererCameraContext& cameraContext)
 {
-    // ========================================================================
-    // Opaque Pass
-    // ========================================================================
-    // OpaqueはDepthWrite=true / Blend=falseのSurface Pipelineで先に描画し、
-    // Transparent Passが参照するDepth Bufferをここで完成させます。
-    for (const SceneRenderItem& item : s_OpaqueQueue)
+    if (s_OpaqueQueue.empty() == true && s_TransparentQueue.empty() == true)
     {
-        DrawSceneItem(item, cameraContext);
+        return;
     }
 
-    // ========================================================================
-    // Transparent Pass
-    // ========================================================================
-    // Alpha Blendは描画順に依存するため、Mesh Boundsの最奥Depthが大きいものから描画します。
-    // View spaceまでの計算で完結しProjection/NDCを使わないため、Graphics API差異へ依存しません。
-    std::stable_sort(
-        s_TransparentQueue.begin(),
-        s_TransparentQueue.end(),
-        [](const SceneRenderItem& lhs, const SceneRenderItem& rhs)
-        {
-            return lhs.SortDepth > rhs.SortDepth;
-        });
-
-    for (const SceneRenderItem& item : s_TransparentQueue)
+    const char* pUnavailable = PrepareImmediateScenePass();
+    if (pUnavailable != nullptr)
     {
-        DrawSceneItem(item, cameraContext);
+        ReportLegacyReason(pUnavailable);
     }
 
+    // Queueには共通Draw Itemで描くものだけを戻し、PrepareRHISceneFrameへ渡します。
+    std::vector<SceneRenderItem> submitted = std::move(s_OpaqueQueue);
+    submitted.insert(submitted.end(), std::make_move_iterator(s_TransparentQueue.begin()),
+        std::make_move_iterator(s_TransparentQueue.end()));
     s_OpaqueQueue.clear();
     s_TransparentQueue.clear();
+    std::vector<bool> usesLegacy(submitted.size(), true);
+    for (std::size_t index = 0; index < submitted.size(); ++index)
+    {
+        const SceneRenderItem& item = submitted[index];
+        const char* pReason = pUnavailable != nullptr ? pUnavailable : FindLegacyReason(item);
+        if (pReason != nullptr)
+        {
+            ReportLegacyReason(pReason);
+            continue;
+        }
+        usesLegacy[index] = false;
+        (item.MaterialProperties.SurfaceType == MaterialSurfaceType::Transparent ?
+            s_TransparentQueue : s_OpaqueQueue).push_back(item);
+    }
+
+    Renderer::PreparedRHISceneFrame frame;
+    if (pUnavailable == nullptr && PrepareImmediateSceneFrame(frame) == false)
+    {
+        // DX12/Vulkanと同じく、準備に失敗したSceneを一部だけ描いたFrameは表示しません。
+        std::cerr << "[Renderer] Scene frame preparation failed; discarding this frame.\n";
+        RenderCommand::AbortSceneFrame();
+        return;
+    }
+
+    std::vector<RHISceneDrawItem> items(submitted.size());
+    std::size_t preparedIndex = 0;
+    for (std::size_t index = 0; index < submitted.size(); ++index)
+    {
+        if (usesLegacy[index] == false)
+        {
+            items[index] = std::move(frame.Items[preparedIndex]);
+            ++preparedIndex;
+            continue;
+        }
+        // Legacy描画は順序を決めるための分類と深さだけを設定します。
+        std::array<float, 3> minimum{};
+        std::array<float, 3> maximum{};
+        GetLocalBounds(submitted[index].Mesh, minimum, maximum);
+        items[index].Material.SurfaceType = submitted[index].MaterialProperties.SurfaceType;
+        items[index].SortDepth = RHISceneDrawItemBuilder::ComputeSortDepth(
+            cameraContext.View * submitted[index].Transform, minimum, maximum);
+    }
+
+    std::vector<RHISceneDrawItem> run;
+    run.reserve(preparedIndex);
+    for (const std::size_t index : RHISceneMeshRenderer::BuildDrawOrder(items))
+    {
+        if (usesLegacy[index] == false)
+        {
+            run.push_back(std::move(items[index]));
+            continue;
+        }
+        if (DrawImmediateSceneItems(frame, run) == false)
+        {
+            return;
+        }
+        run.clear();
+        DrawSceneItem(submitted[index], cameraContext);
+    }
+    // 失敗時はRecordSceneがFrameを破棄済みです。未描画のDraw Itemもここで解放されます。
+    static_cast<void>(DrawImmediateSceneItems(frame, run));
 }
 } // namespace
 
 RendererStatistics Renderer::s_Statistics{};
+RendererStatistics Renderer::s_CompletedStatistics{};
+RHIDrawScope Renderer::s_StatisticsScope = RHIDrawScope::Main;
 RendererCameraContext Renderer::s_CameraContext{};
 
 // 呼び出し元はApplication::Application()
@@ -374,6 +524,10 @@ bool Renderer::TryInit(RHIBackend backend)
 {
     // Graphics Backendの生成と初期state設定はRenderCommand/RHI側へ集約します。
     // Windowと同じBackendを明示的に渡し、Legacy未対応Backendでは失敗を上位へ返します。
+    // 旧Deviceが生成したPipelineは、Deviceを作り直す前に解放します。
+    s_ImmediateScenePipelines.Clear();
+    s_ImmediateSceneShadersReady = false;
+    s_ReportedLegacyReasons.clear();
     const bool initialized = RenderCommand::TryInit(backend);
     if (initialized == false)
     {
@@ -393,6 +547,7 @@ void Renderer::BeginFrame()
     // Statisticsは「直近1 frame」の値として扱います。
     // SceneごとではなくApplication frameの先頭でResetすることで、Scene描画と
     // Debug Overlayを含む、そのframeに発行された全Draw Callを同じ集計へ含めます。
+    s_CompletedStatistics = s_Statistics;
     s_Statistics.Reset();
 }
 
@@ -418,6 +573,12 @@ void Renderer::PublishFrameDiagnostics()
     Diagnostics::RecordCounter("Renderer.DrawCalls", s_Statistics.DrawCalls, Diagnostics::DiagnosticCategory::Renderer);
     Diagnostics::RecordCounter("Renderer.Indices", s_Statistics.IndexCount, Diagnostics::DiagnosticCategory::Renderer);
     Diagnostics::RecordCounter("Renderer.Triangles", s_Statistics.TriangleCount, Diagnostics::DiagnosticCategory::Renderer);
+    Diagnostics::RecordCounter("Renderer.Main.DrawCalls", s_Statistics.Main.DrawCalls,
+        Diagnostics::DiagnosticCategory::Renderer);
+    Diagnostics::RecordCounter("Renderer.Offscreen.DrawCalls", s_Statistics.Offscreen.DrawCalls,
+        Diagnostics::DiagnosticCategory::Renderer);
+    Diagnostics::RecordCounter("Renderer.AuxiliaryWindow.DrawCalls", s_Statistics.AuxiliaryWindow.DrawCalls,
+        Diagnostics::DiagnosticCategory::Renderer);
     Diagnostics::RecordCounter("Renderer.RHI.LiveWrappers", static_cast<double>(RHIResource::GetLiveWrapperCount()),
         Diagnostics::DiagnosticCategory::Renderer);
 }
@@ -486,6 +647,59 @@ void Renderer::EndScene(const std::function<void()>& drawDebugOverlay)
             drawDebugOverlay();
         }
     }
+}
+
+void Renderer::SetSceneFrame(RHISceneFrameLifecycle* pFrame)
+{
+    if (pFrame == nullptr)
+    {
+        // WindowとContextが有効な間に、描画待ちのResourceとPipelineを解放します。
+        s_SceneQueueActive = false;
+        s_OpaqueQueue.clear();
+        s_TransparentQueue.clear();
+        s_ImmediateScenePipelines.Clear();
+        s_ImmediateSceneShadersReady = false;
+    }
+    RenderCommand::SetSceneFrame(pFrame);
+}
+
+void Renderer::ClearSceneTarget(float red, float green, float blue, float alpha)
+{
+    if (s_ExplicitSceneMode == true)
+    {
+        return;
+    }
+    RenderCommand::SetClearColor(red, green, blue, alpha);
+    RenderCommand::Clear();
+}
+
+void Renderer::ResizeSceneViewport(uint32_t width, uint32_t height)
+{
+    if (s_ExplicitSceneMode == false)
+    {
+        RenderCommand::SetViewport(0, 0, width, height);
+    }
+}
+
+Ref<Pipeline> Renderer::CreateUnlitScenePipeline(const PipelineSpecification& source)
+{
+    PipelineSpecification specification = source;
+    specification.Shader.reset();
+    if (GetRHIBackend() == RHIBackend::OpenGL)
+    {
+        specification.Shader = s_UnlitSceneShader.lock();
+        if (specification.Shader == nullptr)
+        {
+            specification.Shader = Shader::Create(
+                "Raven/Assets/Shaders/Vertex/test.vert", "Raven/Assets/Shaders/Fragment/test.frag");
+            s_UnlitSceneShader = specification.Shader;
+        }
+        if (specification.Shader == nullptr)
+        {
+            return nullptr;
+        }
+    }
+    return Pipeline::Create(specification);
 }
 
 void Renderer::SetExplicitSceneMode(bool enabled)
@@ -651,6 +865,8 @@ void Renderer::Shutdown()
     s_TransparentQueue.clear();
     s_SceneQueueActive = false;
     s_DebugLineQueue.clear();
+    s_ImmediateScenePipelines.Clear();
+    s_ImmediateSceneShadersReady = false;
 }
 
 const RendererStatistics& Renderer::GetStatistics()
@@ -658,18 +874,43 @@ const RendererStatistics& Renderer::GetStatistics()
     return s_Statistics;
 }
 
+const RendererStatistics& Renderer::GetCompletedStatistics()
+{
+    return s_CompletedStatistics;
+}
+
+void RendererStatistics::Add(RHIDrawScope scope, const RHIDrawStatistics& draws)
+{
+    RHIDrawStatistics& target = scope == RHIDrawScope::Offscreen ? Offscreen :
+        scope == RHIDrawScope::AuxiliaryWindow ? AuxiliaryWindow : Main;
+    target.Add(draws);
+    RHIDrawStatistics::Add(draws);
+}
+
 void Renderer::RecordIndexedDraw(uint32_t indexCount, PrimitiveTopology topology)
 {
-    ++s_Statistics.DrawCalls;
-    s_Statistics.IndexCount += indexCount;
+    RHIDrawStatistics draw;
+    draw.Record(indexCount, topology);
+    s_Statistics.Add(RenderCommand::IsOffscreenRenderTargetActive() == true ?
+        RHIDrawScope::Offscreen : s_StatisticsScope, draw);
+}
 
-    // TriangleCountはTriangle Listだけを対象にします。
-    // Physics DebugのLinesや将来のPointsもDrawCalls/IndexCountには含めますが、
-    // 三角形数へは加算しないことでStatisticsの意味をTopology間で維持します。
-    if (topology == PrimitiveTopology::Triangles)
+void Renderer::RecordDraws(const RHIStatisticsCommandList& commands)
+{
+    for (const RHIDrawScope scope : { RHIDrawScope::Main, RHIDrawScope::Offscreen, RHIDrawScope::AuxiliaryWindow })
     {
-        s_Statistics.TriangleCount += indexCount / 3u;
+        RecordDraws(scope, commands.GetStatistics(scope));
     }
+}
+
+void Renderer::RecordDraws(RHIDrawScope scope, const RHIDrawStatistics& draws)
+{
+    s_Statistics.Add(scope, draws);
+}
+
+RHIDrawScope Renderer::SetStatisticsScope(RHIDrawScope scope)
+{
+    return std::exchange(s_StatisticsScope, scope);
 }
 
 void Renderer::DrawIndexed(const Ref<VertexArray>& vertexArray)
@@ -705,8 +946,8 @@ bool Renderer::BuildRHISceneMeshes(
             return true;
         };
 
-    // Opaque / Transparentの分類は通常Rendererと共有し、Transparentの最終sortは
-    // Camera行列を適用するRHISceneDrawItemBuilderへ委譲します。
+    // Opaque / Transparentの分類は通常Rendererと共有します。Transparentの深さは
+    // RHISceneDrawItemBuilderが求め、描画順はRHISceneMeshRenderer::BuildDrawOrderだけで決めます。
     if (appendQueue(s_OpaqueQueue) == false ||
         appendQueue(s_TransparentQueue) == false)
     {
@@ -975,7 +1216,8 @@ bool Renderer::PrepareRHISceneFrame(
     const Ref<RHITexture>& defaultTexture,
     const math::Mat4& clipCorrection,
     PreparedRHISceneFrame& outFrame,
-    const RHIMaterialPipelines& materialPipelines)
+    const RHIMaterialPipelines& materialPipelines,
+    RHIScenePipelineCache* pScenePipelines)
 {
     // 前Frameの参照を先に解放し、失敗時に部分構築されたSnapshotを公開しません。
     outFrame = {};
@@ -990,6 +1232,17 @@ bool Renderer::PrepareRHISceneFrame(
             BuildRHISceneDrawItems(defaultTexture, clipCorrection, items, &device) == true;
     }
 
+    // Queueを解放する前に、Draw Itemと同じ順序で各Materialの描画Stateを取り出します。
+    std::vector<Ref<Pipeline>> sourcePipelines;
+    sourcePipelines.reserve(items.size());
+    for (const auto* pQueue : { &s_OpaqueQueue, &s_TransparentQueue })
+    {
+        for (const SceneRenderItem& item : *pQueue)
+        {
+            sourcePipelines.push_back(item.SourcePipeline);
+        }
+    }
+
     // 失敗時もQueueを閉じ、次Frameに旧Sceneの描画を持ち越しません。
     s_SceneQueueActive = false;
     s_OpaqueQueue.clear();
@@ -999,18 +1252,36 @@ bool Renderer::PrepareRHISceneFrame(
         return false;
     }
 
-    std::uint32_t materialDrawCount = 0u;
-    for (RHISceneDrawItem& item : items)
+    if (items.empty() == false && pScenePipelines != nullptr &&
+        pScenePipelines->SelectTarget(device) == false)
     {
+        std::cerr << "[Renderer] Scene render target format is unsupported.\n";
+        return false;
+    }
+
+    std::uint32_t materialDrawCount = 0u;
+    for (std::size_t index = 0; index < items.size(); ++index)
+    {
+        RHISceneDrawItem& item = items[index];
+        const Ref<Pipeline>& source = sourcePipelines[index];
+        const bool selectsState = pScenePipelines != nullptr && source != nullptr;
+        if (selectsState == true)
+        {
+            item.Pipeline = pScenePipelines->Resolve(device, source->GetSpecification(), item.Material);
+        }
+        else if (item.Material.RequiresMaterialConstants() == true)
+        {
+            item.Pipeline = materialPipelines.Resolve(item.Material);
+        }
+        if (item.Pipeline == nullptr &&
+            (selectsState == true || item.Material.RequiresMaterialConstants() == true))
+        {
+            std::cerr << "[Renderer] No RHI pipeline for the Material state or shading model.\n";
+            return false;
+        }
         if (item.Material.RequiresMaterialConstants() == false)
         {
             continue;
-        }
-        item.Pipeline = materialPipelines.Resolve(item.Material);
-        if (item.Pipeline == nullptr)
-        {
-            std::cerr << "[Renderer] No RHI pipeline for the Masked or Directional Lit Material.\n";
-            return false;
         }
         // 同じItemをColor、Entity Picking、Selection Outlineの最大3回記録します。
         materialDrawCount += 3u;
@@ -1059,10 +1330,12 @@ bool Renderer::PrepareRHISceneFrame(
 
 RHIFrameResult Renderer::DrawPreparedRHISceneFrame(
     RHISceneFrameLifecycle& frame,
-    RHISceneCommandList& commands,
+    RHISceneCommandList& target,
     const PreparedRHISceneFrame& preparedFrame,
     const std::function<bool(RHISceneCommandList&)>& beforeFinish)
 {
+    // off-screen View、Outline、Picking、UIを含む全Drawを、描画先別に数えます。
+    RHIStatisticsCommandList commands(target, RHIDrawScope::Main);
     // SurfaceとDebug Lineを同じActive Frameへ記録してから一度だけEnd/Presentします。
     if (RHISceneMeshRenderer::Draw(
         commands, preparedFrame.OpaquePipeline,
@@ -1095,16 +1368,7 @@ RHIFrameResult Renderer::DrawPreparedRHISceneFrame(
     const RHIFrameResult result = RHISceneMeshRenderer::FinishActiveFrame(frame);
     if (result == RHIFrameResult::Success)
     {
-        const PrimitiveTopology topology =
-            preparedFrame.OpaquePipeline->GetSpecification().Topology;
-        for (const RHISceneDrawItem& item : preparedFrame.Items)
-        {
-            RecordIndexedDraw(item.IndexCount, topology);
-        }
-        for (const RHISceneDrawItem& item : preparedFrame.DebugLineItems)
-        {
-            RecordIndexedDraw(item.IndexCount, PrimitiveTopology::Lines);
-        }
+        RecordDraws(commands);
     }
     return result;
 }
@@ -1145,23 +1409,38 @@ void Renderer::Draw(const Ref<Mesh>& mesh, const Ref<Material>& material,
     {
         return;
     }
+    // 粒子数0のDynamic Mesh等、描く内容がない場合は登録しません。
+    if (mesh->GetGeometry() != nullptr && mesh->GetGeometry()->GetIndices().empty() == true)
+    {
+        return;
+    }
 
     auto properties = material->GetRHIProperties(parameters.BaseColor);
     if (s_SceneQueueActive && s_CameraContext.Valid)
     {
+        // 非有限の変換は頂点位置が定まらず、CommandListもFrame全体を失敗として扱います。
+        // 1つのEntityの異常で画面全体を失わないよう、そのDrawだけを全Backendで除外します。
+        if (IsFinite(s_CameraContext.Projection * s_CameraContext.View * transform) == false)
+        {
+            if (s_ReportedInvalidTransform == false)
+            {
+                s_ReportedInvalidTransform = true;
+                std::cerr << "[Renderer] Skipped scene draws with a non-finite transform. Entity: "
+                    << entityID << '\n';
+            }
+            return;
+        }
+
         SceneRenderItem item{};
         item.Mesh = mesh;
         item.Material = material;
         item.MaterialProperties = std::move(properties);
         item.Transform = transform;
         item.EntityID = entityID;
+        item.SourcePipeline = material->GetPipeline();
 
         if (item.MaterialProperties.SurfaceType == MaterialSurfaceType::Transparent)
         {
-            item.SortDepth = ComputeTransparentSortDepth(
-                mesh,
-                transform,
-                s_CameraContext.View);
             s_TransparentQueue.push_back(std::move(item));
         }
         else

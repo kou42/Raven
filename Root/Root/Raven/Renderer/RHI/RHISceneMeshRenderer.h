@@ -26,8 +26,8 @@ struct RHISceneDrawItem
     // Material種別からFrame開始前に解決したPipelineです。
     // 未設定時は呼び出し側が渡すOpaque / TransparentのUnlit Pipelineを使います。
     Ref<RHIGraphicsPipeline> Pipeline;
-    // View空間Z。右手系で-Zを見るCameraでは小さい値ほど遠方です。
-    float ViewDepth = 0.0f;
+    // Camera前方への深さです。大きい値ほど遠方で、Transparentの描画順だけに使います。
+    float SortDepth = 0.0f;
 };
 
 // Directional LitとMaskedの標準Material用Pipelineです。Render Target依存のためRuntimeが所有します。
@@ -89,6 +89,10 @@ public:
     // Applicationが受け取るResizeRequired/FatalErrorを変更せず伝えます。
     static RHIFrameResult FinishActiveFrame(RHISceneFrameLifecycle& frame);
 
+    // 全Backendの描画順を決める唯一の場所です。Opaque/Maskedを登録順に並べ、その後へ
+    // TransparentをSortDepthの大きい順に並べます。同じ深さでは登録順を維持します。
+    static std::vector<std::size_t> BuildDrawOrder(const std::vector<RHISceneDrawItem>& items);
+
     // Opaqueを登録順、Transparentを遠方から描画します。
     // MaskedとDirectional Litは、対応PipelineがDraw Itemへ解決済みの場合だけ描画します。
     // 失敗時は呼び出し側がFrameを破棄・終了する責務を持ちます。
@@ -101,8 +105,6 @@ public:
         {
             return false;
         }
-        std::vector<std::size_t> transparentIndices;
-        transparentIndices.reserve(items.size());
         // GPU命令を記録する前に不正な描画入力を検出します。
         for (std::size_t index = 0; index < items.size(); ++index)
         {
@@ -113,15 +115,12 @@ public:
             {
                 return false;
             }
-            if (item.Material.SurfaceType == MaterialSurfaceType::Transparent)
-            {
-                transparentIndices.push_back(index);
-            }
         }
-        std::stable_sort(transparentIndices.begin(), transparentIndices.end(),
-            [&items](std::size_t left, std::size_t right)
+        const std::vector<std::size_t> order = BuildDrawOrder(items);
+        const auto transparentBegin = std::find_if(order.begin(), order.end(),
+            [&items](std::size_t index)
             {
-                return items[left].ViewDepth < items[right].ViewDepth;
+                return items[index].Material.SurfaceType == MaterialSurfaceType::Transparent;
             });
 
         for (uint32_t pass = 0; pass < 2; ++pass)
@@ -134,16 +133,10 @@ public:
                 return false;
             }
             Ref<RHIGraphicsPipeline> boundPipeline = pipeline;
-            const std::size_t count = transparentPass == true ?
-                transparentIndices.size() : items.size();
-            for (std::size_t draw = 0; draw < count; ++draw)
+            const auto end = transparentPass == true ? order.end() : transparentBegin;
+            for (auto draw = transparentPass == true ? transparentBegin : order.begin(); draw != end; ++draw)
             {
-                const RHISceneDrawItem& item = transparentPass == true ?
-                    items[transparentIndices[draw]] : items[draw];
-                if ((item.Material.SurfaceType == MaterialSurfaceType::Transparent) != transparentPass)
-                {
-                    continue;
-                }
+                const RHISceneDrawItem& item = items[*draw];
                 const Ref<RHIGraphicsPipeline>& itemPipeline =
                     item.Pipeline != nullptr ? item.Pipeline : pipeline;
                 if (itemPipeline != boundPipeline)

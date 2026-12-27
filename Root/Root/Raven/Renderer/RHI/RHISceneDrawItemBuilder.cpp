@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Raven
 {
@@ -80,6 +81,24 @@ RHISceneDrawItemBuilder::BuildNormalTransform(const math::Mat4& model)
     return result;
 }
 
+float RHISceneDrawItemBuilder::ComputeSortDepth(const math::Mat4& modelView,
+    const std::array<float, 3>& localMinimum, const std::array<float, 3>& localMaximum)
+{
+    // Camera前方は-Zです。深さは各軸について独立な1次式なので、軸ごとに大きい側を選ぶだけで
+    // 8頂点の最大値と一致します。回転・非一様Scale・鏡映も行列の係数に含まれます。
+    float depth = -modelView.m[2][3];
+    bool valid = std::isfinite(depth);
+    for (std::size_t axis = 0; axis < localMinimum.size(); ++axis)
+    {
+        const float atMinimum = -modelView.m[2][axis] * localMinimum[axis];
+        const float atMaximum = -modelView.m[2][axis] * localMaximum[axis];
+        // std::maxはNaNを引数の順序によって無視するため、比較前に検出します。
+        valid = valid && std::isfinite(atMinimum) && std::isfinite(atMaximum);
+        depth += std::max(atMinimum, atMaximum);
+    }
+    return valid == true && std::isfinite(depth) == true ? depth : (std::numeric_limits<float>::max)();
+}
+
 std::vector<RHISceneDrawItem> RHISceneDrawItemBuilder::Build(
     const math::Mat4& view,
     const math::Mat4& projection,
@@ -118,11 +137,7 @@ void RHISceneDrawItemBuilder::BuildInto(
         {
             item.NormalTransform = BuildNormalTransform(model);
         }
-        const math::Mat4 modelView = view * model;
-        const auto& center = mesh.LocalCenter;
-        item.ViewDepth = modelView.m[2][0] * center[0] +
-            modelView.m[2][1] * center[1] +
-            modelView.m[2][2] * center[2] + modelView.m[2][3];
+        item.SortDepth = ComputeSortDepth(view * model, mesh.LocalMinimum, mesh.LocalMaximum);
         items.push_back(std::move(item));
     }
 }

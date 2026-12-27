@@ -2069,6 +2069,8 @@ D:.
     |   |   |   |       RHICommandList.h
     |   |   |   |       RHICompute.h
     |   |   |   |       RHIDevice.h
+    |   |   |   |       RHIDrawStatistics.cpp
+    |   |   |   |       RHIDrawStatistics.h
     |   |   |   |       RHIExplicitComputeFrame.cpp
     |   |   |   |       RHIExplicitComputeFrame.h
     |   |   |   |       RHIExplicitSceneRuntimeFactory.cpp
@@ -2091,6 +2093,8 @@ D:.
     |   |   |   |       RHISceneFrameLifecycle.h
     |   |   |   |       RHISceneMeshRenderer.cpp
     |   |   |   |       RHISceneMeshRenderer.h
+    |   |   |   |       RHIScenePipelineCache.cpp
+    |   |   |   |       RHIScenePipelineCache.h
     |   |   |   |       RHIShaderBinaryLoader.cpp
     |   |   |   |       RHIShaderBinaryLoader.h
     |   |   |   |       RHITexture.h

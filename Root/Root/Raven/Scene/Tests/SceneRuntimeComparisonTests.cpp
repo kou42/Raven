@@ -451,15 +451,16 @@ void TestSnapshot()
     meshes[0].IndexCount = 3;
     meshes[0].Material.Tint = {0.25f, 0.5f, 0.75f, 1.0f};
     meshes[0].Model = RHISceneDrawItemBuilder::ToColumnMajor(math::Mat4::Translation({2.0f, 4.0f, -6.0f}));
-    meshes[0].LocalCenter = {0.0f, 0.0f, 1.0f};
+    meshes[0].LocalMinimum = {0.0f, 0.0f, 1.0f};
+    meshes[0].LocalMaximum = meshes[0].LocalMinimum;
     std::vector<RHISceneDrawItem> items;
     RHISceneDrawItemBuilder::BuildInto(identity, identity, meshes,
         RHISceneDrawItemBuilder::VulkanClipCorrection(), items);
     Require(items.size() == 2 && items[0].EntityID == 42 && items[0].IndexCount == 3,
         "Snapshot metadata changed.");
     Require(items[0].ClipTransform[12] == 2.0f && items[0].ClipTransform[13] == -4.0f &&
-        items[0].ClipTransform[14] == -2.5f && items[0].ViewDepth == -5.0f,
-        "Column-major / Vulkan clip / local center convention changed.");
+        items[0].ClipTransform[14] == -2.5f && items[0].SortDepth == 5.0f,
+        "Column-major / Vulkan clip / local bounds convention changed.");
     meshes[0].Model[12] = 100.0f;
     meshes[0].Material.Tint[0] = 1.0f;
     Require(items[0].ClipTransform[12] == 2.0f && items[0].Material.Tint[0] == 0.25f,
@@ -480,7 +481,7 @@ void TestSnapshot()
     meshes[0].EntityID = 9;
     meshes[0].Model[14] = -3.0f;
     RHISceneDrawItemBuilder::BuildInto(identity, identity, meshes, identity, items);
-    Require(items.size() == 1 && items[0].EntityID == 9 && items[0].ViewDepth == -3.0f,
+    Require(items.size() == 1 && items[0].EntityID == 9 && items[0].SortDepth == 3.0f,
         "Reused output retained previous frame data.");
     const auto compatibility = RHISceneDrawItemBuilder::Build(identity, identity, meshes, identity);
     Require(compatibility[0].ClipTransform == items[0].ClipTransform,
@@ -516,14 +517,14 @@ void MeasureSnapshot(std::size_t count)
         for (int frame = 0; frame < frames; ++frame)
         {
             auto items = RHISceneDrawItemBuilder::Build(identity, identity, meshes, identity);
-            ComparisonSink = items.back().ViewDepth;
+            ComparisonSink = items.back().SortDepth;
         }
         freshTimes[sample] = Elapsed(start) / frames;
         start = Clock::now();
         for (int frame = 0; frame < frames; ++frame)
         {
             RHISceneDrawItemBuilder::BuildInto(identity, identity, meshes, identity, reused);
-            ComparisonSink = reused.back().ViewDepth;
+            ComparisonSink = reused.back().SortDepth;
             reused.clear();
         }
         reuseTimes[sample] = Elapsed(start) / frames;
@@ -532,7 +533,7 @@ void MeasureSnapshot(std::size_t count)
     {
         AllocationMeasurementScope scope(freshAllocation);
         auto items = RHISceneDrawItemBuilder::Build(identity, identity, meshes, identity);
-        ComparisonSink = items.back().ViewDepth;
+        ComparisonSink = items.back().SortDepth;
     }
     {
         AllocationMeasurementScope scope(reuseAllocation);

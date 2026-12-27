@@ -122,7 +122,8 @@ RHIFrameResult VulkanSceneRuntime::RenderAuxiliaryUIWindow(
     {
         return RHIFrameResult::FatalError;
     }
-    VulkanSceneCommandList commands(state.Context);
+    VulkanSceneCommandList target(state.Context);
+    RHIStatisticsCommandList commands(target, RHIDrawScope::AuxiliaryWindow);
     const bool drawn = state.Renderer.Draw(commands, state.Pipeline, prepared);
     const RHIFrameResult ended = state.Context.EndFrame();
     if (ended != RHIFrameResult::Success)
@@ -139,6 +140,7 @@ RHIFrameResult VulkanSceneRuntime::RenderAuxiliaryUIWindow(
         return ResizeAuxiliaryUIWindow(state, width, height) == true
             ? RHIFrameResult::ResizeRequired : RHIFrameResult::FatalError;
     }
+    Renderer::RecordDraws(commands);
     return RHIFrameResult::Success;
 }
 
@@ -425,6 +427,7 @@ bool VulkanSceneRuntime::Resize(uint32_t width, uint32_t height)
     m_PickingPipeline.reset();
     m_OutlinePipeline.reset();
     m_MaterialPipelines = {};
+    m_ScenePipelines.Clear();
     m_MaterialPickingPipeline.reset();
     m_MaterialOutlinePipeline.reset();
     m_UIPipeline.reset();
@@ -457,6 +460,7 @@ void VulkanSceneRuntime::Shutdown()
     m_PickingPipeline.reset();
     m_OutlinePipeline.reset();
     m_MaterialPipelines = {};
+    m_ScenePipelines.Clear();
     m_MaterialPickingPipeline.reset();
     m_MaterialOutlinePipeline.reset();
     m_UIPipeline.reset();
@@ -515,7 +519,8 @@ bool VulkanSceneRuntime::PrepareCurrentSceneFrame(
 {
     if (Renderer::PrepareRHISceneFrame(*m_Device, m_OpaquePipeline,
         m_TransparentPipeline, m_DefaultTexture,
-        RHISceneDrawItemBuilder::VulkanClipCorrection(), outFrame, m_MaterialPipelines) == false)
+        RHISceneDrawItemBuilder::VulkanClipCorrection(), outFrame, m_MaterialPipelines,
+        &m_ScenePipelines) == false)
     {
         std::cerr << "Vulkan Scene frame preparation failed.\n";
         return false;
@@ -660,6 +665,15 @@ bool VulkanSceneRuntime::CreatePipelines()
         }
     }
     // Surface/Debugの全Pipelineが揃ってから差し替え、Resize途中の部分状態を公開しません。
+    RHISceneShaderSet sceneShaders;
+    sceneShaders.Unlit = { m_VertexShader->GetBinary(), m_FragmentShader->GetBinary() };
+    if (HasMaterialShaders() == true)
+    {
+        // 1つのShaderがMaskedとDirectional Litの両方を、Material定数で切り替えます。
+        sceneShaders.UnlitMasked = { m_MaterialVertexShader->GetBinary(), m_MaterialFragmentShader->GetBinary() };
+        sceneShaders.DirectionalLit = sceneShaders.UnlitMasked;
+    }
+    m_ScenePipelines.SetShaders(std::move(sceneShaders));
     m_MaterialPipelines = std::move(materialPipelines);
     m_MaterialPickingPipeline = std::move(materialPicking);
     m_MaterialOutlinePipeline = std::move(materialOutline);

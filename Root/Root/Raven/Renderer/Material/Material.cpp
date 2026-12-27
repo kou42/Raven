@@ -200,6 +200,12 @@ RHIMaterialProperties Material::GetRHIProperties(
     RHIMaterialProperties properties;
     properties.Tint = color;
     properties.Texture = m_RHITexture;
+    if (properties.Texture == nullptr)
+    {
+        // Legacy Textureも実体はRHI Textureです。同じGPU Resourceを共通Draw Itemで使用します。
+        const Ref<Texture> texture = GetBaseColorTexture();
+        properties.Texture = texture != nullptr ? texture->GetRHITexture() : nullptr;
+    }
     properties.SurfaceType = ResolveSurfaceType(color[3]);
     properties.BaseColorAsset = m_BaseColorTextureAsset;
     properties.ShadingModel = GetShadingModel();
