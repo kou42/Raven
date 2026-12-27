@@ -37,12 +37,17 @@ Ref<Material> GltfLitMaterialBridge::Create(
     // ImporterはglTFのOPAQUE/MASK/BLENDというAsset意味だけを保持し、
     // Renderer固有のSurface分類への変換はBridge境界で行います。
     // これによりImporterが描画BackendやPipeline設計へ依存しません。
-    return LitMaterialFactory::CreateDirectionalLit(
+    auto material = LitMaterialFactory::CreateDirectionalLit(
         importedMaterial.BaseColorFactor,
         baseColorTexture,
         ResolveSurfaceType(importedMaterial.AlphaMode),
         importedMaterial.AlphaCutoff,
         light);
+    if (material != nullptr)
+    {
+        material->SetBaseColorTextureAsset(importedMaterial.BaseColorTexture);
+    }
+    return material;
 }
 
 } // namespace Gltf

@@ -19,6 +19,8 @@ public:
         const RHIBufferSpecification& specification,
         const void* initialData = nullptr) override;
 
+    bool SupportsTexture(const RHITextureSpecification& specification) const override;
+
     Ref<RHITexture> CreateTexture(
         const RHITextureSpecification& specification,
         const void* initialData = nullptr,

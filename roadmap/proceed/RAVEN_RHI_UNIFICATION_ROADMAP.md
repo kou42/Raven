@@ -128,7 +128,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU00 | 現状監査・検証基準確定 | P0 | なし | 実装済み・検証待ち |
 | RU01 | Device / Resource / Lifetime契約 | P0 | RU00 | 実装済み・検証待ち |
 | RU02 | Material Color / Draw Item | P0 | RU00, RU01 | 実装済み・検証待ち |
-| RU03 | Texture / Texture Asset | P1 | RU01, RU02 | 未着手 |
+| RU03 | Texture / Texture Asset | P1 | RU01, RU02 | 実装済み・検証待ち |
 | RU04 | Buffer / Mesh / Revision | P1 | RU01 | 未着手 |
 | RU05 | Shader / Graphics Pipeline | P1 | RU01, RU03, RU04 | 未着手 |
 | RU06 | Graphics CommandList | P1 | RU05 | 未着手 |
@@ -336,18 +336,26 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU03-01: TextureFormat/Usage/Specification、RHI側のFormat/Usageを照合し正規記述を選ぶ。既存R8/RGB8/RGBA8/R32I/Depth24Stencil8の入力サイズ・native Format変換、mipの可否、行Pitch、色空間（linear/sRGB）をCapabilityで検証。未対応FormatをRGBA8等に黙って変換しない。
-- [ ] RU03-02: 画像decode済みPixelをCPU Assetに保持し、GPU生成をRHIDeviceへ集約。Worker decodeとRender/Main Thread finalizeの境界維持。Legacy Texture::Create/FinalizeRuntimeTextureは必要な間Adapterとして利用し、native IDへの上位依存を移行。
-- [ ] RU03-03: CPU Asset identity/内容Revision、Native Device sharing domain/Generation、Texture仕様をキーとするGPU Cacheを設計。既存TextureAssetManagerとExplicitUIRendererの独自cacheを利用/集約。Device再生成・Asset reload・未設定/失敗の扱いを明確にする。失敗生成を有効キャッシュとして記録しない。
-- [ ] RU03-04: UITextureViewはAsset参照または共通Resource Viewを公開。GetLegacyTexture/GetRHITextureとUIImageの2種のSetRenderTargetTextureを移行用に委譲。UV左上論理原点とResource originを保持し、Clip/Picking/DPIと二重反転しない。
-- [ ] RU03-05: Texture参照をMaterialの共通Bindingへ渡せる状態にする。白Fallbackは未設定、欠損/非互換Textureは診断して契約に従う。Sampler/Filtering/Wrapping/Mipは既存Shader依存から切り分け、必要機能をRU05/RU07へ接続する。
-- [ ] RU03-06: CPU decoded glTF baseColorを失わず、使用するDevice上のTextureに解決する。Font AtlasのR8/Alpha、動的更新、RenderTarget Sampled Viewは既存経路と並行して検証。
+- [x] RU03-01: TextureFormat/Usage/Specification、RHI側のFormat/Usageを照合し正規記述を選ぶ。既存R8/RGB8/RGBA8/R32I/Depth24Stencil8の入力サイズ・native Format変換、mipの可否、行Pitch、色空間（linear/sRGB）をCapabilityで検証。未対応FormatをRGBA8等に黙って変換しない。
+- [x] RU03-02: 画像decode済みPixelをCPU Assetに保持し、GPU生成をRHIDeviceへ集約。Worker decodeとRender/Main Thread finalizeの境界維持。Legacy Texture::Create/FinalizeRuntimeTextureは必要な間Adapterとして利用し、native IDへの上位依存を移行。
+- [x] RU03-03: CPU Asset identity/内容Revision、Native Device sharing domain/Generation、Texture仕様をキーとするGPU Cacheを設計。既存TextureAssetManagerとExplicitUIRendererの独自cacheを利用/集約。Device再生成・Asset reload・未設定/失敗の扱いを明確にする。失敗生成を有効キャッシュとして記録しない。
+- [x] RU03-04: UITextureViewはAsset参照または共通Resource Viewを公開。GetLegacyTexture/GetRHITextureとUIImageの2種のSetRenderTargetTextureを移行用に委譲。UV左上論理原点とResource originを保持し、Clip/Picking/DPIと二重反転しない。
+- [x] RU03-05: Texture参照をMaterialの共通Bindingへ渡せる状態にする。白Fallbackは未設定、欠損/非互換Textureは診断して契約に従う。Sampler/Filtering/Wrapping/Mipは既存Shader依存から切り分け、必要機能をRU05/RU07へ接続する。
+- [x] RU03-06: CPU decoded glTF baseColorを失わず、使用するDevice上のTextureに解決する。Font AtlasのR8/Alpha、動的更新、RenderTarget Sampled Viewは既存経路と並行して検証。
 
 **検証:** B1/B2、UI C4、C1。CPU/Mockで同一Asset再利用・異Device分離・世代更新・失敗時retry、空Pixel/不正サイズ、Mip設定、UV mapping。G2/G3/G4/G5で上下非対称画像、Font、SVG、glTF BaseColor、RenderTargetの表示とDPI。新Texture形式のGPU readbackはCapabilityがある範囲で実施。
 
 **完了条件:** 同一Assetから共通Textureを解決し、不必要な重複生成がなく、既存表示の色・Alpha・UV・Mip/Filterが維持される。Legacy生成経路が残る場合は許容callerと除去RUを台帳に明記。
 
 **注意:** 既存RHITextureUsageは排他的enum。Sampled+RenderTarget等の拡張はRU08/RU12の必要性から段階設計し、既存シリアライズ・switchを全確認する。
+
+#### RU03 実装契約・検証記録
+
+- Formatの正本は `RHITextureFormat`。CPU入力は行paddingのない配列とし、必要byte数・overflowを検証する。OpenGLではR8/RGB8/RGBA8と用途に合うR32I/D24S8を扱い、転送時のUnpack Alignmentを復元する。DX12/Vulkanの一般Sampled TextureはRGBA8 UNORM・1 mip。現在の色計算を維持するためAssetの既定指定はLinearで、明示SRGB要求は全Backendで未対応とする。
+- Decodeと共通AssetはGPUから独立し、AssetのRender/Main Thread解決がDeviceに生成を依頼する。Image Importer由来のMip要求は品質上の希望と明示し、非対応の場合のみ診断付きでベースレベルを選択する。厳密なMip指定や未対応Formatを変更して再試行しない。glTFの外部・埋め込み画像はdecode時にRGBA8を指定し、Base Color Assetを描画Snapshotへ引き継ぐ。白Textureは未設定時に使用する。
+- Pixel内容とTexture仕様はAsset instance単位で固定する。GPU Cacheは同一Asset、同一native共有範囲で再利用し、生成Contextへ依存するTextureはその寿命も確認する。共有範囲終了時はCacheのGPU参照を外す。生成失敗は保持せず、Reloadは成功後にAssetを交換する。動的Texture更新とGPU転送同期は既存Resource経路を使う。
+- OpenGLのLegacy Texture/Framebuffer、既存Font AtlasのRGBA/Alpha、UIImageのLegacy/RHI Targetは互換経路として使用する。UIのAssetと直接Textureの解決は `UITextureView` に集約し、UV原点の値および変換箇所は既存規約を使う。Sampler仕様拡張はRU05/RU07、Target共有と旧APIの整理はRU08/RU13。
+- LinuxのGPU不要テストで埋め込みRGBAの行順、共有Device/cache、世代更新、Device終了時の解放、失敗後の再試行、不正サイズ、未対応形式/Mip/色空間、UVを確認した。モックDeviceを使った通常のRenderer Submit/Draw Item生成ではBase Color Assetの共有と失敗時の白Fallback拒否も確認した。WindowsのB1/B2・C1・C4とG2/G3/G4/G5は検証待ち。RGB8の行幅・GPU readbackの回帰をOpenGL GPU統合テストへ追加した。
 
 ### RU04 — Buffer / Mesh / Revision
 

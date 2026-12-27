@@ -61,13 +61,10 @@ bool TextureAssetBatch::Finalize(TextureAssetManager& manager, bool createRuntim
     // Decode済みPixelはmoveし、同じ画像byte列を余分に複製しません。
     for (Entry& entry : m_Entries)
     {
-        if (entry.PixelData.IsValid() == false)
-        {
-            return false;
-        }
-
-        Ref<TextureAsset> asset =
-            manager.RegisterDecoded(entry.SourcePath, std::move(entry.PixelData));
+        // 先にCPU Assetへ移動できていれば、GPU生成が失敗したBatchも同じAssetで再試行できます。
+        Ref<TextureAsset> asset = entry.PixelData.IsValid() ?
+            manager.RegisterDecoded(entry.SourcePath, std::move(entry.PixelData)) :
+            manager.Get(entry.SourcePath);
         if (asset == nullptr)
         {
             return false;

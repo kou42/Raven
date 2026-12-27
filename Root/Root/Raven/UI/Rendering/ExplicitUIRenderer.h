@@ -6,13 +6,10 @@
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 #include "Raven/UI/Rendering/UIGeometryBuilder.h"
 
-#include <unordered_map>
-
 namespace Raven
 {
 class RHIDevice;
 class RHITexture;
-class TextureAsset;
 
 struct PreparedExplicitUI
 {
@@ -50,15 +47,5 @@ public:
         const Ref<RHIGraphicsPipeline>& pipeline,
         const PreparedExplicitUI& preparedUI) const;
 
-    void ClearTextureCache();
-
-private:
-    Ref<RHITexture> ResolveTexture(
-        RHIDevice& device, const UITextureView& textureView,
-        const Ref<RHITexture>& defaultTexture);
-
-    std::unordered_map<const TextureAsset*, Ref<RHITexture>> m_TextureCache;
-    // raw pointer keyの再利用を防ぐため、Cache中はAsset自体の寿命も保持します。
-    std::vector<Ref<TextureAsset>> m_CachedAssets;
 };
 } // namespace Raven

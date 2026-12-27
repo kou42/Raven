@@ -96,7 +96,7 @@ RHIMaterialProperties Material::GetRHIProperties(
     {
         color = m_BaseColor;
     }
-    return {color, m_RHITexture, ResolveSurfaceType(color[3])};
+    return {color, m_RHITexture, ResolveSurfaceType(color[3]), m_BaseColorTextureAsset};
 }
 
 MaterialColorUniforms Material::GetMaterialColorUniforms() const

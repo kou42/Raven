@@ -1,6 +1,5 @@
 #include "Raven/UI/Rendering/OpenGLUIRenderer.h"
 
-#include "Raven/Assets/TextureAsset.h"
 #include "Raven/Renderer/Buffer/BufferLayout.h"
 #include "Raven/Renderer/Buffer/IndexBuffer.h"
 #include "Raven/Renderer/Buffer/VertexArray.h"
@@ -167,12 +166,8 @@ void OpenGLUIRenderer::Render(
         bool useTexture = false;
         if (batch.UseTexture == true)
         {
-            Ref<Texture> texture = batch.TextureView.GetLegacyTexture();
-            if (texture == nullptr && batch.TextureView.GetAsset() != nullptr)
-            {
-                texture = batch.TextureView.GetAsset()->GetTexture();
-            }
-            if (texture != nullptr)
+            Ref<Texture> texture = batch.TextureView.ResolveLegacyTexture();
+            if (texture != nullptr && texture->IsValid() == true)
             {
                 texture->Bind(0);
                 useTexture = true;

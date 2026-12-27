@@ -67,6 +67,9 @@ public:
         return false;
     }
 
+    // 仕様の対応範囲です。実際の生成は現在のDevice状態やnative制限でも失敗し得ます。
+    virtual bool SupportsTexture(const RHITextureSpecification&) const { return false; }
+
     virtual Ref<RHITexture> CreateTexture(
         const RHITextureSpecification& specification,
         const void* initialData = nullptr,

@@ -4,6 +4,7 @@
 #include "Raven/Renderer/RHI/RHITypes.h"
 #include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Platform/OpenGL/OpenGLTexture.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLRHITexture.h"
 
 #include <iostream>
 
@@ -35,17 +36,7 @@ Ref<Texture> Texture::Create(const TextureSpecification& specification)
 
 Ref<Texture> Texture::Create(const TextureSpecification& specification, const void* data, std::size_t dataSize)
 {
-    // Legacy呼び出しの戻り値・初期化順は変更しません。
-    Ref<Texture> texture = Create(specification);
-    if (texture == nullptr)
-    {
-        return nullptr;
-    }
-    if (data != nullptr)
-    {
-        texture->SetData(data, dataSize);
-    }
-    return texture;
+    return Create(specification, data, dataSize, nullptr);
 }
 
 Ref<Texture> Texture::Create(const TextureSpecification& specification, const void* data,
@@ -54,6 +45,17 @@ Ref<Texture> Texture::Create(const TextureSpecification& specification, const vo
     if (outFailure != nullptr)
     {
         *outFailure = TextureCreationFailure::None;
+    }
+
+    if ((data == nullptr && dataSize != 0) ||
+        (data != nullptr && (dataSize == 0 ||
+            GetRHITextureDataSize(specification.Format, specification.Width, specification.Height) != dataSize)))
+    {
+        if (outFailure != nullptr)
+        {
+            *outFailure = TextureCreationFailure::UploadFailed;
+        }
+        return nullptr;
     }
 
     // 現行Texture BridgeはOpenGLのみ実装されています。Deviceが無い場合は
@@ -89,6 +91,16 @@ Ref<Texture> Texture::Create(const TextureSpecification& specification, const vo
         }
     }
     return texture;
+}
+
+Ref<Texture> Texture::FromRHITexture(const Ref<RHITexture>& texture)
+{
+    const auto native = std::dynamic_pointer_cast<OpenGLRHITexture>(texture);
+    if (GetRHIBackend() != RHIBackend::OpenGL || native == nullptr || native->GetRendererID() == 0)
+    {
+        return nullptr;
+    }
+    return CreateRef<OpenGLTexture>(texture);
 }
 
 void TextureLibrary::Add(const std::string& name, const Ref<Texture>& texture)

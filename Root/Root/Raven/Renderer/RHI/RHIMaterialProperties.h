@@ -8,6 +8,8 @@
 namespace Raven
 {
 
+class TextureAsset;
+
 // API非依存のSurface分類。Maskedのalpha cutoffは各描画経路のShaderで実装します。
 enum class MaterialSurfaceType
 {
@@ -23,6 +25,7 @@ struct RHIMaterialProperties
     std::array<float, 4> Tint = {1.0f, 1.0f, 1.0f, 1.0f};
     Ref<RHITexture> Texture;
     MaterialSurfaceType SurfaceType = MaterialSurfaceType::Opaque;
+    Ref<TextureAsset> BaseColorAsset;
 };
 
 } // namespace Raven

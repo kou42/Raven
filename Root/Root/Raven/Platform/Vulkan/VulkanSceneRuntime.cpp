@@ -435,7 +435,6 @@ void VulkanSceneRuntime::Shutdown()
     m_PickingPipeline.reset();
     m_OutlinePipeline.reset();
     m_UIPipeline.reset();
-    m_UIRenderer.ClearTextureCache();
     m_UIVertexShader.reset();
     m_UIFragmentShader.reset();
     m_DefaultTexture.reset();

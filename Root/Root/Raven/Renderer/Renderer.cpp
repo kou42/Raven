@@ -1,6 +1,8 @@
 ﻿#include "Raven/Diagnostics/Generated/MessageMetadata.generated.h"
 #include "Renderer.h"
 
+#include "Raven/Assets/TextureAsset.h"
+
 #include "RenderCommand.h"
 #include "Raven/Core/CPUProfiler.h"
 #include "Raven/Diagnostics/DiagnosticAPI.h"
@@ -118,7 +120,7 @@ float ComputeTransparentSortDepth(
 bool BuildRHISceneMeshSnapshot(
     const SceneRenderItem& item,
     const Ref<RHITexture>& defaultTexture,
-    RHISceneMesh& outMesh)
+    RHISceneMesh& outMesh, RHIDevice* pDevice)
 {
     if (item.Mesh == nullptr || item.Material == nullptr ||
         item.Mesh->AreRHIResourcesSynchronized() == false ||
@@ -134,6 +136,18 @@ bool BuildRHISceneMeshSnapshot(
         // Masked描画はalpha cutoff対応Shaderが揃うまでExplicit Scene RHI側で未対応です。
         std::cerr << "[Renderer] Explicit Scene does not support Masked Material yet.\n";
         return false;
+    }
+    if (material.Texture == nullptr && material.BaseColorAsset != nullptr)
+    {
+        if (pDevice != nullptr)
+        {
+            material.Texture = material.BaseColorAsset->CreateRHITexture(*pDevice);
+        }
+        if (material.Texture == nullptr)
+        {
+            std::cerr << "[Renderer] Failed to resolve the Base Color texture asset.\n";
+            return false;
+        }
     }
     if (material.Texture == nullptr)
     {
@@ -581,7 +595,7 @@ void Renderer::DrawIndexed(const Ref<VertexArray>& vertexArray)
 
 bool Renderer::BuildRHISceneMeshes(
     const Ref<RHITexture>& defaultTexture,
-    std::vector<RHISceneMesh>& outMeshes)
+    std::vector<RHISceneMesh>& outMeshes, RHIDevice* pDevice)
 {
     if (s_SceneQueueActive == false || s_CameraContext.Valid == false)
     {
@@ -592,13 +606,13 @@ bool Renderer::BuildRHISceneMeshes(
     snapshots.reserve(s_OpaqueQueue.size() + s_TransparentQueue.size());
 
     const auto appendQueue =
-        [&snapshots, &defaultTexture](const std::vector<SceneRenderItem>& queue)
+        [&snapshots, &defaultTexture, pDevice](const std::vector<SceneRenderItem>& queue)
         {
             for (const SceneRenderItem& item : queue)
             {
                 RHISceneMesh snapshot{};
                 if (BuildRHISceneMeshSnapshot(
-                    item, defaultTexture, snapshot) == false)
+                    item, defaultTexture, snapshot, pDevice) == false)
                 {
                     return false;
                 }
@@ -622,10 +636,10 @@ bool Renderer::BuildRHISceneMeshes(
 bool Renderer::BuildRHISceneDrawItems(
     const Ref<RHITexture>& defaultTexture,
     const math::Mat4& clipCorrection,
-    std::vector<RHISceneDrawItem>& outItems)
+    std::vector<RHISceneDrawItem>& outItems, RHIDevice* pDevice)
 {
     std::vector<RHISceneMesh> meshes;
-    if (BuildRHISceneMeshes(defaultTexture, meshes) == false)
+    if (BuildRHISceneMeshes(defaultTexture, meshes, pDevice) == false)
     {
         return false;
     }
@@ -882,7 +896,7 @@ bool Renderer::PrepareRHISceneFrame(
     if (s_OpaqueQueue.empty() == false || s_TransparentQueue.empty() == false)
     {
         built = PrepareQueuedMeshResources(device, s_OpaqueQueue, s_TransparentQueue) == true &&
-            BuildRHISceneDrawItems(defaultTexture, clipCorrection, items) == true;
+            BuildRHISceneDrawItems(defaultTexture, clipCorrection, items, &device) == true;
     }
 
     // 失敗時もQueueを閉じ、次Frameに旧Sceneの描画を持ち越しません。

@@ -25,6 +25,7 @@
 #include "Raven/UI/Rendering/OpenGLUIRenderer.h"
 #include "Raven/UI/Svg/UISvg.h"
 #include <algorithm>
+#include <iterator>
 #include <vector>
 #include <cstring>
 
@@ -103,6 +104,31 @@ bool TestUpload()
             "RHI rejects null upload") == false ||
         Check(rhiTexture.TrySetData(pixels, sizeof(pixels)) == true,
             "RHI accepts valid upload") == false)
+    {
+        return false;
+    }
+
+    // 1 pixel幅RGB8は1行が3 bytesです。CPU Assetと同じく行間paddingなしで転送します。
+    const std::uint8_t packedRGB[6] = {255, 0, 0, 0, 0, 255};
+    Raven::OpenGLRHITexture rgbTexture(
+        Raven::RHITextureSpecification{1u, 2u, Raven::RHITextureFormat::RGB8,
+            Raven::RHITextureUsage::Sampled, false, "packed RGB8 upload test"},
+        packedRGB, sizeof(packedRGB));
+    if (Check(rgbTexture.GetRendererID() != 0u, "packed RGB8 texture created") == false)
+    {
+        return false;
+    }
+
+    GLint previousPack = 4;
+    glGetIntegerv(GL_PACK_ALIGNMENT, &previousPack);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    std::uint8_t packedReadback[sizeof(packedRGB)]{};
+    glBindTexture(GL_TEXTURE_2D, rgbTexture.GetRendererID());
+    glGetTexImage(GL_TEXTURE_2D, 0, GL_RGB, GL_UNSIGNED_BYTE, packedReadback);
+    glPixelStorei(GL_PACK_ALIGNMENT, previousPack);
+    if (Check(glGetError() == GL_NO_ERROR, "packed RGB8 readback GL error") == false ||
+        Check(std::equal(std::begin(packedRGB), std::end(packedRGB), std::begin(packedReadback)),
+            "packed RGB8 rows match") == false)
     {
         return false;
     }

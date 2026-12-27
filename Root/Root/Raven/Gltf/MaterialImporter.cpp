@@ -354,7 +354,7 @@ bool ResolveImageAsset(
         asset = TextureAssetImporter::ImportMemory(
             binary.data() + view.ByteOffset,
             view.ByteLength,
-            sourceIdentifier);
+            sourceIdentifier, TextureAssetDecodeFormat::RGBA8);
     }
     else
     {
@@ -371,7 +371,9 @@ bool ResolveImageAsset(
             imagePath = glbFilePath.parent_path() / imagePath;
         }
 
-        asset = TextureAssetImporter::Import(imagePath.lexically_normal().string());
+        // glTFのBase Colorはdecode境界で明示的にRGBA8を要求し、Backendへ同じ行形式を渡します。
+        asset = TextureAssetImporter::Import(imagePath.lexically_normal().string(),
+            TextureAssetDecodeFormat::RGBA8);
     }
 
     if (asset == nullptr || asset->IsValid() == false)

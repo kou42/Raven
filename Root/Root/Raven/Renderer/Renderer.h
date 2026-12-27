@@ -151,17 +151,18 @@ public:
         const math::Mat4& transform, uint32_t entityID, const DrawParameters& parameters);
 
     // 現在の通常Scene QueueをExplicit RHI用の値Snapshotへ変換します。
-    // Buffer生成・更新はFrame開始前に完了している必要があり、ここではGPU操作を行いません。
+    // Buffer生成・更新は呼び出し前に完了させます。Device指定時はFrame開始前に
+    // 遅延Texture AssetをGPU Resourceへ解決します。
     // 失敗時はoutMeshesを変更せず、半端なSnapshotを呼び出し側へ残しません。
     static bool BuildRHISceneMeshes(
         const Ref<RHITexture>& defaultTexture,
-        std::vector<RHISceneMesh>& outMeshes);
+        std::vector<RHISceneMesh>& outMeshes, RHIDevice* pDevice = nullptr);
 
     // 通常RendererのCamera Contextを使い、Explicit RHIへ渡す最終Draw Itemまで構築します。
     static bool BuildRHISceneDrawItems(
         const Ref<RHITexture>& defaultTexture,
         const math::Mat4& clipCorrection,
-        std::vector<RHISceneDrawItem>& outItems);
+        std::vector<RHISceneDrawItem>& outItems, RHIDevice* pDevice = nullptr);
 
     // 通常MaterialのPipeline stateと標準Mesh Layoutから、Explicit Scene用の
     // Opaque / Transparent Pipelineを同じRender Target向けに生成します。

@@ -102,12 +102,17 @@ public:
         return GetIdentity().IsLive() && m_Context.RebuildTextureDescriptors(textures, pipeline);
     }
 
+    bool SupportsTexture(const RHITextureSpecification& specification) const override
+    {
+        return SupportsBaseLevelRGBA8SampledTexture(specification);
+    }
+
     Ref<RHITexture> CreateTexture(
         const RHITextureSpecification& specification,
         const void* initialData = nullptr,
         std::size_t initialDataSize = 0) override
     {
-        if (GetIdentity().IsLive() == false ||
+        if (SupportsTexture(specification) == false || GetIdentity().IsLive() == false ||
             m_Context.GetActiveCommandBuffer() != VK_NULL_HANDLE)
         {
             return nullptr;

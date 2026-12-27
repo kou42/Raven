@@ -13,6 +13,7 @@ class OpenGLTexture final : public Texture
 {
 public:
     explicit OpenGLTexture(const TextureSpecification& specification);
+    explicit OpenGLTexture(const Ref<RHITexture>& texture);
     ~OpenGLTexture() override = default;
 
     void Bind(unsigned int slot = 0) const override;
@@ -21,6 +22,7 @@ public:
     bool TrySetData(const void* data, std::size_t dataSize) override;
 
     unsigned int GetID() const override;
+    Ref<RHITexture> GetRHITexture() const override { return m_RHITexture; }
     int GetWidth() const override;
     int GetHeight() const override;
     const TextureSpecification& GetSpecification() const override;
