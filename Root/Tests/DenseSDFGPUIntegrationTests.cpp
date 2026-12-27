@@ -373,12 +373,21 @@ bool RunComputeTest(Raven::RHIBackend backend, const char* pName, ComputeTestCas
         if (backend == RHIBackend::DirectX12)
         {
             DX12SceneContext context;
+            if (Check(context.Init(*window), "DX12 context") == false)
+            {
+                return false;
+            }
+            // Deviceは生成時のContextだけを対象にするため、初期化の後に生成します。
             DX12SceneRHIDevice device(context);
-            return Check(context.Init(*window), "DX12 context") && run(device, "dx12", &context);
+            return run(device, "dx12", &context);
         }
         VulkanSceneContext context;
+        if (Check(context.Init(*window), "Vulkan context") == false)
+        {
+            return false;
+        }
         VulkanSceneRHIDevice device(context);
-        return Check(context.Init(*window), "Vulkan context") && run(device, "vulkan", &context);
+        return run(device, "vulkan", &context);
     }
     if (glfwInit() != GLFW_TRUE)
     {

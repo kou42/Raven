@@ -12,6 +12,7 @@
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
 #include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
+#include "Raven/Renderer/RHI/RHISceneEffect.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 #include "Raven/Renderer/RHI/RHISceneDrawItemBuilder.h"
 #include "Raven/Renderer/RHI/RHISceneMeshRenderer.h"
@@ -1381,6 +1382,206 @@ void TestDebugLineQueue()
     Renderer::SetExplicitSceneMode(false);
 }
 
+// 画面単位の処理だけが使う形式・契約・描画命令を、通常Scene用の契約と取り違えないことを確認します。
+void TestScreenPassContract()
+{
+    RHIOffscreenRenderTargetSpecification target{};
+    target.Width = 8u;
+    target.Height = 8u;
+    for (const RHITextureFormat format : { RHITextureFormat::RGBA8, RHITextureFormat::R16F, RHITextureFormat::R32F })
+    {
+        target.ColorFormat = format;
+        target.EnableEntityPicking = false;
+        assert(IsValidRHIOffscreenRenderTargetSpecification(target));
+        target.EnableEntityPicking = true;
+        assert(IsValidRHIOffscreenRenderTargetSpecification(target) == (format == RHITextureFormat::RGBA8));
+    }
+    target.ColorFormat = RHITextureFormat::RGB8;
+    target.EnableEntityPicking = false;
+    assert(IsValidRHIOffscreenRenderTargetSpecification(target) == false);
+    assert(GetRHITextureDataSize(RHITextureFormat::R16F, 3u, 5u) == 30u);
+    assert(GetRHITextureDataSize(RHITextureFormat::R32F, 3u, 5u) == 60u);
+    // 形式への対応を宣言しないDeviceは、生成を試さずに拒否します。
+    MockPipelineDevice device(RHIBackend::Vulkan);
+    target.ColorFormat = RHITextureFormat::R32F;
+    assert(device.SupportsOffscreenRenderTarget(target) == false);
+
+    RHIGraphicsPipelineSpecification screen;
+    screen.VertexShader = MakeShaderBinary(RHIShaderBinaryFormat::SPIRV);
+    screen.FragmentShader = screen.VertexShader;
+    screen.BindingLayout = RHIGraphicsBindingLayout::ScreenPass;
+    screen.ColorFormat = RHIColorFormat::R16Float;
+    screen.DepthTest = false;
+    screen.DepthWrite = false;
+    assert(screen.IsValidForBackend(RHIBackend::Vulkan));
+    auto changed = screen;
+    changed.BindingLayout = GetRHIGraphicsBindingLayout(RHIBackend::Vulkan);
+    assert(changed.IsValidForBackend(RHIBackend::Vulkan) == false);
+    changed = screen;
+    changed.BlendMode = static_cast<RHIBlendMode>(7);
+    assert(changed.IsValidForBackend(RHIBackend::Vulkan) == false);
+
+    RHIGraphicsPipelineCache cache;
+    const auto owner = CreateRHILifetimeToken();
+    const RHIContextIdentity owned{ owner, owner };
+    const auto pipeline = CreateRef<MockGraphicsPipeline>(screen);
+    cache.Remember(owned, pipeline);
+    assert(cache.Find(owned, screen) == pipeline);
+    changed = screen;
+    changed.Blend = true;
+    changed.BlendMode = RHIBlendMode::Additive;
+    assert(cache.Find(owned, changed) == nullptr);
+    changed = screen;
+    changed.ColorFormat = RHIColorFormat::R32Float;
+    assert(cache.Find(owned, changed) == nullptr);
+
+    assert(IsSceneVertexCountValid(3u, PrimitiveTopology::Triangles));
+    assert(IsSceneVertexCountValid(2u, PrimitiveTopology::Lines));
+    assert(IsSceneVertexCountValid(0u, PrimitiveTopology::Triangles) == false);
+    assert(IsSceneVertexCountValid(4u, PrimitiveTopology::Triangles) == false);
+
+    // 新しい命令に対応しないCommandListは記録せずに失敗し、GPU時間の計測だけは処理を続けます。
+    class UnsupportedCommands final : public RHISceneCommandList
+    {
+    public:
+        bool SetViewport(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+        bool SetScissor(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+        bool ClearColor(const float[4]) override { return true; }
+        bool BindPipeline(const Ref<RHIGraphicsPipeline>&) override { return true; }
+        bool BindMaterial(const RHIMaterialProperties&) override { return true; }
+        bool SetClipTransform(const std::array<float, 16>&) override { return true; }
+        bool DrawIndexed(const Ref<RHIBuffer>&, const Ref<RHIBuffer>&, uint32_t, uint32_t) override { return true; }
+    };
+    UnsupportedCommands unsupported;
+    assert(unsupported.BindScreenPass(nullptr, nullptr, {}) == false && unsupported.Draw(3u) == false);
+    assert(unsupported.BeginOffscreenSequence() == false && unsupported.EndOffscreenSequence() == false);
+    Ref<RHIComputeTimestamp> timestamp;
+    int recorded = 0;
+    assert(unsupported.MeasureGpuTime([&recorded](RHISceneCommandList&) { ++recorded; return true; }, timestamp));
+    assert(recorded == 1 && timestamp == nullptr);
+}
+
+// 画面単位の処理を記録する順序を、描画命令の列として残します。
+class MockEffectCommands final : public RHISceneCommandList
+{
+public:
+    bool SetViewport(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+    bool SetScissor(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+    bool ClearColor(const float[4]) override { return true; }
+    bool BindPipeline(const Ref<RHIGraphicsPipeline>&) override { return true; }
+    bool BindMaterial(const RHIMaterialProperties&) override { return true; }
+    bool SetClipTransform(const std::array<float, 16>&) override { return true; }
+    bool DrawIndexed(const Ref<RHIBuffer>&, const Ref<RHIBuffer>&, uint32_t indexCount, uint32_t) override
+    {
+        Calls += indexCount == 2u ? 'l' : 'm';
+        return true;
+    }
+    bool Draw(uint32_t) override { Calls += 'd'; return true; }
+    bool BeginOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>&, const float[4]) override
+    {
+        Calls += '(';
+        return true;
+    }
+    bool EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>&) override { Calls += ')'; return true; }
+    bool BeginOffscreenSequence() override { Calls += '['; return true; }
+    bool EndOffscreenSequence() override { Calls += ']'; return true; }
+
+    std::string Calls;
+};
+
+class MockEffectFrame final : public RHISceneEffectFrame
+{
+public:
+    bool RecordPasses(RHISceneCommandList& commands) override
+    {
+        const float clear[4]{};
+        return commands.BeginOffscreenRenderTarget(nullptr, clear) && commands.Draw(3u) &&
+            commands.EndOffscreenRenderTarget(nullptr) && FailPasses == false;
+    }
+    bool RecordComposite(RHISceneCommandList& commands) override { return commands.Draw(3u); }
+    bool FailPasses = false;
+};
+
+class MockEffect final : public RHISceneEffect
+{
+public:
+    Ref<RHISceneEffectFrame> Prepare(RHIDevice&) override
+    {
+        ++Preparations;
+        return Frame;
+    }
+    void Reject(const std::string&) override { ++Rejections; }
+    Ref<MockEffectFrame> Frame;
+    int Preparations = 0;
+    int Rejections = 0;
+};
+
+void TestSceneEffects()
+{
+    struct IdentityCamera final : Camera
+    {
+        const math::Mat4& GetViewMatrix() const override { return Value; }
+        const math::Mat4& GetProjectionMatrix() const override { return Value; }
+        math::Mat4 Value = math::Mat4::Identity();
+    };
+    const IdentityCamera camera;
+    MockPipelineDevice device(RHIBackend::Vulkan);
+    const auto effect = CreateRef<MockEffect>();
+    effect->Frame = CreateRef<MockEffectFrame>();
+    const auto skipped = CreateRef<MockEffect>();
+
+    Renderer::SetExplicitSceneMode(true);
+    Renderer::BeginScene();
+    assert(Renderer::SubmitSceneEffect(effect) == false);
+    Renderer::BeginScene(camera);
+    assert(Renderer::SubmitSceneEffect(nullptr) == false);
+    assert(Renderer::SubmitSceneEffect(effect) && Renderer::SubmitSceneEffect(skipped));
+    Renderer::EndScene();
+    // 準備できない処理だけを除き、残りの描画は続けます。取り出した処理は次のFrameへ残しません。
+    Renderer::PreparedRHISceneFrame prepared;
+    prepared.Effects = Renderer::PrepareRHISceneEffects(device);
+    assert(prepared.Effects.size() == 1u && effect->Preparations == 1 && skipped->Preparations == 1);
+    assert(Renderer::PrepareRHISceneEffects(device).empty() && effect->Preparations == 1);
+    Renderer::BeginScene(camera);
+    assert(Renderer::SubmitSceneEffect(effect));
+    Renderer::BeginScene(camera);
+    assert(Renderer::PrepareRHISceneEffects(device).empty());
+    Renderer::BeginScene();
+    Renderer::SetExplicitSceneMode(false);
+
+    prepared.OpaquePipeline = CreateRef<MockGraphicsPipeline>(RHIGraphicsPipelineSpecification{});
+    prepared.TransparentPipeline = prepared.OpaquePipeline;
+    prepared.DebugLinePipeline = prepared.OpaquePipeline;
+    RHISceneDrawItem item;
+    item.VertexBuffer = CreateRef<MockDrawBuffer>(RHIBufferSpecification{});
+    item.IndexBuffer = CreateRef<MockDrawBuffer>(RHIBufferSpecification{});
+    item.IndexCount = 3u;
+    prepared.Items.assign(1u, item);
+    item.IndexCount = 2u;
+    prepared.DebugLineItems.assign(1u, item);
+
+    // off-screen Passは物体より前にまとめ、合成は物体と線の間に置きます。
+    MockEffectCommands commands;
+    MockSceneFrameLifecycle frame;
+    Renderer::BeginFrame();
+    assert(Renderer::DrawPreparedRHISceneFrame(frame, commands, prepared) == RHIFrameResult::Success);
+    assert(commands.Calls == "[(d)]mdl");
+    assert(Renderer::GetStatistics().Offscreen.DrawCalls == 1u && Renderer::GetStatistics().Main.DrawCalls == 3u);
+
+    // 途中で失敗しても描画先を戻し、不完全なFrameを表示しません。
+    commands.Calls.clear();
+    effect->Frame->FailPasses = true;
+    assert(Renderer::DrawPreparedRHISceneFrame(frame, commands, prepared) == RHIFrameResult::FatalError);
+    assert(commands.Calls == "[(d)]" && frame.AbortCount == 1 && frame.PresentCount == 1);
+
+    // 処理がないFrameでは、描画先の切り替えを記録しません。
+    commands.Calls.clear();
+    prepared.Effects.clear();
+    assert(Renderer::DrawPreparedRHISceneFrame(frame, commands, prepared) == RHIFrameResult::Success);
+    assert(commands.Calls == "ml");
+    Renderer::BeginFrame();
+}
+
 void TestUIPreparation()
 {
     const RHILifetimeToken domain = CreateRHILifetimeToken();
@@ -1761,6 +1962,8 @@ void RunExplicitSceneFrameSelfTests()
     TestTransparentSort();
     TestDrawStatistics();
     TestDebugLineQueue();
+    TestScreenPassContract();
+    TestSceneEffects();
     TestUIPreparation();
     TestScenePipelineSelection();
     TestMaterialColorContract();

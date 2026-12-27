@@ -11,7 +11,12 @@
 #include "Raven/Physics/Debug/PhysicsDebugOverlayFont.h"
 #include "Raven/Physics/Fluid/Debug/DamBreakScene.h"
 #include "Raven/Physics/Fluid/SPHSolver.h"
+#include "Raven/Renderer/Camera/Camera.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
+#include "Raven/Renderer/Renderer.h"
+#include "Raven/Renderer/RHI/RHIDevice.h"
+#include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
+#include "Raven/Renderer/RHI/RHISceneEffect.h"
 #include "Raven/Scene/Components.h"
 
 namespace Raven::ph::tests
@@ -26,6 +31,141 @@ bool Check(bool success, const char* pDescription)
 {
     std::cout << (success ? "[PASS] " : "[FAIL] ") << pDescription << '\n';
     return success;
+}
+
+class SurfaceTestTexture final : public RHITexture
+{
+public:
+    void SetData(const void*, std::size_t) override {}
+    const RHITextureSpecification& GetSpecification() const override { return m_Specification; }
+
+private:
+    RHITextureSpecification m_Specification;
+};
+
+class SurfaceTestTarget final : public RHIOffscreenRenderTarget
+{
+public:
+    explicit SurfaceTestTarget(const RHIOffscreenRenderTargetSpecification& specification)
+        : m_Specification(specification)
+    {
+    }
+    const RHIOffscreenRenderTargetSpecification& GetSpecification() const override { return m_Specification; }
+    const Ref<RHITexture>& GetColorAttachment() const override { return m_Color; }
+    bool IsValid() const override { return true; }
+
+private:
+    RHIOffscreenRenderTargetSpecification m_Specification;
+    Ref<RHITexture> m_Color = CreateRef<SurfaceTestTexture>();
+};
+
+class SurfaceTestBuffer final : public RHIBuffer
+{
+public:
+    explicit SurfaceTestBuffer(const RHIBufferSpecification& specification) : m_Specification(specification) {}
+    bool TrySetData(const void*, std::size_t, std::size_t) override { return false; }
+    bool TryResize(std::size_t, const void*) override { return false; }
+    const RHIBufferSpecification& GetSpecification() const override { return m_Specification; }
+
+private:
+    RHIBufferSpecification m_Specification;
+};
+
+class SurfaceTestPipeline final : public RHIGraphicsPipeline
+{
+public:
+    explicit SurfaceTestPipeline(const RHIGraphicsPipelineSpecification& specification)
+        : m_Specification(specification)
+    {
+    }
+    const RHIGraphicsPipelineSpecification& GetSpecification() const override { return m_Specification; }
+
+private:
+    RHIGraphicsPipelineSpecification m_Specification;
+};
+
+// 形式への非対応と生成の失敗を、GPUを使わずに再現します。
+class SurfaceTestDevice final : public RHIDevice
+{
+public:
+    RHIBackend GetBackend() const override { return RHIBackend::Vulkan; }
+    RHIContextIdentity GetIdentity() const override { return { m_Lifetime, m_Lifetime }; }
+    bool GetGraphicsPipelineTarget(RHIGraphicsPipelineTarget& target) const override
+    {
+        target.ColorFormat = RHIColorFormat::BGRA8Unorm;
+        target.DepthFormat = RHIDepthFormat::D32Float;
+        target.SampleCount = 1u;
+        return true;
+    }
+    bool SupportsOffscreenRenderTarget(const RHIOffscreenRenderTargetSpecification& specification) const override
+    {
+        return specification.ColorFormat != UnsupportedFormat;
+    }
+    Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(
+        const RHIOffscreenRenderTargetSpecification& specification) override
+    {
+        ++Targets;
+        if (Targets == FailingTarget)
+        {
+            return nullptr;
+        }
+        auto target = CreateRef<SurfaceTestTarget>(specification);
+        target->SetLifetime(GetIdentity());
+        return target;
+    }
+    Ref<RHITexture> CreateTexture(const RHITextureSpecification&, const void*, std::size_t) override { return nullptr; }
+    Ref<RHIBuffer> CreateBuffer(const RHIBufferSpecification& specification, const void*) override
+    {
+        if (CanCreateBuffer == false)
+        {
+            return nullptr;
+        }
+        auto buffer = CreateRef<SurfaceTestBuffer>(specification);
+        buffer->SetLifetime(GetIdentity());
+        return buffer;
+    }
+    Ref<RHIGraphicsPipeline> CreateGraphicsPipeline(const RHIGraphicsPipelineSpecification& specification) override
+    {
+        return CanCreatePipeline == true ? CreateRef<SurfaceTestPipeline>(specification) : nullptr;
+    }
+    bool PrepareSceneTextures(const std::vector<Ref<RHITexture>>&, const Ref<RHIGraphicsPipeline>&) override
+    {
+        return true;
+    }
+
+    RHITextureFormat UnsupportedFormat = RHITextureFormat::RGBA8;
+    int Targets = 0;
+    int FailingTarget = 0;
+    bool CanCreateBuffer = true;
+    bool CanCreatePipeline = true;
+
+private:
+    RHILifetimeToken m_Lifetime = CreateRHILifetimeToken();
+};
+
+struct SurfaceTestCamera final : Camera
+{
+    const math::Mat4& GetViewMatrix() const override { return View; }
+    const math::Mat4& GetProjectionMatrix() const override { return Projection; }
+    math::Mat4 View = math::Mat4::Identity();
+    math::Mat4 Projection = math::Mat4::Perspective(1.0f, 1.0f, 0.1f, 10.0f);
+};
+
+// 水面を1回登録し、描画の準備まで進めます。準備できた描画の数を返します。
+std::size_t PrepareSurface(FluidSurfaceRenderer& surface, RHIDevice& device,
+    const std::vector<FluidParticle>& particles, const SurfaceTestCamera& camera = {}, std::uint32_t size = 64u)
+{
+    Renderer::SetExplicitSceneMode(true);
+    const RHIViewport previous = Renderer::GetFrameViewport();
+    Renderer::SetFrameViewport(size, size);
+    Renderer::BeginScene(camera);
+    surface.Submit(particles, camera.View, camera.Projection);
+    Renderer::EndScene();
+    const std::size_t count = Renderer::PrepareRHISceneEffects(device).size();
+    Renderer::BeginScene();
+    Renderer::SetFrameViewport(previous.Width, previous.Height);
+    Renderer::SetExplicitSceneMode(false);
+    return count;
 }
 }
 
@@ -240,6 +380,75 @@ struct DamBreakSceneTests
             "Changing the view does not change the simulation") && success;
     }
 
+    // 水面の可否をBackend名ではなく、形式への対応と生成の結果から決めることを確認します。
+    static bool RunSurfaceAvailability()
+    {
+        std::vector<FluidParticle> particles(3u);
+        particles[0].Position = { 0.0f, 0.0f, -2.0f };
+        const auto fails = [&particles](SurfaceTestDevice& device)
+        {
+            FluidSurfaceRenderer surface(0.1f);
+            const bool isFailed = PrepareSurface(surface, device, particles) == 0u &&
+                surface.GetState() == FluidSurfaceState::Unavailable && surface.GetFailureReason().empty() == false;
+            // 失敗を毎Frame繰り返さず、やり直しを求められたときだけ再び生成します。
+            const int targets = device.Targets;
+            const bool isStopped = PrepareSurface(surface, device, particles) == 0u && device.Targets == targets;
+            device.UnsupportedFormat = RHITextureFormat::RGBA8;
+            device.FailingTarget = 0;
+            device.CanCreateBuffer = true;
+            device.CanCreatePipeline = true;
+            surface.Retry();
+            return isFailed && isStopped && surface.GetState() == FluidSurfaceState::Pending &&
+                PrepareSurface(surface, device, particles) == 1u && surface.GetState() == FluidSurfaceState::Ready &&
+                surface.GetFailureReason().empty() == true;
+        };
+        bool success = true;
+        for (const RHITextureFormat format : { RHITextureFormat::R16F, RHITextureFormat::R32F })
+        {
+            SurfaceTestDevice device;
+            device.UnsupportedFormat = format;
+            success = Check(fails(device), "Unsupported surface format falls back and can be retried") && success;
+        }
+        SurfaceTestDevice target;
+        target.FailingTarget = 3;
+        success = Check(fails(target), "Failed render target falls back and can be retried") && success;
+        SurfaceTestDevice buffer;
+        buffer.CanCreateBuffer = false;
+        success = Check(fails(buffer), "Failed particle buffer falls back and can be retried") && success;
+        SurfaceTestDevice pipeline;
+        pipeline.CanCreatePipeline = false;
+        success = Check(fails(pipeline), "Failed pipeline falls back and can be retried") && success;
+
+        SurfaceTestDevice device;
+        FluidSurfaceRenderer surface(0.1f);
+        const bool isEmptySkipped = PrepareSurface(surface, device, {}) == 0u && device.Targets == 0 &&
+            surface.GetState() == FluidSurfaceState::Pending;
+        success = Check(isEmptySkipped, "No particles need no GPU resources") && success;
+        const bool isReused = PrepareSurface(surface, device, particles) == 1u &&
+            PrepareSurface(surface, device, particles) == 1u && device.Targets == 4;
+        const bool isResized = PrepareSurface(surface, device, particles, {}, 32u) == 1u && device.Targets == 8 &&
+            PrepareSurface(surface, device, particles) == 1u && device.Targets == 8;
+        success = Check(isReused && isResized, "Render targets are reused for each view size") && success;
+        SurfaceTestCamera shifted;
+        shifted.Projection.m[0][2] = 0.5f;
+        success = Check(PrepareSurface(surface, device, particles, shifted) == 0u &&
+            surface.GetState() == FluidSurfaceState::Unavailable, "Unsupported projection falls back") && success;
+
+        // Sceneは次の描画で粒子の表示へ切り替え、Vキーで水面をやり直します。
+        DamBreakScene scene;
+        Create(scene);
+        scene.m_Surface = CreateScope<FluidSurfaceRenderer>(0.1f);
+        scene.SetSurfaceVisible(true);
+        SurfaceTestDevice unsupported;
+        unsupported.UnsupportedFormat = RHITextureFormat::R32F;
+        static_cast<void>(PrepareSurface(*scene.m_Surface, unsupported, particles));
+        const auto lines = scene.BuildStatusLines();
+        scene.SetSurfaceVisible(false);
+        Press(scene, Key::V);
+        return Check(lines.empty() == false && scene.m_IsSurfaceVisible == true &&
+            scene.m_Surface->GetState() == FluidSurfaceState::Pending, "V retries an unavailable surface") && success;
+    }
+
     static bool RunStatus()
     {
         DamBreakScene scene;
@@ -274,6 +483,7 @@ bool RunDamBreakSceneSelfTests()
     success = DamBreakSceneTests::RunFlow() && success;
     success = DamBreakSceneTests::RunBoxes() && success;
     success = DamBreakSceneTests::RunView() && success;
+    success = DamBreakSceneTests::RunSurfaceAvailability() && success;
     return DamBreakSceneTests::RunStatus() && success;
 }
 }

@@ -55,6 +55,18 @@ $env:RAVEN_UI_TEST_FONT = "C:/Windows/Fonts/arial.ttf"
 `RavenUITest=true`と`RavenUIGPUTest=true`は同時に指定しないでください。
 GPU統合テストの中間生成物は`$(Platform)\\$(Configuration)\\UIGPUTests\\`へ分離されます。
 
+### 水面描画の比較
+
+水面の途中の画像、加算合成、GPU時間、契約に反する命令の拒否をOpenGLで確認し、
+同じ粒子とCameraの水面をOpenGL、Vulkan、DX12で描いて画素を比較します。
+`Root/Root`を作業Directoryにします。DX12には`Raven/Assets/Shaders/DirectX12/FluidSurface.*.dxil`が必要です（MSBuildが生成します）。
+
+```powershell
+& "../x64/Debug/RavenUIGPUTests.exe" --fluid-surface-parity
+```
+
+OpenGLだけを確認する場合は`--fluid-surface-opengl`を指定します。
+
 ## Phase 7: 性能記録Panelの回帰テスト
 
 DX12補助WindowはGPUテスト実行ファイルを`--dx12-auxiliary`で起動して検証します。
