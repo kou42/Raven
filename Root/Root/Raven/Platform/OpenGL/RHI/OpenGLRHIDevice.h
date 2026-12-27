@@ -18,7 +18,7 @@ public:
     Ref<RHIGraphicsPipeline> CreateGraphicsPipeline(
         const RHIGraphicsPipelineSpecification& specification) override;
     bool GetGraphicsPipelineTarget(RHIGraphicsPipelineTarget& target) const override;
-    // RU05検証用のBind境界。共通Draw/CommandListへの接続はRU06で行います。
+    // 現在Bind中の描画先とPipelineのAttachment情報が一致する場合だけBindします。
     bool BindGraphicsPipeline(const Ref<RHIGraphicsPipeline>& pipeline) const;
 
     Ref<RHIBuffer> CreateBuffer(
@@ -31,6 +31,10 @@ public:
         const RHITextureSpecification& specification,
         const void* initialData = nullptr,
         std::size_t initialDataSize = 0) override;
+
+    // 描画は生成したContextだけで行えます。Color TextureはContext共有先でもSampling可能です。
+    Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(
+        const RHIOffscreenRenderTargetSpecification& specification) override;
 
 private:
     RHIGraphicsPipelineCache m_GraphicsPipelineCache;

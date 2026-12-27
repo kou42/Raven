@@ -20,6 +20,11 @@ bool IsValidRHIOffscreenRenderTargetSpecification(
         return false;
     }
 
+    if (specification.SampleCount != 1u)
+    {
+        return false;
+    }
+
     // Picking Passは通常Color描画済みDepthを再利用して可視面だけを識別します。
     // Depthなしで別の選択結果になるTargetは共通契約として受理しません。
     if (specification.EnableEntityPicking == true &&
@@ -74,6 +79,11 @@ bool RHIEntityPickingReadbackState::TakePendingRequest(
     return true;
 }
 
+bool RHIEntityPickingReadbackState::HasPendingRequest() const
+{
+    return m_HasPendingRequest;
+}
+
 bool RHIEntityPickingReadbackState::PublishResult(
     std::uint64_t sequence,
     std::int32_t entityID)
@@ -113,6 +123,11 @@ void RHIEntityPickingReadbackState::Reset()
     m_HasResult = false;
 }
 
+RHIRenderTargetOrigin RHIOffscreenRenderTarget::GetColorOrigin() const
+{
+    return RHIRenderTargetOrigin::TopLeft;
+}
+
 bool RHIOffscreenRenderTarget::SupportsEntityPicking() const
 {
     return false;
@@ -135,6 +150,18 @@ bool RHIOffscreenRenderTarget::ConsumeEntityPickingResult(
 {
     (void)outSequence;
     (void)outEntityID;
+    return false;
+}
+
+bool RHIOffscreenRenderTarget::HasPendingEntityPickingRequest() const
+{
+    return false;
+}
+
+bool RHIOffscreenRenderTarget::TakePendingEntityPickingRequest(
+    RHIEntityPickingRequest& outRequest)
+{
+    (void)outRequest;
     return false;
 }
 

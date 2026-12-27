@@ -2,6 +2,7 @@
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIBuffer.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHITexture.h"
 #include "Raven/Platform/OpenGL/OpenGLContext.h"
+#include "Raven/Platform/OpenGL/OpenGLOffscreenRenderTarget.h"
 #include "Raven/Platform/OpenGL/OpenGLPipeline.h"
 #include "Raven/Platform/OpenGL/OpenGLShader.h"
 
@@ -65,6 +66,43 @@ GLint ReadAttachment(GLenum attachment, GLenum property)
     GLint value = 0;
     glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER, attachment, property, &value);
     return value;
+}
+
+// Shader出力locationとAttachmentの対応が一意に決まる、出力先が1つの構成だけを扱います。
+GLenum FindSingleDrawAttachment()
+{
+    GLint maximumDrawBuffers = 0;
+    glGetIntegerv(GL_MAX_DRAW_BUFFERS, &maximumDrawBuffers);
+    GLenum found = GL_NONE;
+    for (GLint index = 0; index < maximumDrawBuffers; ++index)
+    {
+        GLint buffer = GL_NONE;
+        glGetIntegerv(GL_DRAW_BUFFER0 + index, &buffer);
+        if (buffer == GL_NONE)
+        {
+            continue;
+        }
+        if (found != GL_NONE)
+        {
+            return GL_NONE;
+        }
+        found = static_cast<GLenum>(buffer);
+    }
+    return found;
+}
+
+// off-screen Passの開始前にもPipelineを準備できるよう、CreateOffscreenRenderTarget()が
+// 生成し得るAttachment構成を受理します。描画時の一致はBindGraphicsPipeline()が確認します。
+bool IsOffscreenPipelineTarget(const RHIGraphicsPipelineTarget& target)
+{
+    if (target.SampleCount != 1u)
+    {
+        return false;
+    }
+    const bool hasDepth = target.DepthFormat == RHIDepthFormat::D24UnormS8Uint;
+    return (target.ColorFormat == RHIColorFormat::RGBA8Unorm &&
+            (hasDepth == true || target.DepthFormat == RHIDepthFormat::None)) ||
+        (target.ColorFormat == RHIColorFormat::R32Sint && hasDepth == true);
 }
 
 GLenum ToOpenGLVertexType(ShaderDataType type)
@@ -157,20 +195,32 @@ bool OpenGLRHIDevice::GetGraphicsPipelineTarget(RHIGraphicsPipelineTarget& targe
 
     GLint framebuffer = 0;
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
-    // RU05で扱うのは既存WindowのDefault Targetです。任意FBOはRU08で接続します。
-    if (framebuffer != 0)
+    const bool offscreen = framebuffer != 0;
+    GLenum color = GL_NONE;
+    if (offscreen == true)
     {
-        return false;
+        color = FindSingleDrawAttachment();
+        if (color == GL_NONE)
+        {
+            return false;
+        }
+    }
+    else
+    {
+        GLboolean doubleBuffered = GL_FALSE;
+        glGetBooleanv(GL_DOUBLEBUFFER, &doubleBuffered);
+        color = doubleBuffered == GL_TRUE ? GL_BACK_LEFT : GL_FRONT_LEFT;
     }
 
-    GLboolean doubleBuffered = GL_FALSE;
-    glGetBooleanv(GL_DOUBLEBUFFER, &doubleBuffered);
-    const GLenum color = doubleBuffered == GL_TRUE ? GL_BACK_LEFT : GL_FRONT_LEFT;
-    if (ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) != GL_UNSIGNED_NORMALIZED ||
+    const bool picking = offscreen == true &&
+        ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) == GL_INT &&
+        ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE) == 32 &&
+        ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE) == 0;
+    if (picking == false && (ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) != GL_UNSIGNED_NORMALIZED ||
         ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE) != 8 ||
         ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE) != 8 ||
         ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_BLUE_SIZE) != 8 ||
-        ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE) != 8)
+        ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_ALPHA_SIZE) != 8))
     {
         return false;
     }
@@ -179,16 +229,23 @@ bool OpenGLRHIDevice::GetGraphicsPipelineTarget(RHIGraphicsPipelineTarget& targe
     const auto encoding = ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING);
     current.ColorFormat = encoding == GL_SRGB && glIsEnabled(GL_FRAMEBUFFER_SRGB) == GL_TRUE ?
         RHIColorFormat::RGBA8Srgb : RHIColorFormat::RGBA8Unorm;
-
-    if (ReadAttachment(GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_NONE)
+    if (picking == true)
     {
-        const GLint bits = ReadAttachment(GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE);
-        if (bits == 24 && ReadAttachment(GL_STENCIL, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_NONE &&
-            ReadAttachment(GL_STENCIL, GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE) == 8)
+        current.ColorFormat = RHIColorFormat::R32Sint;
+    }
+
+    // Default FramebufferとFramebuffer ObjectではDepth/Stencilの問い合わせ名が異なります。
+    const GLenum depth = offscreen == true ? GL_DEPTH_ATTACHMENT : GL_DEPTH;
+    const GLenum stencil = offscreen == true ? GL_STENCIL_ATTACHMENT : GL_STENCIL;
+    if (ReadAttachment(depth, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_NONE)
+    {
+        const GLint bits = ReadAttachment(depth, GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE);
+        if (bits == 24 && ReadAttachment(stencil, GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE) != GL_NONE &&
+            ReadAttachment(stencil, GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE) == 8)
         {
             current.DepthFormat = RHIDepthFormat::D24UnormS8Uint;
         }
-        else if (bits == 32 && ReadAttachment(GL_DEPTH, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) == GL_FLOAT)
+        else if (bits == 32 && ReadAttachment(depth, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) == GL_FLOAT)
         {
             current.DepthFormat = RHIDepthFormat::D32Float;
         }
@@ -214,8 +271,10 @@ Ref<RHIGraphicsPipeline> OpenGLRHIDevice::CreateGraphicsPipeline(
 {
     RHIGraphicsPipelineTarget target;
     if (specification.IsValidForBackend(GetBackend()) == false ||
-        GetGraphicsPipelineTarget(target) == false || target != specification.GetTarget() ||
-        target.SampleCount != 1 || SupportsVertexLayout(specification) == false)
+        GetGraphicsPipelineTarget(target) == false ||
+        (target != specification.GetTarget() &&
+            IsOffscreenPipelineTarget(specification.GetTarget()) == false) ||
+        specification.SampleCount != 1 || SupportsVertexLayout(specification) == false)
     {
         std::cerr << "[OpenGL RHI] Unsupported graphics pipeline specification or target.\n";
         return nullptr;
@@ -320,6 +379,22 @@ Ref<RHITexture> OpenGLRHIDevice::CreateTexture(
     }
     texture->SetLifetime(GetIdentity());
     return texture;
+}
+
+Ref<RHIOffscreenRenderTarget> OpenGLRHIDevice::CreateOffscreenRenderTarget(
+    const RHIOffscreenRenderTargetSpecification& specification)
+{
+    if (glfwGetCurrentContext() == nullptr || glad_glGenFramebuffers == nullptr)
+    {
+        return nullptr;
+    }
+    auto target = CreateRef<OpenGLOffscreenRenderTarget>();
+    if (target->Init(GetIdentity(), specification) == false)
+    {
+        std::cerr << "[OpenGL RHI] Failed to create an offscreen render target.\n";
+        return nullptr;
+    }
+    return target;
 }
 
 } // namespace Raven

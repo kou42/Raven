@@ -32,7 +32,8 @@ public:
     bool SupportsEntityPicking() const override;
     bool RequestEntityPicking(uint32_t x, uint32_t y, std::uint64_t& outSequence) override;
     bool ConsumeEntityPickingResult(std::uint64_t& outSequence, std::int32_t& outEntityID) override;
-    bool TakePendingEntityPickingRequest(RHIEntityPickingRequest& outRequest);
+    bool HasPendingEntityPickingRequest() const override;
+    bool TakePendingEntityPickingRequest(RHIEntityPickingRequest& outRequest) override;
     bool BeginEntityPickingPass(VkCommandBuffer commands, const RHIEntityPickingRequest& request);
     bool EndEntityPickingPass(VkCommandBuffer commands, uint32_t slot,
         const RHIEntityPickingRequest& request);

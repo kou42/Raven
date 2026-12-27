@@ -63,6 +63,29 @@ void OpenGLRHICommandList::BindRenderTarget(const Framebuffer& framebuffer)
     framebuffer.Bind();
 }
 
+bool OpenGLRHICommandList::BeginOffscreenRenderTarget(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, const float clearColor[4])
+{
+    return m_OffscreenPass.Begin(renderTarget, clearColor);
+}
+
+bool OpenGLRHICommandList::EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    return m_OffscreenPass.End(renderTarget);
+}
+
+bool OpenGLRHICommandList::BeginEntityPickingPass(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
+{
+    return m_OffscreenPass.BeginEntityPicking(renderTarget, request);
+}
+
+bool OpenGLRHICommandList::EndEntityPickingPass(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
+{
+    return m_OffscreenPass.EndEntityPicking(renderTarget, request);
+}
+
 void OpenGLRHICommandList::BindDefaultRenderTarget()
 {
     // UI OverlayはEditorのScene/Game offscreen targetではなくWindowへ描画します。
@@ -491,9 +514,31 @@ bool OpenGLSceneCommandList::Fail()
         std::cerr << "[OpenGL Scene] Rejected graphics command; discarding this frame.\n";
         m_Frame.AbortFrame();
     }
+    // Frame開始処理の失敗等で終了処理が登録されていない場合も、描画先を残しません。
+    m_OffscreenPass->Abort();
+    ResetPipeline();
+    return false;
+}
+
+void OpenGLSceneCommandList::ResetPipeline()
+{
     m_Pipeline.reset();
     m_Program = 0;
-    return false;
+    m_MaterialReady = false;
+    m_TransformReady = false;
+    m_NormalReady = false;
+    m_EntityReady = false;
+}
+
+RHIScenePixelRect OpenGLSceneCommandList::GetActiveRenderRect() const
+{
+    if (m_OffscreenPass->IsActive() == true)
+    {
+        const auto& specification = m_OffscreenPass->GetTarget()->GetSpecification();
+        return {0, 0, specification.Width, specification.Height};
+    }
+    const auto& window = m_Frame.GetWindow();
+    return {0, 0, window.GetFramebufferWidth(), window.GetFramebufferHeight()};
 }
 
 bool OpenGLSceneCommandList::CheckNativeResult()
@@ -513,7 +558,9 @@ bool OpenGLSceneCommandList::PrepareRecording()
 
     GLint framebuffer = 0;
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
-    if (framebuffer != 0)
+    const GLuint expected = m_OffscreenPass->IsActive() == true ?
+        m_OffscreenPass->GetTarget()->GetFramebufferID() : 0u;
+    if (static_cast<GLuint>(framebuffer) != expected)
     {
         return Fail();
     }
@@ -534,8 +581,11 @@ bool OpenGLSceneCommandList::PrepareRecording()
     GLuint vertexArray = 0;
     glGenVertexArrays(1, &vertexArray);
     if (vertexArray == 0 || glGetError() != GL_NO_ERROR ||
-        m_Frame.SetRecordingCleanup([saved, vertexArray]()
+        m_Frame.SetRecordingCleanup([saved, vertexArray, offscreenPass = m_OffscreenPass]()
         {
+            // Endされていないoff-screen Passが残るFrameは、描画先を戻したうえで失敗とします。
+            const bool passClosed = offscreenPass->IsActive() == false;
+            offscreenPass->Abort();
             OpenGLRHICommandList restore;
             restore.RestoreOverlayBindingState(saved.Bindings);
             restore.RestoreOverlayRasterState(saved.Raster);
@@ -553,7 +603,7 @@ bool OpenGLSceneCommandList::PrepareRecording()
             glCullFace(static_cast<GLenum>(saved.CullMode));
             glFrontFace(static_cast<GLenum>(saved.FrontFace));
             glDeleteVertexArrays(1, &vertexArray);
-            return glGetError() == GL_NO_ERROR;
+            return glGetError() == GL_NO_ERROR && passClosed == true;
         }) == false)
     {
         if (vertexArray != 0)
@@ -565,12 +615,8 @@ bool OpenGLSceneCommandList::PrepareRecording()
 
     m_Serial = serial;
     m_VertexArray = vertexArray;
-    m_Program = 0;
-    m_Pipeline.reset();
     m_EnabledLocations.clear();
-    m_MaterialReady = false;
-    m_TransformReady = false;
-    m_NormalReady = false;
+    ResetPipeline();
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
@@ -580,7 +626,7 @@ bool OpenGLSceneCommandList::PrepareRecording()
 void OpenGLSceneCommandList::ApplyScissor(const RHIScenePixelRect& rect)
 {
     const auto top = static_cast<uint32_t>(rect.Y);
-    const auto targetHeight = m_Frame.GetWindow().GetFramebufferHeight();
+    const auto targetHeight = GetActiveRenderRect().Height;
     glScissor(rect.X, static_cast<GLint>(targetHeight - top - rect.Height),
         static_cast<GLsizei>(rect.Width), static_cast<GLsizei>(rect.Height));
     glEnable(GL_SCISSOR_TEST);
@@ -588,14 +634,14 @@ void OpenGLSceneCommandList::ApplyScissor(const RHIScenePixelRect& rect)
 
 bool OpenGLSceneCommandList::SetViewport(int32_t x, int32_t y, uint32_t width, uint32_t height)
 {
-    const auto& window = m_Frame.GetWindow();
+    const auto target = GetActiveRenderRect();
     const RHIScenePixelRect rect{x, y, width, height};
-    if (IsSceneViewportInBounds(rect, window.GetFramebufferWidth(), window.GetFramebufferHeight()) == false ||
+    if (IsSceneViewportInBounds(rect, target.Width, target.Height) == false ||
         PrepareRecording() == false)
     {
         return Fail();
     }
-    glViewport(x, static_cast<GLint>(window.GetFramebufferHeight() - static_cast<uint32_t>(y) - height),
+    glViewport(x, static_cast<GLint>(target.Height - static_cast<uint32_t>(y) - height),
         static_cast<GLsizei>(width), static_cast<GLsizei>(height));
     ApplyScissor(rect);
     return CheckNativeResult();
@@ -603,15 +649,13 @@ bool OpenGLSceneCommandList::SetViewport(int32_t x, int32_t y, uint32_t width, u
 
 bool OpenGLSceneCommandList::SetScissor(int32_t x, int32_t y, uint32_t width, uint32_t height)
 {
-    const auto& window = m_Frame.GetWindow();
-    if (IsSceneViewportInBounds({0, 0, window.GetFramebufferWidth(), window.GetFramebufferHeight()},
-            window.GetFramebufferWidth(), window.GetFramebufferHeight()) == false ||
+    const auto target = GetActiveRenderRect();
+    if (IsSceneViewportInBounds(target, target.Width, target.Height) == false ||
         PrepareRecording() == false)
     {
         return Fail();
     }
-    ApplyScissor(ClipSceneScissor({x, y, width, height},
-        window.GetFramebufferWidth(), window.GetFramebufferHeight()));
+    ApplyScissor(ClipSceneScissor({x, y, width, height}, target.Width, target.Height));
     return CheckNativeResult();
 }
 
@@ -629,7 +673,8 @@ bool OpenGLSceneCommandList::ClearColor(const float color[4])
 {
     if (color == nullptr ||
         std::all_of(color, color + 4, [](float channel) { return std::isfinite(channel); }) == false ||
-        PrepareRecording() == false)
+        // Picking中の出力先は整数Attachmentなので、Color用のClearを受け付けません。
+        m_OffscreenPass->IsEntityPickingActive() == true || PrepareRecording() == false)
     {
         return Fail();
     }
@@ -658,11 +703,9 @@ bool OpenGLSceneCommandList::BindPipeline(const Ref<RHIGraphicsPipeline>& pipeli
         return Fail();
     }
 
+    ResetPipeline();
     m_Program = static_cast<uint32_t>(program);
     m_Pipeline = pipeline;
-    m_MaterialReady = false;
-    m_TransformReady = false;
-    m_NormalReady = false;
     return true;
 }
 
@@ -689,10 +732,14 @@ bool OpenGLSceneCommandList::BindMaterial(const RHIMaterialProperties& material)
     // 種別とProgramが食い違うMaterialを、別のShaderで描画しません。
     const bool lit = material.ShadingModel == MaterialShadingModel::DirectionalLit;
     const bool masked = material.SurfaceType == MaterialSurfaceType::Masked;
-    const bool programMatches = lit == true ?
+    // Picking用Programは種別によらず、切り抜き条件と整数値だけを受け取ります。
+    const bool picking = m_OffscreenPass->IsEntityPickingActive();
+    const bool colorProgramMatches = lit == true ?
         glGetUniformLocation(m_Program, "u_BaseColorFactor") >= 0 :
         glGetUniformLocation(m_Program, "u_Tint") >= 0 &&
             glGetUniformLocation(m_Program, "u_Alpha") >= 0;
+    const bool programMatches = picking == true ?
+        glGetUniformLocation(m_Program, "u_EntityID") >= 0 : colorProgramMatches;
     if (programMatches == false ||
         (masked == true && (glGetUniformLocation(m_Program, "u_AlphaMaskEnabled") < 0 ||
             glGetUniformLocation(m_Program, "u_AlphaCutoff") < 0)))
@@ -706,7 +753,10 @@ bool OpenGLSceneCommandList::BindMaterial(const RHIMaterialProperties& material)
         // GetRendererIDは、現在のContextから使用できないTextureでは0を返します。
         const GLuint textureID = texture != nullptr ? texture->GetRendererID() : 0;
         const GLint sampler = glGetUniformLocation(m_Program, "u_BaseColorTexture");
-        if (textureID == 0 || sampler < 0 ||
+        // 書き込み中のColor Attachmentを同じPassで読む描画は、結果が定義されません。
+        const bool feedback = m_OffscreenPass->IsActive() == true &&
+            m_OffscreenPass->GetTarget()->GetColorAttachment() == material.Texture;
+        if (textureID == 0 || feedback == true || sampler < 0 ||
             glGetUniformLocation(m_Program, "u_HasBaseColorTexture") < 0)
         {
             return Fail();
@@ -718,7 +768,7 @@ bool OpenGLSceneCommandList::BindMaterial(const RHIMaterialProperties& material)
     }
 
     UploadMaterialUniforms(material);
-    m_NormalReady = lit == false;
+    m_NormalReady = lit == false || picking == true;
     m_MaterialReady = CheckNativeResult();
     return m_MaterialReady;
 }
@@ -732,6 +782,7 @@ void OpenGLSceneCommandList::UploadMaterialUniforms(const RHIMaterialProperties&
     };
     glUniform3fv(location("u_Tint"), 1, material.Tint.data());
     glUniform1f(location("u_Alpha"), material.Tint[3]);
+    glUniform1f(location("u_BaseAlpha"), material.Tint[3]);
     glUniform4fv(location("u_BaseColorFactor"), 1, material.Tint.data());
     glUniform1i(location("u_HasBaseColorTexture"), material.Texture != nullptr ? 1 : 0);
     glUniform1i(location("u_AlphaMaskEnabled"),
@@ -794,7 +845,8 @@ bool OpenGLSceneCommandList::DrawIndexed(const Ref<RHIBuffer>& vertexBuffer,
     const Ref<RHIBuffer>& indexBuffer, uint32_t indexCount, uint32_t firstIndex)
 {
     if (PrepareRecording() == false || HasBoundProgram() == false ||
-        m_MaterialReady == false || m_TransformReady == false || m_NormalReady == false)
+        m_MaterialReady == false || m_TransformReady == false || m_NormalReady == false ||
+        m_OffscreenPass->IsEntityPickingActive() != m_EntityReady)
     {
         return Fail();
     }
@@ -856,6 +908,84 @@ bool OpenGLSceneCommandList::DrawIndexed(const Ref<RHIBuffer>& vertexBuffer,
     const auto* pOffset = reinterpret_cast<const void*>(static_cast<uintptr_t>(firstIndex) * sizeof(uint32_t));
     glDrawElements(ToOpenGLPrimitiveTopology(specification.Topology),
         static_cast<GLsizei>(indexCount), GL_UNSIGNED_INT, pOffset);
+    if (m_EntityReady == true)
+    {
+        // 次のDrawへ整数値と切り抜き条件を持ち越しません。
+        m_EntityReady = false;
+        m_MaterialReady = false;
+    }
+    return CheckNativeResult();
+}
+
+bool OpenGLSceneCommandList::SetEntityID(int32_t entityID)
+{
+    const bool picking = m_OffscreenPass->IsEntityPickingActive();
+    if (picking == false || PrepareRecording() == false || HasBoundProgram() == false ||
+        m_Pipeline->GetSpecification().ColorFormat != RHIColorFormat::R32Sint)
+    {
+        return Fail();
+    }
+    const GLint location = glGetUniformLocation(m_Program, "u_EntityID");
+    if (location < 0)
+    {
+        return Fail();
+    }
+    glUniform1i(location, entityID);
+    if (m_MaterialReady == false)
+    {
+        // Unlit OpaqueはMaterialをBindせずに描画されます。Programに残る切り抜き条件を無効化します。
+        glUniform1i(glGetUniformLocation(m_Program, "u_AlphaMaskEnabled"), 0);
+        glUniform1i(glGetUniformLocation(m_Program, "u_HasBaseColorTexture"), 0);
+        m_MaterialReady = true;
+        m_NormalReady = true;
+    }
+    m_EntityReady = CheckNativeResult();
+    return m_EntityReady;
+}
+
+bool OpenGLSceneCommandList::BeginOffscreenRenderTarget(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, const float clearColor[4])
+{
+    if (PrepareRecording() == false ||
+        m_OffscreenPass->Begin(renderTarget, clearColor) == false)
+    {
+        return Fail();
+    }
+    ResetPipeline();
+    return CheckNativeResult();
+}
+
+bool OpenGLSceneCommandList::EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    if (PrepareRecording() == false || m_OffscreenPass->End(renderTarget) == false)
+    {
+        return Fail();
+    }
+    ResetPipeline();
+    return CheckNativeResult();
+}
+
+bool OpenGLSceneCommandList::BeginEntityPickingPass(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
+{
+    if (PrepareRecording() == false ||
+        m_OffscreenPass->BeginEntityPicking(renderTarget, request) == false)
+    {
+        return Fail();
+    }
+    ResetPipeline();
+    return true;
+}
+
+bool OpenGLSceneCommandList::EndEntityPickingPass(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
+{
+    if (PrepareRecording() == false ||
+        m_OffscreenPass->EndEntityPicking(renderTarget, request) == false)
+    {
+        return Fail();
+    }
+    ResetPipeline();
     return CheckNativeResult();
 }
 

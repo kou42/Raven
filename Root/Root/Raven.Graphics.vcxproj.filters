@@ -78,6 +78,8 @@
     <ClInclude Include="Raven\Platform\OpenGL\OpenGLContext.h"><Filter>Raven\Platform\OpenGL</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\OpenGL\OpenGLFramebuffer.cpp"><Filter>Raven\Platform\OpenGL</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\OpenGL\OpenGLFramebuffer.h"><Filter>Raven\Platform\OpenGL</Filter></ClInclude>
+    <ClCompile Include="Raven\Platform\OpenGL\OpenGLOffscreenRenderTarget.cpp"><Filter>Raven\Platform\OpenGL</Filter></ClCompile>
+    <ClInclude Include="Raven\Platform\OpenGL\OpenGLOffscreenRenderTarget.h"><Filter>Raven\Platform\OpenGL</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\OpenGL\OpenGLIndexBuffer.cpp"><Filter>Raven\Platform\OpenGL</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\OpenGL\OpenGLIndexBuffer.h"><Filter>Raven\Platform\OpenGL</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\OpenGL\OpenGLPipeline.cpp"><Filter>Raven\Platform\OpenGL</Filter></ClCompile>

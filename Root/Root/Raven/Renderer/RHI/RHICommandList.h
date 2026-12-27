@@ -13,6 +13,8 @@ namespace Raven
 
 class Framebuffer;
 class Pipeline;
+class RHIOffscreenRenderTarget;
+struct RHIEntityPickingRequest;
 class Texture;
 class VertexArray;
 
@@ -89,6 +91,37 @@ public:
     virtual void BindDefaultRenderTarget() = 0;
     // 既存Framebufferの所有権・Attachment設定を維持し、描画先の選択だけを共通命令化します。
     virtual void BindRenderTarget(const Framebuffer& framebuffer) = 0;
+
+    // Legacy Queueの描画を共通off-screen Targetへ向けます。
+    // 契約はRHISceneCommandListの同名命令と同じで、Endは開始前の描画先とViewportへ戻します。
+    // Beginがfalseの場合は描画先を変更していないため、呼び出し側はoff-screen用の描画を行いません。
+    virtual bool BeginOffscreenRenderTarget(
+        const Ref<RHIOffscreenRenderTarget>& renderTarget, const float clearColor[4])
+    {
+        (void)renderTarget;
+        (void)clearColor;
+        return false;
+    }
+    virtual bool EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+    {
+        (void)renderTarget;
+        return false;
+    }
+    virtual bool BeginEntityPickingPass(
+        const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
+    {
+        (void)renderTarget;
+        (void)request;
+        return false;
+    }
+    virtual bool EndEntityPickingPass(
+        const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
+    {
+        (void)renderTarget;
+        (void)request;
+        return false;
+    }
+
     virtual RHIRenderTargetState CaptureRenderTargetState() const = 0;
     virtual void RestoreRenderTargetState(const RHIRenderTargetState& state) = 0;
 

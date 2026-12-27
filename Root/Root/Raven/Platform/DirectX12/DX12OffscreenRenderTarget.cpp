@@ -205,6 +205,11 @@ bool DX12OffscreenRenderTarget::ConsumeEntityPickingResult(
     return m_PickingState.ConsumeResult(outSequence, outEntityID);
 }
 
+bool DX12OffscreenRenderTarget::HasPendingEntityPickingRequest() const
+{
+    return SupportsEntityPicking() == true && m_PickingState.HasPendingRequest();
+}
+
 bool DX12OffscreenRenderTarget::TakePendingEntityPickingRequest(
     RHIEntityPickingRequest& outRequest)
 {

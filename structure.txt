@@ -1891,6 +1891,8 @@ D:.
     |   |   |   |   |   OpenGLContext.h
     |   |   |   |   |   OpenGLFramebuffer.cpp
     |   |   |   |   |   OpenGLFramebuffer.h
+    |   |   |   |   |   OpenGLOffscreenRenderTarget.cpp
+    |   |   |   |   |   OpenGLOffscreenRenderTarget.h
     |   |   |   |   |   OpenGLIndexBuffer.cpp
     |   |   |   |   |   OpenGLIndexBuffer.h
     |   |   |   |   |   OpenGLPipeline.cpp

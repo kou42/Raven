@@ -54,7 +54,11 @@ std::unique_ptr<Framebuffer> Framebuffer::Create(const FramebufferSpecification&
     switch (GetRHIBackend())
     {
     case RHIBackend::OpenGL:
-        return std::make_unique<OpenGLFramebuffer>(specification);
+    {
+        auto framebuffer = std::make_unique<OpenGLFramebuffer>(specification);
+        assert(framebuffer->IsComplete() == true);
+        return framebuffer;
+    }
 
     case RHIBackend::DirectX11:
     case RHIBackend::DirectX12:

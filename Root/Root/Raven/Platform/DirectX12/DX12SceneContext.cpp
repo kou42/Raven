@@ -392,6 +392,21 @@ bool DX12SceneContext::ClearColorAttachment(const float color[4])
         return false;
     }
 
+    if (m_ActiveOffscreenRenderTarget != nullptr)
+    {
+        // Picking中は整数AttachmentがBindされているため、Color用のClearを受け付けません。
+        const auto native =
+            std::dynamic_pointer_cast<DX12OffscreenRenderTarget>(m_ActiveOffscreenRenderTarget);
+        const D3D12_CPU_DESCRIPTOR_HANDLE rtv =
+            native != nullptr ? native->GetRTV() : D3D12_CPU_DESCRIPTOR_HANDLE{};
+        if (m_EntityPickingPassActive == true || rtv.ptr == 0)
+        {
+            return false;
+        }
+        GetActiveCommandList()->ClearRenderTargetView(rtv, color, 0, nullptr);
+        return true;
+    }
+
     // BeginFrameのClear色設定とは異なり、現在のCommandListに即時記録します。
     // FrameRenderer側でRenderTargetActiveかどうかも検証します。
     return m_FrameRenderer.ClearRenderTarget(
@@ -537,7 +552,10 @@ bool DX12SceneContext::BindTexture(const Ref<RHITexture>& texture)
     if (commandList == nullptr || m_GraphicsPipelineBound == false ||
         native == nullptr || native->IsCompatibleWith(GetIdentity()) == false ||
         native->GetOwnerDevice() != GetNativeDevice() ||
-        native->GetNativeTexture() == nullptr || native->GetSrvHeap() == nullptr)
+        native->GetNativeTexture() == nullptr || native->GetSrvHeap() == nullptr ||
+        // 書き込み中のColor Attachmentは、End後にPIXEL_SHADER_RESOURCEへ戻るまで参照できません。
+        (m_ActiveOffscreenRenderTarget != nullptr &&
+            m_ActiveOffscreenRenderTarget->GetColorAttachment() == texture))
     {
         return false;
     }

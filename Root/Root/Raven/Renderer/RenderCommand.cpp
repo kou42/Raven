@@ -67,6 +67,32 @@ void RenderCommand::BindRenderTarget(const Framebuffer& framebuffer)
     s_CommandList->BindRenderTarget(framebuffer);
 }
 
+bool RenderCommand::BeginOffscreenRenderTarget(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, const float clearColor[4])
+{
+    return s_CommandList != nullptr &&
+        s_CommandList->BeginOffscreenRenderTarget(renderTarget, clearColor);
+}
+
+bool RenderCommand::EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    return s_CommandList != nullptr && s_CommandList->EndOffscreenRenderTarget(renderTarget);
+}
+
+bool RenderCommand::BeginEntityPickingPass(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
+{
+    return s_CommandList != nullptr &&
+        s_CommandList->BeginEntityPickingPass(renderTarget, request);
+}
+
+bool RenderCommand::EndEntityPickingPass(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
+{
+    return s_CommandList != nullptr &&
+        s_CommandList->EndEntityPickingPass(renderTarget, request);
+}
+
 void RenderCommand::BindDefaultRenderTarget()
 {
     if (s_CommandList == nullptr)

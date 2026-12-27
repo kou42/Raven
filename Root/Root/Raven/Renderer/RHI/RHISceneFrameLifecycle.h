@@ -101,6 +101,9 @@ public:
 
     // off-screen描画先の選択とSample可能状態への復帰をBackendへ委譲します。
     // 未対応Backendはfalseを返し、SwapChainへ誤描画しないようにします。
+    // BeginはColorを指定色、Depthを1.0でClearし、Viewport/ScissorをTarget全体へ設定します。
+    // EndはColorをSampling可能にし、描画先をSwapChainへ戻します。Passは入れ子にできません。
+    // Begin/Endが失敗したFrameは破棄し、Presentしません。
     virtual bool BeginOffscreenRenderTarget(
         const Ref<RHIOffscreenRenderTarget>& renderTarget,
         const float clearColor[4])
@@ -117,7 +120,8 @@ public:
     }
 
     // 通常Color描画済みDepthを再利用して整数AttachmentだけへEntityIndexを書き込みます。
-    // Begin/End間ではColor Attachmentを変更せず、Endで要求Pixelの非同期Readbackを記録します。
+    // Begin/End間ではColor Attachmentを変更せず、Endで要求PixelのReadbackを記録します。
+    // DX12/Vulkanの結果はFence完了後、OpenGLの結果はEnd内の同期Readbackで公開します。
     virtual bool BeginEntityPickingPass(
         const Ref<RHIOffscreenRenderTarget>& renderTarget,
         const RHIEntityPickingRequest& request)

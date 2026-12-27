@@ -32,7 +32,8 @@ public:
     bool ConsumeEntityPickingResult(
         std::uint64_t& outSequence, std::int32_t& outEntityID) override;
 
-    bool TakePendingEntityPickingRequest(RHIEntityPickingRequest& outRequest);
+    bool HasPendingEntityPickingRequest() const override;
+    bool TakePendingEntityPickingRequest(RHIEntityPickingRequest& outRequest) override;
     bool ResolveEntityPickingReadback(
         std::uint32_t slot, std::uint64_t sequence);
 
