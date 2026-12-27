@@ -29,6 +29,8 @@ VkFormat ToColorFormat(RHIColorFormat format)
     switch (format)
     {
     case RHIColorFormat::R32Sint: return VK_FORMAT_R32_SINT;
+    case RHIColorFormat::R16Float: return VK_FORMAT_R16_SFLOAT;
+    case RHIColorFormat::R32Float: return VK_FORMAT_R32_SFLOAT;
     case RHIColorFormat::RGBA8Unorm: return VK_FORMAT_R8G8B8A8_UNORM;
     case RHIColorFormat::BGRA8Unorm: return VK_FORMAT_B8G8R8A8_UNORM;
     case RHIColorFormat::RGBA8Srgb: return VK_FORMAT_R8G8B8A8_SRGB;
@@ -92,10 +94,13 @@ bool VulkanGraphicsPipeline::Init(VkDevice device, VkRenderPass renderPass,
 {
     Shutdown();
     // Scene RenderPassはColorとD32 Depthの2 Attachment、SampleCount=1です。
+    // R16F/R32FのTargetだけは、Depthを持たないRenderPassも使用します。
     // Texture用Combined Image Samplerをset=0/binding=0に固定します。
     if (device == VK_NULL_HANDLE || renderPass == VK_NULL_HANDLE ||
         specification.IsValidForBackend(RHIBackend::Vulkan) == false ||
-        specification.DepthFormat != RHIDepthFormat::D32Float ||
+        (specification.DepthFormat != RHIDepthFormat::D32Float &&
+            (specification.DepthFormat != RHIDepthFormat::None ||
+                IsRHIFloatColorFormat(specification.ColorFormat) == false)) ||
         specification.SampleCount != 1 ||
         (specification.ColorFormat == RHIColorFormat::R32Sint && specification.Blend == true) ||
         ToColorFormat(specification.ColorFormat) != colorFormat ||
@@ -204,6 +209,13 @@ bool VulkanGraphicsPipeline::Init(VkDevice device, VkRenderPass renderPass,
         ? VK_BLEND_FACTOR_SRC_ALPHA : VK_BLEND_FACTOR_ONE;
     blendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
     blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
+    if (specification.BlendMode == RHIBlendMode::Additive)
+    {
+        blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        blendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+        blendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        blendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    }
 
     VkPipelineColorBlendStateCreateInfo blend{};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
@@ -253,10 +265,13 @@ bool VulkanGraphicsPipeline::Init(VkDevice device, VkRenderPass renderPass,
         return false;
     }
     // set=0とPush Constantは全Pipelineで共通です。Textureの既存Descriptor Setを共用できます。
-    const VkDescriptorSetLayout setLayouts[] = { m_TextureSetLayout, m_MaterialSetLayout };
+    // ScreenPassは同じLayoutをset=0とset=1へ並べ、Textureごとの既存Descriptor Setを2枚使います。
+    const bool usesScreenPass = specification.BindingLayout == RHIGraphicsBindingLayout::ScreenPass;
+    const VkDescriptorSetLayout setLayouts[] = { m_TextureSetLayout,
+        usesScreenPass == true ? m_TextureSetLayout : m_MaterialSetLayout };
     VkPipelineLayoutCreateInfo layoutInfo{};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    layoutInfo.setLayoutCount = usesMaterialConstants == true ? 2u : 1u;
+    layoutInfo.setLayoutCount = usesMaterialConstants == true || usesScreenPass == true ? 2u : 1u;
     layoutInfo.pSetLayouts = setLayouts;
     layoutInfo.pushConstantRangeCount = 1;
     layoutInfo.pPushConstantRanges = &constantsRange;

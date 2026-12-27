@@ -37,6 +37,8 @@ public:
         const void* initialData = nullptr,
         std::size_t initialDataSize = 0) override;
 
+    bool SupportsOffscreenRenderTarget(
+        const RHIOffscreenRenderTargetSpecification& specification) const override;
     // 描画は生成したContextだけで行えます。Color TextureはContext共有先でもSampling可能です。
     Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(
         const RHIOffscreenRenderTargetSpecification& specification) override;

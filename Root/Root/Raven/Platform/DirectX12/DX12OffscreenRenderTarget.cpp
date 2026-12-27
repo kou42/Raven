@@ -5,12 +5,50 @@
 namespace Raven
 {
 
-bool DX12OffscreenRenderTarget::Init(
+bool DX12OffscreenRenderTarget::SupportsSpecification(
     ID3D12Device* device,
     const RHIOffscreenRenderTargetSpecification& specification)
 {
     if (device == nullptr ||
-        IsValidRHIOffscreenRenderTargetSpecification(specification) == false)
+        IsValidRHIOffscreenRenderTargetSpecification(specification) == false ||
+        specification.Width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
+        specification.Height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
+        // 表示用TargetのScene Pipelineは常にD32 Depth付きです。
+        (IsRHIFloatTextureFormat(specification.ColorFormat) == false && specification.EnableDepth == false))
+    {
+        return false;
+    }
+
+    UINT required = D3D12_FORMAT_SUPPORT1_TEXTURE2D | D3D12_FORMAT_SUPPORT1_RENDER_TARGET |
+        D3D12_FORMAT_SUPPORT1_SHADER_LOAD;
+    if (specification.ColorFormat != RHITextureFormat::R32F)
+    {
+        // R16Fは加算合成と線形補間で使います。R32Fは書き込みとLoadだけです。
+        required |= D3D12_FORMAT_SUPPORT1_BLENDABLE | D3D12_FORMAT_SUPPORT1_SHADER_SAMPLE;
+    }
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT color{};
+    color.Format = DX12SceneRHITexture::ToNativeFormat(specification.ColorFormat);
+    if (color.Format == DXGI_FORMAT_UNKNOWN ||
+        FAILED(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &color, sizeof(color))) ||
+        (static_cast<UINT>(color.Support1) & required) != required)
+    {
+        return false;
+    }
+    if (specification.EnableDepth == false)
+    {
+        return true;
+    }
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT depth{};
+    depth.Format = DXGI_FORMAT_D32_FLOAT;
+    return SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &depth, sizeof(depth))) &&
+        (static_cast<UINT>(depth.Support1) & D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL) != 0u;
+}
+
+bool DX12OffscreenRenderTarget::Init(
+    ID3D12Device* device,
+    const RHIOffscreenRenderTargetSpecification& specification)
+{
+    if (SupportsSpecification(device, specification) == false)
     {
         return false;
     }

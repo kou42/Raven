@@ -19,8 +19,16 @@ enum class RHITextureFormat
     RGB8,
     RGBA8,
     R32I,
+    // 描画途中の値を保持する1 channelの浮動小数点形式です。off-screen Targetだけで使用します。
+    R16F,
+    R32F,
     Depth24Stencil8
 };
+
+inline bool IsRHIFloatTextureFormat(RHITextureFormat format)
+{
+    return format == RHITextureFormat::R16F || format == RHITextureFormat::R32F;
+}
 
 // CPU画像は密に詰めた行を持ちます。GPU行Pitchへの展開は各Backendが行います。
 inline std::size_t GetRHITextureDataSize(RHITextureFormat format,
@@ -31,8 +39,10 @@ inline std::size_t GetRHITextureDataSize(RHITextureFormat format,
     {
     case RHITextureFormat::R8: bytesPerPixel = 1; break;
     case RHITextureFormat::RGB8: bytesPerPixel = 3; break;
+    case RHITextureFormat::R16F: bytesPerPixel = 2; break;
     case RHITextureFormat::RGBA8:
     case RHITextureFormat::R32I:
+    case RHITextureFormat::R32F:
     case RHITextureFormat::Depth24Stencil8: bytesPerPixel = 4; break;
     default: return 0;
     }

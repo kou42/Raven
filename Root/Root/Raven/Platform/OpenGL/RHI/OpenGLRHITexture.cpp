@@ -30,6 +30,10 @@ OpenGLTextureFormatInfo ToOpenGLTextureFormat(RHITextureFormat format)
         return { GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE };
     case RHITextureFormat::R32I:
         return { GL_R32I, GL_RED_INTEGER, GL_INT };
+    case RHITextureFormat::R16F:
+        return { GL_R16F, GL_RED, GL_HALF_FLOAT };
+    case RHITextureFormat::R32F:
+        return { GL_R32F, GL_RED, GL_FLOAT };
     case RHITextureFormat::Depth24Stencil8:
         return { GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8 };
     case RHITextureFormat::None:
@@ -166,7 +170,9 @@ void OpenGLRHITexture::Invalidate(const void* initialData, std::size_t initialDa
     }
     glBindTexture(GL_TEXTURE_2D, m_RendererID);
 
-    const bool nearest = m_Specification.Format == RHITextureFormat::R32I;
+    // R32Fの線形補間はVulkan/DX12で必須機能ではないため、全Backendで最近傍へ揃えます。
+    const bool nearest = m_Specification.Format == RHITextureFormat::R32I ||
+        m_Specification.Format == RHITextureFormat::R32F;
     const bool useMips = m_Specification.GenerateMips && initialData != nullptr;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
         nearest ? GL_NEAREST : (useMips ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR));

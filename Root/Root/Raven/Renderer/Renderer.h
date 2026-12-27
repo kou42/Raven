@@ -24,6 +24,8 @@ class RHIDevice;
 class RHIGraphicsPipeline;
 class RHISceneCommandList;
 class RHISceneFrameLifecycle;
+class RHISceneEffect;
+class RHISceneEffectFrame;
 class RHIScenePipelineCache;
 class RHITexture;
 enum class RHIFrameResult;
@@ -141,6 +143,17 @@ public:
         const math::Mat4& view,
         const math::Mat4& projection,
         DebugLineDepth depth = DebugLineDepth::Overlay);
+
+    // 画面単位の処理を、現在のSceneへ登録します。BeginScene(camera)からEndSceneまでの間に呼びます。
+    // 登録順に描きます。OpenGLはEndSceneで、DX12/VulkanはPrepareRHISceneEffects()で準備します。
+    static bool SubmitSceneEffect(const Ref<RHISceneEffect>& effect);
+    // 登録済みの処理のGPU Resourceを、Frameの記録開始前に生成します。Queueは必ず空になります。
+    static std::vector<Ref<RHISceneEffectFrame>> PrepareRHISceneEffects(RHIDevice& device);
+    // Viewの描画先を選択している間に、off-screen Passをまとめて記録します。
+    static bool RecordRHISceneEffectPasses(
+        RHISceneCommandList& commands, const std::vector<Ref<RHISceneEffectFrame>>& effects);
+    static bool RecordRHISceneEffectComposites(
+        RHISceneCommandList& commands, const std::vector<Ref<RHISceneEffectFrame>>& effects);
     // どちらかを生成できない場合は、出力を空にしてfalseを返します。
     static bool CreateRHIDebugLinePipelines(
         RHIDevice& device,
@@ -244,6 +257,7 @@ public:
         Ref<RHIGraphicsPipeline> TransparentPipeline;
         Ref<RHIGraphicsPipeline> DebugLinePipeline;
         std::vector<RHISceneDrawItem> DebugLineItems;
+        std::vector<Ref<RHISceneEffectFrame>> Effects;
     };
 
     // pScenePipelinesを渡すと、MaterialのPipelineが指定するDepth/Cull等からDrawごとに選択します。

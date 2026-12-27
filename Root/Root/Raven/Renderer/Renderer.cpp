@@ -14,6 +14,7 @@
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHISceneDrawItemBuilder.h"
+#include "Raven/Renderer/RHI/RHISceneEffect.h"
 #include "Raven/Renderer/RHI/RHIScenePipelineCache.h"
 #include "Raven/Renderer/Shader/Shader.h"
 
@@ -59,6 +60,7 @@ struct DebugLineBatch
     DebugLineDepth Depth = DebugLineDepth::Overlay;
 };
 std::vector<DebugLineBatch> s_DebugLineQueue;
+std::vector<Ref<RHISceneEffect>> s_SceneEffectQueue;
 // OpenGLのEndSceneがDebug描画を集めている間だけtrueです。
 bool s_CollectingDebugLines = false;
 RHIViewport s_FrameViewport{};
@@ -577,6 +579,52 @@ void FlushImmediateDebugLines()
     static_cast<void>(DrawImmediateSceneItems(frame, frame.DebugLineItems));
 }
 
+// 物体を描き終えた現在の描画先へ、登録済みの画面単位の処理を重ねます。
+void FlushImmediateSceneEffects()
+{
+    if (s_SceneEffectQueue.empty() == true)
+    {
+        return;
+    }
+    const char* pUnavailable = PrepareImmediateScenePass();
+    if (pUnavailable != nullptr)
+    {
+        for (const auto& effect : s_SceneEffectQueue)
+        {
+            effect->Reject(pUnavailable);
+        }
+        s_SceneEffectQueue.clear();
+        return;
+    }
+
+    const auto effects = Renderer::PrepareRHISceneEffects(*RenderCommand::GetDevice());
+    if (effects.empty() == true)
+    {
+        return;
+    }
+    const RHIDrawScope scope = RenderCommand::IsOffscreenRenderTargetActive() == true ?
+        RHIDrawScope::Offscreen : RHIDrawScope::Main;
+    RHIDrawStatistics mainDraws;
+    RHIDrawStatistics offscreenDraws;
+    const bool recorded = RenderCommand::RecordScene([&](RHISceneCommandList& target)
+        {
+            RHIStatisticsCommandList commands(target, scope);
+            if (Renderer::RecordRHISceneEffectPasses(commands, effects) == false ||
+                Renderer::RecordRHISceneEffectComposites(commands, effects) == false)
+            {
+                return false;
+            }
+            mainDraws = commands.GetStatistics(RHIDrawScope::Main);
+            offscreenDraws = commands.GetStatistics(RHIDrawScope::Offscreen);
+            return true;
+        });
+    if (recorded == true)
+    {
+        Renderer::RecordDraws(RHIDrawScope::Main, mainDraws);
+        Renderer::RecordDraws(RHIDrawScope::Offscreen, offscreenDraws);
+    }
+}
+
 void ClearImmediatePipelines()
 {
     s_ImmediateScenePipelines.Clear();
@@ -675,6 +723,7 @@ void Renderer::BeginScene(const Camera& camera)
     // Cameraなしの旧Sandbox経路やEndScene後のLayer描画は従来どおり即時描画です。
     s_OpaqueQueue.clear();
     s_TransparentQueue.clear();
+    s_SceneEffectQueue.clear();
     s_SceneQueueActive = true;
 }
 
@@ -686,6 +735,7 @@ void Renderer::BeginScene()
     s_SceneQueueActive = false;
     s_OpaqueQueue.clear();
     s_TransparentQueue.clear();
+    s_SceneEffectQueue.clear();
 }
 
 void Renderer::EndScene(const std::function<void()>& drawDebugOverlay)
@@ -708,6 +758,7 @@ void Renderer::EndScene(const std::function<void()>& drawDebugOverlay)
     {
         RAVEN_PROFILE_SCOPE("Renderer::ScenePasses");
         FlushSceneRenderQueues(s_CameraContext);
+        FlushImmediateSceneEffects();
     }
 
     {
@@ -737,6 +788,7 @@ void Renderer::SetSceneFrame(RHISceneFrameLifecycle* pFrame)
         s_OpaqueQueue.clear();
         s_TransparentQueue.clear();
         s_DebugLineQueue.clear();
+        s_SceneEffectQueue.clear();
         ClearImmediatePipelines();
     }
     RenderCommand::SetSceneFrame(pFrame);
@@ -829,6 +881,53 @@ void Renderer::SubmitDebugLines(
     {
         FlushImmediateDebugLines();
     }
+}
+
+bool Renderer::SubmitSceneEffect(const Ref<RHISceneEffect>& effect)
+{
+    if (effect == nullptr || s_SceneQueueActive == false || s_CameraContext.Valid == false)
+    {
+        return false;
+    }
+    s_SceneEffectQueue.push_back(effect);
+    return true;
+}
+
+std::vector<Ref<RHISceneEffectFrame>> Renderer::PrepareRHISceneEffects(RHIDevice& device)
+{
+    std::vector<Ref<RHISceneEffectFrame>> frames;
+    for (const auto& effect : std::exchange(s_SceneEffectQueue, {}))
+    {
+        if (auto frame = effect->Prepare(device); frame != nullptr)
+        {
+            frames.push_back(std::move(frame));
+        }
+    }
+    return frames;
+}
+
+bool Renderer::RecordRHISceneEffectPasses(
+    RHISceneCommandList& commands, const std::vector<Ref<RHISceneEffectFrame>>& effects)
+{
+    if (effects.empty() == true)
+    {
+        return true;
+    }
+    if (commands.BeginOffscreenSequence() == false)
+    {
+        return false;
+    }
+    const bool recorded = std::all_of(effects.begin(), effects.end(),
+        [&commands](const auto& effect) { return effect->RecordPasses(commands); });
+    // 途中で失敗してもEndを試み、Viewの描画先へ戻します。
+    return commands.EndOffscreenSequence() == true && recorded == true;
+}
+
+bool Renderer::RecordRHISceneEffectComposites(
+    RHISceneCommandList& commands, const std::vector<Ref<RHISceneEffectFrame>>& effects)
+{
+    return std::all_of(effects.begin(), effects.end(),
+        [&commands](const auto& effect) { return effect->RecordComposite(commands); });
 }
 
 bool Renderer::CreateRHIDebugLinePipelines(
@@ -970,6 +1069,7 @@ void Renderer::Shutdown()
     s_TransparentQueue.clear();
     s_SceneQueueActive = false;
     s_DebugLineQueue.clear();
+    s_SceneEffectQueue.clear();
     ClearImmediatePipelines();
 }
 
@@ -1445,10 +1545,13 @@ RHIFrameResult Renderer::DrawPreparedRHISceneFrame(
 {
     // off-screen View、Outline、Picking、UIを含む全Drawを、描画先別に数えます。
     RHIStatisticsCommandList commands(target, RHIDrawScope::Main);
+    // off-screen Passは、Mainへの描画を中断しないよう先にまとめて記録します。
     // SurfaceとDebug Lineを同じActive Frameへ記録してから一度だけEnd/Presentします。
-    if (RHISceneMeshRenderer::Draw(
+    if (RecordRHISceneEffectPasses(commands, preparedFrame.Effects) == false ||
+        RHISceneMeshRenderer::Draw(
         commands, preparedFrame.OpaquePipeline,
-        preparedFrame.TransparentPipeline, preparedFrame.Items) == false)
+        preparedFrame.TransparentPipeline, preparedFrame.Items) == false ||
+        RecordRHISceneEffectComposites(commands, preparedFrame.Effects) == false)
     {
         frame.AbortFrame();
         return RHIFrameResult::FatalError;

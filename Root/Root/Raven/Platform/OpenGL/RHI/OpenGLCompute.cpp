@@ -396,6 +396,8 @@ public:
 
     bool CanPrepareResources() const override { return IsCurrent(); }
 
+    bool RecordsImmediately() const override { return true; }
+
     Ref<RHIComputeCompletion> TrackCompletion() override
     {
         if (IsCurrent() == false)
@@ -460,30 +462,13 @@ public:
     bool MeasureGpuWork(const FrameRecorder& work, Ref<RHIComputeTimestamp>& timestamp) override
     {
         timestamp.reset();
-        if (IsCurrent() == false || glGetQueryiv == nullptr || glGenQueries == nullptr ||
-            glDeleteQueries == nullptr || glGetQueryObjectiv == nullptr || glQueryCounter == nullptr ||
-            glGetQueryObjectui64v == nullptr)
+        auto result = IsCurrent() == true ? BeginOpenGLTimestamp(m_Identity) : nullptr;
+        if (result == nullptr)
         {
             return work(*this);
         }
-        GLint bits = 0;
-        glGetQueryiv(GL_TIMESTAMP, GL_QUERY_COUNTER_BITS, &bits);
-        if (bits <= 0)
-        {
-            return work(*this);
-        }
-        auto result = CreateRef<OpenGLTimestamp>();
-        result->SetLifetime(m_Identity, true, true);
-        result->Context = m_Context;
-        result->Mask = bits >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << bits) - 1;
-        glGenQueries(2, result->Queries);
-        if (result->Queries[0] == 0 || result->Queries[1] == 0)
-        {
-            return work(*this);
-        }
-        glQueryCounter(result->Queries[0], GL_TIMESTAMP);
         const bool success = work(*this);
-        glQueryCounter(result->Queries[1], GL_TIMESTAMP);
+        EndOpenGLTimestamp(result);
         {
             const ScopedCpuTiming timing(m_IsCpuTimingEnabled, m_CpuTimings.Flush);
             glFlush();
@@ -809,6 +794,42 @@ Ref<RHIComputeCommandEncoder> OpenGLRHIDevice::CreateComputeCommandEncoder()
 {
     const auto caps = QueryCapabilities();
     return caps.Supported ? CreateRef<OpenGLComputeCommandEncoder>(caps) : nullptr;
+}
+
+Ref<RHIComputeTimestamp> BeginOpenGLTimestamp(const RHIContextIdentity& identity)
+{
+    if (glfwGetCurrentContext() == nullptr || glGetQueryiv == nullptr || glGenQueries == nullptr ||
+        glDeleteQueries == nullptr || glGetQueryObjectiv == nullptr || glQueryCounter == nullptr ||
+        glGetQueryObjectui64v == nullptr)
+    {
+        return nullptr;
+    }
+    GLint bits = 0;
+    glGetQueryiv(GL_TIMESTAMP, GL_QUERY_COUNTER_BITS, &bits);
+    if (bits <= 0)
+    {
+        return nullptr;
+    }
+    auto result = CreateRef<OpenGLTimestamp>();
+    result->SetLifetime(identity, true, true);
+    result->Context = glfwGetCurrentContext();
+    result->Mask = bits >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << bits) - 1;
+    glGenQueries(2, result->Queries);
+    if (result->Queries[0] == 0 || result->Queries[1] == 0)
+    {
+        return nullptr;
+    }
+    glQueryCounter(result->Queries[0], GL_TIMESTAMP);
+    return result;
+}
+
+void EndOpenGLTimestamp(const Ref<RHIComputeTimestamp>& timestamp)
+{
+    const auto native = std::dynamic_pointer_cast<OpenGLTimestamp>(timestamp);
+    if (native != nullptr)
+    {
+        glQueryCounter(native->Queries[1], GL_TIMESTAMP);
+    }
 }
 
 std::uint32_t GetOpenGLComputeTextureID(const Ref<RHIComputeResource>& resource)

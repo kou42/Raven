@@ -1656,6 +1656,8 @@ void Application::Run()
         // 後続Layerが発行した描画命令も同じframeのStatisticsとして集計できます。
         Renderer::BeginFrame();
         RendererFrameDiagnostics frameDiagnostics;
+        // 記録を後で行うBackendでも、Sceneが文字や途中の画像の大きさを決められるようにします。
+        Renderer::SetFrameViewport(m_Window->GetFramebufferWidth(), m_Window->GetFramebufferHeight());
 
         // 更新中に描画命令を発行するBackendは、ここでFrameを開始します。
         // それ以外のBackendは、更新後のCompleteSceneFrameでAcquireします。

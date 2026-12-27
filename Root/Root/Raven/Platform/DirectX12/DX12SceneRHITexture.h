@@ -6,10 +6,13 @@
 #include <wrl/client.h>
 #include <Windows.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <limits>
+#include <memory>
 
 namespace Raven
 {
@@ -20,6 +23,17 @@ namespace Raven
 class DX12SceneRHITexture final : public RHITexture
 {
 public:
+    static DXGI_FORMAT ToNativeFormat(RHITextureFormat format)
+    {
+        switch (format)
+        {
+        case RHITextureFormat::RGBA8: return DXGI_FORMAT_R8G8B8A8_UNORM;
+        case RHITextureFormat::R16F: return DXGI_FORMAT_R16_FLOAT;
+        case RHITextureFormat::R32F: return DXGI_FORMAT_R32_FLOAT;
+        default: return DXGI_FORMAT_UNKNOWN;
+        }
+    }
+
     // off-screen Color AttachmentはRTVとSRVの両用途で同じResourceを共有します。
     // 初期StateをPIXEL_SHADER_RESOURCEにすることで、描画開始・終了のBarrierを常に対称にします。
     bool InitRenderTarget(ID3D12Device* device,
@@ -28,7 +42,7 @@ public:
     {
         if (device == nullptr || specification.Width == 0u ||
             specification.Height == 0u ||
-            specification.Format != RHITextureFormat::RGBA8 ||
+            ToNativeFormat(specification.Format) == DXGI_FORMAT_UNKNOWN ||
             specification.Usage != RHITextureUsage::RenderTarget ||
             specification.GenerateMips == true)
         {
@@ -43,7 +57,7 @@ public:
         description.Height = specification.Height;
         description.DepthOrArraySize = 1;
         description.MipLevels = 1;
-        description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        description.Format = ToNativeFormat(specification.Format);
         description.SampleDesc.Count = 1;
         description.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         description.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
@@ -63,7 +77,7 @@ public:
         }
 
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> srvHeap;
-        if (CreateSrvHeap(device, texture.Get(), srvHeap) == false)
+        if (CreateSrvHeap(device, { texture.Get() }, srvHeap) == false)
         {
             return false;
         }
@@ -286,21 +300,41 @@ public:
             m_SrvHeap->GetGPUDescriptorHandleForHeapStart() :
             D3D12_GPU_DESCRIPTOR_HANDLE{};
     }
+    // 2枚を同時に読む描画用のHeapです。Shader-visible Heapは同時に1つしかBindできないため、
+    // [this, second]のSRVを1つへ並べます。同じ組は次Frame以降も再利用します。
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> GetSrvPairHeap(const Ref<DX12SceneRHITexture>& second)
+    {
+        if (second == nullptr)
+        {
+            return nullptr;
+        }
+        if (m_PairHeap == nullptr || m_PairSecond.lock() != second)
+        {
+            Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap;
+            if (CreateSrvHeap(m_OwnerDevice, { m_Texture.Get(), second->GetNativeTexture() }, heap) == false)
+            {
+                return nullptr;
+            }
+            m_PairHeap = std::move(heap);
+            m_PairSecond = second;
+        }
+        return m_PairHeap;
+    }
     ID3D12Device* GetOwnerDevice() const { return m_OwnerDevice; }
 
 private:
     static bool CreateSrvHeap(
         ID3D12Device* device,
-        ID3D12Resource* texture,
+        std::initializer_list<ID3D12Resource*> textures,
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>& outHeap)
     {
-        if (device == nullptr || texture == nullptr)
+        if (device == nullptr || std::find(textures.begin(), textures.end(), nullptr) != textures.end())
         {
             return false;
         }
         D3D12_DESCRIPTOR_HEAP_DESC heapDescription{};
         heapDescription.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heapDescription.NumDescriptors = 1;
+        heapDescription.NumDescriptors = static_cast<UINT>(textures.size());
         heapDescription.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap;
         if (FAILED(device->CreateDescriptorHeap(
@@ -308,13 +342,18 @@ private:
         {
             return false;
         }
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-        srv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.Texture2D.MipLevels = 1;
-        device->CreateShaderResourceView(
-            texture, &srv, heap->GetCPUDescriptorHandleForHeapStart());
+        D3D12_CPU_DESCRIPTOR_HANDLE handle = heap->GetCPUDescriptorHandleForHeapStart();
+        const UINT handleSize = device->GetDescriptorHandleIncrementSize(heapDescription.Type);
+        for (ID3D12Resource* texture : textures)
+        {
+            D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+            srv.Format = texture->GetDesc().Format;
+            srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+            srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+            srv.Texture2D.MipLevels = 1;
+            device->CreateShaderResourceView(texture, &srv, handle);
+            handle.ptr += handleSize;
+        }
         outHeap = std::move(heap);
         return true;
     }
@@ -322,6 +361,8 @@ private:
     RHITextureSpecification m_Specification{};
     Microsoft::WRL::ComPtr<ID3D12Resource> m_Texture;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_SrvHeap;
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_PairHeap;
+    std::weak_ptr<DX12SceneRHITexture> m_PairSecond;
     ID3D12Device* m_OwnerDevice = nullptr;
 };
 

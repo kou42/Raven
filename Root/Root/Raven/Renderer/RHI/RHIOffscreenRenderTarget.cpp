@@ -13,9 +13,16 @@ bool IsValidRHIOffscreenRenderTargetSpecification(
         return false;
     }
 
-    // この段階ではRaven UIがそのままSamplingできるRGBA8 Colorだけを正式対応とします。
-    // HDRや複数Color Attachmentは、Pipeline互換性とTone Mappingの規約を決めてから拡張します。
-    if (specification.ColorFormat != RHITextureFormat::RGBA8)
+    // 表示用のRGBA8と、描画途中の値を持つR16F/R32Fだけを正式対応とします。
+    // HDR表示や複数Color Attachmentは、Pipeline互換性とTone Mappingの規約を決めてから拡張します。
+    const bool isFloat = IsRHIFloatTextureFormat(specification.ColorFormat);
+    if (specification.ColorFormat != RHITextureFormat::RGBA8 && isFloat == false)
+    {
+        return false;
+    }
+
+    // Entity Pickingは表示用Targetの可視面を識別するための機能です。
+    if (isFloat == true && specification.EnableEntityPicking == true)
     {
         return false;
     }

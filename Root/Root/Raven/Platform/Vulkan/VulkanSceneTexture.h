@@ -263,7 +263,7 @@ public:
     // off-screen Color Attachment用Imageを生成します。初期LayoutはUNDEFINEDのままにし、
     // 実際の描画順序に合わせたBarrierはVulkanOffscreenRenderTargetへ委譲します。
     bool InitRenderTarget(const VulkanDevice& device,
-        uint32_t width, uint32_t height, VkFormat format);
+        uint32_t width, uint32_t height, VkFormat format, VkFilter filter = VK_FILTER_LINEAR);
 
     void Shutdown()
     {

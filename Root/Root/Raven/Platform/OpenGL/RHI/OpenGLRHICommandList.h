@@ -83,6 +83,14 @@ public:
     bool DrawIndexed(const Ref<RHIBuffer>& vertexBuffer, const Ref<RHIBuffer>& indexBuffer,
         uint32_t indexCount, uint32_t firstIndex = 0) override;
 
+    bool BindScreenPass(const Ref<RHITexture>& first, const Ref<RHITexture>& second,
+        const RHIScreenPassConstants& constants) override;
+    bool Draw(uint32_t vertexCount) override;
+    bool BeginOffscreenSequence() override;
+    bool EndOffscreenSequence() override;
+    bool MeasureGpuTime(const std::function<bool(RHISceneCommandList&)>& work,
+        Ref<RHIComputeTimestamp>& timestamp) override;
+
     bool SetEntityID(int32_t entityID) override;
     bool BeginOffscreenRenderTarget(
         const Ref<RHIOffscreenRenderTarget>& renderTarget, const float clearColor[4]) override;
@@ -97,6 +105,9 @@ private:
     bool CheckNativeResult();
     bool Fail();
     bool HasBoundProgram() const;
+    bool UsesScreenPass() const;
+    // PipelineのBinding契約が求める値を、すべて設定済みかを返します。
+    bool AreDrawInputsReady() const;
     bool IsExpectedFramebufferBound() const;
     // Program内に存在するUniformだけを更新します。値の意味に必要なUniformは呼び出し側で検証します。
     void UploadMaterialUniforms(const RHIMaterialProperties& material);
@@ -122,6 +133,7 @@ private:
     bool m_NormalReady = false;
     // Picking Passでは、Drawごとに整数値を設定するまでDrawを拒否します。
     bool m_EntityReady = false;
+    bool m_ScreenPassReady = false;
     // Frameの終了処理がCommandListより後に実行されても参照できるよう共有所有します。
     Ref<OpenGLOffscreenPass> m_OffscreenPass;
 };

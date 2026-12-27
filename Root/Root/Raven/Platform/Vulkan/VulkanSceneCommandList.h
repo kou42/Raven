@@ -134,6 +134,26 @@ public:
         return true;
     }
 
+    bool BindScreenPass(const Ref<RHITexture>& first, const Ref<RHITexture>& second,
+        const RHIScreenPassConstants& constants) override
+    {
+        return Record(m_Context.BindScreenPass(first, second, constants));
+    }
+
+    bool Draw(uint32_t vertexCount) override
+    {
+        return Record(m_Context.Draw(vertexCount));
+    }
+
+    bool BeginOffscreenSequence() override { return Record(m_Context.BeginOffscreenSequence()); }
+    bool EndOffscreenSequence() override { return Record(m_Context.EndOffscreenSequence()); }
+
+    bool MeasureGpuTime(const std::function<bool(RHISceneCommandList&)>& work,
+        Ref<RHIComputeTimestamp>& timestamp) override
+    {
+        return Record(m_Context.MeasureGpuTime([this, &work]() { return work(*this); }, timestamp));
+    }
+
     bool BeginOffscreenRenderTarget(
         const Ref<RHIOffscreenRenderTarget>& renderTarget,
         const float clearColor[4]) override;

@@ -168,6 +168,8 @@ public:
     // 直前までの GPU 利用を非同期で追跡する。Explicit Backend では記録中の Frame を対象とする。
     virtual Ref<RHIComputeCompletion> TrackCompletion() { return nullptr; }
     virtual bool CanPrepareResources() const { return false; }
+    // trueなら、更新中に呼んだDispatch等をその場で実行します。falseならQueueFrameで予約します。
+    virtual bool RecordsImmediately() const { return false; }
     // Explicit Backendでは、リソース準備後に次Frameの描画前に記録を予約します。
     // CaptureしたリソースはContextが完了を観測するまで保持されます。
     using FrameRecorder = std::function<bool(RHIComputeCommandEncoder&)>;

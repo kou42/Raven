@@ -4,6 +4,7 @@
 #include "DX12SceneRHITexture.h"
 
 #include "Raven/Core/Window.h"
+#include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
 
 #include <GLFW/glfw3.h>
 
@@ -106,6 +107,11 @@ bool DX12SceneContext::Init(Window& window, DX12SceneContext* sharedContext)
         m_Frames.push_back(std::move(frame));
     }
 
+    std::uint64_t timestampFrequency = 0u;
+    if (GetGraphicsTimestampFrequency(timestampFrequency) == true)
+    {
+        m_TimestampQueries.Init(GetNativeDevice(), DX12SwapChain::BufferCount, timestampFrequency);
+    }
     m_CurrentFrame = 0;
     m_VSync = window.IsVSync();
     m_Shared->Device.DrainDebugMessages();
@@ -172,9 +178,11 @@ RHIFrameResult DX12SceneContext::BeginFrame()
         }
     }
     frame.PendingPickingReadbacks.clear();
+    m_TimestampQueries.Resolve(m_CurrentFrame);
     frame.RetainedBuffers.clear();
     frame.RetainedPipelines.clear();
     frame.RetainedTextures.clear();
+    frame.RetainedDescriptorHeaps.clear();
     frame.RetainedRenderTargets.clear();
     if (frame.ComputeWork != nullptr)
     {
@@ -237,7 +245,7 @@ RHIFrameResult DX12SceneContext::EndFrame()
 {
     if (m_FatalError == true || m_FrameActive == false || m_FrameSubmitted == true ||
         m_CurrentFrame >= m_Frames.size() ||
-        m_ActiveOffscreenRenderTarget != nullptr)
+        m_ActiveOffscreenRenderTarget != nullptr || m_OffscreenSequenceActive == true)
     {
         m_FatalError = true;
         return RHIFrameResult::FatalError;
@@ -545,17 +553,26 @@ bool DX12SceneContext::SetEntityID(std::int32_t entityID)
     return true;
 }
 
-bool DX12SceneContext::BindTexture(const Ref<RHITexture>& texture)
+Ref<DX12SceneRHITexture> DX12SceneContext::ResolveBindableTexture(const Ref<RHITexture>& texture) const
 {
-    ID3D12GraphicsCommandList* commandList = GetActiveCommandList();
     auto native = std::dynamic_pointer_cast<DX12SceneRHITexture>(texture);
-    if (commandList == nullptr || m_GraphicsPipelineBound == false ||
-        native == nullptr || native->IsCompatibleWith(GetIdentity()) == false ||
+    if (native == nullptr || native->IsCompatibleWith(GetIdentity()) == false ||
         native->GetOwnerDevice() != GetNativeDevice() ||
         native->GetNativeTexture() == nullptr || native->GetSrvHeap() == nullptr ||
         // 書き込み中のColor Attachmentは、End後にPIXEL_SHADER_RESOURCEへ戻るまで参照できません。
         (m_ActiveOffscreenRenderTarget != nullptr &&
             m_ActiveOffscreenRenderTarget->GetColorAttachment() == texture))
+    {
+        return nullptr;
+    }
+    return native;
+}
+
+bool DX12SceneContext::BindTexture(const Ref<RHITexture>& texture)
+{
+    ID3D12GraphicsCommandList* commandList = GetActiveCommandList();
+    const auto native = ResolveBindableTexture(texture);
+    if (commandList == nullptr || m_GraphicsPipelineBound == false || native == nullptr)
     {
         return false;
     }
@@ -568,6 +585,130 @@ bool DX12SceneContext::BindTexture(const Ref<RHITexture>& texture)
     // Texture本体とDescriptor HeapをGPUのFence完了まで保持します。
     m_Frames[m_CurrentFrame].RetainedTextures.push_back(texture);
     return true;
+}
+
+bool DX12SceneContext::BindScreenPass(const Ref<RHITexture>& first,
+    const Ref<RHITexture>& second, const RHIScreenPassConstants& constants)
+{
+    ID3D12GraphicsCommandList* commandList = GetActiveCommandList();
+    if (commandList == nullptr || m_GraphicsPipelineBound == false ||
+        (first == nullptr && second != nullptr))
+    {
+        return false;
+    }
+
+    FrameResource& frame = m_Frames[m_CurrentFrame];
+    if (first != nullptr)
+    {
+        const auto nativeFirst = ResolveBindableTexture(first);
+        const auto nativeSecond = ResolveBindableTexture(second);
+        if (nativeFirst == nullptr || (second != nullptr && nativeSecond == nullptr))
+        {
+            return false;
+        }
+        Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap = nativeFirst->GetSrvHeap();
+        if (second != nullptr)
+        {
+            heap = nativeFirst->GetSrvPairHeap(nativeSecond);
+        }
+        if (heap == nullptr)
+        {
+            return false;
+        }
+        ID3D12DescriptorHeap* heaps[] = { heap.Get() };
+        commandList->SetDescriptorHeaps(1, heaps);
+        D3D12_GPU_DESCRIPTOR_HANDLE handle = heap->GetGPUDescriptorHandleForHeapStart();
+        commandList->SetGraphicsRootDescriptorTable(1, handle);
+        frame.RetainedTextures.push_back(first);
+        if (second != nullptr)
+        {
+            handle.ptr += GetNativeDevice()->GetDescriptorHandleIncrementSize(
+                D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            commandList->SetGraphicsRootDescriptorTable(2, handle);
+            frame.RetainedTextures.push_back(second);
+        }
+        // 組のHeapは次の生成で差し替わるため、Textureとは別にFence完了まで保持します。
+        frame.RetainedDescriptorHeaps.push_back(std::move(heap));
+    }
+    commandList->SetGraphicsRoot32BitConstants(
+        0, static_cast<UINT>(constants.size()), constants.data(), 0);
+    return true;
+}
+
+bool DX12SceneContext::Draw(uint32_t vertexCount, PrimitiveTopology topology)
+{
+    ID3D12GraphicsCommandList* commandList = GetActiveCommandList();
+    if (commandList == nullptr || m_GraphicsPipelineBound == false ||
+        IsSceneVertexCountValid(vertexCount, topology) == false)
+    {
+        return false;
+    }
+    commandList->IASetPrimitiveTopology(topology == PrimitiveTopology::Lines ?
+        D3D_PRIMITIVE_TOPOLOGY_LINELIST : D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    commandList->DrawInstanced(vertexCount, 1, 0, 0);
+    return true;
+}
+
+bool DX12SceneContext::MatchesActiveTarget(const RHIGraphicsPipelineSpecification& specification) const
+{
+    const RHITextureFormat target = m_ActiveOffscreenRenderTarget != nullptr ?
+        m_ActiveOffscreenRenderTarget->GetSpecification().ColorFormat : RHITextureFormat::RGBA8;
+    if (IsRHIFloatTextureFormat(target) == false)
+    {
+        return IsRHIFloatColorFormat(specification.ColorFormat) == false;
+    }
+    return specification.ColorFormat ==
+            (target == RHITextureFormat::R16F ? RHIColorFormat::R16Float : RHIColorFormat::R32Float) &&
+        (specification.DepthFormat != RHIDepthFormat::None) ==
+            m_ActiveOffscreenRenderTarget->GetSpecification().EnableDepth;
+}
+
+bool DX12SceneContext::BeginOffscreenSequence()
+{
+    if (GetActiveCommandList() == nullptr || m_OffscreenSequenceActive == true ||
+        m_ActiveOffscreenRenderTarget != nullptr ||
+        m_FrameRenderer.EndRenderTarget(m_SwapChain, *m_Frames[m_CurrentFrame].CommandList) == false)
+    {
+        return false;
+    }
+    m_GraphicsPipelineBound = false;
+    m_OffscreenSequenceActive = true;
+    return true;
+}
+
+bool DX12SceneContext::EndOffscreenSequence()
+{
+    if (GetActiveCommandList() == nullptr || m_OffscreenSequenceActive == false ||
+        m_ActiveOffscreenRenderTarget != nullptr)
+    {
+        return false;
+    }
+    m_OffscreenSequenceActive = false;
+    m_GraphicsPipelineBound = false;
+    return ResumeSwapChainPass();
+}
+
+bool DX12SceneContext::MeasureGpuTime(
+    const std::function<bool()>& work, Ref<RHIComputeTimestamp>& timestamp)
+{
+    timestamp.reset();
+    ID3D12GraphicsCommandList* commandList = GetActiveCommandList();
+    if (commandList == nullptr || work == nullptr)
+    {
+        return false;
+    }
+    std::uint32_t interval = 0u;
+    const auto result = m_TimestampQueries.Begin(commandList, m_CurrentFrame, interval);
+    const bool success = work();
+    if (result != nullptr)
+    {
+        m_TimestampQueries.End(commandList, m_CurrentFrame, interval);
+    }
+    if (success == true)
+    {
+        timestamp = result;
+    }
+    return success;
 }
 
 bool DX12SceneContext::BeginOffscreenRenderTarget(
@@ -588,7 +729,9 @@ bool DX12SceneContext::BeginOffscreenRenderTarget(
     // BeginFrame直後から開いているSwapChain Passを先に閉じます。
     // 同じCommandList上で順序を保つため、Queue SubmitやCPU待機は挟みません。
     DX12CommandList& commandList = *m_Frames[m_CurrentFrame].CommandList;
-    if (m_FrameRenderer.EndRenderTarget(m_SwapChain, commandList) == false)
+    // BeginOffscreenSequence()の内側では既に閉じています。
+    if (m_OffscreenSequenceActive == false &&
+        m_FrameRenderer.EndRenderTarget(m_SwapChain, commandList) == false)
     {
         return false;
     }
@@ -668,7 +811,11 @@ bool DX12SceneContext::EndOffscreenRenderTarget(
     m_Frames[m_CurrentFrame].RetainedRenderTargets.push_back(renderTarget);
     m_ActiveOffscreenRenderTarget.reset();
     m_GraphicsPipelineBound = false;
+    return m_OffscreenSequenceActive == true || ResumeSwapChainPass() == true;
+}
 
+bool DX12SceneContext::ResumeSwapChainPass()
+{
     DX12CommandList& commandList = *m_Frames[m_CurrentFrame].CommandList;
     if (m_FrameRenderer.BeginRenderTarget(m_SwapChain, commandList) == false)
     {
@@ -865,6 +1012,7 @@ void DX12SceneContext::Shutdown()
     }
     m_FrameActive = false;
     m_EntityPickingPassActive = false;
+    m_OffscreenSequenceActive = false;
     m_FrameSubmitted = false;
     m_FatalError = false;
     m_GraphicsPipelineBound = false;
@@ -883,6 +1031,7 @@ void DX12SceneContext::Shutdown()
         }
     }
     m_RecordingCompute = false;
+    m_TimestampQueries.Shutdown();
     // Fence待機を試みた後にFrame保持Buffer/PSO/Texture参照を先に解放します。
     // FrameRenderer・SwapChain・Deviceの破棄後まで旧Resourceを保持しません。
     m_Frames.clear();

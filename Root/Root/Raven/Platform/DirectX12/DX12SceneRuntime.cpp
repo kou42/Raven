@@ -156,6 +156,7 @@ bool DX12SceneRuntime::PrepareCurrentSceneFrame(
         return false;
     }
     outFrame.DebugLinePipeline = m_DebugLinePipelines.Overlay;
+    outFrame.Effects = Renderer::PrepareRHISceneEffects(*m_Device);
     return true;
 }
 
@@ -165,7 +166,8 @@ bool DX12SceneRuntime::DrawPreparedOffscreenSceneFrame(
 {
     const std::array<float, 4>& clearColor =
         prepared.RenderTarget->GetSpecification().ClearColor;
-    if (commands.BeginOffscreenRenderTarget(
+    if (Renderer::RecordRHISceneEffectPasses(commands, prepared.SceneFrame.Effects) == false ||
+        commands.BeginOffscreenRenderTarget(
         prepared.RenderTarget, clearColor.data()) == false)
     {
         return false;
@@ -181,6 +183,10 @@ bool DX12SceneRuntime::DrawPreparedOffscreenSceneFrame(
     {
         drawn = Renderer::DrawRHISelectionOutline(commands, m_OutlinePipeline,
             prepared.SceneFrame.Items, prepared.SelectedEntityID, m_MaterialOutlinePipeline);
+    }
+    if (drawn == true)
+    {
+        drawn = Renderer::RecordRHISceneEffectComposites(commands, prepared.SceneFrame.Effects);
     }
     if (drawn == true &&
         prepared.SceneFrame.DebugLineItems.empty() == false)

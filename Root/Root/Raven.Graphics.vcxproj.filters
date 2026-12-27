@@ -72,6 +72,8 @@
     <ClInclude Include="Raven\Platform\DirectX12\DX12SceneRHITexture.h"><Filter>Raven\Platform\DirectX12</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\DirectX12\DX12SwapChain.cpp"><Filter>Raven\Platform\DirectX12</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\DirectX12\DX12SwapChain.h"><Filter>Raven\Platform\DirectX12</Filter></ClInclude>
+    <ClCompile Include="Raven\Platform\DirectX12\DX12TimestampQueries.cpp"><Filter>Raven\Platform\DirectX12</Filter></ClCompile>
+    <ClInclude Include="Raven\Platform\DirectX12\DX12TimestampQueries.h"><Filter>Raven\Platform\DirectX12</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\OpenGL\OpenGLClearContext.cpp"><Filter>Raven\Platform\OpenGL</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\OpenGL\OpenGLClearContext.h"><Filter>Raven\Platform\OpenGL</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\OpenGL\OpenGLContext.cpp"><Filter>Raven\Platform\OpenGL</Filter></ClCompile>
@@ -143,6 +145,8 @@
     <ClInclude Include="Raven\Platform\Vulkan\VulkanSurface.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanSwapChain.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\Vulkan\VulkanSwapChain.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
+    <ClCompile Include="Raven\Platform\Vulkan\VulkanTimestampQueries.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
+    <ClInclude Include="Raven\Platform\Vulkan\VulkanTimestampQueries.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Windows\WindowsInput.cpp"><Filter>Raven\Platform\Windows</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\Windows\WindowsInput.h"><Filter>Raven\Platform\Windows</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Windows\WindowsWindow.cpp"><Filter>Raven\Platform\Windows</Filter></ClCompile>
@@ -221,6 +225,7 @@
     <ClInclude Include="Raven\Renderer\RHI\RHIResource.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHISceneDrawItemBuilder.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHISceneDrawItemBuilder.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
+    <ClInclude Include="Raven\Renderer\RHI\RHISceneEffect.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClInclude Include="Raven\Renderer\RHI\RHISceneFrameLifecycle.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHISceneMeshRenderer.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHISceneMeshRenderer.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>

@@ -84,6 +84,15 @@ public:
         const void* initialData = nullptr,
         std::size_t initialDataSize = 0) = 0;
 
+    // 生成前に、このDeviceが形式・寸法・Attachment構成に対応するかを調べます。
+    // R16Fの加算合成など、共通契約で使う機能も含めて判定します。
+    virtual bool SupportsOffscreenRenderTarget(
+        const RHIOffscreenRenderTargetSpecification& specification) const
+    {
+        (void)specification;
+        return false;
+    }
+
     // SwapChainとは独立したScene/Game View用描画先を生成します。
     // Backend実装が揃うまではnullptrを返し、OpenGL等へ暗黙fallbackしません。
     virtual Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(

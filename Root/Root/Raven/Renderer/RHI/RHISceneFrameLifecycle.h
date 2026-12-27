@@ -16,6 +16,7 @@
 namespace Raven
 {
 
+class RHIComputeTimestamp;
 class RHIOffscreenRenderTarget;
 struct RHIEntityPickingRequest;
 
@@ -50,6 +51,14 @@ inline RHIScenePixelRect ClipSceneScissor(const RHIScenePixelRect& rect,
     }
     return {static_cast<int32_t>(left), static_cast<int32_t>(top),
         static_cast<uint32_t>(right - left), static_cast<uint32_t>(bottom - top)};
+}
+
+// 頂点Bufferを使わないDrawの頂点数です。Index付きと同じく、不完全なPrimitiveを拒否します。
+inline bool IsSceneVertexCountValid(uint32_t count, PrimitiveTopology topology)
+{
+    const uint32_t primitiveSize =
+        topology == PrimitiveTopology::Triangles ? 3u : topology == PrimitiveTopology::Lines ? 2u : 0u;
+    return primitiveSize > 0 && count > 0 && count % primitiveSize == 0;
 }
 
 inline bool IsSceneIndexRangeValid(std::size_t available, uint32_t firstIndex,
@@ -99,10 +108,45 @@ public:
         const Ref<RHIBuffer>& indexBuffer, uint32_t indexCount,
         uint32_t firstIndex = 0) = 0;
 
+    // ScreenPass契約のPipelineへ、Texture 2枚と定数を渡します。BindPipelineの後、Drawより前に設定します。
+    // Shaderが読まないTextureはnullptrにできます。描画中のTarget自身のColorは指定できません。
+    virtual bool BindScreenPass(const Ref<RHITexture>& first, const Ref<RHITexture>& second,
+        const RHIScreenPassConstants& constants)
+    {
+        (void)first;
+        (void)second;
+        (void)constants;
+        return false;
+    }
+    // 頂点Bufferを使わず、Shaderが頂点番号から位置を求める描画です。
+    // 頂点入力を持たないScreenPass契約のPipelineだけで使用します。
+    virtual bool Draw(uint32_t vertexCount)
+    {
+        (void)vertexCount;
+        return false;
+    }
+
+    // 連続するoff-screen Passの間、Main描画先を閉じたままにします。内容はEndで引き継ぎます。
+    // 囲まない場合はPassごとにMain描画先へ復帰します。このBegin/End間でMain描画先へは描けません。
+    // OpenGLは更新中に描くため、開いているoff-screen Passの内側でも使用でき、Endでそのパスへ戻ります。
+    // DX12/VulkanはMain描画先を選択している間だけ使用できます。
+    virtual bool BeginOffscreenSequence() { return false; }
+    virtual bool EndOffscreenSequence() { return false; }
+
+    // workを同期的に一度記録し、その区間のGPU時間を取得できるTimestampを返します。
+    // GPUの完了は待ちません。計測できない場合もworkを記録し、timestampをnullptrにします。
+    virtual bool MeasureGpuTime(const std::function<bool(RHISceneCommandList&)>& work,
+        Ref<RHIComputeTimestamp>& timestamp)
+    {
+        timestamp.reset();
+        return work(*this);
+    }
+
     // off-screen描画先の選択とSample可能状態への復帰をBackendへ委譲します。
     // 未対応Backendはfalseを返し、SwapChainへ誤描画しないようにします。
     // BeginはColorを指定色、Depthを1.0でClearし、Viewport/ScissorをTarget全体へ設定します。
     // EndはColorをSampling可能にし、描画先をSwapChainへ戻します。Passは入れ子にできません。
+    // BeginOffscreenSequence()の内側では、SwapChainへの復帰をEndOffscreenSequence()まで遅らせます。
     // Begin/Endが失敗したFrameは破棄し、Presentしません。
     virtual bool BeginOffscreenRenderTarget(
         const Ref<RHIOffscreenRenderTarget>& renderTarget,

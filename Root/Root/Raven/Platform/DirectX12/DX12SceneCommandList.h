@@ -52,8 +52,7 @@ public:
                 m_Context.IsEntityPickingPassActive() ||
             native->GetNativePipeline() == nullptr ||
             native->GetNativeRootSignature() == nullptr ||
-            native->GetSpecification().VertexBindings.size() != 1 ||
-            native->GetSpecification().VertexBindings[0].Binding != 0)
+            m_Context.MatchesActiveTarget(native->GetSpecification()) == false)
         {
             return Record(false);
         }
@@ -66,13 +65,14 @@ public:
         }
         // 同一FrameでPipelineを切り替えた際も次のDrawのstrideを更新します。
         m_Pipeline = native;
+        m_ScreenPassReady = false;
         return true;
     }
 
     bool BindMaterial(const RHIMaterialProperties& material) override
     {
         if (material.ShadingModel == MaterialShadingModel::Custom ||
-            material.Texture == nullptr || m_Pipeline == nullptr ||
+            material.Texture == nullptr || m_Pipeline == nullptr || UsesScreenPass() == true ||
             m_Context.IsGraphicsPipelineBound() == false ||
             m_Context.BindTexture(material.Texture) == false)
         {
@@ -105,7 +105,7 @@ public:
 
     bool SetClipTransform(const std::array<float, 16>& transform) override
     {
-        if (m_Pipeline == nullptr ||
+        if (m_Pipeline == nullptr || UsesScreenPass() == true ||
             m_Context.IsGraphicsPipelineBound() == false)
         {
             return Record(false);
@@ -115,7 +115,40 @@ public:
 
     bool SetEntityID(std::int32_t entityID) override
     {
-        return Record(m_Context.SetEntityID(entityID));
+        return Record(UsesScreenPass() == false && m_Context.SetEntityID(entityID));
+    }
+
+    bool BindScreenPass(const Ref<RHITexture>& first, const Ref<RHITexture>& second,
+        const RHIScreenPassConstants& constants) override
+    {
+        m_ScreenPassReady = UsesScreenPass() == true &&
+            m_Context.BindScreenPass(first, second, constants) == true;
+        return Record(m_ScreenPassReady);
+    }
+
+    bool Draw(uint32_t vertexCount) override
+    {
+        return Record(m_ScreenPassReady == true && UsesScreenPass() == true &&
+            m_Pipeline->GetSpecification().VertexBindings.empty() == true &&
+            m_Context.Draw(vertexCount, m_Pipeline->GetSpecification().Topology));
+    }
+
+    bool BeginOffscreenSequence() override
+    {
+        m_Pipeline.reset();
+        return Record(m_Context.BeginOffscreenSequence());
+    }
+
+    bool EndOffscreenSequence() override
+    {
+        m_Pipeline.reset();
+        return Record(m_Context.EndOffscreenSequence());
+    }
+
+    bool MeasureGpuTime(const std::function<bool(RHISceneCommandList&)>& work,
+        Ref<RHIComputeTimestamp>& timestamp) override
+    {
+        return Record(m_Context.MeasureGpuTime([this, &work]() { return work(*this); }, timestamp));
     }
 
     bool DrawIndexed(const Ref<RHIBuffer>& vertexBuffer,
@@ -124,7 +157,9 @@ public:
     {
         if (m_Pipeline == nullptr ||
             m_Context.IsGraphicsPipelineBound() == false ||
-            m_Pipeline->GetOwnerDevice() != m_Context.GetNativeDevice())
+            m_Pipeline->GetOwnerDevice() != m_Context.GetNativeDevice() ||
+            m_Pipeline->GetSpecification().VertexBindings.empty() == true ||
+            (UsesScreenPass() == true && m_ScreenPassReady == false))
         {
             return Record(false);
         }
@@ -172,6 +207,12 @@ private:
                 RHIGraphicsBindingLayout::SceneMaterialConstants;
     }
 
+    bool UsesScreenPass() const
+    {
+        return m_Pipeline != nullptr && m_Context.IsGraphicsPipelineBound() == true &&
+            m_Pipeline->GetSpecification().BindingLayout == RHIGraphicsBindingLayout::ScreenPass;
+    }
+
     bool Record(bool success)
     {
         if (success == false)
@@ -183,6 +224,7 @@ private:
 
     DX12SceneContext& m_Context;
     Ref<DX12SceneGraphicsPipeline> m_Pipeline;
+    bool m_ScreenPassReady = false;
 };
 
 } // namespace Raven

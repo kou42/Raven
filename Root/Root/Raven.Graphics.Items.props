@@ -22,6 +22,7 @@
     <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12SceneBuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12SceneContext.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12SwapChain.cpp" />
+    <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12TimestampQueries.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLClearContext.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLContext.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLFramebuffer.cpp" />
@@ -57,6 +58,7 @@
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanSceneTexture.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanSurface.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanSwapChain.cpp" />
+    <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanTimestampQueries.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Windows\WindowsInput.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Windows\WindowsWindow.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Buffer\IndexBuffer.cpp" />
@@ -126,6 +128,7 @@
     <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12SceneRHIDevice.h" />
     <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12SceneRHITexture.h" />
     <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12SwapChain.h" />
+    <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12TimestampQueries.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLClearContext.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLContext.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLFramebuffer.h" />
@@ -162,6 +165,7 @@
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanSceneTexture.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanSurface.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanSwapChain.h" />
+    <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanTimestampQueries.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Windows\WindowsInput.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Windows\WindowsWindow.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Buffer\BufferLayout.h" />
@@ -209,6 +213,7 @@
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIOffscreenRenderTarget.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIResource.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHISceneDrawItemBuilder.h" />
+    <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHISceneEffect.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHISceneFrameLifecycle.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHIDrawStatistics.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\RHI\RHISceneMeshRenderer.h" />

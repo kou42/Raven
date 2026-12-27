@@ -26,10 +26,19 @@ public:
             specification.IsValidForBackend(RHIBackend::DirectX12) == false ||
             (specification.Topology != PrimitiveTopology::Triangles &&
                 specification.Topology != PrimitiveTopology::Lines) ||
-            specification.DepthFormat != RHIDepthFormat::D32Float ||
-            specification.SampleCount != 1 ||
-            specification.VertexBindings.size() != 1 ||
-            specification.VertexBindings[0].Binding != 0)
+            specification.SampleCount != 1)
+        {
+            return false;
+        }
+        // 頂点Bufferを使わない描画とDepthなしのTargetは、画面単位の処理だけが使用します。
+        const bool isScreenPass = specification.BindingLayout == RHIGraphicsBindingLayout::ScreenPass;
+        const bool hasDepth = specification.DepthFormat == RHIDepthFormat::D32Float;
+        const bool hasVertexBuffer = specification.VertexBindings.size() == 1 &&
+            specification.VertexBindings[0].Binding == 0;
+        if ((hasVertexBuffer == false &&
+                (isScreenPass == false || specification.VertexBindings.empty() == false)) ||
+            (hasDepth == false && (specification.DepthFormat != RHIDepthFormat::None ||
+                IsRHIFloatColorFormat(specification.ColorFormat) == false)))
         {
             return false;
         }
@@ -54,6 +63,12 @@ public:
             break;
         case RHIColorFormat::R32Sint:
             colorFormat = DXGI_FORMAT_R32_SINT;
+            break;
+        case RHIColorFormat::R16Float:
+            colorFormat = DXGI_FORMAT_R16_FLOAT;
+            break;
+        case RHIColorFormat::R32Float:
+            colorFormat = DXGI_FORMAT_R32_FLOAT;
             break;
         default:
             return false;
@@ -136,14 +151,28 @@ public:
         parameters[4].Constants.RegisterSpace = 0;
         parameters[4].Constants.Num32BitValues = sizeof(RHISceneMaterialConstants) / sizeof(float);
         parameters[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
-        rootDescription.NumParameters =
+        // ScreenPassはb0の定数(20 DWORD)と、独立した2つのTexture Table(t0/t1)だけを使います。
+        // Tableを分けることで、Textureが1枚の描画では2つ目を設定せずに済みます。
+        D3D12_DESCRIPTOR_RANGE secondTextureRange = textureRange;
+        secondTextureRange.BaseShaderRegister = 1;
+        D3D12_ROOT_PARAMETER screenParameters[3]{};
+        screenParameters[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        screenParameters[0].Constants.Num32BitValues = sizeof(RHIScreenPassConstants) / sizeof(float);
+        screenParameters[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+        screenParameters[1] = parameters[2];
+        screenParameters[2] = parameters[2];
+        screenParameters[2].DescriptorTable.pDescriptorRanges = &secondTextureRange;
+        rootDescription.NumParameters = isScreenPass == true ? 3 :
             specification.BindingLayout == RHIGraphicsBindingLayout::SceneMaterialConstants ? 5 : 4;
-        rootDescription.pParameters = parameters;
+        rootDescription.pParameters = isScreenPass == true ? screenParameters : parameters;
         D3D12_STATIC_SAMPLER_DESC sampler{};
         sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-        sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-        sampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
-        sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        // off-screen Targetの端では、反対側の値を混ぜないようにClampします。
+        const D3D12_TEXTURE_ADDRESS_MODE addressMode = isScreenPass == true ?
+            D3D12_TEXTURE_ADDRESS_MODE_CLAMP : D3D12_TEXTURE_ADDRESS_MODE_WRAP;
+        sampler.AddressU = addressMode;
+        sampler.AddressV = addressMode;
+        sampler.AddressW = addressMode;
         sampler.MaxLOD = D3D12_FLOAT32_MAX;
         sampler.MaxAnisotropy = 1;
         sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
@@ -199,7 +228,7 @@ public:
         description.NumRenderTargets = 1;
         description.RTVFormats[0] = colorFormat;
         description.SampleDesc.Count = 1;
-        description.DSVFormat = DXGI_FORMAT_D32_FLOAT;
+        description.DSVFormat = hasDepth == true ? DXGI_FORMAT_D32_FLOAT : DXGI_FORMAT_UNKNOWN;
         description.DepthStencilState.DepthEnable =
             specification.DepthTest == true ? TRUE : FALSE;
         description.DepthStencilState.DepthWriteMask =
@@ -236,6 +265,13 @@ public:
             ? D3D12_BLEND_SRC_ALPHA : D3D12_BLEND_ONE;
         blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
         blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        if (specification.BlendMode == RHIBlendMode::Additive)
+        {
+            blend.SrcBlend = D3D12_BLEND_ONE;
+            blend.DestBlend = D3D12_BLEND_ONE;
+            blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+            blend.DestBlendAlpha = D3D12_BLEND_ONE;
+        }
 
         Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
         const HRESULT pipelineResult = device->CreateGraphicsPipelineState(

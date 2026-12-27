@@ -14,7 +14,7 @@ bool RHIGraphicsPipelineSpecification::HasSamePipelineKey(
         BindingLayout == other.BindingLayout && Topology == other.Topology && Cull == other.Cull &&
         FrontFaceMode == other.FrontFaceMode && DepthCompare == other.DepthCompare &&
         DepthTest == other.DepthTest && DepthWrite == other.DepthWrite && Blend == other.Blend &&
-        AlphaBlend == other.AlphaBlend && GetTarget() == other.GetTarget();
+        AlphaBlend == other.AlphaBlend && BlendMode == other.BlendMode && GetTarget() == other.GetTarget();
 }
 
 std::shared_ptr<RHIGraphicsPipeline> RHIGraphicsPipelineCache::Find(

@@ -21,7 +21,11 @@
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
+#include "Raven/Physics/Fluid/Debug/FluidSurfaceRenderer.h"
+#include "Raven/Physics/Fluid/FluidParticle.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
+#include "Raven/Renderer/RHI/RHICompute.h"
+#include "Raven/Renderer/RHI/RHISceneEffect.h"
 #include "Raven/Renderer/RHI/RHISceneDrawItemBuilder.h"
 #include "Raven/UI/Text/UIFontAtlasBuilder.h"
 #include "Raven/UI/Core/UIContext.h"
@@ -40,6 +44,7 @@
 #include <iterator>
 #include <vector>
 #include <cstring>
+#include <functional>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -2223,33 +2228,32 @@ bool CompareUIReadback(const ParityPixels& reference, const ParityPixels& actual
     return Check(interiors == 0u, "OpenGL/RHI RGBA parity except exact shared-geometry edge ties");
 }
 
-bool ReadVulkanUI(const Raven::UIDrawList& list, const Raven::math::Vec2& logical,
-    uint32_t width, uint32_t height, ParityPixels& pixels)
+// Backendごとの画素を同じ描画で比較するための処理です。
+// PrepareはFrame開始前、RecordPassesは描画先を開く前、Drawは比較する描画先へ記録します。
+struct ParityDrawing
 {
-    Raven::WindowSpecification specification("M5 Vulkan UI parity", width, height, Raven::RHIBackend::Vulkan);
+    std::function<bool(Raven::RHIDevice&)> Prepare;
+    std::function<bool(Raven::RHISceneCommandList&)> RecordPasses;
+    std::function<bool(Raven::RHISceneCommandList&)> Draw;
+};
+
+// drawingが参照するGPU Resourceは、drawingと一緒にContextより先に破棄します。
+bool ReadVulkanFrame(ParityDrawing source, uint32_t width, uint32_t height, ParityPixels& pixels)
+{
+    Raven::WindowSpecification specification("Vulkan parity", width, height, Raven::RHIBackend::Vulkan);
     auto window = Raven::Window::Create(specification);
     Raven::VulkanSceneContext context;
     if (window == nullptr || context.Init(*window) == false) { return Check(false, "Vulkan parity Context"); }
     Raven::VulkanSceneRHIDevice device(context);
     Raven::VulkanSceneCommandList commands(context);
-    Raven::RHIShaderAssetManager shaders;
-    auto vertex = shaders.Load("Raven/Assets/Shaders/Vulkan/UI.vert.spv", Raven::RHIBackend::Vulkan);
-    auto fragment = shaders.Load("Raven/Assets/Shaders/Vulkan/UI.frag.spv", Raven::RHIBackend::Vulkan);
-    Raven::Ref<Raven::RHIGraphicsPipeline> pipeline;
-    if (vertex == nullptr || fragment == nullptr || Raven::ExplicitUIRenderer::CreatePipeline(device,
-        vertex->GetBinary(), fragment->GetBinary(), pipeline) == false) { return Check(false, "Vulkan parity pipeline"); }
-    Raven::RHITextureSpecification textureSpecification{};
-    textureSpecification.GenerateMips = false;
-    const std::uint8_t white[] = {255, 255, 255, 255};
-    auto whiteTexture = device.CreateTexture(textureSpecification, white, sizeof(white));
-    Raven::ExplicitUIRenderer renderer;
-    Raven::PreparedExplicitUI prepared;
+    const ParityDrawing drawing = std::move(source);
     const auto extent = context.GetExtent();
     VulkanColorReadback readback(context.GetDevice());
     if (extent.width != width || extent.height != height ||
-        renderer.Prepare(device, list, logical, width, height, whiteTexture, pipeline, prepared) == false ||
+        drawing.Prepare(device) == false ||
         readback.Init(context.GetDevice().GetPhysicalDeviceHandle(), static_cast<VkDeviceSize>(width) * height * 4u) == false ||
-        context.BeginFrame() != Raven::RHIFrameResult::Success || renderer.Draw(commands, pipeline, prepared) == false ||
+        context.BeginFrame() != Raven::RHIFrameResult::Success ||
+        drawing.RecordPasses(commands) == false || drawing.Draw(commands) == false ||
         context.CopyColorToBuffer(readback.Buffer, readback.Size) == false ||
         context.EndFrame() != Raven::RHIFrameResult::Success || context.Present() == Raven::RHIFrameResult::FatalError ||
         context.GetDevice().WaitIdle() == false) { return Check(false, "Vulkan parity render/readback"); }
@@ -2264,37 +2268,21 @@ bool ReadVulkanUI(const Raven::UIDrawList& list, const Raven::math::Vec2& logica
     return true;
 }
 
-bool ReadDX12UI(const Raven::UIDrawList& list, const Raven::math::Vec2& logical,
-    uint32_t width, uint32_t height, ParityPixels& pixels)
+bool ReadDX12Frame(ParityDrawing source, uint32_t width, uint32_t height, ParityPixels& pixels)
 {
-    Raven::WindowSpecification specification("M5 DX12 UI parity", width, height, Raven::RHIBackend::DirectX12);
+    Raven::WindowSpecification specification("DX12 parity", width, height, Raven::RHIBackend::DirectX12);
     auto window = Raven::Window::Create(specification);
     Raven::DX12SceneContext context;
     if (window == nullptr || context.Init(*window) == false) { return Check(false, "DX12 parity Context"); }
     Raven::DX12SceneRHIDevice device(context);
     Raven::DX12SceneCommandList commands(context);
-    Raven::RHIShaderAssetManager shaders;
-    Raven::RHIShaderAssetSpecification vs{}, fs{};
-    vs.DirectX12Path = "Raven/Assets/Shaders/DirectX12/UI.vs.dxil"; vs.EntryPoint = "VSMain";
-    fs.DirectX12Path = "Raven/Assets/Shaders/DirectX12/UI.ps.dxil"; fs.EntryPoint = "PSMain";
-    auto vertex = shaders.Load(vs, Raven::RHIBackend::DirectX12);
-    auto fragment = shaders.Load(fs, Raven::RHIBackend::DirectX12);
-    Raven::Ref<Raven::RHIGraphicsPipeline> pipeline;
-    if (vertex == nullptr || fragment == nullptr || Raven::ExplicitUIRenderer::CreatePipeline(device,
-        vertex->GetBinary(), fragment->GetBinary(), pipeline) == false) { return Check(false, "DX12 parity pipeline"); }
-    Raven::RHITextureSpecification textureSpecification{};
-    textureSpecification.GenerateMips = false;
-    const std::uint8_t white[] = {255, 255, 255, 255};
-    auto whiteTexture = device.CreateTexture(textureSpecification, white, sizeof(white));
+    const ParityDrawing drawing = std::move(source);
     Raven::RHIOffscreenRenderTargetSpecification targetSpecification{};
     targetSpecification.Width = width; targetSpecification.Height = height;
     targetSpecification.ClearColor = {0.0f, 0.0f, 0.0f, 1.0f};
     auto target = device.CreateOffscreenRenderTarget(targetSpecification);
     auto native = std::dynamic_pointer_cast<Raven::DX12OffscreenRenderTarget>(target);
-    Raven::ExplicitUIRenderer renderer;
-    Raven::PreparedExplicitUI prepared;
-    if (native == nullptr || renderer.Prepare(device, list, logical, width, height,
-        whiteTexture, pipeline, prepared) == false) { return Check(false, "DX12 parity prepare"); }
+    if (native == nullptr || drawing.Prepare(device) == false) { return Check(false, "DX12 parity prepare"); }
     auto* nativeDevice = context.GetNativeDevice();
     const auto description = native->GetColorResource()->GetDesc();
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
@@ -2308,12 +2296,12 @@ bool ReadDX12UI(const Raven::UIDrawList& list, const Raven::math::Vec2& logical,
     Microsoft::WRL::ComPtr<ID3D12Resource> readback;
     if (FAILED(nativeDevice->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &buffer,
         D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback))) ||
-        context.BeginFrame() != Raven::RHIFrameResult::Success ||
+        context.BeginFrame() != Raven::RHIFrameResult::Success || drawing.RecordPasses(commands) == false ||
         context.BeginOffscreenRenderTarget(target, targetSpecification.ClearColor.data()) == false ||
-        renderer.Draw(commands, pipeline, prepared) == false || context.EndOffscreenRenderTarget(target) == false)
+        drawing.Draw(commands) == false || context.EndOffscreenRenderTarget(target) == false)
     { return Check(false, "DX12 parity draw"); }
     // 計測専用Readback。既存公開native境界を借用し、Resourceを元のSampling状態へ戻します。
-    // ContextのFrame Fenceが終わるまでreadback/target/preparedをこのStackで保持します。
+    // ContextのFrame Fenceが終わるまでreadback/target/drawingをこのStackで保持します。
     auto* cmd = context.GetActiveCommandList();
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -2343,6 +2331,53 @@ bool ReadDX12UI(const Raven::UIDrawList& list, const Raven::math::Vec2& logical,
     }
     D3D12_RANGE noWrites{0, 0}; readback->Unmap(0, &noWrites);
     return true;
+}
+
+// UIを描くための準備結果です。Shaderの読み込み先だけがBackendで異なります。
+ParityDrawing MakeUIDrawing(const Raven::UIDrawList& list, const Raven::math::Vec2& logical,
+    uint32_t width, uint32_t height)
+{
+    struct State
+    {
+        Raven::ExplicitUIRenderer Renderer;
+        Raven::PreparedExplicitUI Prepared;
+        Raven::Ref<Raven::RHIGraphicsPipeline> Pipeline;
+        Raven::Ref<Raven::RHITexture> White;
+    };
+    const auto state = Raven::CreateRef<State>();
+    ParityDrawing drawing;
+    drawing.Prepare = [state, &list, logical, width, height](Raven::RHIDevice& device)
+    {
+        Raven::RHIShaderAssetManager shaders;
+        Raven::RHIShaderAssetSpecification vs{}, fs{};
+        vs.VulkanPath = "Raven/Assets/Shaders/Vulkan/UI.vert.spv";
+        fs.VulkanPath = "Raven/Assets/Shaders/Vulkan/UI.frag.spv";
+        vs.DirectX12Path = "Raven/Assets/Shaders/DirectX12/UI.vs.dxil";
+        fs.DirectX12Path = "Raven/Assets/Shaders/DirectX12/UI.ps.dxil";
+        if (device.GetBackend() == Raven::RHIBackend::DirectX12)
+        {
+            vs.EntryPoint = "VSMain";
+            fs.EntryPoint = "PSMain";
+        }
+        const auto vertex = shaders.Load(vs, device.GetBackend());
+        const auto fragment = shaders.Load(fs, device.GetBackend());
+        if (vertex == nullptr || fragment == nullptr || Raven::ExplicitUIRenderer::CreatePipeline(device,
+            vertex->GetBinary(), fragment->GetBinary(), state->Pipeline) == false)
+        {
+            return Check(false, "UI parity pipeline");
+        }
+        Raven::RHITextureSpecification textureSpecification{};
+        textureSpecification.GenerateMips = false;
+        const std::uint8_t white[] = {255, 255, 255, 255};
+        state->White = device.CreateTexture(textureSpecification, white, sizeof(white));
+        return state->Renderer.Prepare(device, list, logical, width, height, state->White, state->Pipeline, state->Prepared);
+    };
+    drawing.RecordPasses = [](Raven::RHISceneCommandList&) { return true; };
+    drawing.Draw = [state](Raven::RHISceneCommandList& commands)
+    {
+        return state->Renderer.Draw(commands, state->Pipeline, state->Prepared);
+    };
+    return drawing;
 }
 
 Raven::Ref<Raven::RHIGraphicsPipeline> CreateComputeSmokeGraphics(Raven::RHIDevice& device)
@@ -2905,11 +2940,386 @@ bool TestUIGeometryParity()
         Raven::UIRenderGeometry geometry;
         if (Raven::UIGeometryBuilder::Build(list, logical, test.Width, test.Height, geometry) == false) { return false; }
         ParityPixels vulkan, dx12;
-        if (ReadVulkanUI(list, logical, test.Width, test.Height, vulkan) == false ||
+        if (ReadVulkanFrame(MakeUIDrawing(list, logical, test.Width, test.Height), test.Width, test.Height, vulkan) == false ||
             CompareUIReadback(reference, vulkan, "Vulkan", geometry, logical, test.Width, test.Height) == false ||
-            ReadDX12UI(list, logical, test.Width, test.Height, dx12) == false ||
+            ReadDX12Frame(MakeUIDrawing(list, logical, test.Width, test.Height), test.Width, test.Height, dx12) == false ||
             CompareUIReadback(reference, dx12, "DX12", geometry, logical, test.Width, test.Height) == false) { return false; }
         std::cout << "[PASS] M5 Text/SVG/alpha/Clip UI parity scale=" << test.Scale << " pixels=" << test.Width << 'x' << test.Height << '\n';
+    }
+    return true;
+}
+
+// 途中の値を持つTargetへの加算、2枚のTexture、GPU時間、記録順序の拒否を、OpenGLで値まで確認します。
+bool TestOpenGLScreenPass(GLFWwindow* pWindow)
+{
+    struct ParticleVertex
+    {
+        Raven::math::Vec3 Center;
+        Raven::math::Vec2 Corner;
+    };
+    constexpr std::uint32_t size = 16u;
+    constexpr float radius = 0.5f;
+    CommandTestWindow window(pWindow);
+    Raven::OpenGLRHIDevice device;
+    Raven::OpenGLSceneFrameLifecycle frame(window);
+    Raven::OpenGLSceneCommandList commands(frame, device);
+    const auto createTarget = [&device](Raven::RHITextureFormat format)
+    {
+        Raven::RHIOffscreenRenderTargetSpecification specification{};
+        specification.Width = size;
+        specification.Height = size;
+        specification.ColorFormat = format;
+        specification.EnableDepth = false;
+        return device.CreateOffscreenRenderTarget(specification);
+    };
+    const auto thickness = createTarget(Raven::RHITextureFormat::R16F);
+    const auto smooth = createTarget(Raven::RHITextureFormat::R32F);
+
+    Raven::RHIOffscreenRenderTargetSpecification unsupported{};
+    unsupported.Width = size;
+    unsupported.Height = size;
+    unsupported.ColorFormat = Raven::RHITextureFormat::R32F;
+    const bool isFloatSupported = device.SupportsOffscreenRenderTarget(unsupported);
+    unsupported.EnableEntityPicking = true;
+    const bool isPickingRejected = device.SupportsOffscreenRenderTarget(unsupported) == false;
+    unsupported.EnableEntityPicking = false;
+    unsupported.Width = 0u;
+    if (Check(thickness != nullptr && smooth != nullptr && isFloatSupported && isPickingRejected &&
+        device.SupportsOffscreenRenderTarget(unsupported) == false, "OpenGL float offscreen targets") == false)
+    {
+        return false;
+    }
+
+    Raven::RHIShaderAssetManager shaders;
+    const auto load = [&shaders](const char* pPath) { return shaders.Load(pPath, Raven::RHIBackend::OpenGL); };
+    const auto particleVertex = load("Raven/Assets/Shaders/Vertex/FluidSurfaceParticle.vert");
+    const auto screenVertex = load("Raven/Assets/Shaders/Vertex/FluidSurfaceScreen.vert");
+    const auto thicknessFragment = load("Raven/Assets/Shaders/Fragment/FluidSurfaceThickness.frag");
+    const auto smoothFragment = load("Raven/Assets/Shaders/Fragment/FluidSurfaceSmooth.frag");
+    if (Check(particleVertex != nullptr && screenVertex != nullptr && thicknessFragment != nullptr &&
+        smoothFragment != nullptr, "load water surface GLSL") == false)
+    {
+        return false;
+    }
+    Raven::RHIGraphicsPipelineSpecification additive{};
+    additive.VertexShader = particleVertex->GetBinary();
+    additive.FragmentShader = thicknessFragment->GetBinary();
+    additive.BindingLayout = Raven::RHIGraphicsBindingLayout::ScreenPass;
+    additive.VertexBindings = { { 0u, static_cast<std::uint32_t>(sizeof(ParticleVertex)) } };
+    additive.VertexAttributes = {
+        { 0u, 0u, Raven::ShaderDataType::Float3, static_cast<std::uint32_t>(offsetof(ParticleVertex, Center)) },
+        { 2u, 0u, Raven::ShaderDataType::Float2, static_cast<std::uint32_t>(offsetof(ParticleVertex, Corner)) }
+    };
+    additive.ColorFormat = Raven::RHIColorFormat::R16Float;
+    additive.Cull = Raven::CullMode::None;
+    additive.DepthTest = false;
+    additive.DepthWrite = false;
+    additive.Blend = true;
+    additive.BlendMode = Raven::RHIBlendMode::Additive;
+    Raven::RHIGraphicsPipelineSpecification screen{};
+    screen.VertexShader = screenVertex->GetBinary();
+    screen.FragmentShader = smoothFragment->GetBinary();
+    screen.BindingLayout = Raven::RHIGraphicsBindingLayout::ScreenPass;
+    screen.ColorFormat = Raven::RHIColorFormat::R32Float;
+    screen.Cull = Raven::CullMode::None;
+    screen.DepthTest = false;
+    screen.DepthWrite = false;
+    const auto additivePipeline = device.CreateGraphicsPipeline(additive);
+    const auto screenPipeline = device.CreateGraphicsPipeline(screen);
+
+    // 同じ位置に重ねた3個です。中心の厚みは直径の3倍になります。
+    std::vector<ParticleVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    for (std::uint32_t particle = 0u; particle < 3u; ++particle)
+    {
+        for (const Raven::math::Vec2& corner : { Raven::math::Vec2{ -1.0f, -1.0f }, Raven::math::Vec2{ 1.0f, -1.0f },
+            Raven::math::Vec2{ 1.0f, 1.0f }, Raven::math::Vec2{ -1.0f, 1.0f } })
+        {
+            vertices.push_back({ { 0.0f, 0.0f, -1.0f }, corner });
+        }
+        for (const std::uint32_t corner : { 0u, 1u, 2u, 0u, 2u, 3u })
+        {
+            indices.push_back(particle * 4u + corner);
+        }
+    }
+    Raven::RHIBufferSpecification bufferSpecification{};
+    bufferSpecification.Size = vertices.size() * sizeof(ParticleVertex);
+    bufferSpecification.Usage = Raven::RHIBufferUsage::Vertex;
+    const auto vertexBuffer = device.CreateBuffer(bufferSpecification, vertices.data());
+    bufferSpecification.Size = indices.size() * sizeof(std::uint32_t);
+    bufferSpecification.Usage = Raven::RHIBufferUsage::Index;
+    const auto indexBuffer = device.CreateBuffer(bufferSpecification, indices.data());
+    if (Check(additivePipeline != nullptr && screenPipeline != nullptr && vertexBuffer != nullptr &&
+        indexBuffer != nullptr, "OpenGL screen pass resources") == false)
+    {
+        return false;
+    }
+    Raven::RHIScreenPassConstants constants{};
+    constants[0] = 1.0f;
+    constants[1] = 1.0f;
+    constants[2] = -1.0f;
+    constants[4] = radius;
+    constants[5] = radius * 4.0f;
+
+    using RHIFrameResult = Raven::RHIFrameResult;
+    const float clear[4]{};
+    Raven::Ref<Raven::RHIComputeTimestamp> timestamp;
+    const bool isDrawn = frame.BeginFrame() == RHIFrameResult::Success && commands.BeginOffscreenSequence() &&
+        commands.MeasureGpuTime([&](Raven::RHISceneCommandList& target)
+        {
+            return target.BeginOffscreenRenderTarget(thickness, clear) && target.BindPipeline(additivePipeline) &&
+                target.BindScreenPass(nullptr, nullptr, constants) &&
+                target.DrawIndexed(vertexBuffer, indexBuffer, static_cast<std::uint32_t>(indices.size())) &&
+                target.EndOffscreenRenderTarget(thickness) &&
+                target.BeginOffscreenRenderTarget(smooth, clear) && target.BindPipeline(screenPipeline) &&
+                target.BindScreenPass(thickness->GetColorAttachment(), nullptr, constants) && target.Draw(3u) &&
+                target.EndOffscreenRenderTarget(smooth);
+        }, timestamp) &&
+        commands.EndOffscreenSequence() && frame.EndFrame() == RHIFrameResult::Success &&
+        frame.Present() == RHIFrameResult::Success;
+    const auto readCenter = [](const Raven::Ref<Raven::RHIOffscreenRenderTarget>& target)
+    {
+        std::array<float, size * size> values{};
+        const auto texture = std::dynamic_pointer_cast<Raven::OpenGLRHITexture>(target->GetColorAttachment());
+        glBindTexture(GL_TEXTURE_2D, texture->GetRendererID());
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_FLOAT, values.data());
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return values[size / 2u * size + size / 2u];
+    };
+    // 中心に最も近い画素は、中心から半画素ずれています。
+    const float offset = 1.0f / static_cast<float>(size) / radius;
+    const float expected = 3.0f * 2.0f * radius * std::sqrt(1.0f - 2.0f * offset * offset);
+    if (Check(isDrawn && std::abs(readCenter(thickness) - expected) < 0.01f, "additive R16F values above one") == false ||
+        Check(std::isfinite(readCenter(smooth)), "R32F screen pass reads the previous pass") == false)
+    {
+        return false;
+    }
+    double nanoseconds = -1.0;
+    glFinish();
+    if (Check(timestamp != nullptr && timestamp->Poll(nanoseconds) == Raven::RHIComputeReadbackStatus::Ready &&
+        nanoseconds >= 0.0, "OpenGL GPU time without waiting in the frame") == false)
+    {
+        return false;
+    }
+
+    // 契約に反する記録は失敗させ、そのFrameを表示しません。次のFrameは通常どおり描けます。
+    const auto rejects = [&](const std::function<bool()>& record)
+    {
+        const bool isRejected = frame.BeginFrame() == RHIFrameResult::Success && record() == false;
+        return frame.EndFrame() == RHIFrameResult::FatalError && isRejected;
+    };
+    return Check(rejects([&]()
+        {
+            return commands.BeginOffscreenRenderTarget(thickness, clear) && commands.BindPipeline(additivePipeline) &&
+                commands.BindScreenPass(thickness->GetColorAttachment(), nullptr, constants);
+        }), "reject reading the active target") &&
+        Check(rejects([&]()
+        {
+            return commands.BeginOffscreenRenderTarget(smooth, clear) && commands.BindPipeline(screenPipeline) &&
+                commands.Draw(3u);
+        }), "reject drawing without screen pass inputs") &&
+        Check(rejects([&]()
+        {
+            return commands.BeginOffscreenRenderTarget(thickness, clear) && commands.BindPipeline(additivePipeline) &&
+                commands.BindScreenPass(nullptr, nullptr, constants) && commands.Draw(3u);
+        }), "reject vertexless drawing with a vertex layout") &&
+        Check(rejects([&]() { return commands.EndOffscreenSequence(); }), "reject an unopened sequence") &&
+        Check(rejects([&]() { return commands.BeginOffscreenSequence() && commands.BeginOffscreenSequence(); }),
+            "reject a nested sequence") &&
+        Check(frame.BeginFrame() == RHIFrameResult::Success && commands.BeginOffscreenSequence() &&
+            commands.EndOffscreenSequence() && frame.EndFrame() == RHIFrameResult::Success &&
+            frame.Present() == RHIFrameResult::Success, "recover after rejected screen passes");
+}
+
+// 水面1枚を、全Backendが同じ粒子とCameraから描くための準備です。
+ParityDrawing MakeSurfaceDrawing(uint32_t width, uint32_t height)
+{
+    struct State
+    {
+        Raven::ph::FluidSurfaceRenderer Surface{ 0.12f };
+        std::vector<Raven::Ref<Raven::RHISceneEffectFrame>> Effects;
+    };
+    struct FixedCamera final : Raven::Camera
+    {
+        const Raven::math::Mat4& GetViewMatrix() const override { return View; }
+        const Raven::math::Mat4& GetProjectionMatrix() const override { return Projection; }
+        Raven::math::Mat4 View = Raven::math::Mat4::Identity();
+        Raven::math::Mat4 Projection = Raven::math::Mat4::Identity();
+    };
+    const auto state = Raven::CreateRef<State>();
+    ParityDrawing drawing;
+    drawing.Prepare = [state, width, height](Raven::RHIDevice& device)
+    {
+        FixedCamera camera;
+        camera.View = Raven::math::Mat4::LookAt({ 0.0f, 0.8f, 3.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f });
+        camera.Projection = Raven::math::Mat4::Perspective(
+            0.8f, static_cast<float>(width) / static_cast<float>(height), 0.1f, 20.0f);
+        std::vector<Raven::ph::FluidParticle> particles;
+        for (int layer = 0; layer < 3; ++layer)
+        {
+            for (int row = 0; row < 6; ++row)
+            {
+                for (int column = 0; column < 10 - row; ++column)
+                {
+                    Raven::ph::FluidParticle particle;
+                    particle.Position = { -0.7f + 0.15f * static_cast<float>(column),
+                        -0.5f + 0.15f * static_cast<float>(row), 0.15f * static_cast<float>(layer) };
+                    particles.push_back(particle);
+                }
+            }
+        }
+        const bool wasExplicit = Raven::Renderer::IsExplicitSceneMode();
+        const Raven::RHIViewport previous = Raven::Renderer::GetFrameViewport();
+        Raven::Renderer::SetExplicitSceneMode(true);
+        Raven::Renderer::SetFrameViewport(width, height);
+        Raven::Renderer::BeginScene(camera);
+        state->Surface.Submit(particles, camera.View, camera.Projection);
+        Raven::Renderer::EndScene();
+        state->Effects = Raven::Renderer::PrepareRHISceneEffects(device);
+        Raven::Renderer::BeginScene();
+        Raven::Renderer::SetFrameViewport(previous.Width, previous.Height);
+        Raven::Renderer::SetExplicitSceneMode(wasExplicit);
+        return Check(state->Effects.size() == 1u && state->Surface.GetState() == Raven::ph::FluidSurfaceState::Ready,
+            "water surface resources");
+    };
+    drawing.RecordPasses = [state](Raven::RHISceneCommandList& commands)
+    {
+        return Raven::Renderer::RecordRHISceneEffectPasses(commands, state->Effects);
+    };
+    drawing.Draw = [state](Raven::RHISceneCommandList& commands)
+    {
+        return Raven::Renderer::RecordRHISceneEffectComposites(commands, state->Effects);
+    };
+    return drawing;
+}
+
+bool ReadOpenGLFrame(GLFWwindow* pWindow, const ParityDrawing& drawing, uint32_t width, uint32_t height, ParityPixels& pixels)
+{
+    glfwMakeContextCurrent(pWindow);
+    glfwSetWindowSize(pWindow, static_cast<int>(width), static_cast<int>(height));
+    // Window Managerが寸法を反映するまで待ちます。
+    for (int attempt = 0; attempt < 50; ++attempt)
+    {
+        int currentWidth = 0;
+        int currentHeight = 0;
+        glfwGetFramebufferSize(pWindow, &currentWidth, &currentHeight);
+        if (currentWidth == static_cast<int>(width) && currentHeight == static_cast<int>(height))
+        {
+            break;
+        }
+        glfwWaitEventsTimeout(0.02);
+    }
+    glfwSwapBuffers(pWindow);
+    CommandTestWindow window(pWindow);
+    Raven::OpenGLRHIDevice device;
+    Raven::OpenGLSceneFrameLifecycle frame(window);
+    Raven::OpenGLSceneCommandList commands(frame, device);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    ParityPixels bottom(static_cast<std::size_t>(width) * height * 4u);
+    if (window.GetWidth() != width || window.GetHeight() != height || drawing.Prepare(device) == false ||
+        frame.BeginFrame() != Raven::RHIFrameResult::Success)
+    {
+        return Check(false, "OpenGL parity prepare");
+    }
+    glDepthMask(GL_TRUE);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (drawing.RecordPasses(commands) == false || drawing.Draw(commands) == false ||
+        frame.EndFrame() != Raven::RHIFrameResult::Success)
+    {
+        return Check(false, "OpenGL parity draw");
+    }
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height), GL_RGBA, GL_UNSIGNED_BYTE, bottom.data());
+    pixels.resize(bottom.size());
+    for (uint32_t y = 0; y < height; ++y)
+    {
+        std::memcpy(pixels.data() + static_cast<std::size_t>(y) * width * 4u,
+            bottom.data() + static_cast<std::size_t>(height - y - 1u) * width * 4u, width * 4u);
+    }
+    return frame.Present() == Raven::RHIFrameResult::Success;
+}
+
+// 粒子の縁は中心が辺上に重なる画素の扱いがAPIで異なるため、ごく一部の画素だけ大きな差を許します。
+bool CompareSurface(const ParityPixels& reference, const ParityPixels& actual, const char* pBackend)
+{
+    if (reference.size() != actual.size())
+    {
+        return Check(false, "water surface image dimensions");
+    }
+    std::size_t water = 0u;
+    std::size_t different = 0u;
+    int maximum = 0;
+    for (std::size_t index = 0; index < reference.size(); index += 4u)
+    {
+        int delta = 0;
+        // Alphaは表示へ影響しないため、描く色だけを比べます。
+        for (std::size_t channel = 0; channel < 3u; ++channel)
+        {
+            delta = std::max(delta, std::abs(static_cast<int>(reference[index + channel]) - actual[index + channel]));
+        }
+        water += reference[index + 2u] > 20u ? 1u : 0u;
+        different += delta > 3 ? 1u : 0u;
+        maximum = std::max(maximum, delta);
+    }
+    std::cout << "Water surface parity " << pBackend << " water_pixels=" << water << " pixels_over_3=" << different
+        << " max_error=" << maximum << '\n';
+    return Check(water > 5000u && different * 1000u <= water, "water surface matches OpenGL");
+}
+
+bool TestFluidSurfaceParity(bool includeOtherBackends)
+{
+    if (glfwInit() == GLFW_FALSE)
+    {
+        return false;
+    }
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    const auto window = std::unique_ptr<GLFWwindow, decltype(&glfwDestroyWindow)>(
+        glfwCreateWindow(320, 240, "OpenGL water surface", nullptr, nullptr), glfwDestroyWindow);
+    if (window == nullptr)
+    {
+        return Check(false, "OpenGL water surface window");
+    }
+    glfwMakeContextCurrent(window.get());
+    if (gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) == 0 ||
+        Raven::RenderCommand::TryInit(Raven::RHIBackend::OpenGL) == false)
+    {
+        return Check(false, "OpenGL water surface context");
+    }
+    Raven::OpenGLContext context(window.get());
+    context.Init();
+    if (TestOpenGLScreenPass(window.get()) == false)
+    {
+        return false;
+    }
+    // 2つ目は途中の画像の高さが上限を超え、Viewより小さい画像から合成する寸法です。
+    for (const auto& [width, height] : { std::pair{ 320u, 240u }, std::pair{ 640u, 600u } })
+    {
+        ParityPixels reference;
+        if (ReadOpenGLFrame(window.get(), MakeSurfaceDrawing(width, height), width, height, reference) == false ||
+            CompareSurface(reference, reference, "OpenGL") == false)
+        {
+            return false;
+        }
+        if (includeOtherBackends == false)
+        {
+            continue;
+        }
+        ParityPixels vulkan;
+        ParityPixels dx12;
+        const bool matches = ReadVulkanFrame(MakeSurfaceDrawing(width, height), width, height, vulkan) &&
+            CompareSurface(reference, vulkan, "Vulkan") &&
+            ReadDX12Frame(MakeSurfaceDrawing(width, height), width, height, dx12) &&
+            CompareSurface(reference, dx12, "DX12");
+        Raven::SetRHIBackend(Raven::RHIBackend::OpenGL);
+        if (matches == false)
+        {
+            return false;
+        }
+        std::cout << "[PASS] Water surface parity pixels=" << width << 'x' << height << '\n';
     }
     return true;
 }
@@ -3061,6 +3471,14 @@ int main(int argc, char** argv)
     if (argc == 2 && std::string(argv[1]) == "--ui-geometry-parity")
     {
         return TestUIGeometryParity() ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--fluid-surface-opengl")
+    {
+        return TestFluidSurfaceParity(false) ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (argc == 2 && std::string(argv[1]) == "--fluid-surface-parity")
+    {
+        return TestFluidSurfaceParity(true) ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (argc == 2 && std::string(argv[1]) == "--vulkan-surface-formats")
     {

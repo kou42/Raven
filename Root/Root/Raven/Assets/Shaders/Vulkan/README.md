@@ -26,6 +26,13 @@ Vulkan SDKをインストールし、`VULKAN_SDK` 環境変数が設定されて
 Push Constantは既存の80byteのままとし、`set = 1, binding = 0`のDynamic Uniform Bufferで
 `RHISceneMaterialConstants`（std140、96byte）をDrawごとに受け取ります。
 
+## 水面とSparse SDF
+
+`FluidSurfaceParticle.vert`、`FluidSurfaceScreen.vert`と4つの`FluidSurface*.frag`は、
+OpenGL版と同じ計算を行う水面描画用のShaderです。Push Constantは`vec4[5]`（80 byte）、
+Textureは`set = 0`と`set = 1`のbinding 0を使います。
+`SparseSDF.comp.spv`は`Raven/Assets/Shaders/SparseSDF.comp`を`RAVEN_VULKAN`付きで変換したものです。
+
 ## Editor Entity Picking
 
 `EntityPicking.frag`はScene Viewだけが使用するR32_SINT出力です。

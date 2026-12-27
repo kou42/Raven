@@ -232,7 +232,15 @@
     <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterial.frag.spv" />
     <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterialPicking.frag.spv" />
     <None Include="Raven\Assets\Shaders\Vulkan\SceneMaterialOutline.frag.spv" />
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceParticle.vert.spv" />
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceScreen.vert.spv" />
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceDepth.frag.spv" />
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceThickness.frag.spv" />
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceSmooth.frag.spv" />
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceComposite.frag.spv" />
+    <None Include="Raven\Assets\Shaders\Vulkan\SparseSDF.comp.spv" />
     <None Include="Raven\Assets\Shaders\DirectX12\BuildSceneMaterial.ps1" />
+    <None Include="Raven\Assets\Shaders\DirectX12\BuildFluidSurface.ps1" />
     <None Include="Raven\Assets\Shaders\Fragment\test.frag" />
     <None Include="Raven\Assets\Shaders\Fragment\texture_test.frag" />
     <None Include="Raven\Assets\Shaders\Glsl\FlatColor.glsl" />
@@ -278,6 +286,12 @@
     <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SceneMaterialOutline.frag" />
     <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\UI.vert" />
     <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\UI.frag" />
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceParticle.vert" />
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceScreen.vert" />
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceDepth.frag" />
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceThickness.frag" />
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceSmooth.frag" />
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceComposite.frag" />
   </ItemGroup>
   <!-- DX12 Scene用DXILは実行時に必要です。HLSL変更時・DXIL未生成時に自動再生成します。
        UI専用Test構成はScene Runtimeを起動しないためDXCを要求しません。 -->
@@ -285,6 +299,7 @@
     <DX12SceneShaderSource Include="$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMesh.hlsl" />
     <DX12SceneMaterialShaderSource Include="$(ProjectDir)Raven\Assets\Shaders\DirectX12\SceneMaterial.hlsl" />
     <DX12UIShaderSource Include="$(ProjectDir)Raven\Assets\Shaders\DirectX12\UI.hlsl" />
+    <DX12FluidSurfaceShaderSource Include="$(ProjectDir)Raven\Assets\Shaders\DirectX12\FluidSurface.hlsl" />
   </ItemGroup>
   <Target Name="CompileDX12SceneShaders" BeforeTargets="ClCompile"
           Condition="'@(DX12SceneShaderSource)'!=''"
@@ -304,8 +319,21 @@
           Outputs="$(ProjectDir)Raven\Assets\Shaders\DirectX12\UI.vs.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\UI.ps.dxil">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)Raven\Assets\Shaders\DirectX12\BuildUI.ps1&quot;" />
   </Target>
+  <Target Name="CompileDX12FluidSurfaceShaders" BeforeTargets="ClCompile"
+          Condition="'@(DX12FluidSurfaceShaderSource)'!=''"
+          Inputs="@(DX12FluidSurfaceShaderSource)"
+          Outputs="$(ProjectDir)Raven\Assets\Shaders\DirectX12\FluidSurface.particle.vs.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\FluidSurface.screen.vs.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\FluidSurface.depth.ps.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\FluidSurface.thickness.ps.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\FluidSurface.smooth.ps.dxil;$(ProjectDir)Raven\Assets\Shaders\DirectX12\FluidSurface.composite.ps.dxil">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(ProjectDir)Raven\Assets\Shaders\DirectX12\BuildFluidSurface.ps1&quot;" />
+  </Target>
   <Target Name="CompileVulkanSceneShaders" BeforeTargets="ClCompile" Inputs="@(VulkanSceneShader)" Outputs="@(VulkanSceneShader->'%(FullPath).spv')">
     <Error Condition="'$(VULKAN_SDK)' == '' Or !Exists('$(VULKAN_SDK)\Bin\glslc.exe')" Text="Vulkan SDKのglslc.exeが見つかりません。VULKAN_SDK環境変数とSDKのインストールを確認してください。" />
     <Exec Command="&quot;$(VULKAN_SDK)\Bin\glslc.exe&quot; &quot;%(VulkanSceneShader.FullPath)&quot; -o &quot;%(VulkanSceneShader.FullPath).spv&quot;" />
+  </Target>
+  <!-- Compute ShaderはOpenGLと同じGLSLをRAVEN_VULKAN付きで変換します。includeするファイルの更新も対象です。 -->
+  <Target Name="CompileVulkanSparseSDFShader" BeforeTargets="ClCompile"
+          Inputs="$(ProjectDir)Raven\Assets\Shaders\SparseSDF.comp;$(ProjectDir)Raven\Assets\Shaders\SparseSDF.inc;$(ProjectDir)Raven\Assets\Shaders\DenseSDF.inc"
+          Outputs="$(ProjectDir)Raven\Assets\Shaders\Vulkan\SparseSDF.comp.spv">
+    <Error Condition="'$(VULKAN_SDK)' == '' Or !Exists('$(VULKAN_SDK)\Bin\glslc.exe')" Text="Vulkan SDKのglslc.exeが見つかりません。VULKAN_SDK環境変数とSDKのインストールを確認してください。" />
+    <Exec Command="&quot;$(VULKAN_SDK)\Bin\glslc.exe&quot; -fshader-stage=compute -DRAVEN_VULKAN &quot;$(ProjectDir)Raven\Assets\Shaders\SparseSDF.comp&quot; -o &quot;$(ProjectDir)Raven\Assets\Shaders\Vulkan\SparseSDF.comp.spv&quot;" />
   </Target>
 </Project>

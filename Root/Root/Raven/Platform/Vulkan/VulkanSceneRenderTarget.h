@@ -33,6 +33,8 @@ public:
     VkFormat GetDepthFormat() const { return m_DepthFormat; }
     VkRenderPass GetRenderPass() const { return m_RenderPass; }
     VkRenderPass GetPickingRenderPass() const { return m_PickingRenderPass; }
+    // R16F/R32Fのoff-screen Target用です。対象外の形式ではVK_NULL_HANDLEを返します。
+    VkRenderPass GetFloatRenderPass(VkFormat colorFormat, bool hasDepth) const;
     bool IsValid() const
     {
         return m_Device != VK_NULL_HANDLE &&
@@ -52,6 +54,13 @@ private:
     // AttachmentをLOADする互換RenderPassを分けて所有します。
     VkRenderPass m_ResumeRenderPass = VK_NULL_HANDLE;
     VkRenderPass m_PickingRenderPass = VK_NULL_HANDLE;
+    struct FloatRenderPass
+    {
+        VkFormat ColorFormat = VK_FORMAT_UNDEFINED;
+        bool HasDepth = false;
+        VkRenderPass Handle = VK_NULL_HANDLE;
+    };
+    std::vector<FloatRenderPass> m_FloatRenderPasses;
     VkExtent2D m_Extent{};
     std::vector<VkImageView> m_ImageViews;
     std::vector<VkFramebuffer> m_Framebuffers;

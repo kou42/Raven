@@ -16,9 +16,11 @@
 #include "VulkanSceneBuffer.h"
 #include "VulkanSurface.h"
 #include "VulkanSwapChain.h"
+#include "VulkanTimestampQueries.h"
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -77,6 +79,12 @@ public:
         const float clearColor[4]);
     bool EndOffscreenRenderTarget(
         const Ref<RHIOffscreenRenderTarget>& renderTarget);
+    // 連続するoff-screen Passの間、SwapChainのRenderPassを閉じたままにします。
+    // BeginでStore、EndでLoadするため、Pass数によらずMainの再開は1回です。
+    bool BeginOffscreenSequence();
+    bool EndOffscreenSequence();
+    // 現在のFrameのGPU時間を区間計測します。計測できない場合もworkを実行します。
+    bool MeasureGpuTime(const std::function<bool()>& work, Ref<RHIComputeTimestamp>& timestamp);
     bool BeginEntityPickingPass(const Ref<RHIOffscreenRenderTarget>& renderTarget,
         const RHIEntityPickingRequest& request);
     bool EndEntityPickingPass(const Ref<RHIOffscreenRenderTarget>& renderTarget,
@@ -94,7 +102,7 @@ public:
     // Bind済みPipelineのVertex Shaderへcolumn-major Model-View-Projection行列を設定します。
     // Fragment ShaderへMesh別Tint RGBAをPushします。
     // set=0/binding=0のTexture Descriptorを現在のGraphics PipelineへBindします。
-    bool BindTextureDescriptor(VkDescriptorSet descriptorSet);
+    bool BindTextureDescriptor(VkDescriptorSet descriptorSet, uint32_t set = 0u);
     // Sceneから受け取った共通TextureのDescriptorをBackendが一括管理します。
     // Frame外でのみ再構築し、失敗時は旧Bindingを維持します。
     bool RebuildTextureDescriptors(const std::vector<Ref<RHITexture>>& textures,
@@ -102,7 +110,11 @@ public:
     void DestroyTextureDescriptors();
     bool HasTextureDescriptors() const { return m_TextureDescriptorPool != VK_NULL_HANDLE; }
     // 共通Textureの同一性で解決し、SceneへDescriptor番号を公開しません。
-    bool BindTexture(const Ref<RHITexture>& texture);
+    bool BindTexture(const Ref<RHITexture>& texture, uint32_t set = 0u);
+    // ScreenPass契約のPipelineへTexture 2枚と80byteの定数を渡します。
+    bool BindScreenPass(const Ref<RHITexture>& first, const Ref<RHITexture>& second,
+        const RHIScreenPassConstants& constants);
+    bool Draw(uint32_t vertexCount);
     bool SetMaterialTint(const std::array<float, 4>& tint);
     bool SetClipTransform(const std::array<float, 16>& model);
     // 次のBeginFrameでFrame Slotへ確保する、Material定数Blockの件数を加算します。Frame外専用です。
@@ -123,6 +135,10 @@ public:
     VkFormat GetSurfaceFormat() const { return m_SwapChain.GetImageFormat(); }
     VkRenderPass GetRenderPass() const { return m_RenderTarget.GetRenderPass(); }
     VkRenderPass GetPickingRenderPass() const { return m_RenderTarget.GetPickingRenderPass(); }
+    VkRenderPass GetFloatRenderPass(VkFormat colorFormat, bool hasDepth) const
+    {
+        return m_RenderTarget.GetFloatRenderPass(colorFormat, hasDepth);
+    }
     uint32_t GetFrameSlotCount() const { return m_FrameSync.GetFrameCount(); }
     VkExtent2D GetExtent() const { return m_SwapChain.GetExtent(); }
 
@@ -164,12 +180,17 @@ private:
     Ref<RHIOffscreenRenderTarget> m_ActiveOffscreenRenderTarget;
     Ref<VulkanGraphicsPipeline> m_BoundGraphicsPipeline;
     bool BindMaterialConstants(VkCommandBuffer commandBuffer);
+    // 現在のRenderPassが受け付けるAttachment構成のPipelineかを返します。
+    bool MatchesActiveTarget(const RHIGraphicsPipelineSpecification& specification) const;
+    bool ResumeSwapChainPass();
+    VulkanTimestampQueries m_TimestampQueries;
     // Frame Slot別の領域へ、Fence完了後のFrame記録中だけ書き込みます。
     VulkanMaterialConstantBuffer m_MaterialConstantBuffer;
     RHISceneMaterialConstants m_MaterialConstants;
     uint32_t m_PendingMaterialDraws = 0;
     bool m_MaterialConstantsReady = false;
     bool m_NormalTransformReady = false;
+    bool m_ScreenPassReady = false;
     VkDescriptorPool m_TextureDescriptorPool = VK_NULL_HANDLE;
     // 同じPipelineとTexture列ならDescriptor再生成とWaitIdleを省略します。
     Ref<VulkanGraphicsPipeline> m_TextureDescriptorPipeline;
@@ -183,6 +204,7 @@ private:
     bool m_FrameSubmitted = false;
     bool m_SwapChainRenderPassActive = false;
     bool m_EntityPickingPassActive = false;
+    bool m_OffscreenSequenceActive = false;
     // FatalError後は部分的なCommand記録/同期状態を再利用せずShutdownします。
     bool m_FatalError = false;
 };

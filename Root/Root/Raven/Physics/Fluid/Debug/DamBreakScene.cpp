@@ -163,22 +163,9 @@ void DamBreakScene::OnCreate()
         MeshRendererComponent{ m_ParticleMesh, createMaterial({ 1.0f, 1.0f, 1.0f }) });
 
     CreateCamera();
-    CreateSurface();
+    m_Surface = CreateScope<ph::FluidSurfaceRenderer>(SurfaceParticleRadius);
+    SetSurfaceVisible(true);
     ResetFluid();
-}
-
-void DamBreakScene::CreateSurface()
-{
-    if (Renderer::IsExplicitSceneMode() == true)
-    {
-        return;
-    }
-    auto surface = CreateScope<ph::FluidSurfaceRenderer>(SurfaceParticleRadius);
-    if (surface->Initialize() == true)
-    {
-        m_Surface = std::move(surface);
-        SetSurfaceVisible(true);
-    }
 }
 
 void DamBreakScene::SetSurfaceVisible(bool isVisible)
@@ -372,6 +359,11 @@ void DamBreakScene::OnEvent(Event& event)
     }
     if (key.GetKeyCode() == Key::V)
     {
+        if (m_Surface != nullptr)
+        {
+            // 前回失敗していた場合も、切り替えの操作ごとに一度だけ生成をやり直します。
+            m_Surface->Retry();
+        }
         SetSurfaceVisible(m_IsSurfaceVisible == false);
     }
     if (key.GetKeyCode() == Key::B)
@@ -455,7 +447,8 @@ std::vector<std::string> DamBreakScene::BuildStatusLines() const
         m_IsSurfaceVisible == true
             ? (m_Surface->GetGpuMilliseconds() >= 0.0
                 ? format("SURFACE GPU: ", m_Surface->GetGpuMilliseconds(), 2, " MS") : "SURFACE GPU: -")
-            : (m_Surface != nullptr ? "VIEW: PARTICLES" : "VIEW: PARTICLES ONLY"),
+            : (m_Surface != nullptr && m_Surface->GetState() != ph::FluidSurfaceState::Unavailable
+                ? "VIEW: PARTICLES" : "VIEW: PARTICLES ONLY"),
         m_AreBoxesPlaced == true ? "[V] VIEW [B] REMOVE BOXES" : "[V] VIEW  [B] DROP BOXES",
         m_IsPaused == true ? "[SPACE] RESUME  [R] RESET" : "[SPACE] PAUSE  [R] RESET"
     };
@@ -474,6 +467,11 @@ void DamBreakScene::RenderView(float width, float height)
     {
         return;
     }
+    if (m_IsSurfaceVisible == true && m_Surface->GetState() == ph::FluidSurfaceState::Unavailable)
+    {
+        // 可否はFrameの準備時に決まるため、失敗した次のFrameから粒子を表示します。
+        SetSurfaceVisible(false);
+    }
     if (m_IsSurfaceVisible == false)
     {
         UpdateParticleGeometry();
@@ -481,12 +479,12 @@ void DamBreakScene::RenderView(float width, float height)
     Renderer::ClearSceneTarget(0.05f, 0.06f, 0.08f, 1.0f);
     Renderer::BeginScene(*pCamera);
     RenderEntities();
-    EndRenderScene(this);
     if (m_IsSurfaceVisible == true)
     {
-        // 水槽と箱の深度と比べるため、Sceneの描画が終わった後に重ねます。
-        m_Surface->Draw(m_Simulation.GetCpuParticles(), pCamera->GetViewMatrix(), pCamera->GetProjectionMatrix());
+        // 水槽と箱の深度と比べるため、Rendererが物体を描いた後に重ねます。
+        m_Surface->Submit(m_Simulation.GetCpuParticles(), pCamera->GetViewMatrix(), pCamera->GetProjectionMatrix());
     }
+    EndRenderScene(this);
     m_StatusText.Draw(BuildStatusLines());
 }
 }

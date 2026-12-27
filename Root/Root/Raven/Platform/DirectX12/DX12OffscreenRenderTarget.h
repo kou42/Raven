@@ -19,6 +19,10 @@ class DX12OffscreenRenderTarget final : public RHIOffscreenRenderTarget
 public:
     static constexpr std::uint32_t PickingReadbackSlotCount = 2u;
 
+    // 形式・Blend・Sampling・寸法・Depthの対応をDeviceへ問い合わせます。
+    static bool SupportsSpecification(
+        ID3D12Device* device,
+        const RHIOffscreenRenderTargetSpecification& specification);
     bool Init(
         ID3D12Device* device,
         const RHIOffscreenRenderTargetSpecification& specification);

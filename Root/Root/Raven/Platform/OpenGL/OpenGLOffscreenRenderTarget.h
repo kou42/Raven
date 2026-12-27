@@ -25,6 +25,8 @@ public:
     OpenGLOffscreenRenderTarget();
     ~OpenGLOffscreenRenderTarget() override;
 
+    // 現在のContextで生成できる仕様かを、Resourceを生成せずに調べます。
+    static bool SupportsSpecification(const RHIOffscreenRenderTargetSpecification& specification);
     // 失敗時は部分生成したResourceを解放します。Contextの状態は変更しません。
     bool Init(const RHIContextIdentity& identity,
         const RHIOffscreenRenderTargetSpecification& specification);
@@ -63,6 +65,7 @@ private:
 // off-screen Passの開始から終了までの状態を1か所で管理します。
 // 共通Scene命令とLegacy Queueの両方が使用し、どちらの経路でも同じ制約を適用します。
 // - Default Framebufferが選択されている間だけ開始でき、入れ子を許可しません。
+//   開いているPassの途中で別のTargetへ描く場合は、BeginSequence()で一時的に閉じます。
 // - 終了・中断時は必ずDefault Framebufferへ戻し、開始前のViewport等を復元します。
 class OpenGLOffscreenPass final
 {
@@ -82,6 +85,12 @@ public:
     // Frame破棄用です。Passが開いていない場合は何もしません。
     void Abort();
 
+    // off-screen Passを続けて記録する間、開いているPassを内容を保ったまま閉じます。
+    // EndSequence()が元の描画先とViewport/Scissorへ戻します。入れ子にはできません。
+    bool BeginSequence();
+    bool EndSequence();
+    bool IsSequenceActive() const { return m_SequenceActive; }
+
     bool IsActive() const { return m_Target != nullptr; }
     bool IsEntityPickingActive() const { return m_PickingActive; }
     const Ref<OpenGLOffscreenRenderTarget>& GetTarget() const { return m_Target; }
@@ -89,6 +98,7 @@ public:
 private:
     bool IsCurrentPass(const Ref<RHIOffscreenRenderTarget>& renderTarget) const;
     void Restore();
+    static void ApplyViewportAndScissor(const RHIViewport& viewport, const RHIScissor& scissor);
 
     struct SavedState
     {
@@ -103,6 +113,12 @@ private:
     SavedState m_Saved;
     RHIEntityPickingRequest m_PickingRequest{};
     bool m_PickingActive = false;
+    // 連続するPassの外側で開いていたPassと、その時点の状態です。
+    Ref<OpenGLOffscreenRenderTarget> m_OuterTarget;
+    SavedState m_OuterSaved;
+    RHIViewport m_OuterViewport;
+    RHIScissor m_OuterScissor;
+    bool m_SequenceActive = false;
 };
 
 } // namespace Raven

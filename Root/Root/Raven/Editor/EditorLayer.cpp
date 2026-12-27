@@ -77,6 +77,26 @@ private:
     bool m_IsActive = false;
 };
 
+// 記録を後で行うBackendで、Viewを組み立てる間だけScene描画領域をViewの寸法にします。
+class EditorSceneViewport final
+{
+public:
+    explicit EditorSceneViewport(const RHIOffscreenRenderTargetSpecification& target)
+        : m_Previous(Renderer::GetFrameViewport())
+    {
+        Renderer::SetFrameViewport(target.Width, target.Height);
+    }
+    ~EditorSceneViewport()
+    {
+        Renderer::SetFrameViewport(m_Previous.Width, m_Previous.Height);
+    }
+    EditorSceneViewport(const EditorSceneViewport&) = delete;
+    EditorSceneViewport& operator=(const EditorSceneViewport&) = delete;
+
+private:
+    RHIViewport m_Previous;
+};
+
 std::uint64_t EditorTabValue(EditorDockTabId id)
 {
     return static_cast<std::uint64_t>(id);
@@ -978,6 +998,7 @@ bool EditorLayer::RenderSceneView(Scene& scene)
 
     if (m_ExplicitViewportRenderingEnabled == true)
     {
+        const EditorSceneViewport viewport(m_SceneRHIRenderTarget->GetSpecification());
         DrawSceneWithCamera(scene, m_EditorCamera);
         // SceneとGenerationを検証した時点のIDだけを渡します。
         // GPU描画時にはSceneを参照せず、同じFrameで取得したMeshだけを強調します。
@@ -1007,6 +1028,7 @@ bool EditorLayer::RenderGameView(Scene& scene)
 {
     if (m_ExplicitViewportRenderingEnabled == true)
     {
+        const EditorSceneViewport viewport(m_GameRHIRenderTarget->GetSpecification());
         scene.OnRender();
         return m_Application->CaptureExplicitEditorViewportFrame(m_GameRHIRenderTarget);
     }

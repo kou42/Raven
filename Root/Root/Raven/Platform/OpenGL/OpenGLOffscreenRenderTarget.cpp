@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <utility>
 
 namespace Raven
 {
@@ -43,20 +44,25 @@ OpenGLOffscreenRenderTarget::~OpenGLOffscreenRenderTarget()
     Shutdown();
 }
 
-bool OpenGLOffscreenRenderTarget::Init(const RHIContextIdentity& identity,
+bool OpenGLOffscreenRenderTarget::SupportsSpecification(
     const RHIOffscreenRenderTargetSpecification& specification)
 {
-    if (m_Framebuffer != nullptr ||
-        IsValidRHIOffscreenRenderTargetSpecification(specification) == false)
+    if (IsValidRHIOffscreenRenderTargetSpecification(specification) == false)
     {
         return false;
     }
-
+    // R16F/R32FのColor AttachmentとBlendは、使用するOpenGL Coreの必須機能です。
     GLint maximumSize = 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximumSize);
-    if (maximumSize <= 0 ||
-        specification.Width > static_cast<std::uint32_t>(maximumSize) ||
-        specification.Height > static_cast<std::uint32_t>(maximumSize))
+    return maximumSize > 0 &&
+        specification.Width <= static_cast<std::uint32_t>(maximumSize) &&
+        specification.Height <= static_cast<std::uint32_t>(maximumSize);
+}
+
+bool OpenGLOffscreenRenderTarget::Init(const RHIContextIdentity& identity,
+    const RHIOffscreenRenderTargetSpecification& specification)
+{
+    if (m_Framebuffer != nullptr || SupportsSpecification(specification) == false)
     {
         return false;
     }
@@ -64,7 +70,7 @@ bool OpenGLOffscreenRenderTarget::Init(const RHIContextIdentity& identity,
     FramebufferSpecification framebufferSpecification;
     framebufferSpecification.Width = specification.Width;
     framebufferSpecification.Height = specification.Height;
-    framebufferSpecification.Attachments.Attachments = { TextureFormat::RGBA8 };
+    framebufferSpecification.Attachments.Attachments = { specification.ColorFormat };
     if (specification.EnableEntityPicking == true)
     {
         framebufferSpecification.Attachments.Attachments.push_back(TextureFormat::R32I);
@@ -278,6 +284,45 @@ bool OpenGLOffscreenPass::End(const Ref<RHIOffscreenRenderTarget>& renderTarget)
     return balanced;
 }
 
+bool OpenGLOffscreenPass::BeginSequence()
+{
+    GLint drawFramebuffer = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+    const GLuint expected = m_Target != nullptr ? m_Target->GetFramebufferID() : 0u;
+    if (m_SequenceActive == true || m_PickingActive == true ||
+        static_cast<GLuint>(drawFramebuffer) != expected)
+    {
+        return false;
+    }
+    const OpenGLRHICommandList state;
+    m_OuterViewport = state.GetViewport();
+    m_OuterScissor = state.GetScissor();
+    m_OuterSaved = m_Saved;
+    m_OuterTarget = std::move(m_Target);
+    m_Target.reset();
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    m_SequenceActive = true;
+    return true;
+}
+
+bool OpenGLOffscreenPass::EndSequence()
+{
+    if (m_SequenceActive == false || m_Target != nullptr)
+    {
+        return false;
+    }
+    m_SequenceActive = false;
+    m_Target = std::move(m_OuterTarget);
+    m_OuterTarget.reset();
+    m_Saved = m_OuterSaved;
+    if (m_Target != nullptr)
+    {
+        m_Target->BindColorPass();
+    }
+    ApplyViewportAndScissor(m_OuterViewport, m_OuterScissor);
+    return true;
+}
+
 bool OpenGLOffscreenPass::BeginEntityPicking(
     const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
 {
@@ -329,18 +374,27 @@ void OpenGLOffscreenPass::Abort()
     {
         Restore();
     }
+    if (m_SequenceActive == true)
+    {
+        // 一時的に閉じていた外側のPassも、開始前の描画先と状態へ戻します。
+        m_SequenceActive = false;
+        m_Target = std::move(m_OuterTarget);
+        m_OuterTarget.reset();
+        m_Saved = m_OuterSaved;
+        if (m_Target != nullptr)
+        {
+            Restore();
+        }
+    }
 }
 
-void OpenGLOffscreenPass::Restore()
+void OpenGLOffscreenPass::ApplyViewportAndScissor(const RHIViewport& viewport, const RHIScissor& scissor)
 {
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(m_Saved.ReadFramebuffer));
     OpenGLRHICommandList state;
-    state.SetViewport(m_Saved.Viewport.X, m_Saved.Viewport.Y,
-        m_Saved.Viewport.Width, m_Saved.Viewport.Height);
-    glScissor(m_Saved.Scissor.X, m_Saved.Scissor.Y,
-        static_cast<GLsizei>(m_Saved.Scissor.Width), static_cast<GLsizei>(m_Saved.Scissor.Height));
-    if (m_Saved.Scissor.Enabled == true)
+    state.SetViewport(viewport.X, viewport.Y, viewport.Width, viewport.Height);
+    glScissor(scissor.X, scissor.Y,
+        static_cast<GLsizei>(scissor.Width), static_cast<GLsizei>(scissor.Height));
+    if (scissor.Enabled == true)
     {
         glEnable(GL_SCISSOR_TEST);
     }
@@ -348,6 +402,13 @@ void OpenGLOffscreenPass::Restore()
     {
         glDisable(GL_SCISSOR_TEST);
     }
+}
+
+void OpenGLOffscreenPass::Restore()
+{
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(m_Saved.ReadFramebuffer));
+    ApplyViewportAndScissor(m_Saved.Viewport, m_Saved.Scissor);
     glColorMask(m_Saved.ColorWrite[0], m_Saved.ColorWrite[1],
         m_Saved.ColorWrite[2], m_Saved.ColorWrite[3]);
     glDepthMask(m_Saved.DepthWrite);

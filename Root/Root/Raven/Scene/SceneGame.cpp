@@ -17,6 +17,7 @@
 #include "Raven/Renderer/Pipeline/Pipeline.h"
 #include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Renderer.h"
+#include "Raven/Renderer/RHI/RHIShaderBinaryLoader.h"
 #include "Raven/Scene/SceneCameraSystem.h"
 #include "Raven/Scene/SceneGamePreparation.h"
 #include "Raven/UI/Screens/HUDScreen.h"
@@ -25,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <random>
@@ -67,6 +69,18 @@ bool LoadSparseDemoShader(RHIBackend backend, RHIComputePipelineSpecification& s
             }
             shader.OpenGLSource.replace(offset, include.size(), source);
         }
+        return true;
+    }
+    if (backend == RHIBackend::Vulkan)
+    {
+        RHIShaderBinary binary;
+        if (RHIShaderBinaryLoader::LoadForBackend(
+            "Raven/Assets/Shaders/Vulkan/SparseSDF.comp.spv", backend, binary) == false)
+        {
+            return false;
+        }
+        shader.VulkanSpirv.resize(binary.Code.size() / sizeof(std::uint32_t));
+        std::memcpy(shader.VulkanSpirv.data(), binary.Code.data(), binary.Code.size());
         return true;
     }
 #ifdef _WIN32
@@ -539,7 +553,7 @@ void SceneGame::UpdateSDFDemo()
             return;
         }
     }
-    if (Renderer::IsExplicitSceneMode() == false)
+    if (demo.Encoder->RecordsImmediately() == true)
     {
         demo.InFlight = demo.Updater.RecordBatch(*demo.Encoder);
         demo.Failed = demo.InFlight == false;

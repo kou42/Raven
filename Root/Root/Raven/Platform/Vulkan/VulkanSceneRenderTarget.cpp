@@ -127,6 +127,27 @@ bool VulkanSceneRenderTarget::Init(VkDevice device, VkPhysicalDevice physicalDev
         return false;
     }
 
+    // 途中の値を持つTarget用です。Load/Storeと同期はColor Passと同じで、形式とDepthの有無だけが異なります。
+    attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    for (const VkFormat format : { VK_FORMAT_R16_SFLOAT, VK_FORMAT_R32_SFLOAT })
+    {
+        for (const bool hasDepth : { false, true })
+        {
+            attachments[0].format = format;
+            renderPassInfo.attachmentCount = hasDepth == true ? 2u : 1u;
+            subpass.pDepthStencilAttachment = hasDepth == true ? &depthReference : nullptr;
+            FloatRenderPass renderPass{ format, hasDepth, VK_NULL_HANDLE };
+            if (vkCreateRenderPass(m_Device, &renderPassInfo, nullptr, &renderPass.Handle) != VK_SUCCESS)
+            {
+                Shutdown();
+                return false;
+            }
+            m_FloatRenderPasses.push_back(renderPass);
+        }
+    }
+
     // Image数はSurfaceにより変わるため、SwapChainの実Image数から生成します。
     for (VkImage image : swapChain.GetImages())
     {
@@ -267,6 +288,18 @@ bool VulkanSceneRenderTarget::Begin(
     return true;
 }
 
+VkRenderPass VulkanSceneRenderTarget::GetFloatRenderPass(VkFormat colorFormat, bool hasDepth) const
+{
+    for (const FloatRenderPass& renderPass : m_FloatRenderPasses)
+    {
+        if (renderPass.ColorFormat == colorFormat && renderPass.HasDepth == hasDepth)
+        {
+            return renderPass.Handle;
+        }
+    }
+    return VK_NULL_HANDLE;
+}
+
 VkRenderPass VulkanSceneRenderTarget::CreateEntityPickingRenderPass(VkDevice device)
 {
     std::array<VkAttachmentDescription, 2> attachments{};
@@ -368,6 +401,10 @@ void VulkanSceneRenderTarget::Shutdown()
         {
             vkDestroyRenderPass(m_Device, m_PickingRenderPass, nullptr);
         }
+        for (const FloatRenderPass& renderPass : m_FloatRenderPasses)
+        {
+            vkDestroyRenderPass(m_Device, renderPass.Handle, nullptr);
+        }
         if (m_ResumeRenderPass != VK_NULL_HANDLE)
         {
             vkDestroyRenderPass(m_Device, m_ResumeRenderPass, nullptr);
@@ -382,6 +419,7 @@ void VulkanSceneRenderTarget::Shutdown()
     m_RenderPass = VK_NULL_HANDLE;
     m_ResumeRenderPass = VK_NULL_HANDLE;
     m_PickingRenderPass = VK_NULL_HANDLE;
+    m_FloatRenderPasses.clear();
     m_Device = VK_NULL_HANDLE;
     m_Extent = {};
 }
