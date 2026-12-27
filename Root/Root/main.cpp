@@ -71,7 +71,9 @@
 #include "Raven/Physics/Tests/FluidConservationSelfTests.h"
 #include "Raven/Physics/Tests/SoftBodyConservationSelfTests.h"
 #include "Raven/Physics/Tests/ThermalConservationSelfTests.h"
+#include "Raven/Physics/Tests/JouleHeatingSceneSelfTests.h"
 #include "Raven/Physics/Tests/ThermalContactSceneSelfTests.h"
+#include "Raven/Physics/Thermal/Debug/JouleHeatingScene.h"
 #include "Raven/Physics/Thermal/Debug/ThermalContactScene.h"
 #include "Raven/Physics/Tests/ElectromagneticConservationSelfTests.h"
 #include "Raven/Physics/Tests/AstroConservationSelfTests.h"
@@ -132,6 +134,7 @@ int main(int argc, char* argv[])
     bool softBodySqueezeDemo = false;
     bool astroOrbitDemo = false;
     bool thermalContactDemo = false;
+    bool jouleHeatingDemo = false;
     bool physicsFieldDemo = false;
     bool editorBackendComparison = false;
     bool testSceneFluid = false;
@@ -318,6 +321,15 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-thermal-demo")
         {
             return Raven::ph::tests::RunThermalContactSceneSelfTests() ? 0 : 1;
+        }
+        if (backendArgument == "--joule-demo")
+        {
+            jouleHeatingDemo = true;
+            continue;
+        }
+        if (backendArgument == "--test-joule-demo")
+        {
+            return Raven::ph::tests::RunJouleHeatingSceneSelfTests() ? 0 : 1;
         }
 #ifdef _WIN32
         if (backendArgument == "--test-scene-simulation" || backendArgument == "--test-physics-collision" ||
@@ -787,7 +799,7 @@ int main(int argc, char* argv[])
         }
         else if (backendArgument != "--backend=opengl")
         {
-            std::cerr << "Unknown argument. Use --destruction-wall-demo, --astro-demo, --test-astro-demo, --thermal-demo, --test-thermal-demo, --backend=opengl, --backend=vulkan, --backend=dx12, "
+            std::cerr << "Unknown argument. Use --destruction-wall-demo, --astro-demo, --test-astro-demo, --thermal-demo, --test-thermal-demo, --joule-demo, --test-joule-demo, --backend=opengl, --backend=vulkan, --backend=dx12, "
                 "--editor-backend-comparison, --test-editor-viewport, --test-data-document-edit, "
                 "--test-flat-hash-map, --test-flat-hash-set, --test-memory-containers, --test-string, --test-name, "
                 "--test-animation-runtime, "
@@ -1060,7 +1072,7 @@ int main(int argc, char* argv[])
     }
 
     if (destructionWallDemo == true || softBodySqueezeDemo == true || astroOrbitDemo == true
-        || thermalContactDemo == true)
+        || thermalContactDemo == true || jouleHeatingDemo == true)
     {
         applicationSpecification.EnableRavenUI = false;
     }
@@ -1088,6 +1100,12 @@ int main(int argc, char* argv[])
     if (thermalContactDemo == true)
     {
         app.SetScene(Raven::CreateScope<Raven::ThermalContactScene>(app));
+        app.Run();
+        return 0;
+    }
+    if (jouleHeatingDemo == true)
+    {
+        app.SetScene(Raven::CreateScope<Raven::JouleHeatingScene>(app));
         app.Run();
         return 0;
     }

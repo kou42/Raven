@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
@@ -19,6 +20,7 @@
 #include "Raven/Physics/Field/SparseSDF.h"
 #include "Raven/Physics/Electromagnetism/ElectromagneticSystem.h"
 #include "Raven/Physics/PhysicsWorld.h"
+#include "Raven/Physics/Thermal/GridTemperatureField.h"
 #include "Raven/Physics/Thermal/TemperatureFieldRegistry.h"
 #include "Raven/Renderer/Buffer/IndexBuffer.h"
 #include "Raven/Renderer/Buffer/VertexArray.h"
@@ -515,6 +517,16 @@ void PhysicsDebugRenderer::AddTemperatureFieldDebug(std::vector<DebugVertex>& ve
         {
             break;
         }
+        const auto* grid = dynamic_cast<const GridTemperatureField*>(field);
+        if (grid != nullptr)
+        {
+            if (m_Settings.ShowGridTemperatureField)
+            {
+                --remainingFields;
+                AddGridTemperatureSlice(vertices, indices, *grid, minimum, maximum, lowColor, highColor);
+            }
+            continue;
+        }
         const auto* uniform = dynamic_cast<const UniformTemperatureField*>(field);
         const auto* gradient = dynamic_cast<const GradientTemperatureField*>(field);
         const auto* sphere = dynamic_cast<const SphericalTemperatureRegionField*>(field);
@@ -580,6 +592,61 @@ void PhysicsDebugRenderer::AddTemperatureFieldDebug(std::vector<DebugVertex>& ve
         {
             AddAABB(vertices, indices,
                 { slice.Center - box->GetHalfExtents(), slice.Center + box->GetHalfExtents() }, boundsColor);
+        }
+    }
+}
+
+void PhysicsDebugRenderer::AddGridTemperatureSlice(std::vector<DebugVertex>& vertices,
+    std::vector<uint32_t>& indices, const GridTemperatureField& field, float minimum, float maximum,
+    const math::Vec3& lowColor, const math::Vec3& highColor) const
+{
+    // 解析的な場は固定間隔で標本化しますが、格子の間隔はそれより細かい場合があります。
+    // 指定した断面を含む層を選び、セルの中心で値を読みます。
+    const DenseSDFGrid& grid = field.GetGrid();
+    const std::array<std::uint32_t, 3> size{ grid.Size[0], grid.Size[1], grid.Size[2] };
+    const PhysicsFieldSlicePlane plane = m_Settings.TemperatureSlicePlane;
+    const int horizontal = plane == PhysicsFieldSlicePlane::YZ ? 1 : 0;
+    const int vertical = plane == PhysicsFieldSlicePlane::XY ? 1 : 2;
+    const int normal = 3 - horizontal - vertical;
+    const float layer = std::floor(
+        (m_Settings.TemperatureSliceCoordinate - grid.Origin[normal]) / grid.Spacing[normal]);
+    if (std::isfinite(layer) == false || layer < 0.0f || layer >= static_cast<float>(size[normal]))
+    {
+        return;
+    }
+
+    if (m_Settings.ShowTemperatureBounds)
+    {
+        math::Vec3 end = grid.Origin;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            end[axis] += grid.Spacing[axis] * static_cast<float>(size[axis]);
+        }
+        AddAABB(vertices, indices, { grid.Origin, end }, { 0.9f, 0.9f, 0.9f });
+    }
+
+    // 大きな格子でも線分の数が増え続けないよう、1軸あたりの表示数を制限します。
+    constexpr std::uint32_t maximumPoints = 64u;
+    const std::uint32_t horizontalStep = (size[horizontal] + maximumPoints - 1u) / maximumPoints;
+    const std::uint32_t verticalStep = (size[vertical] + maximumPoints - 1u) / maximumPoints;
+    const float radius = 0.36f * std::min(grid.Spacing[horizontal] * static_cast<float>(horizontalStep),
+        grid.Spacing[vertical] * static_cast<float>(verticalStep));
+    const auto temperatures = field.GetTemperatures();
+    std::array<std::uint32_t, 3> cell{};
+    cell[normal] = static_cast<std::uint32_t>(layer);
+    for (cell[vertical] = 0u; cell[vertical] < size[vertical]; cell[vertical] += verticalStep)
+    {
+        for (cell[horizontal] = 0u; cell[horizontal] < size[horizontal]; cell[horizontal] += horizontalStep)
+        {
+            const std::size_t index = cell[0]
+                + static_cast<std::size_t>(size[0]) * (cell[1] + static_cast<std::size_t>(size[1]) * cell[2]);
+            // 格子の内側の影響度は常に1です。
+            const float value = m_Settings.ShowTemperatureInfluence ? 1.0f : static_cast<float>(temperatures[index]);
+            math::Vec3 color;
+            if (TryGetPhysicsFieldDebugScalarColor(value, minimum, maximum, lowColor, highColor, color))
+            {
+                AddPointMarker(vertices, indices, grid.GetCellCenter(cell[0], cell[1], cell[2]), radius, color);
+            }
         }
     }
 }

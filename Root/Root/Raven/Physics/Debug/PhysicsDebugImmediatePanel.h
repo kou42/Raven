@@ -167,6 +167,8 @@ inline bool DrawPhysicsDebugImmediatePanel(
             &settings.ShowSphericalTemperatureField, font, controlSize) || changed;
         changed = immediate.Checkbox("thermal-box", "Box Temperature Region",
             &settings.ShowBoxTemperatureField, font, controlSize) || changed;
+        changed = immediate.Checkbox("thermal-grid", "Grid Temperature",
+            &settings.ShowGridTemperatureField, font, controlSize) || changed;
         changed = immediate.Checkbox("thermal-influence", "Show Influence (0-1)",
             &settings.ShowTemperatureInfluence, font, controlSize) || changed;
         changed = immediate.Checkbox("thermal-bounds", "Region Bounds",
