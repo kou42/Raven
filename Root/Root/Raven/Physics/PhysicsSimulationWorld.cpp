@@ -561,6 +561,7 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
     // 2. 永続Registryの外部Electric FieldからF=qEをRigidBodyのForce accumulatorへ蓄積
     // 3. 永続Registryの外部Magnetic FieldからF=q(v x B)を同じAccumulatorへ蓄積
     // 4. Scene内の点電荷ペアからCoulomb Forceを同じAccumulatorへ蓄積
+    //    Boris法を選んだ場合は3を行わず、4の後に磁場による回転と等価な力を蓄積
     // 5. Rigid Bodyを進め、蓄積済み外力とCollision Detection / Contact Solverを解決
     // 6. Fluid数値計算とRigid/Collider Couplingを同じFixed Step内で完了
     // 7. 最新Rigid ColliderをSoftBody local-spaceへ同期
@@ -581,8 +582,17 @@ void PhysicsSimulationWorld::StepSimulation(Scene& scene, float fixedDeltaTime)
         // Magnetic Field評価より先に天体Transformを同期し、このfixed-stepの最新Scene姿勢を使用します。
         SynchronizeCelestialDipoleMagneticFields(scene);
         m_ElectromagneticSystem.ApplyElectricFieldForces(scene);
-        m_ElectromagneticSystem.ApplyMagneticFieldForces(scene);
+        const bool isBoris = m_ElectromagneticSystem.GetMagneticForceMode() == MagneticForceMode::Boris;
+        if (isBoris == false)
+        {
+            m_ElectromagneticSystem.ApplyMagneticFieldForces(scene);
+        }
         m_ElectromagneticSystem.ApplyCoulombForces(scene);
+        if (isBoris == true)
+        {
+            // 磁場以外の力を回転の前後へ半分ずつ分けるため、他の外力をすべて蓄積してから計算します。
+            m_ElectromagneticSystem.ApplyBorisMagneticForces(scene, m_RigidBodyWorld.GetGravity(), fixedDeltaTime);
+        }
     }
 
     // Fluid -> Rigid反作用はFluid Step内でRigid速度へ反映され、次Fixed StepのRigid積分から利用されます。

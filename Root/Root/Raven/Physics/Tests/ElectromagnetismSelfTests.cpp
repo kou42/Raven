@@ -520,6 +520,167 @@ int RunElectrostaticGridBenchmark(std::string_view sizeArgument)
     return maximumPotentialError <= potentialTolerance ? 0 : 1;
 }
 
+namespace
+{
+constexpr float MagneticStep = 1.0f / 60.0f;
+
+bool CheckMagnetic(bool success, const char* pDescription)
+{
+    std::printf("%s %s\n", success ? "[PASS]" : "[FAIL]", pDescription);
+    return success;
+}
+
+// 質量0.7 kg、電荷2 Cの荷電粒子を、+Y方向の一様磁場の中で動かします。
+struct GyrationScene
+{
+    // Fieldは登録先のSceneより長く生存させるため、先に宣言します。
+    UniformMagneticField m_First;
+    UniformMagneticField m_Second;
+    UniformElectricField m_Electric;
+    Scene m_Scene;
+    Entity m_Body;
+    double m_AngularSpeed = 0.0;
+
+    // turnPerStepは1ステップで旋回する角度(rad)です。
+    explicit GyrationScene(double turnPerStep, MagneticForceMode mode)
+    {
+        m_AngularSpeed = turnPerStep / MagneticStep;
+        const float field = static_cast<float>(m_AngularSpeed * 0.7 / 2.0);
+        // 磁場を2つに分けて登録し、重ね合わせを通した結果を確認します。
+        m_First.SetMagneticFluxDensity({ 0.0f, 0.25f * field, 0.0f });
+        m_Second.SetMagneticFluxDensity({ 0.0f, 0.75f * field, 0.0f });
+        m_Body = CreateChargedSphere(m_Scene, "Gyration", {}, 2.0);
+        auto& body = m_Body.GetComponent<RigidBodyComponent>();
+        body.SetMass(0.7f);
+        body.LinearDamping = 0.0f;
+        body.AngularDamping = 0.0f;
+        body.LinearVelocity = { 1.0f, 0.0f, 0.0f };
+        auto& system = GetSystem();
+        system.SetMagneticForceMode(mode);
+        system.RegisterMagneticField(m_First);
+        system.RegisterMagneticField(m_Second);
+    }
+
+    ElectromagneticSystem& GetSystem()
+    {
+        return m_Scene.GetPhysicsSimulationWorld().GetElectromagneticSystem();
+    }
+
+    void Step()
+    {
+        m_Scene.GetPhysicsSimulationWorld().StepSimulation(m_Scene, MagneticStep);
+    }
+
+    double GetSpeed()
+    {
+        const math::Vec3& velocity = m_Body.GetComponent<RigidBodyComponent>().LinearVelocity;
+        return std::sqrt(static_cast<double>(velocity.LengthSq()));
+    }
+};
+
+bool VerifyDefaultMagneticForce()
+{
+    constexpr double turn = 0.1;
+    const int steps = static_cast<int>(std::lround(2.0 * std::numbers::pi / turn));
+    GyrationScene gyration(turn, ElectromagneticSystem{}.GetMagneticForceMode());
+    for (int step = 0; step < steps; ++step)
+    {
+        gyration.Step();
+    }
+    // 従来の更新式では、速さが毎ステップ sqrt(1 + turn^2) 倍になります。
+    const double expected = std::pow(1.0 + turn * turn, 0.5 * steps);
+    std::printf("Magnetic default: speed_after_one_turn=%.6g expected=%.6g\n", gyration.GetSpeed(), expected);
+    return CheckMagnetic(std::abs(gyration.GetSpeed() / expected - 1.0) < 1.0e-4,
+        "Default mode keeps the existing magnetic force");
+}
+
+bool VerifyBorisGyration()
+{
+    constexpr double turn = 0.1;
+    constexpr int turns = 1000;
+    const int steps = static_cast<int>(std::lround(turns * 2.0 * std::numbers::pi / turn));
+    GyrationScene gyration(turn, MagneticForceMode::Boris);
+    double speedError = 0.0;
+    float minimum = 0.0f;
+    float maximum = 0.0f;
+    for (int step = 0; step < steps; ++step)
+    {
+        gyration.Step();
+        speedError = std::max(speedError, std::abs(gyration.GetSpeed() - 1.0));
+        const float x = gyration.m_Body.GetComponent<TransformComponent>().Position.x;
+        minimum = std::min(minimum, x);
+        maximum = std::max(maximum, x);
+    }
+    // 速さ1 m/sの旋回半径 mv / (|q|B) は、角速度の逆数です。
+    const double radiusError = std::abs(0.5 * (maximum - minimum) * gyration.m_AngularSpeed - 1.0);
+    std::printf("Magnetic Boris: turns=%d speed_error=%.6g radius_error=%.6g\n", turns, speedError, radiusError);
+    return CheckMagnetic(speedError <= 1.0e-3 && radiusError <= 1.0e-2,
+        "Boris mode keeps the speed and the radius for 1000 turns");
+}
+
+// 磁場に垂直な一定の加速度aを加えたときの、旋回中心の移動速度を確認します。
+bool VerifyBorisDrift(bool usesGravity)
+{
+    constexpr double turn = 0.1;
+    constexpr float acceleration = 0.3f;
+    const int steps = static_cast<int>(std::lround(200.0 * 2.0 * std::numbers::pi / turn));
+    GyrationScene gyration(turn, MagneticForceMode::Boris);
+    auto& body = gyration.m_Body.GetComponent<RigidBodyComponent>();
+    if (usesGravity == true)
+    {
+        body.UseGravity = true;
+        gyration.m_Scene.GetPhysicsWorld().SetGravity({ 0.0f, 0.0f, acceleration });
+    }
+    else
+    {
+        gyration.m_Electric.SetField({ 0.0f, 0.0f, acceleration * 0.7f / 2.0f });
+        gyration.GetSystem().RegisterElectricField(gyration.m_Electric);
+    }
+    // 旋回の途中の位置が誤差にならないよう、粒子の位置ではなく旋回の中心を比べます。
+    const auto getCenter = [&]()
+    {
+        const math::Vec3 toCenter = math::Vec3::Cross(body.LinearVelocity, { 0.0f, 1.0f, 0.0f })
+            * static_cast<float>(1.0 / gyration.m_AngularSpeed);
+        return gyration.m_Body.GetComponent<TransformComponent>().Position + toCenter;
+    };
+    const math::Vec3 initialCenter = getCenter();
+    for (int step = 0; step < steps; ++step)
+    {
+        gyration.Step();
+    }
+    const math::Vec3 movement = getCenter() - initialCenter;
+    const double time = static_cast<double>(steps) * MagneticStep;
+    // 移動速度は (a x B) / (qB^2 / m) です。aが+Z、Bが+Yなので-X方向へ a / omega で動きます。
+    const double expected = -acceleration / gyration.m_AngularSpeed;
+    const double measured = movement.x / time;
+    std::printf("Magnetic drift: gravity=%d measured=%.6g expected=%.6g\n", usesGravity ? 1 : 0, measured, expected);
+    return CheckMagnetic(std::abs(measured / expected - 1.0) < 1.0e-2 && std::abs(movement.z / time) < 1.0e-2 * -expected,
+        usesGravity ? "Boris mode includes gravity in the drift" : "Boris mode includes the electric force in the drift");
+}
+
+bool VerifyBorisSleep()
+{
+    GyrationScene gyration(0.1, MagneticForceMode::Boris);
+    auto& body = gyration.m_Body.GetComponent<RigidBodyComponent>();
+    body.UseGravity = true;
+    body.AllowSleep = true;
+    body.LinearVelocity = {};
+    body.IsSleeping = true;
+    gyration.Step();
+    return CheckMagnetic(body.IsSleeping == true && body.LinearVelocity.LengthSq() == 0.0f,
+        "Boris mode does not wake a sleeping body at rest");
+}
+}
+
+bool RunMagneticForceModeSelfTests()
+{
+    bool success = VerifyDefaultMagneticForce();
+    success = VerifyBorisGyration() && success;
+    success = VerifyBorisDrift(false) && success;
+    success = VerifyBorisDrift(true) && success;
+    return VerifyBorisSleep() && success;
+}
+
 void RunElectromagnetismSelfTests()
 {
     constexpr double microCoulomb = 1.0e-6;

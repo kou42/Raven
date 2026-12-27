@@ -24,6 +24,15 @@ enum class CoulombSolverMode
     BarnesHut
 };
 
+// 磁気力を速度へ反映する方法です。
+enum class MagneticForceMode
+{
+    // ステップ開始時の速度から F = q(v x B) を求めます。磁場だけでも速さが毎ステップ増えます。
+    StepStartVelocity,
+    // Boris法で速度を回転させ、その変化と等価な力を加えます。磁場だけでは速さが変わりません。
+    Boris
+};
+
 struct CoulombSolverSelectionSettings
 {
     CoulombSolverMode Mode = CoulombSolverMode::Automatic;
@@ -65,6 +74,16 @@ public:
     // 現段階では重心のLinearVelocityを点電荷速度として扱い、角速度や有限電荷分布は考慮しません。
     void ApplyMagneticFieldForces(Scene& scene) const;
 
+    // Boris法による速度変化と等価な力を蓄積します。
+    // 磁場以外の力を半分ずつ回転の前後に分けるため、他の外力をすべて蓄積した後に呼びます。
+    // 一様重力はForceへ蓄積されず積分時に加わるので、加速度として受け取ります。
+    // 減衰と接触はこの後に解決されるため、回転の計算には含まれません。
+    void ApplyBorisMagneticForces(Scene& scene, const math::Vec3& gravity, float fixedDeltaTime) const;
+
+    // 初期値はStepStartVelocityで、既存の計算結果を変えません。
+    void SetMagneticForceMode(MagneticForceMode mode) { m_MagneticForceMode = mode; }
+    MagneticForceMode GetMagneticForceMode() const { return m_MagneticForceMode; }
+
     // Scene内の点電荷相互作用を選択中のCoulomb Solverで評価し、RigidBodyComponent::Forceへ蓄積します。
     // Automaticではbody数にhysteresisを持たせ、閾値付近でDirect/Barnes-Hutが毎step反転することを防ぎます。
     void ApplyCoulombForces(Scene& scene);
@@ -89,9 +108,12 @@ public:
 
 private:
     bool ShouldUseBarnesHut(std::size_t bodyCount);
+    // 登録済み磁場を重ね合わせた磁束密度を返します。
+    math::Vec3 EvaluateMagneticField(const math::Vec3& worldPosition) const;
 
     std::vector<const ElectricField*> m_ElectricFields;
     std::vector<const MagneticField*> m_MagneticFields;
+    MagneticForceMode m_MagneticForceMode = MagneticForceMode::StepStartVelocity;
     CoulombForceSettings m_CoulombForceSettings{};
     CoulombSolverSelectionSettings m_CoulombSolverSelectionSettings{};
     BarnesHutCoulombSolver m_BarnesHutCoulombSolver{};
