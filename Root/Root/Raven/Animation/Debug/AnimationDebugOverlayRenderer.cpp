@@ -6,14 +6,7 @@
 #include "Raven/Core/Input.h"
 #include "Raven/Core/KeyCodes.h"
 #include "Raven/Physics/Debug/PhysicsDebugOverlayFont.h"
-#include "Raven/Renderer/Buffer/IndexBuffer.h"
-#include "Raven/Renderer/Buffer/VertexArray.h"
-#include "Raven/Renderer/Buffer/VertexBuffer.h"
-#include "Raven/Renderer/Material/Material.h"
-#include "Raven/Renderer/Mesh/Mesh.h"
-#include "Raven/Renderer/Pipeline/Pipeline.h"
 #include "Raven/Renderer/Renderer.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Components.h"
 #include "Raven/Scene/Scene.h"
 
@@ -21,8 +14,6 @@
 #include <cmath>
 #include <iomanip>
 #include <sstream>
-
-#include <glad/glad.h>
 
 namespace Raven
 {
@@ -116,33 +107,6 @@ void AnimationDebugOverlayRenderer::RenderRegistered()
     }
 }
 
-void AnimationDebugOverlayRenderer::EnsureInitialized()
-{
-    if (m_Material != nullptr)
-    {
-        return;
-    }
-
-    Ref<Shader> shader = Shader::Create(
-        "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
-    if (shader == nullptr)
-    {
-        return;
-    }
-
-    PipelineSpecification specification{};
-    specification.DebugName = "Animation Debug Overlay Pipeline";
-    specification.Shader = shader;
-    specification.Topology = PrimitiveTopology::Lines;
-    specification.Cull = CullMode::None;
-    specification.DepthTest = false;
-    specification.DepthWrite = false;
-    specification.DepthCompare = DepthCompareOperator::LessEqual;
-    specification.Blend = true;
-    m_Material = CreateRef<Material>(Pipeline::Create(specification));
-}
-
 void AnimationDebugOverlayRenderer::UpdateToggleKey()
 {
     const bool pressed = Input::IsKeyPressed(Key::Y);
@@ -182,31 +146,13 @@ void AnimationDebugOverlayRenderer::Render()
         return;
     }
 
-    const RHIViewport frameViewport = Renderer::IsExplicitSceneMode() == true ?
-        Renderer::GetFrameViewport() : RHIViewport{};
-    GLint viewport[4] = {};
-    if (Renderer::IsExplicitSceneMode() == true)
-    {
-        viewport[2] = static_cast<GLint>(frameViewport.Width);
-        viewport[3] = static_cast<GLint>(frameViewport.Height);
-    }
-    else
-    {
-        glGetIntegerv(GL_VIEWPORT, viewport);
-    }
-    if (viewport[2] <= 0 || viewport[3] <= 0)
+    const RHIViewport viewport = Renderer::GetSceneViewport();
+    if (viewport.Width == 0u || viewport.Height == 0u)
     {
         return;
     }
-
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        EnsureInitialized();
-        if (m_Material == nullptr)
-        {
-            return;
-        }
-    }
+    const int viewportWidth = static_cast<int>(viewport.Width);
+    const int viewportHeight = static_cast<int>(viewport.Height);
 
     std::vector<DebugVertex> vertices;
     std::vector<uint32_t> indices;
@@ -218,14 +164,14 @@ void AnimationDebugOverlayRenderer::Render()
     const math::Vec3 queuedColor{ 1.0f, 0.55f, 0.25f };
     const math::Vec3 dimColor{ 0.48f, 0.48f, 0.48f };
 
-    const float panelX = std::max(16.0f, float(viewport[2]) - 560.0f);
+    const float panelX = std::max(16.0f, float(viewportWidth) - 560.0f);
     float y = 16.0f;
 
     auto toNdc = [&](float x, float py)
     {
         return math::Vec3{
-            (x / float(viewport[2])) * 2.0f - 1.0f,
-            1.0f - (py / float(viewport[3])) * 2.0f,
+            (x / float(viewportWidth)) * 2.0f - 1.0f,
+            1.0f - (py / float(viewportHeight)) * 2.0f,
             0.0f
         };
     };
@@ -233,7 +179,7 @@ void AnimationDebugOverlayRenderer::Render()
     auto addText = [&](const std::string& text, const math::Vec3& color)
     {
         AddOverlayText(vertices, indices, text, panelX, y, 2.0f,
-            viewport[2], viewport[3], color);
+            viewportWidth, viewportHeight, color);
         y += 18.0f;
     };
 
@@ -345,13 +291,13 @@ void AnimationDebugOverlayRenderer::Render()
         addRect(layout.X, layout.Y, layout.Width, layout.Height, nodeColor);
         AddOverlayText(vertices, indices, node.StateName,
             layout.X + 8.0f, layout.Y + 8.0f, 1.6f,
-            viewport[2], viewport[3], nodeColor);
+            viewportWidth, viewportHeight, nodeColor);
 
         if (node.IsBlendTree)
         {
             AddOverlayText(vertices, indices, "1D BLEND TREE",
                 layout.X + 8.0f, layout.Y + 28.0f, 1.25f,
-                viewport[2], viewport[3], textColor);
+                viewportWidth, viewportHeight, textColor);
         }
     }
 
@@ -399,7 +345,7 @@ void AnimationDebugOverlayRenderer::Render()
 
         AddOverlayText(vertices, indices,
             transition.FromState + " -> " + transition.ToState + transitionStatus,
-            panelX, y, 1.6f, viewport[2], viewport[3], transitionColor);
+            panelX, y, 1.6f, viewportWidth, viewportHeight, transitionColor);
         y += 17.0f;
 
         // PriorityとCrossFade DurationはTransition選択・発火後の挙動を理解するための定義値です。
@@ -407,14 +353,14 @@ void AnimationDebugOverlayRenderer::Render()
         const std::string transitionDefinition = "PRIORITY: " + std::to_string(transition.Priority)
             + "  FADE: " + FormatFloat(transition.CrossFadeDuration);
         AddOverlayText(vertices, indices, transitionDefinition,
-            panelX + 12.0f, y, 1.25f, viewport[2], viewport[3], transitionColor);
+            panelX + 12.0f, y, 1.25f, viewportWidth, viewportHeight, transitionColor);
         y += 15.0f;
 
         for (const auto& condition : transition.Conditions)
         {
             const math::Vec3 conditionColor = condition.IsMet ? activeColor : dimColor;
             AddOverlayText(vertices, indices, FormatCondition(condition),
-                panelX + 12.0f, y, 1.35f, viewport[2], viewport[3], conditionColor);
+                panelX + 12.0f, y, 1.35f, viewportWidth, viewportHeight, conditionColor);
             y += 15.0f;
         }
 
@@ -426,7 +372,7 @@ void AnimationDebugOverlayRenderer::Render()
                 + (transition.IsExitTimeMet ? "  [OK]" : "  [NG]");
             const math::Vec3 exitColor = transition.IsExitTimeMet ? activeColor : dimColor;
             AddOverlayText(vertices, indices, exitText,
-                panelX + 12.0f, y, 1.35f, viewport[2], viewport[3], exitColor);
+                panelX + 12.0f, y, 1.35f, viewportWidth, viewportHeight, exitColor);
             y += 15.0f;
         }
 
@@ -437,7 +383,7 @@ void AnimationDebugOverlayRenderer::Render()
             + "  ELIGIBLE: " + (transition.IsEligible ? "YES" : "NO")
             + "  SELECTED: " + (transition.IsSelectedCandidate ? "YES" : "NO");
         AddOverlayText(vertices, indices, summary,
-            panelX + 12.0f, y, 1.25f, viewport[2], viewport[3], transitionColor);
+            panelX + 12.0f, y, 1.25f, viewportWidth, viewportHeight, transitionColor);
         y += 20.0f;
     }
 
@@ -491,7 +437,7 @@ void AnimationDebugOverlayRenderer::Render()
         const math::Vec3 childColor = child.Weight > 0.0f ? activeColor : dimColor;
         AddLine(vertices, indices, toNdc(x, axisY - 7.0f), toNdc(x, axisY + 7.0f), childColor);
         AddOverlayText(vertices, indices, FormatFloat(child.Threshold), x - 18.0f, axisY + 11.0f,
-            1.35f, viewport[2], viewport[3], textColor);
+            1.35f, viewportWidth, viewportHeight, textColor);
     }
 
     const float parameterX = thresholdToX(blendState->BlendParameterValue);
@@ -505,7 +451,7 @@ void AnimationDebugOverlayRenderer::Render()
             + " W=" + FormatFloat(child.Weight);
         const math::Vec3 childColor = child.Weight > 0.0f ? activeColor : dimColor;
         AddOverlayText(vertices, indices, label, panelX, y, 1.5f,
-            viewport[2], viewport[3], childColor);
+            viewportWidth, viewportHeight, childColor);
 
         const float barY = y + 14.0f;
         const float barWidth = 180.0f;
@@ -527,42 +473,13 @@ void AnimationDebugOverlayRenderer::SubmitLines(
         return;
     }
 
-    if (Renderer::IsExplicitSceneMode() == true)
+    std::vector<Renderer::DebugLineVertex> debugVertices;
+    debugVertices.reserve(vertices.size());
+    for (const DebugVertex& vertex : vertices)
     {
-        std::vector<Renderer::DebugLineVertex> debugVertices;
-        debugVertices.reserve(vertices.size());
-        for (const DebugVertex& vertex : vertices)
-        {
-            debugVertices.push_back({ vertex.Position, vertex.Color, vertex.Texcoord });
-        }
-        Renderer::SubmitDebugLines(
-            debugVertices, indices, math::Mat4::Identity(), math::Mat4::Identity());
-        return;
+        debugVertices.push_back({ vertex.Position, vertex.Color, vertex.Texcoord });
     }
-
-    if (m_Material == nullptr)
-    {
-        return;
-    }
-
-    Ref<VertexArray> vertexArray = VertexArray::Create();
-    Ref<VertexBuffer> vertexBuffer = VertexBuffer::Create(
-        reinterpret_cast<float*>(vertices.data()),
-        uint32_t(vertices.size() * sizeof(DebugVertex)));
-    vertexBuffer->SetLayout({
-        { ShaderDataType::Float3, "a_Position" },
-        { ShaderDataType::Float3, "a_Color" },
-        { ShaderDataType::Float2, "a_Texcord" }
-    });
-    vertexArray->AddVertexBuffer(vertexBuffer);
-    vertexArray->SetIndexBuffer(IndexBuffer::Create(indices.data(), uint32_t(indices.size())));
-
-    Ref<Mesh> mesh = CreateRef<Mesh>(vertexArray, int32_t(indices.size()));
-    m_Material->SetUniform("u_View", math::Mat4::Identity());
-    m_Material->SetUniform("u_Projection", math::Mat4::Identity());
-    m_Material->SetUniform("u_Tint", math::Vec3{ 1.0f, 1.0f, 1.0f });
-    m_Material->SetUniform("u_Alpha", 1.0f);
-    Renderer::Draw(mesh, m_Material, math::Mat4::Identity());
+    Renderer::SubmitDebugLines(debugVertices, indices, math::Mat4::Identity(), math::Mat4::Identity());
 }
 
 void AnimationDebugOverlayRenderer::AddLine(

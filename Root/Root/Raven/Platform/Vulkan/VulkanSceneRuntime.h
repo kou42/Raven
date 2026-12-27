@@ -116,7 +116,7 @@ private:
     std::string m_PipelineDebugName;
     Ref<RHIGraphicsPipeline> m_OpaquePipeline;
     Ref<RHIGraphicsPipeline> m_TransparentPipeline;
-    Ref<RHIGraphicsPipeline> m_DebugLinePipeline;
+    RHIDebugLinePipelines m_DebugLinePipelines;
     Ref<RHIGraphicsPipeline> m_PickingPipeline;
     Ref<RHIGraphicsPipeline> m_OutlinePipeline;
     RHIMaterialPipelines m_MaterialPipelines;

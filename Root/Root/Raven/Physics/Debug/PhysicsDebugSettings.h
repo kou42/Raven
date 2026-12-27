@@ -8,6 +8,10 @@ namespace Raven::ph
 struct PhysicsDebugSettings
 {
     bool ShowSolverStatistics = true;
+
+    // trueの場合、3Dの線をSceneの深度と比較し、物体に隠れる部分を描きません。
+    // 画面上の文字は対象外です。
+    bool DepthTestWorldDebug = false;
     bool ShowContactPoints = false;
     bool ShowContactNormals = false;
 

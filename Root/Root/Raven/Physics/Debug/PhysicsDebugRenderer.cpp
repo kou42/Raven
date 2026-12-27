@@ -22,15 +22,7 @@
 #include "Raven/Physics/PhysicsWorld.h"
 #include "Raven/Physics/Thermal/GridTemperatureField.h"
 #include "Raven/Physics/Thermal/TemperatureFieldRegistry.h"
-#include "Raven/Renderer/Buffer/IndexBuffer.h"
-#include "Raven/Renderer/Buffer/VertexArray.h"
-#include "Raven/Renderer/Buffer/VertexBuffer.h"
-#include "Raven/Renderer/Material/Material.h"
-#include "Raven/Renderer/Mesh/Mesh.h"
-#include "Raven/Renderer/Pipeline/Pipeline.h"
-#include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Renderer.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven::ph
@@ -134,34 +126,6 @@ std::vector<PhysicsDebugRenderer*>& PhysicsDebugRenderer::Registry()
     return registry;
 }
 
-void PhysicsDebugRenderer::EnsureInitialized()
-{
-    if (m_Material)
-    {
-        return;
-    }
-
-    Ref<Shader> shader = Shader::Create(
-        "Raven/Assets/Shaders/Vertex/test.vert",
-        "Raven/Assets/Shaders/Fragment/test.frag");
-    if (shader == nullptr)
-    {
-        return;
-    }
-
-    PipelineSpecification specification{};
-    specification.DebugName = "Physics Debug Pipeline";
-    specification.Shader = shader;
-    specification.Topology = PrimitiveTopology::Lines;
-    specification.Cull = CullMode::None;
-    specification.DepthTest = false;
-    specification.DepthWrite = false;
-    specification.DepthCompare = DepthCompareOperator::LessEqual;
-    specification.Blend = true;
-
-    m_Material = CreateRef<Material>(Pipeline::Create(specification));
-}
-
 void PhysicsDebugRenderer::UpdateToggleKeys()
 {
     auto toggle = [](int key, bool& value, bool& wasPressed)
@@ -210,15 +174,6 @@ void PhysicsDebugRenderer::Render(bool isRenderedScene)
     if (showWorld == false && m_Settings.ShowSolverStatistics == false)
     {
         return;
-    }
-
-    if (Renderer::IsExplicitSceneMode() == false)
-    {
-        EnsureInitialized();
-        if (m_Material == nullptr)
-        {
-            return;
-        }
     }
 
     if (showWorld)
@@ -373,7 +328,8 @@ void PhysicsDebugRenderer::RenderWorldDebug(bool showVectorFields, bool showTemp
     // Renderer::BeginScene(Camera)で設定されたCamera Contextを利用します。
     // Scene View / Game Viewのどちらでも同じDebug Renderer実装を共有できます。
     const RendererCameraContext& cameraContext = Renderer::GetCameraContext();
-    SubmitLines(vertices, indices, cameraContext.View, cameraContext.Projection);
+    SubmitLines(vertices, indices, cameraContext.View, cameraContext.Projection,
+        m_Settings.DepthTestWorldDebug == true ? DebugLineDepth::Tested : DebugLineDepth::Overlay);
 }
 
 void PhysicsDebugRenderer::AddVectorFieldDebug(std::vector<DebugVertex>& vertices,
@@ -736,10 +692,8 @@ void PhysicsDebugRenderer::RenderOverlay()
         return;
     }
 
-    // Viewport取得もRenderCommand経由に統一し、Physics Debug層からOpenGL state参照を排除します。
-    // 実際の取得方法はRHI Backend側が担当するため、Debug RendererはGraphics APIに依存しません。
-    const RHIViewport viewport = Renderer::IsExplicitSceneMode() == true ?
-        Renderer::GetFrameViewport() : RenderCommand::GetViewport();
+    // Backendの違いはRendererが吸収し、Debug RendererはGraphics APIに依存しません。
+    const RHIViewport viewport = Renderer::GetSceneViewport();
     if (viewport.Width == 0 || viewport.Height == 0)
     {
         return;
@@ -809,58 +763,28 @@ void PhysicsDebugRenderer::RenderOverlay()
         addLine(m_Settings.ShowTemperatureInfluence ? "THERMAL: INFLUENCE 0-1" : "THERMAL: TEMPERATURE K", onColor);
     }
 
-    SubmitLines(vertices, indices, math::Mat4::Identity(), math::Mat4::Identity());
+    SubmitLines(vertices, indices, math::Mat4::Identity(), math::Mat4::Identity(), DebugLineDepth::Overlay);
 }
 
 void PhysicsDebugRenderer::SubmitLines(
     std::vector<DebugVertex>& vertices,
     std::vector<uint32_t>& indices,
     const math::Mat4& view,
-    const math::Mat4& projection)
+    const math::Mat4& projection,
+    DebugLineDepth depth)
 {
     if (vertices.empty() || indices.empty())
     {
         return;
     }
 
-    if (Renderer::IsExplicitSceneMode() == true)
+    std::vector<Renderer::DebugLineVertex> debugVertices;
+    debugVertices.reserve(vertices.size());
+    for (const DebugVertex& vertex : vertices)
     {
-        std::vector<Renderer::DebugLineVertex> debugVertices;
-        debugVertices.reserve(vertices.size());
-        for (const DebugVertex& vertex : vertices)
-        {
-            debugVertices.push_back({ vertex.Position, vertex.Color, vertex.Texcoord });
-        }
-        Renderer::SubmitDebugLines(debugVertices, indices, view, projection);
-        return;
+        debugVertices.push_back({ vertex.Position, vertex.Color, vertex.Texcoord });
     }
-
-    Ref<VertexArray> vertexArray = VertexArray::Create();
-    Ref<VertexBuffer> vertexBuffer = VertexBuffer::Create(
-        reinterpret_cast<float*>(vertices.data()),
-        uint32_t(vertices.size() * sizeof(DebugVertex)));
-
-    vertexBuffer->SetLayout({
-        { ShaderDataType::Float3, "a_Position" },
-        { ShaderDataType::Float3, "a_Color" },
-        { ShaderDataType::Float2, "a_Texcord" }
-    });
-    Ref<IndexBuffer> indexBuffer = IndexBuffer::Create(indices.data(), uint32_t(indices.size()));
-    vertexArray->AddVertexBuffer(vertexBuffer);
-    vertexArray->SetIndexBuffer(indexBuffer);
-
-    // 線分頂点は world-space（Overlay は NDC）のため、共通 Shader の Model を単位行列にします。
-    m_Material->SetUniform("u_Model", math::Mat4::Identity());
-    m_Material->SetUniform("u_View", view);
-    m_Material->SetUniform("u_Projection", projection);
-    m_Material->SetUniform("u_Tint", math::Vec3{ 1.0f, 1.0f, 1.0f });
-    m_Material->SetUniform("u_Alpha", 1.0f);
-
-    // Material bindingとDrawの両方をRHI互換窓口へ統一します。
-    // Physics Debug層がRendererAPIやOpenGL primitiveを直接扱わないことで、
-    // PipelineのLines topologyを各RHI Backendが解決できる構造にします。
-    m_Material->Bind();
-    RenderCommand::DrawIndexed(vertexArray, uint32_t(indices.size()));
+    Renderer::SubmitDebugLines(debugVertices, indices, view, projection, depth);
 }
 
 void PhysicsDebugRenderer::AddLine(std::vector<DebugVertex>& vertices, std::vector<uint32_t>& indices,

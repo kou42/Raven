@@ -9,8 +9,6 @@
 
 namespace Raven
 {
-class Material;
-
 namespace ph
 {
 // ============================================================================
@@ -33,10 +31,6 @@ public:
 
     // SceneのEndRenderScene()より後に呼び出します。
     void Draw(const std::vector<std::string>& lines);
-
-private:
-    // Explicit Backendでは使わないため、初回のLegacy描画時に生成します。
-    Ref<Material> m_Material;
 };
 }
 }

@@ -190,7 +190,7 @@ public:
         m_PreparedUI = {};
         if (m_Initialized == false || m_Device == nullptr ||
             m_OpaquePipeline == nullptr || m_TransparentPipeline == nullptr ||
-            m_DebugLinePipeline == nullptr || m_UIPipeline == nullptr ||
+            m_DebugLinePipelines.IsValid() == false || m_UIPipeline == nullptr ||
             m_PickingPipeline == nullptr ||
             m_DefaultTexture == nullptr ||
             m_Context.GetActiveCommandList() != nullptr)
@@ -279,7 +279,7 @@ public:
         // Depth/RTV再生成後、Attachment形式に合うPSOを作り直します。
         m_OpaquePipeline.reset();
         m_TransparentPipeline.reset();
-        m_DebugLinePipeline.reset();
+        m_DebugLinePipelines = {};
         m_PickingPipeline.reset();
         m_OutlinePipeline.reset();
         m_MaterialPipelines = {};
@@ -306,7 +306,7 @@ public:
         // FrameResourceが保持するGPU使用中Resourceは完了まで生存します。
         m_OpaquePipeline.reset();
         m_TransparentPipeline.reset();
-        m_DebugLinePipeline.reset();
+        m_DebugLinePipelines = {};
         m_PickingPipeline.reset();
         m_OutlinePipeline.reset();
         m_MaterialPipelines = {};
@@ -395,8 +395,8 @@ private:
         {
             return false;
         }
-        Ref<RHIGraphicsPipeline> debugLine;
-        if (Renderer::CreateRHIDebugLinePipeline(*m_Device,
+        RHIDebugLinePipelines debugLine;
+        if (Renderer::CreateRHIDebugLinePipelines(*m_Device,
             m_VertexShader->GetBinary(), m_FragmentShader->GetBinary(),
             debugLine) == false)
         {
@@ -461,7 +461,7 @@ private:
         m_OutlinePipeline = std::move(outline);
         m_OpaquePipeline = std::move(opaque);
         m_TransparentPipeline = std::move(transparent);
-        m_DebugLinePipeline = std::move(debugLine);
+        m_DebugLinePipelines = std::move(debugLine);
         m_PickingPipeline = std::move(pickingPipeline);
         m_UIPipeline = std::move(uiPipeline);
         return true;
@@ -519,7 +519,7 @@ private:
     std::string m_PipelineDebugName;
     Ref<RHIGraphicsPipeline> m_OpaquePipeline;
     Ref<RHIGraphicsPipeline> m_TransparentPipeline;
-    Ref<RHIGraphicsPipeline> m_DebugLinePipeline;
+    RHIDebugLinePipelines m_DebugLinePipelines;
     Ref<RHIGraphicsPipeline> m_PickingPipeline;
     Ref<RHIGraphicsPipeline> m_OutlinePipeline;
     RHIMaterialPipelines m_MaterialPipelines;

@@ -10,7 +10,6 @@
 
 namespace Raven
 {
-class Material;
 class Scene;
 
 // ============================================================================
@@ -44,7 +43,6 @@ private:
 
     static std::vector<AnimationDebugOverlayRenderer*>& Registry();
 
-    void EnsureInitialized();
     void UpdateToggleKey();
     void Render();
 
@@ -72,7 +70,6 @@ private:
 
 private:
     Scene* m_Scene = nullptr;
-    Ref<Material> m_Material;
 
     // YキーでAnimation OverlayをON/OFFします。
     bool m_Visible = true;

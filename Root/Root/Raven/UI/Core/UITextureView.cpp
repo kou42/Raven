@@ -148,6 +148,14 @@ Ref<RHITexture> UITextureView::ResolveRHITexture(RHIDevice& device) const
     }
     if (m_Asset != nullptr)
     {
+        // Pixelを持たず、生成済みTextureだけを持つAssetも描画できます。
+        const Ref<Texture>& runtimeTexture = m_Asset->GetTexture();
+        auto texture = runtimeTexture != nullptr && runtimeTexture->IsValid() == true ?
+            runtimeTexture->GetRHITexture() : nullptr;
+        if (texture != nullptr && texture->IsCompatibleWith(device.GetIdentity()) == true)
+        {
+            return texture;
+        }
         return m_Asset->CreateRHITexture(device);
     }
     if (m_LegacyTexture != nullptr)
@@ -159,19 +167,6 @@ Ref<RHITexture> UITextureView::ResolveRHITexture(RHIDevice& device) const
         }
     }
     return nullptr;
-}
-
-Ref<Texture> UITextureView::ResolveLegacyTexture() const
-{
-    if (m_Asset != nullptr && m_Asset->FinalizeRuntimeTexture() == true)
-    {
-        return m_Asset->GetTexture();
-    }
-    if (m_RHITexture != nullptr)
-    {
-        return Texture::FromRHITexture(m_RHITexture);
-    }
-    return m_LegacyTexture;
 }
 
 math::Vec2 UITextureView::ResolveResourceUV(const math::Vec2& logicalUV) const

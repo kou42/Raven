@@ -52,6 +52,8 @@ inline bool DrawPhysicsDebugImmediatePanel(
         &settings.ShowDynamicAABBTree, font, math::Vec2(280.0f, 28.0f)) || changed;
     changed = immediate.Checkbox("pairs", "Broad Phase Pairs",
         &settings.ShowBroadPhasePairs, font, math::Vec2(280.0f, 28.0f)) || changed;
+    changed = immediate.Checkbox("depth-test", "Hide Lines Behind Objects",
+        &settings.DepthTestWorldDebug, font, math::Vec2(280.0f, 28.0f)) || changed;
     // Settingsを数値表示の正規データとし、入力反映後の値を次Frameで描画します。
     auto formatValue = [](const char* caption, float value, int precision)
     {

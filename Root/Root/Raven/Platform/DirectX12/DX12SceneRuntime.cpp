@@ -142,12 +142,12 @@ bool DX12SceneRuntime::PrepareCurrentSceneFrame(
         m_TransparentPipeline, m_DefaultTexture,
         DX12ClipCorrection(), outFrame, m_MaterialPipelines, &m_ScenePipelines) == false ||
         Renderer::PrepareRHIDebugLines(*m_Device, m_DefaultTexture,
-            m_DebugLinePipeline, DX12ClipCorrection(),
+            m_DebugLinePipelines, DX12ClipCorrection(),
             outFrame.DebugLineItems) == false)
     {
         return false;
     }
-    outFrame.DebugLinePipeline = m_DebugLinePipeline;
+    outFrame.DebugLinePipeline = m_DebugLinePipelines.Overlay;
     return true;
 }
 

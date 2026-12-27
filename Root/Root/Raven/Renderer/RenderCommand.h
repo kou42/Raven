@@ -52,24 +52,11 @@ public:
     static void SetViewport(int32_t x, int32_t y, uint32_t width, uint32_t height);
     static RHIViewport GetViewport();
 
-    // Scissor矩形はFramebuffer左下原点のPixel座標です。
-    static void SetScissor(bool enabled, int32_t x, int32_t y, uint32_t width, uint32_t height);
-    static RHIScissor GetScissor();
-
-    static RHIOverlayRasterState CaptureOverlayRasterState();
-    static void SetOverlayRasterState();
-    static void RestoreOverlayRasterState(const RHIOverlayRasterState& state);
-
-    static RHIOverlayBindingState CaptureOverlayBindingState();
-    static void RestoreOverlayBindingState(const RHIOverlayBindingState& state);
-
     static void SetClearColor(float r, float g, float b, float a);
 
     static void Clear();
 
     static void BindPipeline(const Ref<Pipeline>& pipeline);
-    static Ref<Pipeline> GetBoundPipeline();
-    static void RestorePipelineBinding(const Ref<Pipeline>& pipeline);
     static void BindTexture(const std::string& name, const Ref<Texture>& texture, uint32_t slot);
     static void UploadUniform(const std::string& name, const UniformValue& value);
 
@@ -83,7 +70,10 @@ public:
 
     // OpenGLの通常Sceneを共通Scene命令で描くため、Applicationが所有するFrameを借用します。
     // Frameの開始・終了・Presentは所有者だけが行います。破棄前にnullptrを設定してください。
-    static void SetSceneFrame(RHISceneFrameLifecycle* pFrame);
+    // 補助Windowを描く間だけ切り替えられるよう、直前のFrameを返します。
+    static RHISceneFrameLifecycle* SetSceneFrame(RHISceneFrameLifecycle* pFrame);
+    // 借用中のFrameが描くWindowの、現在のFramebuffer全体です。Frameがない場合は0サイズです。
+    static RHIViewport GetSceneFrameViewport();
     // 開始済みのFrameと、現在の描画先へ共通Scene命令を記録できる場合だけtrueです。
     static bool CanRecordScene();
     // 共通Scene命令を記録し、終了時にLegacy描画用の状態へ戻します。失敗したFrameは破棄します。

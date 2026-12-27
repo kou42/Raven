@@ -230,6 +230,7 @@ D:.
     |   |   |   |   |       FluidSurfaceSmooth.frag
     |   |   |   |   |       FluidSurfaceThickness.frag
     |   |   |   |   |       SceneFluidParticles.frag
+    |   |   |   |   |       UI.frag
     |   |   |   |   |       lit.frag
     |   |   |   |   |       test.frag
     |   |   |   |   |       texture_test.frag
@@ -238,7 +239,6 @@ D:.
     |   |   |   |   |       EntityPicking.glsl
     |   |   |   |   |       FlatColor.glsl
     |   |   |   |   |       SelectionOutline.glsl
-    |   |   |   |   |       UI.glsl
     |   |   |   |   |
     |   |   |   |   +---ShaderToy
     |   |   |   |   |       test.frag
@@ -247,6 +247,7 @@ D:.
     |   |   |   |   |       FluidSurfaceParticle.vert
     |   |   |   |   |       FluidSurfaceScreen.vert
     |   |   |   |   |       SceneFluidParticles.vert
+    |   |   |   |   |       UI.vert
     |   |   |   |   |       lit.vert
     |   |   |   |   |       test.vert
     |   |   |   |   |       texture_test.vert

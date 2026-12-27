@@ -65,6 +65,23 @@ struct RendererCameraContext
     bool Valid = false;
 };
 
+// Debug線の深度の扱いです。どちらも深度は書き込みません。
+enum class DebugLineDepth
+{
+    // 常に手前へ重ねます。画面上の文字と、既定のWorld Debugが使います。
+    Overlay = 0,
+    // Sceneの深度と比較し、物体に隠れる部分を描きません。
+    Tested
+};
+
+struct RHIDebugLinePipelines
+{
+    Ref<RHIGraphicsPipeline> Overlay;
+    Ref<RHIGraphicsPipeline> DepthTested;
+
+    bool IsValid() const { return Overlay != nullptr && DepthTested != nullptr; }
+};
+
 class Renderer
 {
 public:
@@ -103,6 +120,8 @@ public:
     static bool IsExplicitSceneMode();
     static void SetFrameViewport(uint32_t width, uint32_t height);
     static RHIViewport GetFrameViewport();
+    // 画面上の文字を画素単位で配置するための、現在のScene描画領域です。
+    static RHIViewport GetSceneViewport();
 
     static const RendererCameraContext& GetCameraContext();
 
@@ -113,18 +132,21 @@ public:
         math::Vec2 Texcoord{};
     };
 
-    // Explicit Backend向けDebug LineをCPU Queueへ登録します。
-    // GPU Buffer生成はBeginFrame前のPrepareRHIDebugLines()へ遅延します。
+    // Debug LineをCPU Queueへ登録します。登録順に描きます。
+    // DX12/VulkanはPrepareRHIDebugLines()でGPU Bufferを生成します。OpenGLはEndSceneの最後に、
+    // EndSceneの外で登録した線はその場で、現在の描画先へ描きます。
     static void SubmitDebugLines(
         const std::vector<DebugLineVertex>& vertices,
         const std::vector<uint32_t>& indices,
         const math::Mat4& view,
-        const math::Mat4& projection);
-    static bool CreateRHIDebugLinePipeline(
+        const math::Mat4& projection,
+        DebugLineDepth depth = DebugLineDepth::Overlay);
+    // どちらかを生成できない場合は、出力を空にしてfalseを返します。
+    static bool CreateRHIDebugLinePipelines(
         RHIDevice& device,
         const RHIShaderBinary& vertexShader,
         const RHIShaderBinary& fragmentShader,
-        Ref<RHIGraphicsPipeline>& outPipeline);
+        RHIDebugLinePipelines& outPipelines);
 
     // 通常Color PassのDepthを読み、選択Meshの拡大Hullを描画します。
     static bool CreateRHISelectionOutlinePipeline(
@@ -149,7 +171,7 @@ public:
     static bool PrepareRHIDebugLines(
         RHIDevice& device,
         const Ref<RHITexture>& defaultTexture,
-        const Ref<RHIGraphicsPipeline>& pipeline,
+        const RHIDebugLinePipelines& pipelines,
         const math::Mat4& clipCorrection,
         std::vector<RHISceneDrawItem>& outItems);
 
@@ -214,7 +236,6 @@ public:
         RHIMaterialPipelines& outPipelines);
 
     // Queueを閉じ、Texture Binding準備後にExplicit RHIのBegin/Draw/End/Presentを実行します。
-    // Debug OverlayはまだLegacy専用のため、この経路には含めません。
     // BeginFrame前に構築・Descriptor準備を済ませる描画Snapshotです。
     struct PreparedRHISceneFrame
     {
@@ -264,6 +285,7 @@ public:
     static void RecordDraws(RHIDrawScope scope, const RHIDrawStatistics& draws);
     // 補助Windowを描く間だけ区分を切り替え、直前の区分を返します。
     static RHIDrawScope SetStatisticsScope(RHIDrawScope scope);
+    static RHIDrawScope GetStatisticsScope();
 
 private:
     static RendererStatistics s_Statistics;

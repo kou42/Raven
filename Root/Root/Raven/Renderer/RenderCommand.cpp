@@ -156,78 +156,6 @@ RHIViewport RenderCommand::GetViewport()
     return s_CommandList->GetViewport();
 }
 
-void RenderCommand::SetScissor(bool enabled, int32_t x, int32_t y, uint32_t width, uint32_t height)
-{
-    if (s_CommandList == nullptr)
-    {
-        assert(s_CommandList);
-        return;
-    }
-
-    s_CommandList->SetScissor(enabled, x, y, width, height);
-}
-
-RHIScissor RenderCommand::GetScissor()
-{
-    if (s_CommandList == nullptr)
-    {
-        assert(s_CommandList);
-        return {};
-    }
-
-    return s_CommandList->GetScissor();
-}
-
-RHIOverlayRasterState RenderCommand::CaptureOverlayRasterState()
-{
-    if (s_CommandList == nullptr)
-    {
-        assert(s_CommandList);
-        return {};
-    }
-    return s_CommandList->CaptureOverlayRasterState();
-}
-
-void RenderCommand::SetOverlayRasterState()
-{
-    if (s_CommandList == nullptr)
-    {
-        assert(s_CommandList);
-        return;
-    }
-    s_CommandList->SetOverlayRasterState();
-}
-
-void RenderCommand::RestoreOverlayRasterState(const RHIOverlayRasterState& state)
-{
-    if (s_CommandList == nullptr)
-    {
-        assert(s_CommandList);
-        return;
-    }
-    s_CommandList->RestoreOverlayRasterState(state);
-}
-
-RHIOverlayBindingState RenderCommand::CaptureOverlayBindingState()
-{
-    if (s_CommandList == nullptr)
-    {
-        assert(s_CommandList);
-        return {};
-    }
-    return s_CommandList->CaptureOverlayBindingState();
-}
-
-void RenderCommand::RestoreOverlayBindingState(const RHIOverlayBindingState& state)
-{
-    if (s_CommandList == nullptr)
-    {
-        assert(s_CommandList);
-        return;
-    }
-    s_CommandList->RestoreOverlayBindingState(state);
-}
-
 void RenderCommand::SetClearColor(float r, float g, float b, float a)
 {
     if (s_CommandList == nullptr)
@@ -260,24 +188,6 @@ void RenderCommand::BindPipeline(const Ref<Pipeline>& pipeline)
     // PipelineのBackend適用自体はCommandListへ任せます。
     // RenderCommand側ではDraw統計に必要なTopology参照のため、最後にBindしたPipelineだけ保持します。
     s_CommandList->BindPipeline(pipeline);
-    s_CurrentPipeline = pipeline;
-}
-
-Ref<Pipeline> RenderCommand::GetBoundPipeline()
-{
-    return s_CurrentPipeline;
-}
-
-void RenderCommand::RestorePipelineBinding(const Ref<Pipeline>& pipeline)
-{
-    if (s_CommandList == nullptr)
-    {
-        assert(s_CommandList);
-        return;
-    }
-
-    // nullptrの場合も直前のUI Pipelineを残さず、次のDrawのTopology誤認を防ぎます。
-    s_CommandList->RestorePipelineBinding(pipeline);
     s_CurrentPipeline = pipeline;
 }
 
@@ -386,9 +296,20 @@ Scope<RHISceneCommandList> RenderCommand::CreateSceneCommandList(RHISceneFrameLi
     return CreateScope<OpenGLSceneCommandList>(*pFrame, *pDevice, pLegacy->GetOffscreenPass());
 }
 
-void RenderCommand::SetSceneFrame(RHISceneFrameLifecycle* pFrame)
+RHISceneFrameLifecycle* RenderCommand::SetSceneFrame(RHISceneFrameLifecycle* pFrame)
 {
-    s_pSceneFrame = pFrame;
+    return std::exchange(s_pSceneFrame, pFrame);
+}
+
+RHIViewport RenderCommand::GetSceneFrameViewport()
+{
+    const auto* pFrame = dynamic_cast<const OpenGLSceneFrameLifecycle*>(s_pSceneFrame);
+    if (pFrame == nullptr)
+    {
+        return {};
+    }
+    const Window& window = pFrame->GetWindow();
+    return { 0, 0, window.GetFramebufferWidth(), window.GetFramebufferHeight() };
 }
 
 bool RenderCommand::CanRecordScene()
