@@ -9,7 +9,7 @@ Ref<RHIOffscreenRenderTarget>
 VulkanSceneRHIDevice::CreateOffscreenRenderTarget(
     const RHIOffscreenRenderTargetSpecification& specification)
 {
-    if (m_Context.GetDevice().IsValid() == false ||
+    if (GetIdentity().IsLive() == false ||
         m_Context.GetActiveCommandBuffer() != VK_NULL_HANDLE)
     {
         return nullptr;
@@ -30,6 +30,8 @@ VulkanSceneRHIDevice::CreateOffscreenRenderTarget(
     }
 
     // Texture descriptorとFramebuffer借用RenderPassの両方をContextの終了順へ登録します。
+    renderTarget->SetLifetime(GetIdentity(), true, true);
+    color->SetLifetime(GetIdentity(), true);
     m_Context.RegisterTexture(color);
     m_Context.RegisterOffscreenRenderTarget(renderTarget);
     return renderTarget;

@@ -269,7 +269,7 @@ class VulkanEncoder final : public RHIComputeCommandEncoder,
 {
 public:
     explicit VulkanEncoder(VulkanSceneContext& context)
-        : m_Context(context), m_Instance(context.GetComputeDeviceOwner()), m_Caps(Capabilities(m_Instance))
+        : m_Context(context), m_Identity(context.GetIdentity()), m_Instance(context.GetComputeDeviceOwner()), m_Caps(Capabilities(m_Instance))
     {
     }
 
@@ -754,12 +754,15 @@ public:
     }
 
 private:
-    bool IsValid() const { return m_Context.GetComputeDeviceOwner() == m_Instance; }
+    bool IsValid() const
+    {
+        return m_Identity.IsLive() && m_Context.GetIdentity().IsLive();
+    }
     bool CanPrepare() const { return IsValid() && m_Context.GetActiveCommandBuffer() == VK_NULL_HANDLE; }
     VkDevice Device() const { return m_Instance->GetDevice().GetHandle(); }
     VkCommandBuffer GetCommands() const
     {
-        return m_ActiveFrame != nullptr ? m_Context.GetComputeCommandBuffer() : VK_NULL_HANDLE;
+        return m_ActiveFrame != nullptr && IsValid() ? m_Context.GetComputeCommandBuffer() : VK_NULL_HANDLE;
     }
 
     bool PrepareDescriptors(DispatchResources& work)
@@ -823,6 +826,7 @@ private:
 
     std::weak_ptr<DispatchResources> m_LastDescriptors;
     VulkanSceneContext& m_Context;
+    RHIContextIdentity m_Identity;
     Ref<VulkanInstance> m_Instance;
     RHIComputeCapabilities m_Caps;
     Ref<ComputeOwner> m_Owner = CreateRef<ComputeOwner>();
@@ -833,7 +837,7 @@ private:
 
 RHIComputeCapabilities VulkanSceneRHIDevice::QueryComputeCapabilities() const
 {
-    return Capabilities(m_Context.GetComputeDeviceOwner());
+    return GetIdentity().IsLive() ? Capabilities(m_Context.GetComputeDeviceOwner()) : RHIComputeCapabilities{};
 }
 
 VkImageView GetVulkanComputeTexture(const Ref<RHIComputeResource>& resource, VkDevice device)

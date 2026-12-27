@@ -126,7 +126,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | ID | マイルストーン | 優先 | 主な先行条件 | 状態 |
 |---|---|---|---|---|
 | RU00 | 現状監査・検証基準確定 | P0 | なし | 実装済み・検証待ち |
-| RU01 | Device / Resource / Lifetime契約 | P0 | RU00 | 未着手 |
+| RU01 | Device / Resource / Lifetime契約 | P0 | RU00 | 実装済み・検証待ち |
 | RU02 | Material Color / Draw Item | P0 | RU00, RU01 | 未着手 |
 | RU03 | Texture / Texture Asset | P1 | RU01, RU02 | 未着手 |
 | RU04 | Buffer / Mesh / Revision | P1 | RU01 | 未着手 |
@@ -272,18 +272,26 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU01-01: Device / native sharing domain / Context identity / Generationを区別する名前付き識別型を設計。Backendだけ・raw pointerアドレスだけで所有を判断しない。デバイス再初期化時のGeneration更新と無効化を定義。
-- [ ] RU01-02: Buffer / Texture / Pipeline / Target / Compute Resourceの所有・借用・共有関係、作成スレッド・記録スレッド・破棄位置を定義。共有ContextでもVAO等はContext固有、Vulkan補助WindowのRenderPass/Descriptor等は互換性を別判定。同一Native Deviceの別ラッパーを誤拒否しない。
-- [ ] RU01-03: Resource利用チェックを共通化。別Native Device、古いGeneration、Shutdown中、未初期化、未対応Capabilityはnative操作前に診断・拒否。既存bool/nullable APIを活用し、必要な範囲だけエラー分類を拡張。
-- [ ] RU01-04: Frame Slot/CompletionにGPU参照を保持し、Fence/完了後に解放する最小契約を定義。既存Contextの保持リスト、`RHIExplicitComputeFrame::Retain/OnCompletion`等の再利用を検討し、同じ保留キューを重複新設しない。OpenGLはcontext生存・共有と命令実行/同期を考慮。
-- [ ] RU01-05: Resource resize/recreateは新Resourceの構築成功後に参照を交換。旧ResourceのGPU使用中は保持。失敗時は従来の有効Resourceを維持するか、そのBackendの終端状態に従って明示停止。
-- [ ] RU01-06: Resourceの読み書き・Graphics/Compute間の可視性とCompletionの意味を定義。CPU参照が残ることはGPU完了を意味しない。Fatal/Device Lostで完了が保証できない場合はReadyを返さない。
+- [x] RU01-01: Device / native sharing domain / Context identity / Generationを区別する名前付き識別型を設計。Backendだけ・raw pointerアドレスだけで所有を判断しない。デバイス再初期化時のGeneration更新と無効化を定義。
+- [x] RU01-02: Buffer / Texture / Pipeline / Target / Compute Resourceの所有・借用・共有関係、作成スレッド・記録スレッド・破棄位置を定義。共有ContextでもVAO等はContext固有、Vulkan補助WindowのRenderPass/Descriptor等は互換性を別判定。同一Native Deviceの別ラッパーを誤拒否しない。
+- [x] RU01-03: Resource利用チェックを共通化。別Native Device、古いGeneration、Shutdown中、未初期化、未対応Capabilityはnative操作前に診断・拒否。既存bool/nullable APIを活用し、必要な範囲だけエラー分類を拡張。
+- [x] RU01-04: Frame Slot/CompletionにGPU参照を保持し、Fence/完了後に解放する最小契約を定義。既存Contextの保持リスト、`RHIExplicitComputeFrame::Retain/OnCompletion`等の再利用を検討し、同じ保留キューを重複新設しない。OpenGLはcontext生存・共有と命令実行/同期を考慮。
+- [x] RU01-05: Resource resize/recreateは新Resourceの構築成功後に参照を交換。旧ResourceのGPU使用中は保持。失敗時は従来の有効Resourceを維持するか、そのBackendの終端状態に従って明示停止。
+- [x] RU01-06: Resourceの読み書き・Graphics/Compute間の可視性とCompletionの意味を定義。CPU参照が残ることはGPU完了を意味しない。Fatal/Device Lostで完了が保証できない場合はReadyを返さない。
 
 **検証:** B1/B2、C1。Mockで同一native sharing domainの異なるラッパー、異Device、Generation更新、破棄保留・成功/失敗Completionを検証。G5/G7でResize、複数Windowの順不同Close、Shutdown、Validationを確認。既存Compute C5/G6回帰。
 
 **完了条件:** Resourceの互換範囲と破棄条件が文書・API・テストで一致し、再生成や補助Windowを含め古いResourceが誤使用されない。GPU参照完了・未完了の区別が維持される。
 
 **注意:** GPUの待機を毎Draw/Uploadに増やさない。既存DX12/Vulkan同期を別方式へ一括置換しない。OpenGL 3.3 GraphicsをCompute Capabilityのために4.3必須へ変更しない。
+
+#### RU01 実装契約・検証記録
+
+- `RHIContextIdentity` はnative共有範囲とContext世代を別々の弱参照で照合する。共有範囲のTokenはnative DeviceまたはOpenGL share groupの寿命に対応し、再初期化は新しいTokenを発行する。Context依存のResourceは生成Contextの生存も要求し、Context固有なら使用Contextの一致も要求する。Token自体はnative handleを延命しない。
+- OpenGLは現在のContextでBuffer/Textureを使用し、共有Resourceの破棄時のみ同じshare groupの生存Contextを一時選択できる。Queryは生成Contextに限定する。生成・更新・記録・破棄は従来同様Window/Render Threadで行う。外部GLFW ContextのStandaloneテストや直接生成のSmoke/Mock Resourceは既存のnative検証を使う。
+- DX12はMainと補助WindowでDevice/Queue共有を維持する。Picking Slot付きTargetは生成Contextに属し、Color Textureは共有範囲で使用できる。VulkanはContextの終了時に無効化されるTextureの共有と、RenderPass/Pipeline/TargetのContext固有の互換を区別する。Vulkan Bufferは生成ContextのFrame Slotで更新同期するため、別ContextのDrawは拒否する。
+- Explicitは既存のFrame保持・FenceとCompute Completionを使う。完了通知はSubmitとGPU完了の両方を確認した結果を返し、失敗時の保持参照はContextの後始末まで維持する。OpenGLは既存の同期・Barrierを利用し、ResizeでGLエラーが発生した場合はBuffer仕様を更新しない。VulkanのBuffer更新は新規確保後に交換し、SwapChain再生成が部分失敗したContextは終端状態を返す。
+- CPU回帰は `--test-explicit-frame` に追加。Linux上で新設の寿命・Completion検証を単独抽出して実行し、成功を確認した。WindowsのRoot.exe全体でのC1、C5と、G5/G6/G7の実機は追試対象。RU00の同一SHA実機ベースラインも引き続き検証待ち。
 
 ### RU02 — Material Color / Draw Item
 

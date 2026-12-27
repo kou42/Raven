@@ -39,6 +39,15 @@ const VulkanDevice& VulkanSceneContext::GetDevice() const
     return m_Instance != nullptr ? m_Instance->GetDevice() : empty;
 }
 
+RHIContextIdentity VulkanSceneContext::GetIdentity() const
+{
+    if (m_FatalError == true || m_ContextLifetime == nullptr)
+    {
+        return {};
+    }
+    return { m_SharingDomain, m_ContextLifetime };
+}
+
 bool VulkanSceneContext::Init(Window& window, VulkanSceneContext* sharedContext, VkFormat preferredSurfaceFormat)
 {
     Shutdown();
@@ -67,9 +76,11 @@ bool VulkanSceneContext::Init(Window& window, VulkanSceneContext* sharedContext,
             return false;
         }
         m_Instance = sharedContext->m_Instance;
+        m_SharingDomain = sharedContext->m_SharingDomain;
     }
     else
     {
+        m_SharingDomain = CreateRHILifetimeToken();
         m_Instance = CreateRef<VulkanInstance>();
         if (m_Instance->Init() == false)
         {
@@ -107,13 +118,14 @@ bool VulkanSceneContext::Init(Window& window, VulkanSceneContext* sharedContext,
     m_RecordedOffscreenRenderTargets.resize(m_FrameSync.GetFrameCount());
     m_RecordedComputeWork.resize(m_FrameSync.GetFrameCount());
     m_ClearColor.float32[3] = 1.0f;
+    m_ContextLifetime = CreateRHILifetimeToken();
     return true;
 }
 
 bool VulkanSceneContext::QueueComputeWork(const Ref<RHIComputeFrameWork>& work)
 {
     if (work == nullptr || m_PendingComputeWork != nullptr || m_FrameActive ||
-        m_FatalError || m_Instance == nullptr || m_Instance->IsValid() == false)
+        GetIdentity().IsLive() == false)
     {
         return false;
     }
@@ -511,6 +523,7 @@ bool VulkanSceneContext::BeginOffscreenRenderTarget(
     VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
     if (commandBuffer == VK_NULL_HANDLE || clearColor == nullptr ||
         native == nullptr || native->IsValid() == false ||
+        native->IsCompatibleWith(GetIdentity()) == false ||
         native->GetOwnerDevice() != GetDevice().GetHandle() ||
         m_ActiveOffscreenRenderTarget != nullptr ||
         m_SwapChainRenderPassActive == false ||
@@ -647,7 +660,7 @@ VkCommandBuffer VulkanSceneContext::GetActiveCommandBuffer() const
 Ref<RHIGraphicsPipeline> VulkanSceneContext::CreateGraphicsPipeline(
     const RHIGraphicsPipelineSpecification& specification)
 {
-    if (m_FrameActive == true || (m_Instance == nullptr || m_Instance->IsValid() == false) ||
+    if (m_FrameActive == true || GetIdentity().IsLive() == false ||
         m_RenderTarget.IsValid() == false ||
         specification.IsValidForBackend(RHIBackend::Vulkan) == false)
     {
@@ -666,6 +679,7 @@ Ref<RHIGraphicsPipeline> VulkanSceneContext::CreateGraphicsPipeline(
     {
         return nullptr;
     }
+    pipeline->SetLifetime(GetIdentity(), true, true);
     m_GraphicsPipelines.push_back(pipeline);
     return pipeline;
 }
@@ -678,7 +692,8 @@ bool VulkanSceneContext::BindGraphicsPipeline(const Ref<RHIGraphicsPipeline>& pi
         return false;
     }
     auto nativePipeline = std::dynamic_pointer_cast<VulkanGraphicsPipeline>(pipeline);
-    if (nativePipeline == nullptr || nativePipeline->IsValid() == false)
+    if (nativePipeline == nullptr || nativePipeline->IsValid() == false ||
+        nativePipeline->IsCompatibleWith(GetIdentity()) == false)
     {
         return false;
     }
@@ -728,7 +743,7 @@ bool VulkanSceneContext::RebuildTextureDescriptors(
     const std::vector<Ref<RHITexture>>& textures, const Ref<RHIGraphicsPipeline>& pipeline)
 {
     if (textures.empty() == true || pipeline == nullptr ||
-        GetDevice().IsValid() == false ||
+        GetIdentity().IsLive() == false ||
         textures.size() > std::numeric_limits<uint32_t>::max())
     {
         return false;
@@ -738,7 +753,8 @@ bool VulkanSceneContext::RebuildTextureDescriptors(
         return false;
     }
     const auto native = std::dynamic_pointer_cast<VulkanGraphicsPipeline>(pipeline);
-    if (native == nullptr || native->GetTextureSetLayout() == VK_NULL_HANDLE)
+    if (native == nullptr || native->IsCompatibleWith(GetIdentity()) == false ||
+        native->GetTextureSetLayout() == VK_NULL_HANDLE)
     {
         return false;
     }
@@ -756,7 +772,7 @@ bool VulkanSceneContext::RebuildTextureDescriptors(
     {
         const auto nativeTexture =
             std::dynamic_pointer_cast<VulkanSceneRHITexture>(texture);
-        if (nativeTexture == nullptr ||
+        if (nativeTexture == nullptr || nativeTexture->IsCompatibleWith(GetIdentity()) == false ||
             nativeTexture->GetNativeTexture().IsValid() == false ||
             nativeTexture->GetNativeTexture().GetDeviceHandle() != GetDevice().GetHandle())
         {
@@ -769,7 +785,7 @@ bool VulkanSceneContext::RebuildTextureDescriptors(
     {
         const auto nativeTexture =
             std::dynamic_pointer_cast<VulkanSceneRHITexture>(texture);
-        if (nativeTexture == nullptr ||
+        if (nativeTexture == nullptr || nativeTexture->IsCompatibleWith(GetIdentity()) == false ||
             nativeTexture->GetNativeTexture().IsValid() == false ||
             nativeTexture->GetNativeTexture().GetDeviceHandle() != GetDevice().GetHandle())
         {
@@ -890,7 +906,9 @@ void VulkanSceneContext::DestroyTextureDescriptors()
 
 bool VulkanSceneContext::BindTexture(const Ref<RHITexture>& texture)
 {
-    if (texture == nullptr)
+    const auto native = std::dynamic_pointer_cast<VulkanSceneRHITexture>(texture);
+    if (native == nullptr || native->IsCompatibleWith(GetIdentity()) == false ||
+        native->GetNativeTexture().IsValid() == false)
     {
         return false;
     }
@@ -990,7 +1008,7 @@ bool VulkanSceneContext::SynchronizeBufferAccess(
 {
     // Host CoherentはGPUとの競合を防ぎません。Frame外で、更新対象Bufferを
     // 実際に参照したSubmit済みSlotだけを調べ、対応するFenceを待機します。
-    if ((m_Instance == nullptr || m_Instance->IsValid() == false) || m_FrameActive == true ||
+    if (buffer.IsCompatibleWith(GetIdentity()) == false || m_FrameActive == true ||
         m_FrameSubmitted == true || m_FrameSync.IsValid() == false ||
         m_RecordedBuffers.size() != m_FrameSync.GetFrameCount() ||
         m_SubmittedBufferFrames.size() != m_FrameSync.GetFrameCount())
@@ -1134,6 +1152,8 @@ void VulkanSceneContext::CompleteComputeWork(bool gpuCompleted)
 
 void VulkanSceneContext::Shutdown()
 {
+    // 終了通知からの再入でも、このContextへ新規Resourceを発行しません。
+    m_ContextLifetime.reset();
     const bool gpuCompleted = m_Instance != nullptr && m_Instance->IsValid() == true &&
         GetDevice().WaitIdle();
     CompleteComputeWork(gpuCompleted);
@@ -1202,5 +1222,6 @@ void VulkanSceneContext::Shutdown()
     m_SwapChain.Shutdown();
     m_Surface.Shutdown();
     m_Instance.reset();
+    m_SharingDomain.reset();
 }
 } // namespace Raven

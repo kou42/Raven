@@ -89,8 +89,12 @@ bool DX12Fence::Wait(uint64_t fenceValue)
     {
         return false;
     }
-    return WaitForSingleObject(static_cast<HANDLE>(m_EventHandle), INFINITE) == WAIT_OBJECT_0 &&
-        m_Fence->GetCompletedValue() != UINT64_MAX;
+    if (WaitForSingleObject(static_cast<HANDLE>(m_EventHandle), INFINITE) != WAIT_OBJECT_0)
+    {
+        return false;
+    }
+    const uint64_t completedAfterWait = m_Fence->GetCompletedValue();
+    return completedAfterWait != UINT64_MAX && completedAfterWait >= fenceValue;
 }
 
 bool DX12Fence::SignalAndWait(ID3D12CommandQueue* commandQueue)

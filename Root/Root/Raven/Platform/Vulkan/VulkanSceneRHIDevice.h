@@ -18,13 +18,19 @@ class VulkanSceneRHIDevice final : public RHIDevice
 {
 public:
     explicit VulkanSceneRHIDevice(VulkanSceneContext& context)
-        : m_Context(context)
+        : m_Context(context), m_Identity(context.GetIdentity())
     {
     }
 
     RHIBackend GetBackend() const override
     {
         return RHIBackend::Vulkan;
+    }
+
+    RHIContextIdentity GetIdentity() const override
+    {
+        // AdapterがContextの再初期化より長く残っても、新しい世代の生成口にはなりません。
+        return m_Identity.IsLive() ? m_Context.GetIdentity() : RHIContextIdentity{};
     }
 
     RHIComputeCapabilities QueryComputeCapabilities() const override;
@@ -35,11 +41,17 @@ public:
         const void* initialData = nullptr) override
     {
         // Contextが所有するDeviceで作成し、別DeviceのResourceを混在させません。
+        if (GetIdentity().IsLive() == false)
+        {
+            return nullptr;
+        }
         auto buffer = CreateRef<VulkanSceneRHIBuffer>();
         if (buffer->Init(m_Context, specification, initialData) == false)
         {
             return nullptr;
         }
+        // 更新は生成ContextのFrame Slotだけを待つため、別ContextへDrawを許しません。
+        buffer->SetLifetime(GetIdentity(), true, true);
         m_Context.RegisterBuffer(buffer);
         return buffer;
     }
@@ -49,13 +61,17 @@ public:
     {
         // RenderPass互換性、Device所有権、Resize時のPipeline無効化は
         // 既存Contextに一元化し、別のVkDeviceを誤って作らないようにします。
-        return m_Context.CreateGraphicsPipeline(specification);
+        return GetIdentity().IsLive() ? m_Context.CreateGraphicsPipeline(specification) : nullptr;
     }
 
     bool GetGraphicsPipelineTarget(
         RHIGraphicsPipelineTarget& target) const override
     {
         target = {};
+        if (GetIdentity().IsLive() == false)
+        {
+            return false;
+        }
         switch (m_Context.GetColorFormat())
         {
         case VK_FORMAT_R8G8B8A8_UNORM:
@@ -83,7 +99,7 @@ public:
         const std::vector<Ref<RHITexture>>& textures,
         const Ref<RHIGraphicsPipeline>& pipeline) override
     {
-        return m_Context.RebuildTextureDescriptors(textures, pipeline);
+        return GetIdentity().IsLive() && m_Context.RebuildTextureDescriptors(textures, pipeline);
     }
 
     Ref<RHITexture> CreateTexture(
@@ -91,7 +107,7 @@ public:
         const void* initialData = nullptr,
         std::size_t initialDataSize = 0) override
     {
-        if (m_Context.GetDevice().IsValid() == false ||
+        if (GetIdentity().IsLive() == false ||
             m_Context.GetActiveCommandBuffer() != VK_NULL_HANDLE)
         {
             return nullptr;
@@ -102,6 +118,7 @@ public:
         {
             return nullptr;
         }
+        texture->SetLifetime(GetIdentity(), true);
         m_Context.RegisterTexture(texture);
         return texture;
     }
@@ -111,6 +128,7 @@ public:
 
 private:
     VulkanSceneContext& m_Context;
+    RHIContextIdentity m_Identity;
 };
 
 } // namespace Raven

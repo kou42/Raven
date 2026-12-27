@@ -39,6 +39,7 @@ public:
     RHIFrameResult Present() override;
     bool Resize(uint32_t width, uint32_t height) override;
     void Shutdown();
+    RHIContextIdentity GetIdentity() const;
 
     // Scene DrawのRasterizer領域とScissorを同時に設定します。
     bool SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
@@ -112,12 +113,14 @@ private:
     // 宣言順の逆順でQueue→Device→Factoryが解放されます。
     struct SharedDeviceState
     {
+        RHILifetimeToken Lifetime = CreateRHILifetimeToken();
         DX12Factory Factory;
         DX12Adapter Adapters;
         DX12Device Device;
         DX12CommandQueue Queue;
     };
     std::shared_ptr<SharedDeviceState> m_Shared;
+    RHILifetimeToken m_ContextLifetime;
     DX12SwapChain m_SwapChain;
     DX12Fence m_Fence;
     Ref<RHIComputeFrameWork> m_PendingComputeWork;

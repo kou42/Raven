@@ -158,7 +158,7 @@ class DX12Encoder final : public RHIComputeCommandEncoder,
 {
 public:
     explicit DX12Encoder(DX12SceneContext& context)
-        : m_Context(context), m_Device(context.GetNativeDevice()), m_Caps(Capabilities(m_Device.Get()))
+        : m_Context(context), m_Identity(context.GetIdentity()), m_Device(context.GetNativeDevice()), m_Caps(Capabilities(m_Device.Get()))
     {
     }
 
@@ -615,11 +615,14 @@ private:
         }
     }
 
-    bool IsValid() const { return m_Context.GetNativeDevice() == m_Device.Get(); }
+    bool IsValid() const
+    {
+        return m_Identity.IsLive() && m_Context.GetIdentity().IsLive();
+    }
     bool CanPrepare() const { return IsValid() && m_Context.GetActiveCommandList() == nullptr; }
     ID3D12GraphicsCommandList* GetCommands() const
     {
-        return m_ActiveFrame != nullptr ? m_Context.GetComputeCommandList() : nullptr;
+        return m_ActiveFrame != nullptr && IsValid() ? m_Context.GetComputeCommandList() : nullptr;
     }
 
     bool PrepareDescriptors(DispatchResources& work)
@@ -658,6 +661,7 @@ private:
 
     std::weak_ptr<DispatchResources> m_LastDescriptors;
     DX12SceneContext& m_Context;
+    RHIContextIdentity m_Identity;
     ComPtr<ID3D12Device> m_Device;
     RHIComputeCapabilities m_Caps;
     Ref<ComputeOwner> m_Owner = CreateRef<ComputeOwner>();
@@ -669,7 +673,7 @@ private:
 
 RHIComputeCapabilities DX12SceneRHIDevice::QueryComputeCapabilities() const
 {
-    return Capabilities(m_Context.GetNativeDevice());
+    return GetIdentity().IsLive() ? Capabilities(m_Context.GetNativeDevice()) : RHIComputeCapabilities{};
 }
 
 ID3D12Resource* GetDX12ComputeTexture(const Ref<RHIComputeResource>& resource, ID3D12Device* device)

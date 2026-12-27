@@ -3,12 +3,25 @@
 #include "Raven/Diagnostics/DiagnosticMeasurement.h"
 
 #include <iostream>
+#include <unordered_map>
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
 namespace Raven
 {
+namespace
+{
+// GLFW Contextの生成・破棄・描画は既存Window Thread上で行われます。
+// 外部GLFW Contextを使うStandalone GPU Testには登録を要求しません。
+thread_local std::unordered_map<GLFWwindow*, RHIContextIdentity> s_Contexts;
+
+RHIContextIdentity FindIdentity(GLFWwindow* pWindow)
+{
+    const auto found = s_Contexts.find(pWindow);
+    return found != s_Contexts.end() ? found->second : RHIContextIdentity{};
+}
+} // namespace
 
 OpenGLFrameTimer::OpenGLFrameTimer(GLFWwindow* pWindow)
     : m_pWindow(pWindow)
@@ -144,15 +157,60 @@ OpenGLContext::OpenGLContext()
     m_WindowHandle = nullptr;
 }
 
-OpenGLContext::OpenGLContext(GLFWwindow* window)
+OpenGLContext::OpenGLContext(GLFWwindow* window, GLFWwindow* pSharedWindow)
+    : m_WindowHandle(window), m_SharingDomain(FindIdentity(pSharedWindow).SharingDomain.lock())
 {
-    m_WindowHandle = window;
 
     if (!m_WindowHandle)
     {
         std::cout << "GLFWwindow is null.\n";
     }
 
+}
+
+OpenGLContext::~OpenGLContext()
+{
+    s_Contexts.erase(m_WindowHandle);
+}
+
+RHIContextIdentity OpenGLContext::GetCurrentIdentity()
+{
+    return FindIdentity(glfwGetCurrentContext());
+}
+
+bool OpenGLContext::CanUseResource(const RHIResource& resource)
+{
+    GLFWwindow* pCurrent = glfwGetCurrentContext();
+    return pCurrent != nullptr &&
+        (resource.HasLifetime() == false || resource.IsCompatibleWith(FindIdentity(pCurrent)));
+}
+
+OpenGLResourceReleaseContext::OpenGLResourceReleaseContext(const RHIResource& resource)
+    : m_pPrevious(glfwGetCurrentContext()), m_IsUsable(OpenGLContext::CanUseResource(resource))
+{
+    if (m_IsUsable == true || resource.HasLifetime() == false)
+    {
+        return;
+    }
+    for (const auto& [pWindow, identity] : s_Contexts)
+    {
+        if (resource.IsCompatibleWith(identity) == true)
+        {
+            glfwMakeContextCurrent(pWindow);
+            m_Switched = true;
+            m_IsUsable = glfwGetCurrentContext() == pWindow;
+            return;
+        }
+    }
+    // 共有Contextがすべて破棄済みの場合はGL側がObjectを回収済みです。
+}
+
+OpenGLResourceReleaseContext::~OpenGLResourceReleaseContext()
+{
+    if (m_Switched == true)
+    {
+        glfwMakeContextCurrent(m_pPrevious);
+    }
 }
 
 void OpenGLContext::Init()
@@ -168,6 +226,13 @@ void OpenGLContext::Init()
         std::cout << "Failed to initialize GLAD\n";
         return;
     }
+
+    if (m_SharingDomain == nullptr)
+    {
+        m_SharingDomain = CreateRHILifetimeToken();
+    }
+    m_ContextLifetime = CreateRHILifetimeToken();
+    s_Contexts.insert_or_assign(m_WindowHandle, RHIContextIdentity{m_SharingDomain, m_ContextLifetime});
 
     int framebufferWidth = 0;
     int framebufferHeight = 0;

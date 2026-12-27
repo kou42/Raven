@@ -4,6 +4,7 @@
 #include "Raven/Assets/TextureAsset.h"
 #include "Raven/Renderer/RHI/RHIClearContext.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
+#include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 #include "Raven/Renderer/RHI/RHISceneDrawItemBuilder.h"
 #include "Raven/Renderer/RHI/RHISceneMeshRenderer.h"
@@ -185,10 +186,68 @@ RHIShaderBinary MakeShaderBinary(RHIShaderBinaryFormat format)
     binary.Code = { 1u };
     return binary;
 }
+void TestResourceLifetimeAndCompletion()
+{
+    struct MockResource final : RHIResource {};
+    auto sharingDomain = CreateRHILifetimeToken();
+    auto mainContext = CreateRHILifetimeToken();
+    const auto auxiliaryContext = CreateRHILifetimeToken();
+    const auto foreignDomain = CreateRHILifetimeToken();
+    const RHIContextIdentity main{sharingDomain, mainContext};
+    const RHIContextIdentity sameDeviceAdapter{sharingDomain, mainContext};
+    const RHIContextIdentity auxiliary{sharingDomain, auxiliaryContext};
+    const RHIContextIdentity foreign{foreignDomain, auxiliaryContext};
+    MockResource shared;
+    MockResource contextOwned;
+    MockResource local;
+    shared.SetLifetime(main);
+    contextOwned.SetLifetime(main, true);
+    local.SetLifetime(main, true, true);
+    assert(shared.IsCompatibleWith(sameDeviceAdapter));
+    assert(shared.IsCompatibleWith(auxiliary));
+    assert(shared.IsCompatibleWith(foreign) == false);
+    assert(shared.IsCompatibleWith({}) == false);
+    assert(contextOwned.IsCompatibleWith(auxiliary));
+    assert(local.IsCompatibleWith(sameDeviceAdapter));
+    assert(local.IsCompatibleWith(auxiliary) == false);
+
+    mainContext.reset();
+    const auto replacementContext = CreateRHILifetimeToken();
+    const RHIContextIdentity recreated{sharingDomain, replacementContext};
+    assert(main.IsLive() == false);
+    assert(shared.IsCompatibleWith(recreated));
+    assert(contextOwned.IsCompatibleWith(recreated) == false);
+    assert(local.IsCompatibleWith(recreated) == false);
+    sharingDomain.reset();
+    const auto replacementDevice = CreateRHILifetimeToken();
+    assert(shared.IsCompatibleWith({replacementDevice, replacementContext}) == false);
+
+    const auto record = [](RHIExplicitComputeFrame&) { return true; };
+    auto frame = CreateRef<RHIExplicitComputeFrame>(record);
+    auto resource = CreateRef<MockResource>();
+    std::weak_ptr<MockResource> tracked = resource;
+    frame->Retain(std::move(resource));
+    const auto completion = frame->TrackCompletion();
+    assert(tracked.expired() == false && completion->Poll() == RHIComputeReadbackStatus::Pending);
+    frame->Complete(true);
+    assert(tracked.expired() && completion->Poll() == RHIComputeReadbackStatus::Ready);
+
+    auto failedFrame = CreateRef<RHIExplicitComputeFrame>(record);
+    auto pendingResource = CreateRef<MockResource>();
+    tracked = pendingResource;
+    failedFrame->Retain(std::move(pendingResource));
+    const auto failed = failedFrame->TrackCompletion();
+    failedFrame->Complete(false);
+    assert(tracked.expired() == false && failed->Poll() == RHIComputeReadbackStatus::Failed);
+    failedFrame.reset();
+    assert(tracked.expired());
+}
 } // namespace
 
 void RunExplicitSceneFrameSelfTests()
 {
+    TestResourceLifetimeAndCompletion();
+
     // 比較SceneのCPU構成はGPUなしでも生成でき、経過時間やBackend専用Demoに依存しません。
     const PipelineSpecification comparisonPipeline = EditorBackendComparisonScene::GetPipelineSpecification();
     assert(comparisonPipeline.Topology == PrimitiveTopology::Triangles);

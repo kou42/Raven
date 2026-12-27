@@ -20,6 +20,15 @@ DX12SceneContext::~DX12SceneContext()
     Shutdown();
 }
 
+RHIContextIdentity DX12SceneContext::GetIdentity() const
+{
+    if (m_FatalError == true || m_ContextLifetime == nullptr)
+    {
+        return {};
+    }
+    return { m_Shared->Lifetime, m_ContextLifetime };
+}
+
 bool DX12SceneContext::Init(Window& window, DX12SceneContext* sharedContext)
 {
     Shutdown();
@@ -100,13 +109,14 @@ bool DX12SceneContext::Init(Window& window, DX12SceneContext* sharedContext)
     m_CurrentFrame = 0;
     m_VSync = window.IsVSync();
     m_Shared->Device.DrainDebugMessages();
+    m_ContextLifetime = CreateRHILifetimeToken();
     return true;
 }
 
 bool DX12SceneContext::QueueComputeWork(const Ref<RHIComputeFrameWork>& work)
 {
     if (work == nullptr || m_PendingComputeWork != nullptr || m_FrameActive ||
-        m_FatalError || GetNativeDevice() == nullptr)
+        GetIdentity().IsLive() == false)
     {
         return false;
     }
@@ -480,7 +490,8 @@ bool DX12SceneContext::BindTexture(const Ref<RHITexture>& texture)
     ID3D12GraphicsCommandList* commandList = GetActiveCommandList();
     auto native = std::dynamic_pointer_cast<DX12SceneRHITexture>(texture);
     if (commandList == nullptr || m_GraphicsPipelineBound == false ||
-        native == nullptr || native->GetOwnerDevice() != GetNativeDevice() ||
+        native == nullptr || native->IsCompatibleWith(GetIdentity()) == false ||
+        native->GetOwnerDevice() != GetNativeDevice() ||
         native->GetNativeTexture() == nullptr || native->GetSrvHeap() == nullptr)
     {
         return false;
@@ -503,7 +514,7 @@ bool DX12SceneContext::BeginOffscreenRenderTarget(
     auto native = std::dynamic_pointer_cast<DX12OffscreenRenderTarget>(renderTarget);
     ID3D12GraphicsCommandList* commands = GetActiveCommandList();
     if (commands == nullptr || clearColor == nullptr || native == nullptr ||
-        native->IsValid() == false ||
+        native->IsValid() == false || native->IsCompatibleWith(GetIdentity()) == false ||
         native->GetOwnerDevice() != GetNativeDevice() ||
         m_ActiveOffscreenRenderTarget != nullptr ||
         m_CurrentFrame >= m_Frames.size())
@@ -720,6 +731,8 @@ bool DX12SceneContext::DrawIndexed(
     auto vertex = std::dynamic_pointer_cast<DX12SceneRHIBuffer>(vertexBuffer);
     auto index = std::dynamic_pointer_cast<DX12SceneRHIBuffer>(indexBuffer);
     if (vertex == nullptr || index == nullptr ||
+        vertex->IsCompatibleWith(GetIdentity()) == false ||
+        index->IsCompatibleWith(GetIdentity()) == false ||
         vertex->GetSceneBuffer().IsValid() == false ||
         index->GetSceneBuffer().IsValid() == false ||
         vertex->GetSceneBuffer().IsIndexBuffer() == true ||
@@ -766,6 +779,8 @@ bool DX12SceneContext::DrawIndexed(
 
 void DX12SceneContext::Shutdown()
 {
+    // 終了通知からの再入でも、このContextへ新規Resourceを発行しません。
+    m_ContextLifetime.reset();
     bool gpuCompleted = false;
     if (m_Shared != nullptr && m_Fence.IsValid() == true && m_Shared->Queue.IsValid() == true)
     {

@@ -2,6 +2,8 @@
 
 #include "Raven/Renderer/RHI/RHICompute.h"
 
+#include <atomic>
+
 namespace Raven
 {
 
@@ -32,7 +34,7 @@ public:
     RHIComputeReadbackStatus Poll(double& nanoseconds) override;
 
 private:
-    RHIComputeReadbackStatus m_Status = RHIComputeReadbackStatus::Pending;
+    std::atomic<RHIComputeReadbackStatus> m_Status{RHIComputeReadbackStatus::Pending};
     double m_Nanoseconds = 0.0;
 };
 
