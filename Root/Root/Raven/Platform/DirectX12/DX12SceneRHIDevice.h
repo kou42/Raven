@@ -18,13 +18,19 @@ class DX12SceneRHIDevice final : public RHIDevice
 {
 public:
     explicit DX12SceneRHIDevice(DX12SceneContext& context)
-        : m_Context(context)
+        : m_Context(context), m_Identity(context.GetIdentity())
     {
     }
 
     RHIBackend GetBackend() const override
     {
         return RHIBackend::DirectX12;
+    }
+
+    RHIContextIdentity GetIdentity() const override
+    {
+        // AdapterがContextの再初期化より長く残っても、新しい世代の生成口にはなりません。
+        return m_Identity.IsLive() ? m_Context.GetIdentity() : RHIContextIdentity{};
     }
 
     RHIComputeCapabilities QueryComputeCapabilities() const override;
@@ -36,7 +42,7 @@ public:
     {
         // Frame記録中のResource生成を禁止し、Scene Contextと同じDeviceを使用します。
         if (m_Context.GetActiveCommandList() != nullptr ||
-            m_Context.GetNativeDevice() == nullptr)
+            GetIdentity().IsLive() == false)
         {
             return nullptr;
         }
@@ -47,13 +53,14 @@ public:
         {
             return nullptr;
         }
+        buffer->SetLifetime(GetIdentity());
         return buffer;
     }
 
     Ref<RHIGraphicsPipeline> CreateGraphicsPipeline(
         const RHIGraphicsPipelineSpecification& specification) override
     {
-        if (m_Context.GetNativeDevice() == nullptr ||
+        if (GetIdentity().IsLive() == false ||
             m_Context.GetActiveCommandList() != nullptr)
         {
             return nullptr;
@@ -63,6 +70,7 @@ public:
         {
             return nullptr;
         }
+        pipeline->SetLifetime(GetIdentity());
         return pipeline;
     }
 
@@ -70,7 +78,7 @@ public:
         RHIGraphicsPipelineTarget& target) const override
     {
         target = {};
-        if (m_Context.GetNativeDevice() == nullptr)
+        if (GetIdentity().IsLive() == false)
         {
             return false;
         }
@@ -90,9 +98,10 @@ public:
         // RHIDeviceの既定実装はfalseを返すため、これを省くと初回Drawが必ず失敗します。
         auto nativePipeline =
             std::dynamic_pointer_cast<DX12SceneGraphicsPipeline>(pipeline);
-        if (m_Context.GetNativeDevice() == nullptr ||
+        if (GetIdentity().IsLive() == false ||
             m_Context.GetActiveCommandList() != nullptr ||
             nativePipeline == nullptr ||
+            nativePipeline->IsCompatibleWith(GetIdentity()) == false ||
             nativePipeline->GetOwnerDevice() != m_Context.GetNativeDevice())
         {
             return false;
@@ -102,6 +111,7 @@ public:
             auto nativeTexture =
                 std::dynamic_pointer_cast<DX12SceneRHITexture>(texture);
             if (nativeTexture == nullptr ||
+                nativeTexture->IsCompatibleWith(GetIdentity()) == false ||
                 nativeTexture->GetOwnerDevice() != m_Context.GetNativeDevice() ||
                 nativeTexture->GetNativeTexture() == nullptr ||
                 nativeTexture->GetSrvHeap() == nullptr)
@@ -117,7 +127,7 @@ public:
         const void* initialData = nullptr,
         std::size_t initialDataSize = 0) override
     {
-        if (m_Context.GetNativeDevice() == nullptr ||
+        if (GetIdentity().IsLive() == false ||
             m_Context.GetActiveCommandList() != nullptr)
         {
             return nullptr;
@@ -128,13 +138,14 @@ public:
         {
             return nullptr;
         }
+        texture->SetLifetime(GetIdentity());
         return texture;
     }
 
     Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(
         const RHIOffscreenRenderTargetSpecification& specification) override
     {
-        if (m_Context.GetNativeDevice() == nullptr ||
+        if (GetIdentity().IsLive() == false ||
             m_Context.GetActiveCommandList() != nullptr)
         {
             return nullptr;
@@ -145,11 +156,14 @@ public:
         {
             return nullptr;
         }
+        renderTarget->SetLifetime(GetIdentity(), true, true);
+        renderTarget->GetColorAttachment()->SetLifetime(GetIdentity());
         return renderTarget;
     }
 
 private:
     DX12SceneContext& m_Context;
+    RHIContextIdentity m_Identity;
 };
 
 } // namespace Raven

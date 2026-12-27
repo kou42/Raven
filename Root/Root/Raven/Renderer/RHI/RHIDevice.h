@@ -28,6 +28,7 @@ public:
     virtual ~RHIDevice() = default;
 
     virtual RHIBackend GetBackend() const = 0;
+    virtual RHIContextIdentity GetIdentity() const { return {}; }
 
     virtual RHIComputeCapabilities QueryComputeCapabilities() const { return {}; }
     virtual Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() { return nullptr; }

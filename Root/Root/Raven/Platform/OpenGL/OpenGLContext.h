@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Raven/Renderer/GraphicsContext.h"
+#include "Raven/Renderer/RHI/RHIResource.h"
 
 #include <array>
 #include <cstdint>
@@ -45,13 +46,36 @@ class OpenGLContext : public GraphicsContext
 public :
 
 	OpenGLContext();
-	OpenGLContext(GLFWwindow* window);
+	OpenGLContext(GLFWwindow* window, GLFWwindow* pSharedWindow = nullptr);
+	~OpenGLContext() override;
+
+    static RHIContextIdentity GetCurrentIdentity();
+    static bool CanUseResource(const RHIResource& resource);
 
 	virtual void Init() override;
 	virtual void SwapBuffers() override;
 
 private:
 	GLFWwindow* m_WindowHandle;
+    RHILifetimeToken m_SharingDomain;
+    RHILifetimeToken m_ContextLifetime;
+};
+
+// Destruction時だけ互換Contextを一時的に選び、通常の描画/更新ではContextを切り替えません。
+class OpenGLResourceReleaseContext final
+{
+public:
+    explicit OpenGLResourceReleaseContext(const RHIResource& resource);
+    ~OpenGLResourceReleaseContext();
+    OpenGLResourceReleaseContext(const OpenGLResourceReleaseContext&) = delete;
+    OpenGLResourceReleaseContext& operator=(const OpenGLResourceReleaseContext&) = delete;
+
+    bool IsUsable() const { return m_IsUsable; }
+
+private:
+    GLFWwindow* m_pPrevious = nullptr;
+    bool m_Switched = false;
+    bool m_IsUsable = false;
 };
 
 }

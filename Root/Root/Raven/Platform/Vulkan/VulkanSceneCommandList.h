@@ -105,7 +105,9 @@ public:
         }
         auto vertex = std::dynamic_pointer_cast<VulkanSceneRHIBuffer>(vertexBuffer);
         auto index = std::dynamic_pointer_cast<VulkanSceneRHIBuffer>(indexBuffer);
-        if (vertex == nullptr || index == nullptr)
+        if (vertex == nullptr || index == nullptr ||
+            vertex->IsCompatibleWith(m_Context.GetIdentity()) == false ||
+            index->IsCompatibleWith(m_Context.GetIdentity()) == false)
         {
             return false;
         }

@@ -11,6 +11,7 @@ public:
     ~OpenGLRHIDevice() override = default;
 
     RHIBackend GetBackend() const override;
+    RHIContextIdentity GetIdentity() const override;
     RHIComputeCapabilities QueryComputeCapabilities() const override;
     Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() override;
 

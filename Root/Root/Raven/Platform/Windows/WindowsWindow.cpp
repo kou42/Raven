@@ -487,7 +487,7 @@ void WindowsWindow::Init(const WindowProps& props)
     {
         // 補助WindowのContext生成でMain WindowのCurrent Contextを奪ったままにしません。
         // 初回Window生成時は従来どおり生成したContextをCurrentに維持します。
-        m_Context = CreateScope<OpenGLContext>(m_Window);
+        m_Context = CreateScope<OpenGLContext>(m_Window, sharedContext);
         m_Context->Init();
     }
 

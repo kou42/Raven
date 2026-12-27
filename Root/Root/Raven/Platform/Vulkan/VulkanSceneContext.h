@@ -47,6 +47,7 @@ public:
     RHIFrameResult Present() override;
     bool Resize(uint32_t width, uint32_t height) override;
     void Shutdown();
+    RHIContextIdentity GetIdentity() const;
 
     // 更新対象Bufferを参照するSubmit済みFrameのFenceだけを待機します。
     // Frame記録中・Submit済みPresent前は更新を許可しません。
@@ -119,6 +120,8 @@ private:
     VkExtent2D GetActiveRenderExtent() const;
     // 最後のSurfaceとGPU資源の解放までInstance/Deviceを共有所有します。
     Ref<VulkanInstance> m_Instance;
+    RHILifetimeToken m_SharingDomain;
+    RHILifetimeToken m_ContextLifetime;
     VulkanSurface m_Surface;
     VulkanSwapChain m_SwapChain;
     VulkanFrameSync m_FrameSync;

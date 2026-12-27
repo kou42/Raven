@@ -1,5 +1,6 @@
 #include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
+#include "Raven/Platform/OpenGL/OpenGLContext.h"
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -97,18 +98,30 @@ bool Fits(const RHIComputeExtent& requested, const RHIComputeExtent& limits)
 // Contextがカレントの間に解放する必要があります。
 struct ComputeOwner {};
 
-struct OpenGLPipeline final : RHIComputePipeline
+struct OpenGLPipeline final : RHIComputePipeline, RHIResource
 {
-    ~OpenGLPipeline() override { glDeleteProgram(Program); }
+    ~OpenGLPipeline() override
+    {
+        const OpenGLResourceReleaseContext release(*this);
+        if (Program != 0 && release.IsUsable() == true)
+        {
+            glDeleteProgram(Program);
+        }
+    }
     Ref<ComputeOwner> Owner;
     GLuint Program = 0;
     std::vector<RHIComputeBindingLayout> Layout;
 };
 
-struct OpenGLResource final : RHIComputeResource
+struct OpenGLResource final : RHIComputeResource, RHIResource
 {
     ~OpenGLResource() override
     {
+        const OpenGLResourceReleaseContext release(*this);
+        if (Name == 0 || release.IsUsable() == false)
+        {
+            return;
+        }
         if (Type == RHIComputeBindingType::StorageBuffer)
         {
             glDeleteBuffers(1, &Name);
@@ -126,19 +139,29 @@ struct OpenGLResource final : RHIComputeResource
     bool m_IsIndirectReady = false;
 };
 
-class OpenGLCompletion final : public RHIComputeCompletion
+class OpenGLCompletion final : public RHIComputeCompletion, public RHIResource
 {
 public:
-    OpenGLCompletion(GLFWwindow* pContext, GLsync fence)
+    OpenGLCompletion(GLFWwindow* pContext, GLsync fence, const RHIContextIdentity& identity)
         : m_pContext(pContext), m_Fence(fence)
     {
+        SetLifetime(identity);
+        m_Identity = identity;
     }
 
-    ~OpenGLCompletion() override { glDeleteSync(m_Fence); }
+    ~OpenGLCompletion() override
+    {
+        const OpenGLResourceReleaseContext release(*this);
+        if (release.IsUsable() == true)
+        {
+            glDeleteSync(m_Fence);
+        }
+    }
 
     RHIComputeReadbackStatus Poll() const override
     {
-        if (glfwGetCurrentContext() != m_pContext)
+        if (glfwGetCurrentContext() != m_pContext ||
+            (HasLifetime() == true && m_Identity.IsLive() == false))
         {
             return RHIComputeReadbackStatus::Failed;
         }
@@ -159,12 +182,18 @@ public:
 private:
     GLFWwindow* m_pContext;
     GLsync m_Fence;
+    RHIContextIdentity m_Identity;
 };
 
-struct OpenGLReadback final : RHIComputeReadback
+struct OpenGLReadback final : RHIComputeReadback, RHIResource
 {
     ~OpenGLReadback() override
     {
+        const OpenGLResourceReleaseContext release(*this);
+        if (release.IsUsable() == false)
+        {
+            return;
+        }
         if (Fence != nullptr)
         {
             glDeleteSync(Fence);
@@ -174,7 +203,8 @@ struct OpenGLReadback final : RHIComputeReadback
 
     RHIComputeReadbackStatus Poll(std::vector<std::byte>& data) override
     {
-        if (glfwGetCurrentContext() != Context || Failed || Fence == nullptr)
+        if (glfwGetCurrentContext() != Context || Failed || Fence == nullptr ||
+            (HasLifetime() == true && Identity.IsLive() == false))
         {
             return RHIComputeReadbackStatus::Failed;
         }
@@ -204,6 +234,7 @@ struct OpenGLReadback final : RHIComputeReadback
     }
 
     GLFWwindow* Context = nullptr;
+    RHIContextIdentity Identity;
     Ref<OpenGLResource> Source;
     GLuint Staging = 0;
     GLsync Fence = nullptr;
@@ -318,7 +349,7 @@ bool ValidateProgramLayout(GLuint program, const std::vector<RHIComputeBindingLa
     return std::all_of(matched.begin(), matched.end(), [](bool found) { return found; });
 }
 
-struct OpenGLTimestamp final : RHIComputeTimestamp
+struct OpenGLTimestamp final : RHIComputeTimestamp, RHIResource
 {
     GLFWwindow* Context = nullptr;
     GLuint Queries[2]{};
@@ -326,7 +357,8 @@ struct OpenGLTimestamp final : RHIComputeTimestamp
 
     ~OpenGLTimestamp() override
     {
-        if (glfwGetCurrentContext() == Context)
+        const OpenGLResourceReleaseContext release(*this);
+        if (release.IsUsable() == true && glfwGetCurrentContext() == Context)
         {
             glDeleteQueries(2, Queries);
         }
@@ -334,7 +366,7 @@ struct OpenGLTimestamp final : RHIComputeTimestamp
 
     RHIComputeReadbackStatus Poll(double& nanoseconds) override
     {
-        if (glfwGetCurrentContext() != Context)
+        if (glfwGetCurrentContext() != Context || OpenGLContext::CanUseResource(*this) == false)
         {
             return RHIComputeReadbackStatus::Failed;
         }
@@ -357,7 +389,8 @@ class OpenGLComputeCommandEncoder final : public RHIComputeCommandEncoder
 {
 public:
     explicit OpenGLComputeCommandEncoder(RHIComputeCapabilities caps)
-        : m_Context(glfwGetCurrentContext()), m_Caps(caps)
+        : m_Context(glfwGetCurrentContext()), m_Identity(OpenGLContext::GetCurrentIdentity()),
+        m_IsTracked(m_Identity.IsLive()), m_Caps(caps)
     {
     }
 
@@ -374,7 +407,7 @@ public:
         {
             return nullptr;
         }
-        return CreateRef<OpenGLCompletion>(m_Context, fence);
+        return CreateRef<OpenGLCompletion>(m_Context, fence, m_Identity);
     }
 
     Ref<RHIComputePipeline> CreatePipeline(const RHIComputePipelineSpecification& spec) override
@@ -404,6 +437,7 @@ public:
         }
         auto result = CreateRef<OpenGLPipeline>();
         result->Owner = m_Owner;
+        result->SetLifetime(m_Identity);
         result->Layout = spec.Layout;
         result->Program = CompileProgram(spec.OpenGLSource);
         if (result->Program == 0)
@@ -439,6 +473,7 @@ public:
             return work(*this);
         }
         auto result = CreateRef<OpenGLTimestamp>();
+        result->SetLifetime(m_Identity, true, true);
         result->Context = m_Context;
         result->Mask = bits >= 64 ? ~std::uint64_t{0} : (std::uint64_t{1} << bits) - 1;
         glGenQueries(2, result->Queries);
@@ -469,6 +504,7 @@ public:
         }
         auto resource = CreateRef<OpenGLResource>();
         resource->Owner = m_Owner;
+        resource->SetLifetime(m_Identity);
         resource->Size = size;
         const GLint prior = GetInteger(GL_COPY_WRITE_BUFFER_BINDING);
         glGenBuffers(1, &resource->Name);
@@ -493,6 +529,7 @@ public:
         }
         auto resource = CreateRef<OpenGLResource>();
         resource->Owner = m_Owner;
+        resource->SetLifetime(m_Identity);
         resource->Type = RHIComputeBindingType::StorageImage3D;
         const GLint prior = GetInteger(GL_TEXTURE_BINDING_3D);
         glGenTextures(1, &resource->Name);
@@ -707,6 +744,8 @@ public:
         const GLint priorRead = GetInteger(GL_COPY_READ_BUFFER_BINDING);
         const GLint priorWrite = GetInteger(GL_COPY_WRITE_BUFFER_BINDING);
         auto result = CreateRef<OpenGLReadback>();
+        result->SetLifetime(m_Identity);
+        result->Identity = m_Identity;
         result->Context = m_Context;
         result->Size = size;
         result->Source = source;
@@ -732,7 +771,11 @@ public:
     RHIComputeCpuTimings GetCpuTimings() const override { return m_CpuTimings; }
 
 private:
-    bool IsCurrent() const { return glfwGetCurrentContext() == m_Context; }
+    bool IsCurrent() const
+    {
+        return glfwGetCurrentContext() == m_Context &&
+            (m_IsTracked == false || m_Identity.IsLive());
+    }
 
     static void Bind(const RHIComputeBindingLayout& layout, GLuint name)
     {
@@ -747,6 +790,8 @@ private:
     }
 
     GLFWwindow* m_Context;
+    RHIContextIdentity m_Identity;
+    bool m_IsTracked = false;
     RHIComputeCpuTimings m_CpuTimings;
     bool m_IsCpuTimingEnabled = false;
     RHIComputeCapabilities m_Caps;
@@ -769,13 +814,15 @@ Ref<RHIComputeCommandEncoder> OpenGLRHIDevice::CreateComputeCommandEncoder()
 std::uint32_t GetOpenGLComputeTextureID(const Ref<RHIComputeResource>& resource)
 {
     const auto native = std::dynamic_pointer_cast<OpenGLResource>(resource);
-    return native != nullptr && native->Type == RHIComputeBindingType::StorageImage3D ? native->Name : 0;
+    return native != nullptr && native->Type == RHIComputeBindingType::StorageImage3D &&
+        OpenGLContext::CanUseResource(*native) ? native->Name : 0;
 }
 
 std::uint32_t GetOpenGLComputeBufferID(const Ref<RHIComputeResource>& resource)
 {
     const auto native = std::dynamic_pointer_cast<OpenGLResource>(resource);
-    return native != nullptr && native->Type == RHIComputeBindingType::StorageBuffer ? native->Name : 0;
+    return native != nullptr && native->Type == RHIComputeBindingType::StorageBuffer &&
+        OpenGLContext::CanUseResource(*native) ? native->Name : 0;
 }
 
 } // namespace Raven

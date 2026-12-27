@@ -1,5 +1,7 @@
 #include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
 
+#include <utility>
+
 namespace Raven
 {
 namespace
@@ -7,7 +9,7 @@ namespace
 class FrameCompletion final : public RHIComputeCompletion
 {
 public:
-    RHIComputeReadbackStatus Poll() const override { return m_Status; }
+    RHIComputeReadbackStatus Poll() const override { return m_Status.load(); }
 
     void Complete(bool isGpuCompleted)
     {
@@ -15,7 +17,7 @@ public:
     }
 
 private:
-    RHIComputeReadbackStatus m_Status = RHIComputeReadbackStatus::Pending;
+    std::atomic<RHIComputeReadbackStatus> m_Status{RHIComputeReadbackStatus::Pending};
 };
 } // namespace
 
@@ -31,11 +33,16 @@ bool RHIExplicitComputeFrame::Record()
 
 void RHIExplicitComputeFrame::Complete(bool gpuCompleted) noexcept
 {
-    for (const auto& completion : m_Completions)
+    const auto completions = std::exchange(m_Completions, {});
+    for (const auto& completion : completions)
     {
         completion(gpuCompleted);
     }
-    m_Completions.clear();
+    if (gpuCompleted == true)
+    {
+        m_Resources.clear();
+    }
+    // 完了を確認できない場合はContextがFrameを破棄するまで参照を保持します。
 }
 
 void RHIExplicitComputeFrame::Retain(Ref<void> resource)
@@ -60,17 +67,18 @@ Ref<RHIComputeCompletion> RHIExplicitComputeFrame::TrackCompletion()
 
 void RHICompletedComputeTimestamp::Complete(bool success, double nanoseconds) noexcept
 {
-    m_Status = success ? RHIComputeReadbackStatus::Ready : RHIComputeReadbackStatus::Failed;
     m_Nanoseconds = nanoseconds;
+    m_Status.store(success ? RHIComputeReadbackStatus::Ready : RHIComputeReadbackStatus::Failed);
 }
 
 RHIComputeReadbackStatus RHICompletedComputeTimestamp::Poll(double& nanoseconds)
 {
-    if (m_Status == RHIComputeReadbackStatus::Ready)
+    const auto status = m_Status.load();
+    if (status == RHIComputeReadbackStatus::Ready)
     {
         nanoseconds = m_Nanoseconds;
     }
-    return m_Status;
+    return status;
 }
 
 } // namespace Raven

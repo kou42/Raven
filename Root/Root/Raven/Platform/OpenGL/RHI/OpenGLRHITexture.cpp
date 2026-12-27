@@ -2,6 +2,8 @@
 
 #include <cassert>
 
+#include "Raven/Platform/OpenGL/OpenGLContext.h"
+
 #include <glad/glad.h>
 
 namespace Raven
@@ -51,7 +53,11 @@ OpenGLRHITexture::~OpenGLRHITexture()
 {
     if (m_RendererID != 0)
     {
-        glDeleteTextures(1, &m_RendererID);
+        const OpenGLResourceReleaseContext release(*this);
+        if (release.IsUsable() == true)
+        {
+            glDeleteTextures(1, &m_RendererID);
+        }
         m_RendererID = 0;
     }
 }
@@ -63,7 +69,7 @@ void OpenGLRHITexture::SetData(const void* data, std::size_t dataSize)
 
 bool OpenGLRHITexture::TrySetData(const void* data, std::size_t dataSize)
 {
-    if (data == nullptr || m_RendererID == 0)
+    if (data == nullptr || m_RendererID == 0 || OpenGLContext::CanUseResource(*this) == false)
     {
         return false;
     }
@@ -115,7 +121,7 @@ const RHITextureSpecification& OpenGLRHITexture::GetSpecification() const
 
 unsigned int OpenGLRHITexture::GetRendererID() const
 {
-    return m_RendererID;
+    return OpenGLContext::CanUseResource(*this) ? m_RendererID : 0;
 }
 
 void OpenGLRHITexture::Invalidate(const void* initialData, std::size_t initialDataSize)

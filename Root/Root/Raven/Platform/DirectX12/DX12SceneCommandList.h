@@ -42,6 +42,7 @@ public:
     {
         auto native = std::dynamic_pointer_cast<DX12SceneGraphicsPipeline>(pipeline);
         if (native == nullptr ||
+            native->IsCompatibleWith(m_Context.GetIdentity()) == false ||
             native->GetOwnerDevice() != m_Context.GetNativeDevice() ||
             native->GetNativePipeline() == nullptr ||
             native->GetNativeRootSignature() == nullptr ||

@@ -1,5 +1,7 @@
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIBuffer.h"
 
+#include "Raven/Platform/OpenGL/OpenGLContext.h"
+
 #include <glad/glad.h>
 
 namespace Raven
@@ -25,7 +27,15 @@ OpenGLRHIBuffer::OpenGLRHIBuffer(
     const void* initialData)
     : m_Specification(specification)
 {
+    if (glGetError() != GL_NO_ERROR)
+    {
+        return;
+    }
     glGenBuffers(1, &m_RendererID);
+    if (m_RendererID == 0)
+    {
+        return;
+    }
 
     // GL_COPY_WRITE_BUFFERはVAO状態へ影響しない汎用Buffer targetです。
     // Index Buffer生成時にGL_ELEMENT_ARRAY_BUFFERへ直接bindすると現在のVAO状態を書き換えるため、
@@ -37,13 +47,22 @@ OpenGLRHIBuffer::OpenGLRHIBuffer(
         initialData,
         ToOpenGLBufferUsage(m_Specification.MemoryUsage));
     glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+    if (glGetError() != GL_NO_ERROR)
+    {
+        glDeleteBuffers(1, &m_RendererID);
+        m_RendererID = 0;
+    }
 }
 
 OpenGLRHIBuffer::~OpenGLRHIBuffer()
 {
     if (m_RendererID != 0)
     {
-        glDeleteBuffers(1, &m_RendererID);
+        const OpenGLResourceReleaseContext release(*this);
+        if (release.IsUsable() == true)
+        {
+            glDeleteBuffers(1, &m_RendererID);
+        }
         m_RendererID = 0;
     }
 }
@@ -51,7 +70,8 @@ OpenGLRHIBuffer::~OpenGLRHIBuffer()
 bool OpenGLRHIBuffer::TrySetData(
     const void* data, std::size_t size, std::size_t offset)
 {
-    if (m_RendererID == 0 || data == nullptr || size == 0)
+    if (m_RendererID == 0 || data == nullptr || size == 0 ||
+        OpenGLContext::CanUseResource(*this) == false)
     {
         return false;
     }
@@ -63,6 +83,10 @@ bool OpenGLRHIBuffer::TrySetData(
         return false;
     }
 
+    if (glGetError() != GL_NO_ERROR)
+    {
+        return false;
+    }
     glBindBuffer(GL_COPY_WRITE_BUFFER, m_RendererID);
     glBufferSubData(
         GL_COPY_WRITE_BUFFER,
@@ -70,7 +94,7 @@ bool OpenGLRHIBuffer::TrySetData(
         static_cast<GLsizeiptr>(size),
         data);
     glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
-    return true;
+    return glGetError() == GL_NO_ERROR;
 }
 
 const RHIBufferSpecification& OpenGLRHIBuffer::GetSpecification() const
@@ -80,7 +104,7 @@ const RHIBufferSpecification& OpenGLRHIBuffer::GetSpecification() const
 
 bool OpenGLRHIBuffer::TryResize(std::size_t size, const void* data)
 {
-    if (m_RendererID == 0 || size == 0)
+    if (m_RendererID == 0 || size == 0 || OpenGLContext::CanUseResource(*this) == false)
     {
         return false;
     }
@@ -94,6 +118,10 @@ bool OpenGLRHIBuffer::TryResize(std::size_t size, const void* data)
         return true;
     }
 
+    if (glGetError() != GL_NO_ERROR)
+    {
+        return false;
+    }
     // OpenGL object名を維持したままstorageだけを再確保します。
     // GL_COPY_WRITE_BUFFERを使うことで、現在bind中のVAOが保持するEBO関連付けも変更しません。
     glBindBuffer(GL_COPY_WRITE_BUFFER, m_RendererID);
@@ -103,6 +131,10 @@ bool OpenGLRHIBuffer::TryResize(std::size_t size, const void* data)
         data,
         ToOpenGLBufferUsage(m_Specification.MemoryUsage));
     glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+    if (glGetError() != GL_NO_ERROR)
+    {
+        return false;
+    }
 
     m_Specification.Size = size;
     return true;
@@ -110,7 +142,7 @@ bool OpenGLRHIBuffer::TryResize(std::size_t size, const void* data)
 
 std::uint32_t OpenGLRHIBuffer::GetRendererID() const
 {
-    return m_RendererID;
+    return OpenGLContext::CanUseResource(*this) ? m_RendererID : 0;
 }
 
 } // namespace Raven
