@@ -1898,6 +1898,8 @@ D:.
     |   |   |   |   |   OpenGLIndexBuffer.h
     |   |   |   |   |   OpenGLPipeline.cpp
     |   |   |   |   |   OpenGLPipeline.h
+    |   |   |   |   |   OpenGLSceneRuntime.cpp
+    |   |   |   |   |   OpenGLSceneRuntime.h
     |   |   |   |   |   OpenGLShader.cpp
     |   |   |   |   |   OpenGLShader.h
     |   |   |   |   |   OpenGLTexture.cpp
@@ -2062,8 +2064,8 @@ D:.
     |   |   |   +---RHI
     |   |   |   |       ClearBackendDemo.cpp
     |   |   |   |       ClearBackendDemo.h
-    |   |   |   |       IExplicitSceneRuntime.cpp
-    |   |   |   |       IExplicitSceneRuntime.h
+    |   |   |   |       ISceneRuntime.cpp
+    |   |   |   |       ISceneRuntime.h
     |   |   |   |       RHI.h
     |   |   |   |       RHIBuffer.h
     |   |   |   |       RHIClearContext.h
@@ -2074,15 +2076,11 @@ D:.
     |   |   |   |       RHIDrawStatistics.h
     |   |   |   |       RHIExplicitComputeFrame.cpp
     |   |   |   |       RHIExplicitComputeFrame.h
-    |   |   |   |       RHIExplicitSceneRuntimeFactory.cpp
-    |   |   |   |       RHIExplicitSceneRuntimeFactory.h
     |   |   |   |       RHIExplicitSceneSpecification.h
     |   |   |   |       RHIFrameLifecycle.h
     |   |   |   |       RHIGraphicsPipeline.cpp
     |   |   |   |       RHIGraphicsPipeline.h
     |   |   |   |       RHIGraphicsPipelineSpecification.h
-    |   |   |   |       RHILegacyBackendFactory.cpp
-    |   |   |   |       RHILegacyBackendFactory.h
     |   |   |   |       RHIMaterialProperties.cpp
     |   |   |   |       RHIMaterialProperties.h
     |   |   |   |       RHIOffscreenRenderTarget.cpp
@@ -2096,6 +2094,8 @@ D:.
     |   |   |   |       RHISceneMeshRenderer.h
     |   |   |   |       RHIScenePipelineCache.cpp
     |   |   |   |       RHIScenePipelineCache.h
+    |   |   |   |       RHISceneRuntimeFactory.cpp
+    |   |   |   |       RHISceneRuntimeFactory.h
     |   |   |   |       RHIShaderBinaryLoader.cpp
     |   |   |   |       RHIShaderBinaryLoader.h
     |   |   |   |       RHITexture.h
@@ -2636,7 +2636,7 @@ Raven RHI implementation additions (Root/Root/Raven relative paths):
     Renderer/RHI/ClearBackendDemo.cpp
     Renderer/RHI/RHIOffscreenRenderTarget.h
     Renderer/RHI/RHIOffscreenRenderTarget.cpp
-    Renderer/RHI/IExplicitSceneRuntime.cpp
+    Renderer/RHI/ISceneRuntime.cpp
 
 Raven Structured Data Phase 1 additions (Root/Root/Raven relative paths):
     Data/DataDocument.cpp

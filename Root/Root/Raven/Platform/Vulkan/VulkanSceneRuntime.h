@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Raven/Renderer/RHI/IExplicitSceneRuntime.h"
+#include "Raven/Renderer/RHI/ISceneRuntime.h"
 
 #include "Raven/Assets/RHIShaderAsset.h"
 #include "Raven/Renderer/Renderer.h"
@@ -22,7 +22,7 @@ class VulkanSceneRHIDevice;
 
 // 通常Renderer QueueをVulkan Explicit Sceneへ流すためのRuntime所有境界です。
 // Context / Device / Shader Asset / Pipeline / 既定Textureの終了順序を一か所で管理します。
-class VulkanSceneRuntime final : public IExplicitSceneRuntime
+class VulkanSceneRuntime final : public ISceneRuntime
 {
 public:
     VulkanSceneRuntime();
@@ -43,7 +43,7 @@ public:
 
     // SceneのEntityが共有するMeshをFrame開始前に一括準備します。
     bool PrepareScene(Scene& scene) override;
-    bool SupportsOffscreenSceneRendering() const override;
+    bool SupportsSceneFrameCapture() const override;
     Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(
         const RHIOffscreenRenderTargetSpecification& specification) override;
     bool CaptureMainSceneFrame() override;
@@ -62,7 +62,6 @@ public:
     void DiscardPreparedFrame() override;
     // Application等がBeginFrame済みの場合にのみ呼び出します。End/Presentまで担当します。
     RHIFrameResult DrawPreparedFrame() override;
-    RHIFrameResult DrawFrame();
 
     // SwapChain再生成後にRender Target依存Pipelineも作り直します。
     bool Resize(uint32_t width, uint32_t height) override;

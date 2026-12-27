@@ -7,6 +7,7 @@
 #include "Raven/UI/Core/UIDrawList.h"
 #include "Raven/UI/Core/UITextureView.h"
 #include "Raven/UI/Rendering/ExplicitUIRenderer.h"
+#include "Raven/Renderer/RHI/ISceneRuntime.h"
 #include "Raven/Renderer/RHI/RHIClearContext.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
@@ -1582,10 +1583,180 @@ void TestScenePipelineSelection()
     assert(prepare() == false && frame.Items.empty());
     Renderer::BeginScene();
 }
+
+enum class RuntimeCall
+{
+    BeginUpdate,
+    Prepare,
+    Draw,
+    Discard,
+    Resize,
+    ReleaseScene,
+    Shutdown
+};
+
+// 更新中に記録するBackendと、更新後にAcquireするBackendの両方を、GPUなしで再現します。
+class MockSceneRuntime final : public ISceneRuntime
+{
+public:
+    explicit MockSceneRuntime(bool recordsDuringUpdate) : m_RecordsDuringUpdate(recordsDuringUpdate) {}
+
+    bool Init(Window&, const PipelineSpecification&, const RHIShaderAssetSpecification&,
+        const RHIShaderAssetSpecification&) override
+    {
+        return true;
+    }
+    RHISceneFrameLifecycle* GetFrameLifecycle() override { return HasFrame == true ? &Frame : nullptr; }
+    bool PrepareScene(Scene&) override { return true; }
+    bool RecordsDuringUpdate() const override { return m_RecordsDuringUpdate; }
+    RHIFrameResult BeginUpdate() override
+    {
+        Calls.push_back(RuntimeCall::BeginUpdate);
+        return m_RecordsDuringUpdate == true ? Frame.BeginFrame() : ISceneRuntime::BeginUpdate();
+    }
+    void SubmitUIFrame(const UIDrawList&, uint32_t, uint32_t, const math::Vec2&) override {}
+    bool PrepareFrame() override
+    {
+        // 更新後にAcquireするBackendでは、Frame開始より前にGPU Resourceを準備します。
+        BeginCountAtPrepare = Frame.BeginCount;
+        Calls.push_back(RuntimeCall::Prepare);
+        return PrepareSucceeds;
+    }
+    RHIFrameResult DrawPreparedFrame() override
+    {
+        Calls.push_back(RuntimeCall::Draw);
+        return RHISceneMeshRenderer::FinishActiveFrame(Frame);
+    }
+    void DiscardPreparedFrame() override { Calls.push_back(RuntimeCall::Discard); }
+    bool Resize(uint32_t width, uint32_t height) override
+    {
+        Calls.push_back(RuntimeCall::Resize);
+        ResizedWidth = width;
+        ResizedHeight = height;
+        return ResizeSucceeds;
+    }
+    uint32_t GetWidth() const override { return ResizedWidth; }
+    uint32_t GetHeight() const override { return ResizedHeight; }
+    bool IsInitialized() const override { return true; }
+    void Shutdown() override
+    {
+        if (pShutdownLog != nullptr)
+        {
+            pShutdownLog->push_back(RuntimeCall::Shutdown);
+        }
+    }
+
+    // 1 Frameを、Applicationと同じ順序で進めます。
+    RHIFrameResult RunFrame()
+    {
+        Calls.clear();
+        const RHIFrameResult begin = BeginUpdate();
+        return begin == RHIFrameResult::Success ? Application::CompleteSceneFrame(*this, 640u, 360u) : begin;
+    }
+
+    MockSceneFrameLifecycle Frame;
+    std::vector<RuntimeCall> Calls;
+    std::vector<RuntimeCall>* pShutdownLog = nullptr;
+    int BeginCountAtPrepare = 0;
+    uint32_t ResizedWidth = 0u;
+    uint32_t ResizedHeight = 0u;
+    bool HasFrame = true;
+    bool PrepareSucceeds = true;
+    bool ResizeSucceeds = true;
+
+private:
+    bool m_RecordsDuringUpdate = false;
+};
+
+void TestSceneRuntimeFrame()
+{
+    using Call = RuntimeCall;
+    using Log = std::vector<RuntimeCall>;
+    for (const bool recordsDuringUpdate : { false, true })
+    {
+        // 成功したFrameの開始・Submit・Presentは、どちらの方式でも1回ずつです。
+        MockSceneRuntime runtime(recordsDuringUpdate);
+        MockSceneFrameLifecycle& frame = runtime.Frame;
+        for (int count = 1; count <= 3; ++count)
+        {
+            assert(runtime.RunFrame() == RHIFrameResult::Success);
+            assert((runtime.Calls == Log{ Call::BeginUpdate, Call::Prepare, Call::Draw }));
+            assert(frame.BeginCount == count && frame.EndCount == count && frame.PresentCount == count);
+            assert(runtime.BeginCountAtPrepare == (recordsDuringUpdate == true ? count : count - 1));
+        }
+
+        // Prepareに失敗したFrameは、SubmitもPresentもせず破棄します。
+        runtime.PrepareSucceeds = false;
+        assert(runtime.RunFrame() == RHIFrameResult::FatalError);
+        assert((runtime.Calls == Log{ Call::BeginUpdate, Call::Prepare, Call::Discard }));
+        assert(frame.BeginCount == (recordsDuringUpdate == true ? 4 : 3));
+        assert(frame.EndCount == 3 && frame.PresentCount == 3);
+        runtime.PrepareSucceeds = true;
+
+        // Submitの失敗ではPresentせず、Presentの失敗でも同じ終了経路へ進みます。
+        frame.EndResult = RHIFrameResult::FatalError;
+        assert(runtime.RunFrame() == RHIFrameResult::FatalError);
+        assert((runtime.Calls == Log{ Call::BeginUpdate, Call::Prepare, Call::Draw, Call::Discard }));
+        assert(frame.EndCount == 4 && frame.PresentCount == 3);
+        frame.EndResult = RHIFrameResult::Success;
+        frame.PresentResult = RHIFrameResult::FatalError;
+        assert(runtime.RunFrame() == RHIFrameResult::FatalError);
+        assert((runtime.Calls == Log{ Call::BeginUpdate, Call::Prepare, Call::Draw, Call::Discard }));
+        assert(frame.EndCount == 5 && frame.PresentCount == 4);
+
+        // PresentのResizeRequiredは再生成して継続します。再生成の失敗は継続しません。
+        frame.PresentResult = RHIFrameResult::ResizeRequired;
+        assert(runtime.RunFrame() == RHIFrameResult::ResizeRequired);
+        assert((runtime.Calls == Log{ Call::BeginUpdate, Call::Prepare, Call::Draw, Call::Discard, Call::Resize }));
+        assert(runtime.GetWidth() == 640u && runtime.GetHeight() == 360u);
+        runtime.ResizeSucceeds = false;
+        assert(runtime.RunFrame() == RHIFrameResult::FatalError);
+        assert((runtime.Calls == Log{ Call::BeginUpdate, Call::Prepare, Call::Draw, Call::Discard, Call::Resize }));
+    }
+
+    // Acquireに失敗したFrameは、記録もSubmitもPresentもしません。
+    MockSceneRuntime deferred(false);
+    deferred.Frame.BeginResult = RHIFrameResult::ResizeRequired;
+    assert(deferred.RunFrame() == RHIFrameResult::ResizeRequired);
+    assert((deferred.Calls == Log{ Call::BeginUpdate, Call::Prepare, Call::Discard, Call::Resize }));
+    deferred.Frame.BeginResult = RHIFrameResult::FatalError;
+    assert(deferred.RunFrame() == RHIFrameResult::FatalError);
+    assert((deferred.Calls == Log{ Call::BeginUpdate, Call::Prepare, Call::Discard }));
+    assert(deferred.Frame.EndCount == 0 && deferred.Frame.PresentCount == 0);
+    // Frame境界を渡せないRuntimeでは、準備も始めません。
+    deferred.HasFrame = false;
+    assert(deferred.RunFrame() == RHIFrameResult::FatalError);
+    assert((deferred.Calls == Log{ Call::BeginUpdate, Call::Discard }));
+
+    // 更新前の開始に失敗したFrameは、更新へ進めません。
+    MockSceneRuntime immediate(true);
+    immediate.Frame.BeginResult = RHIFrameResult::FatalError;
+    assert(immediate.RunFrame() == RHIFrameResult::FatalError);
+    assert((immediate.Calls == Log{ Call::BeginUpdate }));
+
+    // 既定の補助Window・Capture・Computeは未対応として拒否し、別の経路へ切り替えません。
+    MockOpenGLWindow window;
+    assert(immediate.CreateAuxiliaryUIWindow(window) == false);
+    assert(immediate.RenderAuxiliaryUIWindow(window, UIDrawList{}) == RHIFrameResult::FatalError);
+    assert(immediate.SupportsSceneFrameCapture() == false && immediate.CaptureMainSceneFrame() == false);
+    assert(immediate.CreateComputeCommandEncoder() == nullptr);
+
+    // 初期化前に失敗した場合も、Sceneの参照をRuntimeより先に解放します。
+    Log shutdownLog;
+    auto owned = CreateScope<MockSceneRuntime>(false);
+    owned->pShutdownLog = &shutdownLog;
+    Application::ExplicitSceneHooks hooks;
+    hooks.OnScene = []() {};
+    hooks.OnBeforeShutdown = [&shutdownLog]() { shutdownLog.push_back(Call::ReleaseScene); };
+    assert(Application::RunInitializedExplicitScene(CreateScope<MockOpenGLWindow>(), std::move(owned),
+        RHIExplicitSceneSpecification{}, hooks, [](ISceneRuntime&) { return true; }) == 1);
+    assert((shutdownLog == Log{ Call::ReleaseScene, Call::Shutdown }));
+}
 } // namespace
 
 void RunExplicitSceneFrameSelfTests()
 {
+    TestSceneRuntimeFrame();
     TestResourceLifetimeAndCompletion();
     TestTransparentSort();
     TestDrawStatistics();

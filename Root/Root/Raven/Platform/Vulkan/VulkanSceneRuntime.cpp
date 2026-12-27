@@ -124,18 +124,18 @@ RHIFrameResult VulkanSceneRuntime::RenderAuxiliaryUIWindow(
     }
     VulkanSceneCommandList target(state.Context);
     RHIStatisticsCommandList commands(target, RHIDrawScope::AuxiliaryWindow);
-    const bool drawn = state.Renderer.Draw(commands, state.Pipeline, prepared);
-    const RHIFrameResult ended = state.Context.EndFrame();
-    if (ended != RHIFrameResult::Success)
+    if (state.Renderer.Draw(commands, state.Pipeline, prepared) == false)
+    {
+        // Mainと同じく、記録に失敗したFrameはSubmitもPresentもしません。
+        state.Context.AbortFrame();
+        return RHIFrameResult::FatalError;
+    }
+    const RHIFrameResult finished = RHISceneMeshRenderer::FinishActiveFrame(state.Context);
+    if (finished == RHIFrameResult::FatalError)
     {
         return RHIFrameResult::FatalError;
     }
-    const RHIFrameResult presented = state.Context.Present();
-    if (drawn == false || presented == RHIFrameResult::FatalError)
-    {
-        return RHIFrameResult::FatalError;
-    }
-    if (presented == RHIFrameResult::ResizeRequired)
+    if (finished == RHIFrameResult::ResizeRequired)
     {
         return ResizeAuxiliaryUIWindow(state, width, height) == true
             ? RHIFrameResult::ResizeRequired : RHIFrameResult::FatalError;
@@ -251,7 +251,7 @@ bool VulkanSceneRuntime::PrepareScene(Scene& scene)
     return scene.PrepareRHIMeshes(*m_Device);
 }
 
-bool VulkanSceneRuntime::SupportsOffscreenSceneRendering() const
+bool VulkanSceneRuntime::SupportsSceneFrameCapture() const
 {
     return m_Initialized == true && m_Device != nullptr;
 }
@@ -260,7 +260,7 @@ Ref<RHIOffscreenRenderTarget>
 VulkanSceneRuntime::CreateOffscreenRenderTarget(
     const RHIOffscreenRenderTargetSpecification& specification)
 {
-    if (SupportsOffscreenSceneRendering() == false)
+    if (SupportsSceneFrameCapture() == false)
     {
         return nullptr;
     }
@@ -269,7 +269,7 @@ VulkanSceneRuntime::CreateOffscreenRenderTarget(
 
 bool VulkanSceneRuntime::CaptureMainSceneFrame()
 {
-    if (SupportsOffscreenSceneRendering() == false ||
+    if (SupportsSceneFrameCapture() == false ||
         m_PreparedFrame != nullptr ||
         m_Context.GetActiveCommandBuffer() != VK_NULL_HANDLE)
     {
@@ -288,7 +288,7 @@ bool VulkanSceneRuntime::CaptureMainSceneFrame()
 bool VulkanSceneRuntime::CaptureOffscreenSceneFrame(
     const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID)
 {
-    if (SupportsOffscreenSceneRendering() == false ||
+    if (SupportsSceneFrameCapture() == false ||
         renderTarget == nullptr || renderTarget->IsValid() == false ||
         m_PreparedFrame == nullptr ||
         m_Context.GetActiveCommandBuffer() != VK_NULL_HANDLE)
@@ -386,21 +386,6 @@ RHIFrameResult VulkanSceneRuntime::DrawPreparedFrame()
     m_PreparedUI = {};
     // FatalErrorでもRuntimeを破棄せず、所有元Applicationの終了処理へ委譲します。
     return result;
-}
-
-RHIFrameResult VulkanSceneRuntime::DrawFrame()
-{
-    if (PrepareFrame() == false)
-    {
-        return RHIFrameResult::FatalError;
-    }
-    const RHIFrameResult begin = m_Context.BeginFrame();
-    if (begin != RHIFrameResult::Success)
-    {
-        DiscardPreparedFrame();
-        return begin;
-    }
-    return DrawPreparedFrame();
 }
 
 bool VulkanSceneRuntime::Resize(uint32_t width, uint32_t height)

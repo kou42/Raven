@@ -7,7 +7,7 @@
 #include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
-#include "Raven/Renderer/RHI/RHIExplicitSceneRuntimeFactory.h"
+#include "Raven/Renderer/RHI/RHISceneRuntimeFactory.h"
 #include "Raven/Renderer/RHI/RHIExplicitSceneSpecification.h"
 #include "Raven/Scene/SceneCamera.h"
 #include "Raven/Scene/Scene.h"
@@ -48,7 +48,7 @@ int RunVulkanSceneRuntimeDemo()
     pipelineSpecification.Blend = false;
     pipelineSpecification.DebugName = "Vulkan Normal Mesh Scene";
 
-    Scope<IExplicitSceneRuntime> runtime = RHIExplicitSceneRuntimeFactory::Create(RHIBackend::Vulkan);
+    Scope<ISceneRuntime> runtime = RHISceneRuntimeFactory::Create(RHIBackend::Vulkan);
     ExplicitCubeSceneDemo demo;
 
     // Shader/Pipeline設定はBackendごとに保持し、初期化・失敗時の解放順序は共通化します。
@@ -63,7 +63,7 @@ int RunVulkanSceneRuntimeDemo()
     };
     hooks.OnBeforeShutdown = [&demo]() { demo.Shutdown(); };
 
-    const auto initializeScene = [&demo](IExplicitSceneRuntime& sceneRuntime)
+    const auto initializeScene = [&demo](ISceneRuntime& sceneRuntime)
     {
         if (demo.Init("Vulkan", sceneRuntime.GetWidth(), sceneRuntime.GetHeight()) == false)
         {

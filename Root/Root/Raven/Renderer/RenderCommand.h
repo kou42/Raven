@@ -33,6 +33,8 @@ public:
     // Windowが選択したBackendを明示的に受け取り、未対応時はfalseを返します。
     // 引数なし版は既存互換用としてGetRHIBackend()を使用します。
     static bool TryInit(RHIBackend backend);
+    // DeviceとCommandListを解放します。生成時のContextがCurrentの間に呼びます。
+    static void Shutdown();
 
     // Windowのdefault render targetを選択します。UI Overlay等で使用します。
     static void BindDefaultRenderTarget();

@@ -29,11 +29,12 @@ Application
     |     |
     |     +-- RenderCommand
     |     +-- RHICommandList
+    |     +-- OpenGLSceneRuntime (ISceneRuntime)
     |     +-- OpenGL Scene Frame Lifecycle
     |
     +-- DirectX 12 / Vulkan
           |
-          +-- IExplicitSceneRuntime
+          +-- ISceneRuntime
           +-- RHIDevice
           +-- RHISceneCommandList
           +-- RHISceneFrameLifecycle
@@ -42,6 +43,8 @@ Application
 DX12 / Vulkan 用の Legacy `RHICommandList` を新設して `RenderCommand` に合わせる方法は採用しません。
 
 Explicit Runtime が Native Context / Device / Pipeline / Frame Lifecycle を所有し、Application は Runtime が公開する共通境界だけを使用します。
+
+RU11 以降は OpenGL も同じ `ISceneRuntime` を実装し、Application は Backend ごとに分岐せずに Frame を進めます。`RHILegacyBackendFactory` と `RHIExplicitSceneRuntimeFactory` は `RHISceneRuntimeFactory` に統合しました。
 
 ### Frame の基本順序
 
@@ -54,7 +57,7 @@ Renderer Scene Queue 構築
         |
 Debug / UI CPU Queue 構築
         |
-IExplicitSceneRuntime::PrepareFrame()
+ISceneRuntime::PrepareFrame()
         |
 RHISceneFrameLifecycle::BeginFrame()
         |

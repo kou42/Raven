@@ -1,6 +1,5 @@
 ﻿#pragma once
 #include "Raven/Core/Window.h"
-#include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 #include "Raven/Renderer/Buffer/VertexArray.h"
 
 #include <cstddef>
@@ -94,115 +93,8 @@ public:
         return it == m_Windows.end() ? nullptr : it->second.Handle;
     }
 
-    // 描画先のLifecycleはWindow単位で保持し、Native Windowより先に破棄します。
-    // 現行のApplication Main WindowのLifecycleはRun()が所有するため、ここへ二重登録しません。
-    // Vulkan/DX12のScene Lifecycleは未実装なので、Create失敗時はfalseを返します。
-    bool AttachFrameLifecycle(WindowID id)
-    {
-        const auto it = m_Windows.find(id);
-        if (it == m_Windows.end() || it->second.FrameLifecycle != nullptr ||
-            it->second.CloseRequested == true)
-        {
-            return false;
-        }
-        Scope<RHISceneFrameLifecycle> lifecycle =
-            RHISceneFrameLifecycle::Create(*it->second.Handle);
-        if (lifecycle == nullptr)
-        {
-            return false;
-        }
-        it->second.FrameLifecycle = std::move(lifecycle);
-        return true;
-    }
-
-    RHISceneFrameLifecycle* GetFrameLifecycle(WindowID id)
-    {
-        const auto it = m_Windows.find(id);
-        return it == m_Windows.end() ? nullptr : it->second.FrameLifecycle.get();
-    }
-
-    // 補助Windowを一Frame描画します。Main WindowのContextを呼び出し後に復元します。
-    // draw内では対象WindowのContextがCurrentです。GPU Resource共有は保証しません。
-    // Windowの破棄・登録変更をdraw中に行わないでください。
-    bool RenderWindow(WindowID id, WindowID restoreWindowID,
-        const std::function<void(Window&)>& draw)
-    {
-        const auto it = m_Windows.find(id);
-        const auto restoreIt = m_Windows.find(restoreWindowID);
-        if (it == m_Windows.end() || restoreIt == m_Windows.end() ||
-            it->second.FrameLifecycle == nullptr || it->second.CloseRequested == true ||
-            static_cast<bool>(draw) == false ||
-            id == restoreWindowID)
-        {
-            return false;
-        }
-
-        Window& window = *it->second.Handle;
-        Window& restoreWindow = *restoreIt->second.Handle;
-        RHISceneFrameLifecycle& frame = *it->second.FrameLifecycle;
-        if (window.GetBackend() != RHIBackend::OpenGL ||
-            restoreWindow.GetBackend() != RHIBackend::OpenGL ||
-            window.GetState() == WindowState::Minimized ||
-            window.GetFramebufferWidth() == 0 || window.GetFramebufferHeight() == 0)
-        {
-            return false;
-        }
-
-        if (frame.BeginFrame() != RHIFrameResult::Success)
-        {
-            restoreWindow.MakeContextCurrent();
-            return false;
-        }
-        // 共有ContextのTexture等は利用できますが、FBO/VAOは共有されません。
-        // この経路では補助Windowの既定Framebufferを描画先とします。
-        // 独自FBOを使うCallbackは、自分でそのContextに属するFBOをBindしてください。
-        if (window.BindDefaultFramebuffer() == false ||
-            window.SetFramebufferViewport() == false)
-        {
-            // FrameがActiveのまま残らないよう、Begin成功後は必ずEnd/Presentします。
-            frame.EndFrame();
-            frame.Present();
-            restoreWindow.MakeContextCurrent();
-            return false;
-        }
-        draw(window);
-        const bool ended = frame.EndFrame() == RHIFrameResult::Success;
-        const bool presented = ended == true &&
-            frame.Present() == RHIFrameResult::Success;
-        // 補助WindowのSwapBuffers後、Main WindowのContextへ戻します。
-        const bool restored = restoreWindow.MakeContextCurrent();
-        return presented == true && restored == true;
-    }
-
-    // Renderer用の入口。補助Window専用VAOを取得してから描画Callbackへ渡します。
-    // Callbackは取得したVAOをBindしてRenderCommand::DrawIndexed等へ渡せます。
-    // VAOをCallback外へ保存する場合はWindow終了前にその参照を解放してください。
-    bool RenderWindowWithVertexArray(WindowID id, WindowID restoreWindowID,
-        const Ref<VertexArray>& source,
-        const std::function<void(Window&, const Ref<VertexArray>&)>& draw)
-    {
-        if (source == nullptr || static_cast<bool>(draw) == false)
-        {
-            return false;
-        }
-        // Windowの描画Frame開始前にVAOを準備し、Frame中のContext切替を避けます。
-        Ref<VertexArray> windowVAO =
-            GetOrCreateWindowVertexArray(id, restoreWindowID, source);
-        if (windowVAO == nullptr)
-        {
-            return false;
-        }
-        const bool rendered = RenderWindow(id, restoreWindowID,
-            [&draw, &windowVAO](Window& window)
-            {
-                draw(window, windowVAO);
-            });
-        // 破棄要求時に外部参照として残らないよう一時参照を明示的に解放します。
-        windowVAO.reset();
-        return rendered;
-    }
-
-    // Rendererは補助Windowの描画Callback内で、このAPIからWindow専用VAOを取得します。
+    // 補助Windowへ独自に描画する利用側は、このAPIからWindow専用VAOを取得します。
+    // Frameの開始・終了・PresentはISceneRuntimeが管理し、WindowManagerは行いません。
     // 外部に保持するVAO参照はWindowの破棄前に解放してください。
     // WindowごとのVAOをキャッシュします。初回だけ共有Bufferから対象Context用に再構築します。
     // 呼び出し前後のCurrent Contextを維持するため、復元先Windowを明示します。
@@ -312,24 +204,6 @@ public:
     {
         const auto it = m_Windows.find(id);
         return it != m_Windows.end() && it->second.CloseRequested == true;
-    }
-
-    bool DetachFrameLifecycle(WindowID id)
-    {
-        const auto it = m_Windows.find(id);
-        if (it == m_Windows.end() || it->second.FrameLifecycle == nullptr)
-        {
-            return false;
-        }
-        // LifecycleがContext固有リソースを持つ場合に備え、対象Contextで解放します。
-        if (it->second.Handle->GetBackend() == RHIBackend::OpenGL &&
-            it->second.Handle->MakeContextCurrent() == false)
-        {
-            return false;
-        }
-        it->second.FrameLifecycle.reset();
-        RestoreSurvivingContext();
-        return true;
     }
 
     bool UnregisterWindow(WindowID id)
@@ -525,7 +399,6 @@ private:
     {
         Window* Handle = nullptr;
         std::unique_ptr<Window> OwnedWindow;
-        Scope<RHISceneFrameLifecycle> FrameLifecycle;
         std::function<void(Window&)> CloseCleanup;
         bool CloseRequested = false;
         bool CloseCleanupDone = false;

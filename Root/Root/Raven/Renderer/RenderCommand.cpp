@@ -1,7 +1,6 @@
 #include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHITypes.h"
-#include "Raven/Renderer/RHI/RHILegacyBackendFactory.h"
 #include "Raven/Renderer/Buffer/VertexArray.h"
 #include "Raven/Renderer/Buffer/IndexBuffer.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
@@ -33,28 +32,29 @@ void RenderCommand::Init()
 bool RenderCommand::TryInit(RHIBackend backend)
 {
     // 再初期化時は旧Backendの参照を先に破棄し、異なるAPIのResourceを混在させません。
-    s_CurrentPipeline.reset();
-    s_CommandList.reset();
-    s_Device.reset();
+    Shutdown();
 
-    // Backend具体型の生成はFactoryへ閉じ込め、Renderer層からPlatform依存を除去します。
-    // DX12/VulkanはLegacy RHICommandListではなくExplicit Scene Runtimeを使用するため、
-    // Factoryがnullptrを返し、ここでは従来どおり未対応として扱います。
-    s_Device = RHILegacyBackendFactory::CreateDevice(backend);
-    s_CommandList = RHILegacyBackendFactory::CreateCommandList(backend);
-
-    if (s_Device == nullptr || s_CommandList == nullptr)
+    // DX12/VulkanはLegacy RHICommandListを使わず、Scene RuntimeがContextとDeviceを
+    // 同じ所有境界で管理します。ここで別のDeviceを生成すると二重になるため、未対応とします。
+    if (backend != RHIBackend::OpenGL)
     {
-        s_Device.reset();
-        s_CommandList.reset();
         return false;
     }
+    s_Device = CreateScope<OpenGLRHIDevice>();
+    s_CommandList = CreateScope<OpenGLRHICommandList>();
 
     // Graphics ContextはApplication/Platform層で既に生成済みです。
     // CommandList::Init()ではBackend固有の初期描画stateだけを設定します。
     // 旧RendererAPI::Init()が担当していた初期stateも、このRHI Backend境界へ移行しています。
     s_CommandList->Init();
     return true;
+}
+
+void RenderCommand::Shutdown()
+{
+    s_CurrentPipeline.reset();
+    s_CommandList.reset();
+    s_Device.reset();
 }
 
 void RenderCommand::BindRenderTarget(const Framebuffer& framebuffer)

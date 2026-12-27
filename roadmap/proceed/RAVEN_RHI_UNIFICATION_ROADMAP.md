@@ -46,7 +46,7 @@ Legacy / Explicit RHI に分かれている公開API、Resource生成・更新�
 | Offscreen / Editor | `Platform/DirectX12/DX12SceneRuntime.cpp`, `Platform/Vulkan/VulkanSceneRuntime.cpp`, `Renderer/RHI/RHIOffscreenRenderTarget.h`, `Editor/EditorLayer.cpp`: Explicit Offscreen、非同期Picking、Outlineあり。 | OpenGL Framebufferとの共通契約。RenderTarget互換、非同期Readback、Resize。RU08 |
 | Scene Queue | `Renderer/Renderer.cpp`: 共通受付とOpenGL即時Flush、Explicit Prepare。透明DepthはAABB最奥点。 `Renderer/RHI/RHISceneDrawItemBuilder.cpp` はLocal Bounds中心、RHISceneMeshRendererは別ソート。 | 同一Snapshot・ソート・統計・Draw/Pass/Queueの統一。RU09（2026-12-28に実装。現状は5章のRU09記録を参照） |
 | UI / Debug | `UI/Rendering/UIGeometryBuilder.h` を双方のUI Backendで利用。3 Backendとも `ExplicitUIRenderer` とRendererのDebug Line Queueで描く。 | 実機での表示、異DPIのMonitor移動、IMEの確認。RU10 |
-| Frame / 複数Window | `Core/Application.cpp`, `Renderer/RHI/IExplicitSceneRuntime.h`, `Renderer/RHI/RHISceneFrameLifecycle.h`: 共通LifecycleとExplicit Runtimeが存在。DX12/Vulkan補助Windowあり。 | Legacy / Explicit Application分岐、Window/Device/Swapchain所有、Prepare/Acquire/Submit/Presentの一本化。RU01/RU11 |
+| Frame / 複数Window | `Core/Application.cpp`, `Renderer/RHI/ISceneRuntime.h`, `Renderer/RHI/RHISceneFrameLifecycle.h`: 3 Backendとも `ISceneRuntime` でFrameと補助Windowを進める。 | 実機でのResize・最小化・終了の確認。RU11 |
 | Compute | `Renderer/RHI/RHICompute.h`, `RHIExplicitComputeFrame.h`, 各BackendのCompute実装、`Renderer/Compute/`。 | RHI Computeを再実装せずGraphicsとの利用状態、Completion、Capabilityを守る。RU01/RU12 |
 | 水面描画 | `Physics/Fluid/Debug/FluidSurfaceRenderer.cpp`: R32F深度、R16F厚み、平滑化、合成、native GL状態退避・GPU時間。 `DamBreakScene.cpp` はExplicit時に水面生成を行わない。 | Format、Sampling/Attachment兼用、複数Texture、非Indexed Draw、Pass、Barrier、Timestamp。RU12 |
 | Dear ImGui | [UI M7記録](../../docs/UI_MODERNIZATION_M7_VIEWPORT.md) および [撤去記録](../close/RAVEN_IMGUI_PHASE7_VALIDATION.md) に製品から撤去済みと記載。 | 再対応不要。Raven UIの機能維持が対象。RU10/RU13 |
@@ -136,7 +136,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU08 | RenderTarget / Render Pass | P1 | RU01, RU03, RU06 | 実装済み・検証待ち |
 | RU09 | Scene Renderer / Queue | P1 | RU04, RU06, RU07, RU08 | 実装済み・検証待ち |
 | RU10 | UI / Debug描画 | P2 | RU08, RU09 | 実装済み・検証待ち |
-| RU11 | Application / Frame Lifecycle | P1 | RU01, RU08, RU09, RU10 | 未着手 |
+| RU11 | Application / Frame Lifecycle | P1 | RU01, RU08, RU09, RU10 | 実装済み・検証待ち |
 | RU12 | Compute連携 / Multi-pass Rendering | P2 | RU01, RU06, RU08, RU11 | 未着手 |
 | RU13 | Legacy撤去 / 最終検証 | P2 | RU00〜RU12 | 未着手 |
 
@@ -194,7 +194,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | `LegacyMeshResourceCreation` / `BuildLegacyResources` / `SyncRHIResources` | Mesh内部でLegacy Resourceの構築を選択。PrimitiveMeshFactory、SceneGame、比較Scene、ExplicitCube、DestructionWallが生成条件を渡す。Explicit側では `Scene/Scene.cpp` とRendererがMesh Revisionを同期。Explicit FrameとDam Breakにテスト参照あり。RU09後、Sceneは生成条件を渡さない。残るのは比較Scene・ExplicitCubeの引数と、描画Resourceを作らないSelf Testの指定。 | RU04/RU09/RU12 |
 | `GetLegacyTexture` / `SetRHIRenderTargetTexture` | UITextureView、UIGeometryBuilder、UITessellatorでLegacy Textureを扱う。RU10後、描画時は `UITextureView::ResolveRHITexture` だけでRHI Textureへ解決する。EditorViewportRavenPanelはUIImageへExplicit ViewportのRHI Textureを渡す。UIからView参照を失効させる境界も追跡対象。 | RU03/RU08/RU10 |
 | `RenderCommand` | OpenGL Device/CommandListの入口。Application/WindowManager、Renderer、Mesh/Material/Texture、OpenGLUIRenderer、Sandbox、SceneGame・比較Scene、Physics DebugとAstro/EM/Fluid/SoftBody/Thermalデモが使用。Platform内のOpenGL Buffer/Texture adapterはnative実装境界。 | RU01/RU04/RU05/RU06/RU09/RU10/RU11/RU12/RU13 |
-| Factory | `RHILegacyBackendFactory` はOpenGL Device/CommandList、`RHIExplicitSceneRuntimeFactory` はDX12/Vulkan Runtimeを作成し、未対応の組み合わせではnullを返す。PrimitiveMeshFactoryとLitMaterialFactoryは生成callerの互換対象。PlatformのDX12FactoryおよびVulkan Device/SwapChain生成はnative所有境界。 | RU01/RU04/RU05/RU07/RU11 |
+| Factory | RU11後、`RHISceneRuntimeFactory` が3 BackendのRuntimeを作成し、未対応のBackendではnullを返す。OpenGLのDevice/CommandListは `RenderCommand` が1つだけ保持し、`OpenGLSceneRuntime` が生成と解放の時点を決める。PrimitiveMeshFactoryとLitMaterialFactoryは生成callerの互換対象。PlatformのDX12FactoryおよびVulkan Device/SwapChain生成はnative所有境界。 | RU01/RU04/RU05/RU07/RU11 |
 | Platform外のnative利用 | `Physics/Fluid/Debug/FluidSurfaceRenderer.cpp` のGL texture/FBO/Pass/Draw、FluidSPHDemoLayer・RunGPUGridFluidDemoのデモ境界、`Core/Application.cpp` のGLFW Clipboard/入力/時刻/Window操作、`Renderer/RHI/ClearBackendDemo.cpp` とExplicitCubeのGLFWデモ。GLFWキー定数だけの参照、コメント、Mock変数も検索で当たる。 | 水面・ComputeはRU12、WindowはRU11、Debug/UIはRU10。専用Smoke入口はRU13で残存要否を判定 |
 
 **Backend / Device（RU00-03）**
@@ -637,7 +637,7 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 | Shader / Alpha | OpenGLのUI Shaderは `Vertex/UI.vert` と `Fragment/UI.frag`。標準ShaderのUniform名を使う。合成は従来と同じ `SourceAlphaWeighted`、描画順は登録順。 |
 | 座標 / Clip / UV | 頂点は論理座標、ClipはFramebufferの左上原点の画素。画像UVは左上原点で、下端原点のResourceは `UITextureView` が変換する。OpenGLでUIの寸法がWindowより大きい場合は、Windowの寸法で描く。 |
 | 状態の分離 | OpenGLのUIは直前の描画先によらずWindowの既定Framebufferへ描き、描画先と固定機能の状態を呼び出し前へ戻す。 |
-| 補助Window | OpenGLは `WindowManager` がWindowごとに持つFrameへ記録する。描画に失敗した補助Windowは、DX12/Vulkanと同じく閉じてTabを元へ戻す。UI Bufferと描画PipelineはWindowごとに所有する。 |
+| 補助Window | OpenGLはWindowごとのFrameへ記録する（Frameの所有は、RU11で `WindowManager` から `OpenGLSceneRuntime` へ移した）。描画に失敗した補助Windowは、DX12/Vulkanと同じく閉じてTabを元へ戻す。UI Bufferと描画PipelineはWindowごとに所有する。 |
 | 画像 | 未設定の画像は描画命令を作らない。GPU Resourceを用意できない画像は、診断を1回出してその画像だけを省き、他のUIを描く。生成に失敗したAssetのUploadは繰り返さない。 |
 | Debug線 | `Renderer::SubmitDebugLines` へ登録し、登録順に描く。`DebugLineDepth::Tested` はSceneの深度と比較し（LessEqual）、`Overlay` は比較しない。どちらも深度を書き込まない。画面上の文字は常に `Overlay`。World DebugはPhysics Debugの「Hide Lines Behind Objects」で切り替え、既定は従来と同じ `Overlay`。 |
 | Debug線の記録時点 | DX12/VulkanはFrameの準備時。OpenGLは `EndScene` の最後で、`EndScene` の外から登録した線はその場で描く。 |
@@ -664,19 +664,45 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU11-01: 既存IExplicitSceneRuntime / RHISceneFrameLifecycleの拡張または責務・名前の整理によって、全Backend共通のScene Runtime contractを定義。Clear Demo用RHIFrameLifecycleとの違いを整理し、同じ役割を複製しない。
-- [ ] RU11-02: OpenGL Runtimeを既存OpenGLSceneFrameLifecycle/Graphics Adapterから構成。Window生成時にRuntime FactoryでBackendを決定し、Applicationの通常Frame loopからLegacy/Explicitの分岐を減らす。GPU Resourceの二重Device生成を防ぐ。
-- [ ] RU11-03: Update/CPU Queue/Prepare/Acquire/Record/End/Presentの所有者を1つずつ規定。Success/ResizeRequired/FatalErrorを維持し、Begin失敗時にDraw/End/Presentしない、End失敗時にPresentしない、Fatal後の同Context再利用禁止、準備済みSnapshot破棄。RendererとRuntimeの二重Finishを排除。
-- [ ] RU11-04: Scene切替・Offscreen capture・UI/Debug・Compute作業の記録位置を明示。Graphics Pass中のCompute recordを無条件に許容せず既存Compute Encoderの制約を尊重。
-- [ ] RU11-05: Main/Auxiliary WindowごとのFrame Slot/Swapchain/Context、共有Device/Queue、Viewport、Resize/Minimize/Restore、Closeを統一契約で扱う。現行のMain最小化時に補助更新も止まる等のUI仕様は、変更理由がない限り維持。
-- [ ] RU11-06: Shutdown順序を既存Core/Tests/README.mdに照合し、Scene/Renderer/Runtime/Window解放とGPU完了待機、外部Refが残るResourceの無効化、初期化途中失敗の冪等解放を検証。GPU完了が不明ならReadyを公開しない。
-- [ ] RU11-07: Runtime Factory/Legacy Factoryを共通入口へ集約する。旧Demoや独立Clear Demoの必要性を別扱いし、互換層の最終削除はRU13。
+- [x] RU11-01: 既存IExplicitSceneRuntime / RHISceneFrameLifecycleの拡張または責務・名前の整理によって、全Backend共通のScene Runtime contractを定義。Clear Demo用RHIFrameLifecycleとの違いを整理し、同じ役割を複製しない。
+- [x] RU11-02: OpenGL Runtimeを既存OpenGLSceneFrameLifecycle/Graphics Adapterから構成。Window生成時にRuntime FactoryでBackendを決定し、Applicationの通常Frame loopからLegacy/Explicitの分岐を減らす。GPU Resourceの二重Device生成を防ぐ。
+- [x] RU11-03: Update/CPU Queue/Prepare/Acquire/Record/End/Presentの所有者を1つずつ規定。Success/ResizeRequired/FatalErrorを維持し、Begin失敗時にDraw/End/Presentしない、End失敗時にPresentしない、Fatal後の同Context再利用禁止、準備済みSnapshot破棄。RendererとRuntimeの二重Finishを排除。
+- [x] RU11-04: Scene切替・Offscreen capture・UI/Debug・Compute作業の記録位置を明示。Graphics Pass中のCompute recordを無条件に許容せず既存Compute Encoderの制約を尊重。
+- [x] RU11-05: Main/Auxiliary WindowごとのFrame Slot/Swapchain/Context、共有Device/Queue、Viewport、Resize/Minimize/Restore、Closeを統一契約で扱う。現行のMain最小化時に補助更新も止まる等のUI仕様は、変更理由がない限り維持。
+- [x] RU11-06: Shutdown順序を既存Core/Tests/README.mdに照合し、Scene/Renderer/Runtime/Window解放とGPU完了待機、外部Refが残るResourceの無効化、初期化途中失敗の冪等解放を検証。GPU完了が不明ならReadyを公開しない。
+- [x] RU11-07: Runtime Factory/Legacy Factoryを共通入口へ集約する。旧Demoや独立Clear Demoの必要性を別扱いし、互換層の最終削除はRU13。
 
 **検証:** B1/B2、C1/C2/C3/C4。CPU Mockで順序/count・Acquire/Submit/Present失敗・ResizeRequired/Fatal・再Init・Discard・Window Close. G1/G5/G7: 3 Backend通常起動、Scene切替、Main/補助WindowのResize/最小化/復帰/Close順、正常終了、Validation/Live Objects。失敗注入の実機再現が困難ならMock結果と区別して記録。
 
 **完了条件:** 通常ApplicationはRuntime共通契約からFrameを進行し、同一Windowの成功FrameでBegin/Submit/Presentが各1回。失敗・Resize・Shutdown・補助Windowの既存動作維持。上位が使用するResourceのLifetimeが保証される。
 
 **注意:** DX12/VulkanにOpenGL互換Commandを新設しない。GPU待ちを毎Frame強制する最適化退行を安易に採用しない。
+
+#### RU11 実装契約・検証記録
+
+| 段階 | 担当 | DX12 / Vulkan | OpenGL |
+| --- | --- | --- | --- |
+| 更新前の開始 | `ISceneRuntime::BeginUpdate` | 何もしない | Frameを開始し、Main WindowのContextを有効にする |
+| Scene / Layer / UIの更新 | `Application::Run` | CPU Queueへ積む | 開始済みのFrameへ記録する |
+| 準備 | `PrepareFrame` | Acquireより前にGPU Resourceを用意する | 破棄されていないFrameかを確認する |
+| Acquire | `RHISceneFrameLifecycle::BeginFrame` | `CompleteSceneFrame` から1回呼ぶ | 更新前に開始済み |
+| 残りの記録 | `DrawPreparedFrame` | Scene、Debug線、off-screen、UIの順 | なし |
+| End / Present | `RHISceneMeshRenderer::FinishActiveFrame` | 1 Windowにつき1回 | 同左 |
+| 補助Window | `RenderAuxiliaryUIWindow` | MainのPresent後 | 同左 |
+| Event処理、Scene切替 | `Application::Run` | 補助Windowの描画後 | 同左 |
+
+- **契約の名前:** `IExplicitSceneRuntime` を `ISceneRuntime` に、`RHIExplicitSceneRuntimeFactory` を `RHISceneRuntimeFactory` に変更した。`RHILegacyBackendFactory` は統合して削除した。`RHIFrameLifecycle` はClear Demo専用として残す。
+- **OpenGL:** `OpenGLSceneRuntime` を追加した。Deviceの実体は `RenderCommand` が1つだけ保持し、このRuntimeが生成と解放を行う。`RenderCommand` 自体の整理はRU13の対象。
+- **失敗:** 失敗したFrameは準備済みの参照を破棄する。ResizeRequiredは再生成して継続し、FatalErrorはApplicationを終了する。FatalError後のRuntimeはFrame開始を拒否する。補助Windowの記録に失敗した場合は、3 BackendともSubmitとPresentを行わず、そのWindowだけを閉じる。
+- **Compute:** Encoderは `ISceneRuntime::CreateComputeCommandEncoder` から取得する。DX12は予約した処理をFrame開始時、描画Passの前に記録し、OpenGLはその場で実行する。Vulkanの通常Applicationは変更前と同じく未対応で、RU12で扱う。
+- **終了:** 準備済みの参照、LayerとScene、補助Window、Renderer、Runtime、Main Windowの順に解放する。初期化の途中で失敗した場合もRuntimeをWindowより先に解放する。Compute結果は、GPUの完了を確認できない場合に完了扱いにしない（既存の `DX12SceneContext::Shutdown` の動作を維持）。
+- **動作の変更点:** OpenGLの補助WindowはMainのPresent後に描き、Event処理はその後に行う。OpenGLの補助Windowは、Frameを開始できない場合も閉じる。補助WindowのUI計測値 `RendererAvailable` と `RendererMilliseconds` は、DX12/Vulkanと同じくOpenGLでも記録されない。計測区間 `Application.MainPresent` は、全BackendのWindowを対象とする `RHI.Present` に置き換えた。
+- **削除:** `WindowManager` の補助Window描画（`RenderWindow` など）と、呼び出し元のないRuntimeの `DrawFrame` は、Frame進行が重複するため削除した。
+- CPU回帰（Linux、clang 18）: Mock Runtimeで、更新中に記録する方式と更新後にAcquireする方式の両方について、順序と回数、Prepare・Acquire・Submit・Presentの失敗、Resizeの成功と失敗、初期化失敗時の解放順を確認した。
+- OpenGL Runtimeの統合テスト（Mesa llvmpipe）: Frameと補助WindowのPresent回数、描画結果、最小化と復帰、補助Windowの失敗と再登録、FatalError後の拒否、二重Shutdown、再Initを確認した。
+- `Application` の実行確認（Mesa llvmpipe、OpenGLとVulkan）: 補助Windowの生成・Resize・Close、MainのResize、最小化状態からの復帰、3回のScene切り替え、補助Windowを開いたままの終了を、同じProcessで2回ずつ行った。OpenGLのMain Windowは完了した94 FrameでPresentが94回だった。VulkanはValidation Layerのエラー0件だった。最小化は確認用Windowの状態で再現した。OpenGLの記録失敗による終了と、VulkanのShader読み込み失敗による初期化の中断も、異常終了せずに完了した。
+- 変更前との画素比較（Mesa llvmpipe、OpenGL）: UI（Mainと補助Window）、Editor、8種のSceneのうち、Dam Break以外は全画素が一致した。Dam Breakは処理時間を表示する文字を含む。
+- 検証待ち: Windows B1/B2、C1〜C4、DX12の描画、実機GPUでのG1/G5/G7、Windows上での最小化と復帰。
 
 ### RU12 — Compute連携 / Multi-pass Rendering
 
