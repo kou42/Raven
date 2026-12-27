@@ -204,6 +204,51 @@
     <None Include="Raven\Assets\Shaders\DirectX12\BuildSceneMaterial.ps1">
       <Filter>Raven\Assets\Shaders\DirectX12</Filter>
     </None>
+    <DX12FluidSurfaceShaderSource Include="$(ProjectDir)Raven\Assets\Shaders\DirectX12\FluidSurface.hlsl">
+      <Filter>Raven\Assets\Shaders\DirectX12</Filter>
+    </DX12FluidSurfaceShaderSource>
+    <None Include="Raven\Assets\Shaders\DirectX12\BuildFluidSurface.ps1">
+      <Filter>Raven\Assets\Shaders\DirectX12</Filter>
+    </None>
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceParticle.vert">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </VulkanSceneShader>
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceParticle.vert.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceScreen.vert">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </VulkanSceneShader>
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceScreen.vert.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceDepth.frag">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </VulkanSceneShader>
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceDepth.frag.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceThickness.frag">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </VulkanSceneShader>
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceThickness.frag.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceSmooth.frag">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </VulkanSceneShader>
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceSmooth.frag.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
+    <VulkanSceneShader Include="$(ProjectDir)Raven\Assets\Shaders\Vulkan\FluidSurfaceComposite.frag">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </VulkanSceneShader>
+    <None Include="Raven\Assets\Shaders\Vulkan\FluidSurfaceComposite.frag.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
+    <None Include="Raven\Assets\Shaders\Vulkan\SparseSDF.comp.spv">
+      <Filter>Raven\Assets\Shaders\Vulkan</Filter>
+    </None>
     <None Include="..\Tests\VulkanEntityPickingGPUIntegrationTests.cpp">
       <Filter>Raven\Platform\Vulkan</Filter>
     </None>

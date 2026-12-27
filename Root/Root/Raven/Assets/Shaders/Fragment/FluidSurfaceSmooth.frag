@@ -3,10 +3,9 @@
 // 曲率流による奥行きの平滑化。
 // W. J. van der Laan, S. Green, M. Sainz,
 // "Screen Space Fluid Rendering with Curvature Flow", I3D 2009.
-uniform sampler2D u_Depth;
-uniform mat4 u_Projection;
-// これより奥行きが離れた隣は、別の水面として扱う。
-uniform float u_DepthLimit;
+uniform sampler2D u_Texture0;
+// 並びはFluidSurfaceParticle.vertと同じ。
+uniform vec4 u_PassConstants[5];
 
 layout(location = 0) out float o_Depth;
 
@@ -15,16 +14,17 @@ const float Diffusion = 0.2;
 
 float Fetch(ivec2 pixel, float center)
 {
-    ivec2 size = textureSize(u_Depth, 0);
-    float depth = texelFetch(u_Depth, clamp(pixel, ivec2(0), size - 1), 0).r;
+    ivec2 size = textureSize(u_Texture0, 0);
+    float depth = texelFetch(u_Texture0, clamp(pixel, ivec2(0), size - 1), 0).r;
+    // 奥行きが上限より離れた隣は、別の水面として扱う。
     // 輪郭の外側では傾きを0とし、手前と奥の水面が混ざらないようにする。
-    return (depth <= 0.0 || abs(depth - center) > u_DepthLimit) ? center : depth;
+    return (depth <= 0.0 || abs(depth - center) > u_PassConstants[1].y) ? center : depth;
 }
 
 void main()
 {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    float z = texelFetch(u_Depth, pixel, 0).r;
+    float z = texelFetch(u_Texture0, pixel, 0).r;
     if (z <= 0.0)
     {
         o_Depth = 0.0;
@@ -42,7 +42,7 @@ void main()
     float zxy = 0.25 * (Fetch(pixel + ivec2(1, 1), z) - Fetch(pixel + ivec2(-1, 1), z)
         - Fetch(pixel + ivec2(1, -1), z) + Fetch(pixel + ivec2(-1, -1), z));
 
-    vec2 c = 2.0 / (vec2(textureSize(u_Depth, 0)) * vec2(u_Projection[0][0], u_Projection[1][1]));
+    vec2 c = 2.0 / (vec2(textureSize(u_Texture0, 0)) * u_PassConstants[0].xy);
     vec2 cc = c * c;
     float d = cc.y * zx * zx + cc.x * zy * zy + cc.x * cc.y * z * z;
     float dx = 2.0 * (cc.y * zx * zxx + cc.x * zy * zxy + cc.x * cc.y * z * zx);

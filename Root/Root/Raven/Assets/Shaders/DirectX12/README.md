@@ -31,6 +31,13 @@ Root Constant `b3` で `RHISceneMaterialConstants`（24 DWORD）を受け取り�
 DXILがない場合もUnlit SceneとUIは起動しますが、Masked / Directional Litを含むFrameは
 診断を出力して拒否します。
 
+## 水面
+
+`FluidSurface.hlsl` は水面描画の6つのEntry Pointを持ちます。MSBuildの
+`CompileDX12FluidSurfaceShaders` が `BuildFluidSurface.ps1` を呼び出し、
+`FluidSurface.{particle.vs,screen.vs,depth.ps,thickness.ps,smooth.ps,composite.ps}.dxil` を生成します。
+DXILがない場合、Dam Breakは診断を出力して粒子を表示します。
+
 ## 起動
 
 生成後、Visual StudioでRavenをビルドし、実行時の作業ディレクトリを

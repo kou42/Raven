@@ -34,7 +34,7 @@ struct DamBreakSceneTests;
 // R     : 初期状態へ戻す
 // Space : 一時停止と再開
 //
-// 水面の表示はOpenGLだけで使えます。それ以外の環境では粒子を表示します。
+// 水面の描画に必要な形式やShaderを用意できない環境では、理由を出力して粒子を表示します。
 // 実験の仕切り板は上へ引き抜かれますが、このSceneでは最初から仕切りがない状態で始めます。
 class DamBreakScene final : public Scene
 {
@@ -65,8 +65,7 @@ private:
     void SetBoxesPlaced(bool isPlaced);
     void UpdateFront();
     void UpdateParticleGeometry();
-    void CreateSurface();
-    // 水面の表示へ切り替えられない環境では、粒子の表示のままにします。
+    // 水面を描けないと分かっている間は、粒子の表示のままにします。
     void SetSurfaceVisible(bool isVisible);
     void RenderView(float width, float height);
     double GetTime() const;
@@ -91,7 +90,7 @@ private:
     std::vector<MeshVertex> m_ParticleVertices;
     bool m_IsGeometryDirty = true;
     Entity m_Water;
-    // 水面を描けない環境ではnullptrのままです。
+    // 描画Resourceを作らないSelf Testではnullptrのままです。
     Scope<ph::FluidSurfaceRenderer> m_Surface;
     bool m_IsSurfaceVisible = false;
 

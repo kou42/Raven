@@ -1,425 +1,606 @@
 #include "Raven/Physics/Fluid/Debug/FluidSurfaceRenderer.h"
 
 #include <algorithm>
-#include <string>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <iostream>
+#include <utility>
+#include <vector>
 
-#include <glad/glad.h>
-
+#include "Raven/Assets/RHIShaderAsset.h"
+#include "Raven/Math/MathVector.h"
 #include "Raven/Physics/Fluid/FluidParticle.h"
-#include "Raven/Renderer/Shader/Shader.h"
+#include "Raven/Renderer/Renderer.h"
+#include "Raven/Renderer/RHI/RHICompute.h"
+#include "Raven/Renderer/RHI/RHIDevice.h"
+#include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
+#include "Raven/Renderer/RHI/RHISceneEffect.h"
+#include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 
 namespace Raven::ph
 {
 namespace
 {
-// Drawが変更するGL状態を保存し、スコープを抜けるときに戻します。
-// 他の描画はPipelineの状態を前提にしているため、変更を残すと次の描画が崩れます。
-class ScopedGLState
+// 平滑化の幅は画素単位で決まります。作業用の画像の高さに上限を設け、画面を大きくしても
+// 粒のつなぎ目が同じようにならされ、計算量も増え続けないようにします。
+constexpr std::uint32_t MaximumTargetHeight = 540u;
+constexpr int SmoothingIterations = 50;
+// GPUの完了を待たずに読めるよう、結果待ちの計測をこの数まで重ねます。
+constexpr std::size_t MaximumPendingTimings = 4u;
+// Main、Scene View、Game Viewの大きさが異なる場合も、毎Frame作り直さずに済む数です。
+constexpr std::size_t MaximumTargetSets = 3u;
+constexpr std::uint32_t VerticesPerParticle = 4u;
+constexpr std::uint32_t IndicesPerParticle = 6u;
+constexpr std::array<float, 4> EmptyColor{};
+
+// 粒子1個を、視点へ向けた正方形の4頂点に展開します。
+struct ParticleVertex
 {
-public:
-    ScopedGLState()
-    {
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &m_DrawFramebuffer);
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &m_ReadFramebuffer);
-        glGetIntegerv(GL_VIEWPORT, m_Viewport);
-        glGetIntegerv(GL_CURRENT_PROGRAM, &m_Program);
-        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &m_VertexArray);
-        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &m_ArrayBuffer);
-        glGetIntegerv(GL_ACTIVE_TEXTURE, &m_ActiveTexture);
-        for (int slot = 0; slot < 2; ++slot)
-        {
-            glActiveTexture(GL_TEXTURE0 + slot);
-            glGetIntegerv(GL_TEXTURE_BINDING_2D, &m_Textures[slot]);
-            glGetIntegerv(GL_SAMPLER_BINDING, &m_Samplers[slot]);
-            glBindSampler(slot, 0u);
-        }
-        glGetIntegerv(GL_BLEND_SRC_RGB, &m_BlendSourceColor);
-        glGetIntegerv(GL_BLEND_DST_RGB, &m_BlendDestinationColor);
-        glGetIntegerv(GL_BLEND_SRC_ALPHA, &m_BlendSourceAlpha);
-        glGetIntegerv(GL_BLEND_DST_ALPHA, &m_BlendDestinationAlpha);
-        glGetIntegerv(GL_BLEND_EQUATION_RGB, &m_BlendEquationColor);
-        glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &m_BlendEquationAlpha);
-        glGetIntegerv(GL_DEPTH_FUNC, &m_DepthFunction);
-        glGetBooleanv(GL_DEPTH_WRITEMASK, &m_DepthMask);
-        for (std::size_t index = 0u; index < s_Capabilities.size(); ++index)
-        {
-            m_IsEnabled[index] = glIsEnabled(s_Capabilities[index]) == GL_TRUE;
-        }
-    }
-
-    ~ScopedGLState()
-    {
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_DrawFramebuffer);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_ReadFramebuffer);
-        glViewport(m_Viewport[0], m_Viewport[1], m_Viewport[2], m_Viewport[3]);
-        glUseProgram(m_Program);
-        glBindVertexArray(m_VertexArray);
-        glBindBuffer(GL_ARRAY_BUFFER, m_ArrayBuffer);
-        for (int slot = 0; slot < 2; ++slot)
-        {
-            glActiveTexture(GL_TEXTURE0 + slot);
-            glBindTexture(GL_TEXTURE_2D, m_Textures[slot]);
-            glBindSampler(slot, m_Samplers[slot]);
-        }
-        glActiveTexture(m_ActiveTexture);
-        glBlendFuncSeparate(m_BlendSourceColor, m_BlendDestinationColor, m_BlendSourceAlpha, m_BlendDestinationAlpha);
-        glBlendEquationSeparate(m_BlendEquationColor, m_BlendEquationAlpha);
-        glDepthFunc(m_DepthFunction);
-        glDepthMask(m_DepthMask);
-        for (std::size_t index = 0u; index < s_Capabilities.size(); ++index)
-        {
-            if (m_IsEnabled[index] == true)
-            {
-                glEnable(s_Capabilities[index]);
-            }
-            else
-            {
-                glDisable(s_Capabilities[index]);
-            }
-        }
-    }
-
-    ScopedGLState(const ScopedGLState&) = delete;
-    ScopedGLState& operator=(const ScopedGLState&) = delete;
-
-    const GLint* GetViewport() const { return m_Viewport; }
-    GLint GetDrawFramebuffer() const { return m_DrawFramebuffer; }
-
-private:
-    static constexpr std::array<GLenum, 5u> s_Capabilities{
-        GL_BLEND, GL_DEPTH_TEST, GL_CULL_FACE, GL_SCISSOR_TEST, GL_PROGRAM_POINT_SIZE };
-
-    GLint m_DrawFramebuffer = 0;
-    GLint m_ReadFramebuffer = 0;
-    GLint m_Viewport[4]{};
-    GLint m_Program = 0;
-    GLint m_VertexArray = 0;
-    GLint m_ArrayBuffer = 0;
-    GLint m_ActiveTexture = 0;
-    GLint m_Textures[2]{};
-    GLint m_Samplers[2]{};
-    GLint m_BlendSourceColor = 0;
-    GLint m_BlendDestinationColor = 0;
-    GLint m_BlendSourceAlpha = 0;
-    GLint m_BlendDestinationAlpha = 0;
-    GLint m_BlendEquationColor = 0;
-    GLint m_BlendEquationAlpha = 0;
-    GLint m_DepthFunction = 0;
-    GLboolean m_DepthMask = GL_TRUE;
-    std::array<bool, s_Capabilities.size()> m_IsEnabled{};
+    math::Vec3 Center;
+    math::Vec2 Corner;
 };
 
-Ref<Shader> LoadShader(const char* pVertexName, const char* pFragmentName)
+// 1つのViewに必要な途中の画像です。
+struct TargetSet
 {
-    const Ref<Shader> shader = Shader::Create(std::string("Raven/Assets/Shaders/Vertex/") + pVertexName,
-        std::string("Raven/Assets/Shaders/Fragment/") + pFragmentName);
-    if (shader == nullptr)
+    std::uint32_t Width = 0u;
+    std::uint32_t Height = 0u;
+    // 粒子の前後関係を決めるため、ParticleDepthだけが深度を持ちます。
+    Ref<RHIOffscreenRenderTarget> ParticleDepth;
+    Ref<RHIOffscreenRenderTarget> Thickness;
+    // 平滑化で読み書きを交互に入れ替えます。
+    std::array<Ref<RHIOffscreenRenderTarget>, 2u> SmoothDepth;
+
+    bool IsUsable(const RHIContextIdentity& identity) const
     {
-        return nullptr;
+        const auto isUsable = [&identity](const Ref<RHIOffscreenRenderTarget>& target)
+        {
+            return target != nullptr && target->IsValid() == true && target->IsCompatibleWith(identity) == true;
+        };
+        return isUsable(ParticleDepth) == true && isUsable(Thickness) == true &&
+            std::all_of(SmoothDepth.begin(), SmoothDepth.end(), isUsable) == true;
     }
-    // Shaderはコンパイルの失敗を返さないため、使えるProgramがあるかをBindして確認します。
-    shader->Bind();
-    GLint program = 0;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-    return program != 0 ? shader : nullptr;
+};
+
+struct SurfacePipelines
+{
+    Ref<RHIGraphicsPipeline> Depth;
+    Ref<RHIGraphicsPipeline> Thickness;
+    Ref<RHIGraphicsPipeline> Smooth;
+    Ref<RHIGraphicsPipeline> Composite;
+};
+
+struct SurfaceShaders
+{
+    Ref<RHIShaderAsset> ParticleVertex;
+    Ref<RHIShaderAsset> ScreenVertex;
+    Ref<RHIShaderAsset> Depth;
+    Ref<RHIShaderAsset> Thickness;
+    Ref<RHIShaderAsset> Smooth;
+    Ref<RHIShaderAsset> Composite;
+};
+
+struct SurfaceTiming
+{
+    Ref<RHIComputeTimestamp> Passes;
+    Ref<RHIComputeTimestamp> Composite;
+};
 }
 
-GLuint CreateTexture(GLint format, std::uint32_t width, std::uint32_t height, GLint filter)
+// GPU Resourceと状態です。FluidSurfaceRendererと、登録・準備済みの描画が共有します。
+class FluidSurfaceResources
 {
-    GLuint texture = 0u;
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, format, static_cast<GLsizei>(width), static_cast<GLsizei>(height), 0,
-        GL_RED, GL_FLOAT, nullptr);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    return texture;
-}
-
-// depthStencilが0なら色だけの描画先を作ります。
-GLuint CreateTarget(GLuint texture, GLuint depthStencil)
-{
-    GLuint target = 0u;
-    glGenFramebuffers(1, &target);
-    glBindFramebuffer(GL_FRAMEBUFFER, target);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
-    if (depthStencil != 0u)
+public:
+    explicit FluidSurfaceResources(float particleRadius)
+        : m_ParticleRadius(particleRadius)
     {
-        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depthStencil);
     }
-    return target;
-}
 
-bool IsTargetComplete(GLuint target)
+    float GetParticleRadius() const { return m_ParticleRadius; }
+    FluidSurfaceState GetState() const { return m_State; }
+    const std::string& GetFailureReason() const { return m_FailureReason; }
+
+    void Retry()
+    {
+        if (m_State == FluidSurfaceState::Unavailable)
+        {
+            m_State = FluidSurfaceState::Pending;
+            m_FailureReason.clear();
+        }
+    }
+
+    void Fail(const std::string& reason)
+    {
+        if (m_State == FluidSurfaceState::Unavailable)
+        {
+            return;
+        }
+        m_State = FluidSurfaceState::Unavailable;
+        m_FailureReason = reason;
+        // 途中まで生成したResourceを残さず、やり直すときは最初から生成します。
+        m_Shaders = {};
+        m_Pipelines = {};
+        m_TargetSets.clear();
+        m_IndexBuffer.reset();
+        m_IndexedParticles = 0u;
+        std::cerr << "[FluidSurface] Water surface is unavailable: " << reason << ". Showing particles instead.\n";
+    }
+
+    // 必要な形式への対応と生成の結果だけで可否を決め、Backendの種類では判定しません。
+    bool Prepare(RHIDevice& device, std::uint32_t width, std::uint32_t height, TargetSet& outTargets)
+    {
+        const char* pFailure = LoadShaders(device.GetBackend()) == false ? "shaders could not be loaded" :
+            AcquireTargets(device, width, height, outTargets) == false ?
+                "R32F/R16F render targets are not supported or could not be created" :
+            CreatePipelines(device) == false ? "graphics pipelines could not be created" :
+            device.PrepareSceneTextures({ outTargets.ParticleDepth->GetColorAttachment(),
+                outTargets.Thickness->GetColorAttachment(), outTargets.SmoothDepth[0]->GetColorAttachment(),
+                outTargets.SmoothDepth[1]->GetColorAttachment() }, m_Pipelines.Composite) == false ?
+                "textures could not be bound" : nullptr;
+        if (pFailure != nullptr)
+        {
+            Fail(pFailure);
+            return false;
+        }
+        m_State = FluidSurfaceState::Ready;
+        return true;
+    }
+
+    const SurfacePipelines& GetPipelines() const { return m_Pipelines; }
+
+    // 粒子の数が増えたときだけ作り直します。内容は粒子の位置によりません。
+    Ref<RHIBuffer> GetIndexBuffer(RHIDevice& device, std::size_t particleCount)
+    {
+        if (m_IndexBuffer != nullptr && m_IndexedParticles >= particleCount &&
+            m_IndexBuffer->IsCompatibleWith(device.GetIdentity()) == true)
+        {
+            return m_IndexBuffer;
+        }
+        std::vector<std::uint32_t> indices;
+        indices.reserve(particleCount * IndicesPerParticle);
+        for (std::uint32_t particle = 0u; particle < particleCount; ++particle)
+        {
+            const std::uint32_t first = particle * VerticesPerParticle;
+            for (const std::uint32_t corner : { 0u, 1u, 2u, 0u, 2u, 3u })
+            {
+                indices.push_back(first + corner);
+            }
+        }
+        RHIBufferSpecification specification{};
+        specification.Size = indices.size() * sizeof(std::uint32_t);
+        specification.Usage = RHIBufferUsage::Index;
+        specification.MemoryUsage = RHIMemoryUsage::Static;
+        specification.DebugName = "Fluid Surface Index Buffer";
+        m_IndexBuffer = device.CreateBuffer(specification, indices.data());
+        m_IndexedParticles = m_IndexBuffer != nullptr ? particleCount : 0u;
+        return m_IndexBuffer;
+    }
+
+    bool CanStartTiming()
+    {
+        CollectTimings();
+        return m_PendingTimings.size() < MaximumPendingTimings;
+    }
+
+    void AddTiming(SurfaceTiming timing)
+    {
+        // 片方でも計測できなかった場合、短い値を合計として表示しません。
+        if (timing.Passes != nullptr && timing.Composite != nullptr)
+        {
+            m_PendingTimings.push_back(std::move(timing));
+        }
+    }
+
+    double GetGpuMilliseconds()
+    {
+        CollectTimings();
+        return m_GpuMilliseconds;
+    }
+
+private:
+    void CollectTimings()
+    {
+        while (m_PendingTimings.empty() == false)
+        {
+            double passes = 0.0;
+            double composite = 0.0;
+            const RHIComputeReadbackStatus passesStatus = m_PendingTimings.front().Passes->Poll(passes);
+            const RHIComputeReadbackStatus compositeStatus = m_PendingTimings.front().Composite->Poll(composite);
+            if (passesStatus == RHIComputeReadbackStatus::Pending || compositeStatus == RHIComputeReadbackStatus::Pending)
+            {
+                return;
+            }
+            if (passesStatus == RHIComputeReadbackStatus::Ready && compositeStatus == RHIComputeReadbackStatus::Ready)
+            {
+                m_GpuMilliseconds = (passes + composite) * 1.0e-6;
+            }
+            m_PendingTimings.pop_front();
+        }
+    }
+
+    bool LoadShaders(RHIBackend backend)
+    {
+        if (m_Shaders.Composite != nullptr && m_Shaders.Composite->GetBackend() == backend)
+        {
+            return true;
+        }
+        const auto load = [backend](const std::string& name, const char* pStage, const char* pDirectX12Name)
+        {
+            const std::string root = "Raven/Assets/Shaders/";
+            const bool isVertex = pStage[0] == 'v';
+            RHIShaderAssetSpecification specification;
+            specification.OpenGLPath = root + (isVertex == true ? "Vertex/" : "Fragment/") + name + "." + pStage;
+            specification.VulkanPath = root + "Vulkan/" + name + "." + pStage + ".spv";
+            specification.DirectX12Path = root + "DirectX12/FluidSurface." + pDirectX12Name + ".dxil";
+            return RHIShaderAssetManager{}.Load(specification, backend);
+        };
+        SurfaceShaders shaders;
+        shaders.ParticleVertex = load("FluidSurfaceParticle", "vert", "particle.vs");
+        shaders.ScreenVertex = load("FluidSurfaceScreen", "vert", "screen.vs");
+        shaders.Depth = load("FluidSurfaceDepth", "frag", "depth.ps");
+        shaders.Thickness = load("FluidSurfaceThickness", "frag", "thickness.ps");
+        shaders.Smooth = load("FluidSurfaceSmooth", "frag", "smooth.ps");
+        shaders.Composite = load("FluidSurfaceComposite", "frag", "composite.ps");
+        for (const auto* pShader : { &shaders.ParticleVertex, &shaders.ScreenVertex, &shaders.Depth,
+            &shaders.Thickness, &shaders.Smooth, &shaders.Composite })
+        {
+            if (*pShader == nullptr || (*pShader)->IsValid() == false)
+            {
+                return false;
+            }
+        }
+        m_Shaders = std::move(shaders);
+        return true;
+    }
+
+    bool AcquireTargets(RHIDevice& device, std::uint32_t width, std::uint32_t height, TargetSet& outTargets)
+    {
+        const RHIContextIdentity identity = device.GetIdentity();
+        std::erase_if(m_TargetSets, [&identity](const TargetSet& set) { return set.IsUsable(identity) == false; });
+        const auto found = std::find_if(m_TargetSets.begin(), m_TargetSets.end(),
+            [width, height](const TargetSet& set) { return set.Width == width && set.Height == height; });
+        if (found != m_TargetSets.end())
+        {
+            // 最近使った順に並べ、使われない大きさを先に解放します。
+            std::rotate(m_TargetSets.begin(), found, found + 1);
+            outTargets = m_TargetSets.front();
+            return true;
+        }
+
+        const auto create = [&](RHITextureFormat format, bool hasDepth, const char* pName)
+        {
+            RHIOffscreenRenderTargetSpecification specification{};
+            specification.Width = width;
+            specification.Height = height;
+            specification.ColorFormat = format;
+            specification.EnableDepth = hasDepth;
+            specification.ClearColor = EmptyColor;
+            specification.DebugName = pName;
+            return device.SupportsOffscreenRenderTarget(specification) == true ?
+                device.CreateOffscreenRenderTarget(specification) : nullptr;
+        };
+        TargetSet targets;
+        targets.Width = width;
+        targets.Height = height;
+        targets.ParticleDepth = create(RHITextureFormat::R32F, true, "Fluid Surface Particle Depth");
+        targets.Thickness = create(RHITextureFormat::R16F, false, "Fluid Surface Thickness");
+        for (auto& target : targets.SmoothDepth)
+        {
+            target = create(RHITextureFormat::R32F, false, "Fluid Surface Smooth Depth");
+        }
+        if (targets.IsUsable(identity) == false)
+        {
+            return false;
+        }
+        m_TargetSets.insert(m_TargetSets.begin(), targets);
+        if (m_TargetSets.size() > MaximumTargetSets)
+        {
+            m_TargetSets.pop_back();
+        }
+        outTargets = std::move(targets);
+        return true;
+    }
+
+    // Resizeや描画先の変更で使えなくなったPipelineは、Device側のCacheが作り直します。
+    bool CreatePipelines(RHIDevice& device)
+    {
+        RHIGraphicsPipelineTarget view{};
+        if (device.GetGraphicsPipelineTarget(view) == false || view.DepthFormat == RHIDepthFormat::None)
+        {
+            return false;
+        }
+
+        RHIGraphicsPipelineSpecification particles{};
+        particles.VertexShader = m_Shaders.ParticleVertex->GetBinary();
+        particles.BindingLayout = RHIGraphicsBindingLayout::ScreenPass;
+        particles.Topology = PrimitiveTopology::Triangles;
+        particles.Cull = CullMode::None;
+        particles.VertexBindings = { { 0u, static_cast<std::uint32_t>(sizeof(ParticleVertex)) } };
+        particles.VertexAttributes = {
+            { 0u, 0u, ShaderDataType::Float3, static_cast<std::uint32_t>(offsetof(ParticleVertex, Center)) },
+            { 2u, 0u, ShaderDataType::Float2, static_cast<std::uint32_t>(offsetof(ParticleVertex, Corner)) }
+        };
+
+        RHIGraphicsPipelineSpecification depth = particles;
+        depth.FragmentShader = m_Shaders.Depth->GetBinary();
+        depth.ColorFormat = RHIColorFormat::R32Float;
+        depth.DepthFormat = view.DepthFormat;
+        depth.DepthTest = true;
+        depth.DepthWrite = true;
+        depth.DepthCompare = DepthCompareOperator::Less;
+        depth.DebugName = "Fluid Surface Depth";
+
+        RHIGraphicsPipelineSpecification thickness = particles;
+        thickness.FragmentShader = m_Shaders.Thickness->GetBinary();
+        thickness.ColorFormat = RHIColorFormat::R16Float;
+        thickness.DepthTest = false;
+        thickness.DepthWrite = false;
+        thickness.Blend = true;
+        thickness.BlendMode = RHIBlendMode::Additive;
+        thickness.DebugName = "Fluid Surface Thickness";
+
+        RHIGraphicsPipelineSpecification smooth{};
+        smooth.VertexShader = m_Shaders.ScreenVertex->GetBinary();
+        smooth.FragmentShader = m_Shaders.Smooth->GetBinary();
+        smooth.BindingLayout = RHIGraphicsBindingLayout::ScreenPass;
+        smooth.Topology = PrimitiveTopology::Triangles;
+        smooth.Cull = CullMode::None;
+        smooth.ColorFormat = RHIColorFormat::R32Float;
+        smooth.DepthTest = false;
+        smooth.DepthWrite = false;
+        smooth.DebugName = "Fluid Surface Smooth";
+
+        RHIGraphicsPipelineSpecification composite = smooth;
+        composite.FragmentShader = m_Shaders.Composite->GetBinary();
+        composite.ColorFormat = view.ColorFormat;
+        composite.DepthFormat = view.DepthFormat;
+        composite.SampleCount = view.SampleCount;
+        composite.DepthTest = true;
+        composite.DepthWrite = true;
+        composite.DepthCompare = DepthCompareOperator::Less;
+        composite.Blend = true;
+        composite.AlphaBlend = RHIAlphaBlendMode::SourceAlphaWeighted;
+        composite.DebugName = "Fluid Surface Composite";
+
+        SurfacePipelines pipelines;
+        pipelines.Depth = device.CreateGraphicsPipeline(depth);
+        pipelines.Thickness = device.CreateGraphicsPipeline(thickness);
+        pipelines.Smooth = device.CreateGraphicsPipeline(smooth);
+        pipelines.Composite = device.CreateGraphicsPipeline(composite);
+        if (pipelines.Depth == nullptr || pipelines.Thickness == nullptr || pipelines.Smooth == nullptr ||
+            pipelines.Composite == nullptr)
+        {
+            return false;
+        }
+        m_Pipelines = std::move(pipelines);
+        return true;
+    }
+
+    float m_ParticleRadius = 0.0f;
+    FluidSurfaceState m_State = FluidSurfaceState::Pending;
+    std::string m_FailureReason;
+    SurfaceShaders m_Shaders;
+    SurfacePipelines m_Pipelines;
+    std::vector<TargetSet> m_TargetSets;
+    Ref<RHIBuffer> m_IndexBuffer;
+    std::size_t m_IndexedParticles = 0u;
+    std::deque<SurfaceTiming> m_PendingTimings;
+    double m_GpuMilliseconds = -1.0;
+};
+
+namespace
 {
-    glBindFramebuffer(GL_FRAMEBUFFER, target);
-    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+// GPU Resourceを準備し終えた、1つのView分の描画です。
+class FluidSurfaceFrame final : public RHISceneEffectFrame
+{
+public:
+    Ref<FluidSurfaceResources> Resources;
+    TargetSet Targets;
+    SurfacePipelines Pipelines;
+    Ref<RHIBuffer> VertexBuffer;
+    Ref<RHIBuffer> IndexBuffer;
+    std::uint32_t IndexCount = 0u;
+    RHIScreenPassConstants Constants{};
+
+    bool RecordPasses(RHISceneCommandList& commands) override
+    {
+        m_IsTiming = Resources->CanStartTiming();
+        return Measure(commands, m_Timing.Passes, [this](RHISceneCommandList& target)
+            {
+                return DrawParticles(target, Targets.ParticleDepth, Pipelines.Depth) == true &&
+                    DrawParticles(target, Targets.Thickness, Pipelines.Thickness) == true &&
+                    SmoothDepth(target) == true;
+            });
+    }
+
+    bool RecordComposite(RHISceneCommandList& commands) override
+    {
+        const bool recorded = Measure(commands, m_Timing.Composite, [this](RHISceneCommandList& target)
+            {
+                return target.BindPipeline(Pipelines.Composite) == true &&
+                    target.BindScreenPass(m_SmoothedDepth, Targets.Thickness->GetColorAttachment(), Constants) == true &&
+                    target.Draw(3u) == true;
+            });
+        if (recorded == true)
+        {
+            Resources->AddTiming(std::exchange(m_Timing, {}));
+        }
+        return recorded;
+    }
+
+private:
+    bool Measure(RHISceneCommandList& commands, Ref<RHIComputeTimestamp>& timestamp,
+        const std::function<bool(RHISceneCommandList&)>& work) const
+    {
+        return m_IsTiming == true ? commands.MeasureGpuTime(work, timestamp) : work(commands);
+    }
+
+    bool DrawParticles(RHISceneCommandList& commands, const Ref<RHIOffscreenRenderTarget>& target,
+        const Ref<RHIGraphicsPipeline>& pipeline) const
+    {
+        return commands.BeginOffscreenRenderTarget(target, EmptyColor.data()) == true &&
+            commands.BindPipeline(pipeline) == true &&
+            commands.BindScreenPass(nullptr, nullptr, Constants) == true &&
+            commands.DrawIndexed(VertexBuffer, IndexBuffer, IndexCount) == true &&
+            commands.EndOffscreenRenderTarget(target) == true;
+    }
+
+    bool SmoothDepth(RHISceneCommandList& commands)
+    {
+        m_SmoothedDepth = Targets.ParticleDepth->GetColorAttachment();
+        for (int iteration = 0; iteration < SmoothingIterations; ++iteration)
+        {
+            const auto& target = Targets.SmoothDepth[static_cast<std::size_t>(iteration) % Targets.SmoothDepth.size()];
+            if (commands.BeginOffscreenRenderTarget(target, EmptyColor.data()) == false ||
+                commands.BindPipeline(Pipelines.Smooth) == false ||
+                commands.BindScreenPass(m_SmoothedDepth, nullptr, Constants) == false ||
+                commands.Draw(3u) == false ||
+                commands.EndOffscreenRenderTarget(target) == false)
+            {
+                return false;
+            }
+            m_SmoothedDepth = target->GetColorAttachment();
+        }
+        return true;
+    }
+
+    Ref<RHITexture> m_SmoothedDepth;
+    SurfaceTiming m_Timing;
+    bool m_IsTiming = false;
+};
+
+// Submit時点の粒子とカメラの複写です。
+class FluidSurfaceEffect final : public RHISceneEffect
+{
+public:
+    Ref<FluidSurfaceResources> Resources;
+    std::vector<ParticleVertex> Vertices;
+    std::uint32_t Width = 0u;
+    std::uint32_t Height = 0u;
+    RHIScreenPassConstants Constants{};
+
+    Ref<RHISceneEffectFrame> Prepare(RHIDevice& device) override
+    {
+        auto frame = CreateRef<FluidSurfaceFrame>();
+        if (Resources->GetState() == FluidSurfaceState::Unavailable ||
+            Resources->Prepare(device, Width, Height, frame->Targets) == false)
+        {
+            return nullptr;
+        }
+        RHIBufferSpecification specification{};
+        specification.Size = Vertices.size() * sizeof(ParticleVertex);
+        specification.Usage = RHIBufferUsage::Vertex;
+        specification.MemoryUsage = RHIMemoryUsage::Static;
+        specification.DebugName = "Fluid Surface Vertex Buffer";
+        // GPUが前のFrameの位置を読んでいる間も待たずに済むよう、Frameごとに生成します。
+        frame->VertexBuffer = device.CreateBuffer(specification, Vertices.data());
+        const std::size_t particleCount = Vertices.size() / VerticesPerParticle;
+        frame->IndexBuffer = Resources->GetIndexBuffer(device, particleCount);
+        if (frame->VertexBuffer == nullptr || frame->IndexBuffer == nullptr)
+        {
+            Resources->Fail("particle buffers could not be created");
+            return nullptr;
+        }
+        frame->IndexCount = static_cast<std::uint32_t>(particleCount * IndicesPerParticle);
+        frame->Resources = Resources;
+        frame->Pipelines = Resources->GetPipelines();
+        frame->Constants = Constants;
+        return frame;
+    }
+
+    void Reject(const std::string& reason) override { Resources->Fail(reason); }
+};
+
+// Shaderは左右上下が対称な透視投影だけを、4つの値から復元します。
+bool IsSymmetricPerspective(const math::Mat4& projection)
+{
+    const auto& m = projection.m;
+    return m[0][0] != 0.0f && m[1][1] != 0.0f && m[3][2] == -1.0f &&
+        m[0][1] == 0.0f && m[0][2] == 0.0f && m[0][3] == 0.0f &&
+        m[1][0] == 0.0f && m[1][2] == 0.0f && m[1][3] == 0.0f &&
+        m[2][0] == 0.0f && m[2][1] == 0.0f &&
+        m[3][0] == 0.0f && m[3][1] == 0.0f && m[3][3] == 0.0f;
 }
 }
 
 FluidSurfaceRenderer::FluidSurfaceRenderer(float particleRadius)
-    : m_ParticleRadius(particleRadius), m_DepthLimit(particleRadius * 4.0f)
+    : m_Resources(CreateRef<FluidSurfaceResources>(particleRadius))
 {
 }
 
-FluidSurfaceRenderer::~FluidSurfaceRenderer()
+FluidSurfaceRenderer::~FluidSurfaceRenderer() = default;
+
+FluidSurfaceState FluidSurfaceRenderer::GetState() const
 {
-    // 初期化していない場合はOpenGL Contextがない可能性があるため、GL関数を呼びません。
-    if (m_ParticleArray == 0u)
-    {
-        return;
-    }
-    ReleaseTargets();
-    glDeleteQueries(static_cast<GLsizei>(s_QueryCount), m_Queries.data());
-    glDeleteBuffers(1, &m_ParticleBuffer);
-    glDeleteVertexArrays(1, &m_ParticleArray);
-    glDeleteVertexArrays(1, &m_ScreenArray);
+    return m_Resources->GetState();
 }
 
-bool FluidSurfaceRenderer::Initialize()
+const std::string& FluidSurfaceRenderer::GetFailureReason() const
 {
-    if (m_ParticleArray != 0u)
-    {
-        return m_IsReady;
-    }
-    ScopedGLState state;
-    glGenVertexArrays(1, &m_ParticleArray);
-    glGenVertexArrays(1, &m_ScreenArray);
-    glGenBuffers(1, &m_ParticleBuffer);
-    glGenQueries(static_cast<GLsizei>(s_QueryCount), m_Queries.data());
-    glBindVertexArray(m_ParticleArray);
-    glBindBuffer(GL_ARRAY_BUFFER, m_ParticleBuffer);
-    glEnableVertexAttribArray(0u);
-    glVertexAttribPointer(0u, 3, GL_FLOAT, GL_FALSE, sizeof(math::Vec3), nullptr);
-
-    m_DepthShader = LoadShader("FluidSurfaceParticle.vert", "FluidSurfaceDepth.frag");
-    m_ThicknessShader = LoadShader("FluidSurfaceParticle.vert", "FluidSurfaceThickness.frag");
-    m_SmoothShader = LoadShader("FluidSurfaceScreen.vert", "FluidSurfaceSmooth.frag");
-    m_CompositeShader = LoadShader("FluidSurfaceScreen.vert", "FluidSurfaceComposite.frag");
-    m_IsReady = m_DepthShader != nullptr && m_ThicknessShader != nullptr && m_SmoothShader != nullptr
-        && m_CompositeShader != nullptr;
-    return m_IsReady;
+    return m_Resources->GetFailureReason();
 }
 
-void FluidSurfaceRenderer::ReleaseTargets()
+void FluidSurfaceRenderer::Retry()
 {
-    glDeleteFramebuffers(static_cast<GLsizei>(m_DepthTargets.size()), m_DepthTargets.data());
-    glDeleteFramebuffers(1, &m_ThicknessTarget);
-    glDeleteTextures(static_cast<GLsizei>(m_DepthTextures.size()), m_DepthTextures.data());
-    glDeleteTextures(1, &m_ThicknessTexture);
-    glDeleteRenderbuffers(1, &m_DepthStencil);
-    m_DepthTargets = {};
-    m_DepthTextures = {};
-    m_ThicknessTarget = 0u;
-    m_ThicknessTexture = 0u;
-    m_DepthStencil = 0u;
-    m_Width = 0u;
-    m_Height = 0u;
+    m_Resources->Retry();
 }
 
-bool FluidSurfaceRenderer::ResizeTargets(std::uint32_t width, std::uint32_t height)
+double FluidSurfaceRenderer::GetGpuMilliseconds() const
 {
-    if (width == m_Width && height == m_Height)
-    {
-        return true;
-    }
-    ReleaseTargets();
-
-    GLint renderbuffer = 0;
-    glGetIntegerv(GL_RENDERBUFFER_BINDING, &renderbuffer);
-    glGenRenderbuffers(1, &m_DepthStencil);
-    glBindRenderbuffer(GL_RENDERBUFFER, m_DepthStencil);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, static_cast<GLsizei>(width),
-        static_cast<GLsizei>(height));
-    glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
-
-    glActiveTexture(GL_TEXTURE0);
-    bool isComplete = true;
-    for (std::size_t index = 0u; index < m_DepthTargets.size(); ++index)
-    {
-        // 奥行きは補間すると水のない部分と混ざるため、最も近い画素だけを読みます。
-        m_DepthTextures[index] = CreateTexture(GL_R32F, width, height, GL_NEAREST);
-        m_DepthTargets[index] = CreateTarget(m_DepthTextures[index], index == 0u ? m_DepthStencil : 0u);
-        isComplete = isComplete && IsTargetComplete(m_DepthTargets[index]);
-    }
-    m_ThicknessTexture = CreateTexture(GL_R16F, width, height, GL_LINEAR);
-    m_ThicknessTarget = CreateTarget(m_ThicknessTexture, 0u);
-    isComplete = isComplete && IsTargetComplete(m_ThicknessTarget);
-    if (isComplete == false)
-    {
-        ReleaseTargets();
-        return false;
-    }
-    m_Width = width;
-    m_Height = height;
-    return true;
+    return m_Resources->GetGpuMilliseconds();
 }
 
-void FluidSurfaceRenderer::UploadParticles(std::span<const FluidParticle> particles)
-{
-    m_Positions.clear();
-    m_Positions.reserve(particles.size());
-    for (const FluidParticle& particle : particles)
-    {
-        m_Positions.push_back(particle.Position);
-    }
-    glBindBuffer(GL_ARRAY_BUFFER, m_ParticleBuffer);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(m_Positions.size() * sizeof(math::Vec3)),
-        m_Positions.data(), GL_STREAM_DRAW);
-}
-
-void FluidSurfaceRenderer::DrawParticlePasses(const math::Mat4& view, const math::Mat4& projection)
-{
-    constexpr GLfloat empty[4]{};
-    constexpr GLfloat farthest = 1.0f;
-    glBindVertexArray(m_ParticleArray);
-    glEnable(GL_PROGRAM_POINT_SIZE);
-    const auto drawParticles = [&](const Ref<Shader>& shader)
-    {
-        shader->Bind();
-        shader->SetMat4("u_View", view);
-        shader->SetMat4("u_Projection", projection);
-        shader->SetFloat("u_ParticleRadius", m_ParticleRadius);
-        shader->SetFloat("u_TargetHeight", static_cast<float>(m_Height));
-        glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(m_Positions.size()));
-    };
-
-    glBindFramebuffer(GL_FRAMEBUFFER, m_DepthTargets[0]);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
-    glClearBufferfv(GL_COLOR, 0, empty);
-    glClearBufferfv(GL_DEPTH, 0, &farthest);
-    drawParticles(m_DepthShader);
-
-    glBindFramebuffer(GL_FRAMEBUFFER, m_ThicknessTarget);
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendEquation(GL_FUNC_ADD);
-    glBlendFunc(GL_ONE, GL_ONE);
-    glClearBufferfv(GL_COLOR, 0, empty);
-    drawParticles(m_ThicknessShader);
-}
-
-std::uint32_t FluidSurfaceRenderer::SmoothDepth(const math::Mat4& projection)
-{
-    glDisable(GL_DEPTH_TEST);
-    glDisable(GL_BLEND);
-    glBindVertexArray(m_ScreenArray);
-    glActiveTexture(GL_TEXTURE0);
-    m_SmoothShader->Bind();
-    m_SmoothShader->SetInt("u_Depth", 0);
-    m_SmoothShader->SetMat4("u_Projection", projection);
-    m_SmoothShader->SetFloat("u_DepthLimit", m_DepthLimit);
-    std::size_t source = 0u;
-    for (int iteration = 0; iteration < s_SmoothingIterations; ++iteration)
-    {
-        glBindFramebuffer(GL_FRAMEBUFFER, m_DepthTargets[1u - source]);
-        glBindTexture(GL_TEXTURE_2D, m_DepthTextures[source]);
-        glDrawArrays(GL_TRIANGLES, 0, 3);
-        source = 1u - source;
-    }
-    return m_DepthTextures[source];
-}
-
-void FluidSurfaceRenderer::BeginGpuTimer()
-{
-    while (m_QueryBegin < m_QueryEnd)
-    {
-        const GLuint query = m_Queries[m_QueryBegin % s_QueryCount];
-        GLint isAvailable = GL_FALSE;
-        glGetQueryObjectiv(query, GL_QUERY_RESULT_AVAILABLE, &isAvailable);
-        if (isAvailable == GL_FALSE)
-        {
-            break;
-        }
-        GLuint64 nanoseconds = 0u;
-        glGetQueryObjectui64v(query, GL_QUERY_RESULT, &nanoseconds);
-        m_GpuMilliseconds = static_cast<double>(nanoseconds) * 1.0e-6;
-        ++m_QueryBegin;
-    }
-    // 同じ種類の計測は入れ子にできません。外側で計測中か、すべて結果待ちなら今回は計測しません。
-    GLint activeQuery = 0;
-    glGetQueryiv(GL_TIME_ELAPSED, GL_CURRENT_QUERY, &activeQuery);
-    m_IsTiming = activeQuery == 0 && m_QueryEnd - m_QueryBegin < s_QueryCount;
-    if (m_IsTiming == true)
-    {
-        glBeginQuery(GL_TIME_ELAPSED, m_Queries[m_QueryEnd % s_QueryCount]);
-    }
-}
-
-void FluidSurfaceRenderer::EndGpuTimer()
-{
-    if (m_IsTiming == true)
-    {
-        glEndQuery(GL_TIME_ELAPSED);
-        ++m_QueryEnd;
-        m_IsTiming = false;
-    }
-}
-
-void FluidSurfaceRenderer::Draw(
+void FluidSurfaceRenderer::Submit(
     std::span<const FluidParticle> particles, const math::Mat4& view, const math::Mat4& projection)
 {
-    if (m_IsReady == false || particles.empty() == true)
-    {
-        return;
-    }
-    ScopedGLState state;
-    const GLint* pViewport = state.GetViewport();
+    const RHIViewport viewport = Renderer::GetSceneViewport();
     // 最小化中はViewportの大きさが0になります。
-    if (pViewport[2] <= 0 || pViewport[3] <= 0)
+    if (particles.empty() == true || viewport.Width == 0u || viewport.Height == 0u ||
+        m_Resources->GetState() == FluidSurfaceState::Unavailable)
     {
         return;
     }
-    const auto viewportWidth = static_cast<std::uint32_t>(pViewport[2]);
-    const auto viewportHeight = static_cast<std::uint32_t>(pViewport[3]);
-    const std::uint32_t height = std::min(viewportHeight, s_MaximumTargetHeight);
-    const std::uint32_t width = std::max(1u, viewportWidth * height / viewportHeight);
-    if (ResizeTargets(width, height) == false)
+    if (IsSymmetricPerspective(projection) == false)
     {
+        m_Resources->Fail("camera projection is not a symmetric perspective");
         return;
     }
 
-    BeginGpuTimer();
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_SCISSOR_TEST);
-    glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
-    UploadParticles(particles);
-    DrawParticlePasses(view, projection);
-    const GLuint depth = SmoothDepth(projection);
-
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, state.GetDrawFramebuffer());
-    glViewport(pViewport[0], pViewport[1], pViewport[2], pViewport[3]);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glDepthMask(GL_TRUE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, m_ThicknessTexture);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, depth);
+    auto effect = CreateRef<FluidSurfaceEffect>();
+    effect->Resources = m_Resources;
+    effect->Height = std::min(viewport.Height, MaximumTargetHeight);
+    effect->Width = std::max(1u, viewport.Width * effect->Height / viewport.Height);
+    effect->Vertices.reserve(particles.size() * VerticesPerParticle);
+    for (const FluidParticle& particle : particles)
+    {
+        const math::Vec4 center = view *
+            math::Vec4{ particle.Position.x, particle.Position.y, particle.Position.z, 1.0f };
+        for (const math::Vec2& corner : { math::Vec2{ -1.0f, -1.0f }, math::Vec2{ 1.0f, -1.0f },
+            math::Vec2{ 1.0f, 1.0f }, math::Vec2{ -1.0f, 1.0f } })
+        {
+            effect->Vertices.push_back({ { center.x, center.y, center.z }, corner });
+        }
+    }
 
     // 平行移動を含まない回転だけで、World空間の向きを視点座標へ移します。
-    const auto toView = [&](const math::Vec3& direction)
+    const auto toView = [&view](const math::Vec3& direction)
     {
         const math::Vec4 result = view * math::Vec4{ direction.x, direction.y, direction.z, 0.0f };
         return math::Vec3{ result.x, result.y, result.z }.Normalized();
     };
-    m_CompositeShader->Bind();
-    m_CompositeShader->SetInt("u_Depth", 0);
-    m_CompositeShader->SetInt("u_Thickness", 1);
-    m_CompositeShader->SetMat4("u_Projection", projection);
-    m_CompositeShader->SetFloat("u_DepthLimit", m_DepthLimit);
     const math::Vec3 light = toView({ 0.3f, 0.8f, 0.5f });
     const math::Vec3 up = toView({ 0.0f, 1.0f, 0.0f });
-    m_CompositeShader->SetFloat3("u_LightDirection", light.x, light.y, light.z);
-    m_CompositeShader->SetFloat3("u_UpDirection", up.x, up.y, up.z);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
-    EndGpuTimer();
+    const float radius = m_Resources->GetParticleRadius();
+    // 並びはFluidSurfaceParticle.vertの説明と同じです。
+    effect->Constants = {
+        projection.m[0][0], projection.m[1][1], projection.m[2][2], projection.m[2][3],
+        radius, radius * 4.0f, 0.0f, 0.0f,
+        light.x, light.y, light.z, 0.0f,
+        up.x, up.y, up.z, 0.0f
+    };
+    static_cast<void>(Renderer::SubmitSceneEffect(effect));
 }
 }
