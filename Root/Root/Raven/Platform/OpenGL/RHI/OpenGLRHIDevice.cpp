@@ -337,6 +337,22 @@ Ref<RHIBuffer> OpenGLRHIDevice::CreateBuffer(
     return buffer;
 }
 
+bool OpenGLRHIDevice::PrepareSceneTextures(
+    const std::vector<Ref<RHITexture>>& textures,
+    const Ref<RHIGraphicsPipeline>& pipeline)
+{
+    if (pipeline == nullptr)
+    {
+        return false;
+    }
+    return std::all_of(textures.begin(), textures.end(), [](const Ref<RHITexture>& texture)
+        {
+            const auto native = std::dynamic_pointer_cast<OpenGLRHITexture>(texture);
+            // GetRendererIDは、現在のContextから使用できないTextureでは0を返します。
+            return native != nullptr && native->GetRendererID() != 0;
+        });
+}
+
 bool OpenGLRHIDevice::SupportsTexture(const RHITextureSpecification& specification) const
 {
     if (GetRHITextureDataSize(specification.Format, specification.Width, specification.Height) == 0 ||

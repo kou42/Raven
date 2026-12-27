@@ -25,6 +25,11 @@ public:
         const RHIBufferSpecification& specification,
         const void* initialData = nullptr) override;
 
+    // Bindingは描画時に行うため、現在のContextから使用できるTextureかどうかだけを確認します。
+    bool PrepareSceneTextures(
+        const std::vector<Ref<RHITexture>>& textures,
+        const Ref<RHIGraphicsPipeline>& pipeline) override;
+
     bool SupportsTexture(const RHITextureSpecification& specification) const override;
 
     Ref<RHITexture> CreateTexture(
