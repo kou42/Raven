@@ -68,6 +68,14 @@ public:
         return false;
     }
 
+    // 次のFrameで記録するMaterial定数Blockの件数を予約します。複数回の呼び出しは合算します。
+    // 専用Bufferを必要としないBackendは何も確保しません。
+    virtual bool PrepareSceneMaterialConstants(std::uint32_t drawCount)
+    {
+        (void)drawCount;
+        return true;
+    }
+
     // 仕様の対応範囲です。実際の生成は現在のDevice状態やnative制限でも失敗し得ます。
     virtual bool SupportsTexture(const RHITextureSpecification&) const { return false; }
 

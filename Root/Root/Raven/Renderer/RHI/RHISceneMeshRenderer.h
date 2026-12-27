@@ -21,8 +21,25 @@ struct RHISceneDrawItem
     uint32_t EntityID = 0u;
     RHIMaterialProperties Material;
     std::array<float, 16> ClipTransform{};
+    // World Normal行列。RequiresMaterialConstants()のMaterialだけが使用します。
+    std::array<float, RHISceneMaterialConstants::NormalTransformFloatCount> NormalTransform{};
+    // Material種別からFrame開始前に解決したPipelineです。
+    // 未設定時は呼び出し側が渡すOpaque / TransparentのUnlit Pipelineを使います。
+    Ref<RHIGraphicsPipeline> Pipeline;
     // View空間Z。右手系で-Zを見るCameraでは小さい値ほど遠方です。
     float ViewDepth = 0.0f;
+};
+
+// Directional LitとMaskedの標準Material用Pipelineです。Render Target依存のためRuntimeが所有します。
+struct RHIMaterialPipelines
+{
+    Ref<RHIGraphicsPipeline> UnlitMasked;
+    // MaskedはOpaqueと同じDepth/Blendを使い、Cutoffは定数で切り替えるため共用します。
+    Ref<RHIGraphicsPipeline> LitOpaque;
+    Ref<RHIGraphicsPipeline> LitTransparent;
+
+    // 標準Unlit Pipelineで描画できるMaterialと、未対応の組み合わせではnullptrを返します。
+    Ref<RHIGraphicsPipeline> Resolve(const RHIMaterialProperties& material) const;
 };
 
 class RHISceneMeshRenderer final
@@ -73,7 +90,7 @@ public:
     static RHIFrameResult FinishActiveFrame(RHISceneFrameLifecycle& frame);
 
     // Opaqueを登録順、Transparentを遠方から描画します。
-    // Maskedはalpha cutoff対応Shaderを導入するまで明示的に拒否します。
+    // MaskedとDirectional Litは、対応PipelineがDraw Itemへ解決済みの場合だけ描画します。
     // 失敗時は呼び出し側がFrameを破棄・終了する責務を持ちます。
     static bool Draw(RHISceneCommandList& commands,
         const Ref<RHIGraphicsPipeline>& opaquePipeline,
@@ -91,7 +108,8 @@ public:
         {
             const RHISceneDrawItem& item = items[index];
             if (item.VertexBuffer == nullptr || item.IndexBuffer == nullptr ||
-                item.IndexCount == 0 || item.Material.SurfaceType == MaterialSurfaceType::Masked)
+                item.IndexCount == 0 || item.Material.ShadingModel == MaterialShadingModel::Custom ||
+                (item.Material.RequiresMaterialConstants() == true && item.Pipeline == nullptr))
             {
                 return false;
             }
@@ -115,6 +133,7 @@ public:
             {
                 return false;
             }
+            Ref<RHIGraphicsPipeline> boundPipeline = pipeline;
             const std::size_t count = transparentPass == true ?
                 transparentIndices.size() : items.size();
             for (std::size_t draw = 0; draw < count; ++draw)
@@ -125,8 +144,17 @@ public:
                 {
                     continue;
                 }
-                if (commands.BindMaterial(item.Material) == false ||
-                    commands.SetClipTransform(item.ClipTransform) == false ||
+                const Ref<RHIGraphicsPipeline>& itemPipeline =
+                    item.Pipeline != nullptr ? item.Pipeline : pipeline;
+                if (itemPipeline != boundPipeline)
+                {
+                    if (commands.BindPipeline(itemPipeline) == false)
+                    {
+                        return false;
+                    }
+                    boundPipeline = itemPipeline;
+                }
+                if (BindItem(commands, item, item.Material) == false ||
                     commands.DrawIndexed(item.VertexBuffer, item.IndexBuffer,
                         item.IndexCount) == false)
                 {
@@ -137,17 +165,25 @@ public:
         return true;
     }
 
+    // Bind済みPipelineへMaterialとDraw固有の変換を設定します。
+    static bool BindItem(RHISceneCommandList& commands,
+        const RHISceneDrawItem& item, const RHIMaterialProperties& material);
+
     // 通常Scene描画済みDepthを再利用し、EntityIndexだけを整数Attachmentへ出力します。
-    // Texture/Materialは参照せず、Scene Entityに属さない補助描画(EntityID=0)を除外します。
+    // Scene Entityに属さない補助描画(EntityID=0)を除外します。
+    // materialPipelineはDirectional Lit/Masked用です。Maskedの透明部分を除外し、
+    // Color Passと同じVertex ShaderでDepthを一致させます。
     static bool DrawEntityPicking(
         RHISceneCommandList& commands,
         const Ref<RHIGraphicsPipeline>& pipeline,
-        const std::vector<RHISceneDrawItem>& items)
+        const std::vector<RHISceneDrawItem>& items,
+        const Ref<RHIGraphicsPipeline>& materialPipeline = nullptr)
     {
         if (pipeline == nullptr || commands.BindPipeline(pipeline) == false)
         {
             return false;
         }
+        Ref<RHIGraphicsPipeline> boundPipeline = pipeline;
 
         for (const RHISceneDrawItem& item : items)
         {
@@ -155,10 +191,27 @@ public:
             {
                 continue;
             }
+            const bool usesMaterial = item.Material.RequiresMaterialConstants();
+            const Ref<RHIGraphicsPipeline>& itemPipeline =
+                usesMaterial == true ? materialPipeline : pipeline;
+            if (itemPipeline == nullptr)
+            {
+                return false;
+            }
+            if (itemPipeline != boundPipeline)
+            {
+                if (commands.BindPipeline(itemPipeline) == false)
+                {
+                    return false;
+                }
+                boundPipeline = itemPipeline;
+            }
+            // Entity IDがTint領域を上書きするBackendがあるため、Materialを先にBindします。
             if (item.VertexBuffer == nullptr || item.IndexBuffer == nullptr ||
+                (usesMaterial == true && BindItem(commands, item, item.Material) == false) ||
+                (usesMaterial == false && commands.SetClipTransform(item.ClipTransform) == false) ||
                 item.EntityID > static_cast<uint32_t>(
                     std::numeric_limits<std::int32_t>::max()) ||
-                commands.SetClipTransform(item.ClipTransform) == false ||
                 commands.SetEntityID(static_cast<std::int32_t>(item.EntityID)) == false ||
                 commands.DrawIndexed(item.VertexBuffer, item.IndexBuffer,
                     item.IndexCount) == false)

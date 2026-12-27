@@ -123,13 +123,23 @@ enum class RHIAlphaBlendMode
 enum class RHIGraphicsBindingLayout
 {
     SceneTextureAndConstants,
-    OpenGLNamedUniforms
+    OpenGLNamedUniforms,
+    // SceneTextureAndConstantsへRHISceneMaterialConstantsを加えたDX12/Vulkan用の契約です。
+    SceneMaterialConstants
 };
 
 inline RHIGraphicsBindingLayout GetRHIGraphicsBindingLayout(RHIBackend backend)
 {
     return backend == RHIBackend::OpenGL ? RHIGraphicsBindingLayout::OpenGLNamedUniforms :
         RHIGraphicsBindingLayout::SceneTextureAndConstants;
+}
+
+// Directional Lit/Maskedの標準Materialを描画するPipelineのBinding契約です。
+// OpenGLは名前付きUniformで同じ値を受け取るため、契約を分けません。
+inline RHIGraphicsBindingLayout GetRHIMaterialBindingLayout(RHIBackend backend)
+{
+    return backend == RHIBackend::OpenGL ? RHIGraphicsBindingLayout::OpenGLNamedUniforms :
+        RHIGraphicsBindingLayout::SceneMaterialConstants;
 }
 
 // Sceneの描画先とShader入力を含むGraphics Pipelineの共通作成情報。
@@ -172,10 +182,11 @@ struct RHIGraphicsPipelineSpecification
         {
             return false;
         }
-        const auto expectedBinding = GetRHIGraphicsBindingLayout(backend);
         if (VertexShader.IsValidFor(backend) == false ||
             FragmentShader.IsValidFor(backend) == false ||
-            BindingLayout != expectedBinding || GetTarget().IsValid() == false ||
+            (BindingLayout != GetRHIGraphicsBindingLayout(backend) &&
+                BindingLayout != GetRHIMaterialBindingLayout(backend)) ||
+            GetTarget().IsValid() == false ||
             (Topology != PrimitiveTopology::Triangles && Topology != PrimitiveTopology::Lines) ||
             (Cull != CullMode::None && Cull != CullMode::Back && Cull != CullMode::Front) ||
             (FrontFaceMode != FrontFace::Clockwise && FrontFaceMode != FrontFace::CounterClockwise) ||

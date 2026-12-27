@@ -130,10 +130,10 @@ bool BuildRHISceneMeshSnapshot(
     }
 
     RHIMaterialProperties material = item.MaterialProperties;
-    if (material.SurfaceType == MaterialSurfaceType::Masked)
+    if (material.ShadingModel == MaterialShadingModel::Custom)
     {
-        // Masked描画はalpha cutoff対応Shaderが揃うまでExplicit Scene RHI側で未対応です。
-        std::cerr << "[Renderer] Explicit Scene does not support Masked Material yet.\n";
+        // 任意ShaderのParameterは共通Binding契約へ写せません。標準Shaderへ置換して表示しません。
+        std::cerr << "[Renderer] Explicit Scene does not support custom Material shaders or parameters.\n";
         return false;
     }
     if (material.Texture == nullptr && material.BaseColorAsset != nullptr)
@@ -147,6 +147,18 @@ bool BuildRHISceneMeshSnapshot(
             std::cerr << "[Renderer] Failed to resolve the Base Color texture asset.\n";
             return false;
         }
+    }
+    if (material.Texture == nullptr && material.HasBaseColorTexture == true)
+    {
+        // Legacy TextureだけのMaterialです。未設定とは区別し、白Textureへ置換しません。
+        std::cerr << "[Renderer] Base Color texture has no RHI resource.\n";
+        return false;
+    }
+    if (material.Texture != nullptr && pDevice != nullptr && material.Texture->HasLifetime() == true &&
+        material.Texture->IsCompatibleWith(pDevice->GetIdentity()) == false)
+    {
+        std::cerr << "[Renderer] Base Color texture belongs to another device or context.\n";
+        return false;
     }
     if (material.Texture == nullptr)
     {
@@ -183,6 +195,85 @@ bool BuildRHISceneMeshSnapshot(
 
     outMesh = std::move(snapshot);
     return true;
+}
+
+bool BuildSceneMeshPipelineSpecification(
+    RHIDevice& device,
+    const PipelineSpecification& source,
+    const RHIShaderBinary& vertexShader,
+    const RHIShaderBinary& fragmentShader,
+    bool usesMaterialConstants,
+    RHIGraphicsPipelineSpecification& specification)
+{
+    RHIGraphicsPipelineTarget target{};
+    if (device.GetGraphicsPipelineTarget(target) == false ||
+        target.IsValid() == false)
+    {
+        return false;
+    }
+
+    specification = {};
+    specification.BindingLayout = usesMaterialConstants == true ?
+        GetRHIMaterialBindingLayout(device.GetBackend()) :
+        GetRHIGraphicsBindingLayout(device.GetBackend());
+    specification.VertexShader = vertexShader;
+    specification.FragmentShader = fragmentShader;
+
+    // Mesh::BuildVertexUploadData()の
+    // Position(3) + Color(3) + TexCoord(2) + Normal(3) と一致させます。
+    specification.VertexBindings = {{ 0, MeshVertex::UploadStride }};
+    specification.VertexAttributes = {
+        { 0, 0, ShaderDataType::Float3, MeshVertex::PositionOffset },
+        { 1, 0, ShaderDataType::Float3, MeshVertex::ColorOffset },
+        { 2, 0, ShaderDataType::Float2, MeshVertex::TexCoordOffset }
+    };
+    if (device.GetBackend() == RHIBackend::DirectX12 || usesMaterialConstants == true)
+    {
+        // 現行DXILは未使用でもNORMAL Semanticを入力Signatureへ保持します。
+        // Vulkanの標準Unlit GLSLにはlocation 3が存在しないため、BackendごとのShader契約に合わせて分離します。
+        specification.VertexAttributes.push_back(
+            { 3, 0, ShaderDataType::Float3, MeshVertex::NormalOffset });
+    }
+
+    specification.Topology = source.Topology;
+    specification.Cull = source.Cull;
+    specification.FrontFaceMode = source.FrontFaceMode;
+    specification.DepthCompare = source.DepthCompare;
+    specification.DepthTest = source.DepthTest;
+    specification.ColorFormat = target.ColorFormat;
+    specification.DepthFormat = target.DepthFormat;
+    specification.SampleCount = target.SampleCount;
+    return true;
+}
+
+bool CreateSurfacePipelinePair(
+    RHIDevice& device,
+    const PipelineSpecification& source,
+    RHIGraphicsPipelineSpecification specification,
+    Ref<RHIGraphicsPipeline>& outOpaque,
+    Ref<RHIGraphicsPipeline>& outTransparent)
+{
+    // 通常RendererのSurface契約と同じく、OpaqueはDepthを書き込み、
+    // TransparentはDepth Testを維持したままBlendを有効化して書き込みを止めます。
+    specification.DepthWrite = true;
+    specification.Blend = false;
+    const std::string sourceName = source.DebugName != nullptr ?
+        source.DebugName : "Unnamed Pipeline";
+    specification.DebugName = sourceName + " RHI Opaque";
+
+    outOpaque =
+        device.CreateGraphicsPipeline(specification);
+    if (outOpaque == nullptr)
+    {
+        return false;
+    }
+
+    specification.DepthWrite = false;
+    specification.Blend = true;
+    specification.DebugName = sourceName + " RHI Transparent";
+    outTransparent =
+        device.CreateGraphicsPipeline(specification);
+    return outTransparent != nullptr;
 }
 
 bool PrepareQueuedMeshResources(
@@ -680,64 +771,16 @@ bool Renderer::CreateRHIScenePipelines(
     Ref<RHIGraphicsPipeline>& outOpaquePipeline,
     Ref<RHIGraphicsPipeline>& outTransparentPipeline)
 {
-    RHIGraphicsPipelineTarget target{};
-    if (device.GetGraphicsPipelineTarget(target) == false ||
-        target.IsValid() == false)
-    {
-        return false;
-    }
-
     RHIGraphicsPipelineSpecification specification{};
-    specification.BindingLayout = GetRHIGraphicsBindingLayout(device.GetBackend());
-    specification.VertexShader = vertexShader;
-    specification.FragmentShader = fragmentShader;
-
-    // Mesh::BuildVertexUploadData()の
-    // Position(3) + Color(3) + TexCoord(2) + Normal(3) と一致させます。
-    specification.VertexBindings = {{ 0, MeshVertex::UploadStride }};
-    specification.VertexAttributes = {
-        { 0, 0, ShaderDataType::Float3, MeshVertex::PositionOffset },
-        { 1, 0, ShaderDataType::Float3, MeshVertex::ColorOffset },
-        { 2, 0, ShaderDataType::Float2, MeshVertex::TexCoordOffset }
-    };
-    if (device.GetBackend() == RHIBackend::DirectX12)
-    {
-        // 現行DXILは未使用でもNORMAL Semanticを入力Signatureへ保持します。
-        // Vulkan GLSLにはlocation 3が存在しないため、BackendごとのShader契約に合わせて分離します。
-        specification.VertexAttributes.push_back(
-            { 3, 0, ShaderDataType::Float3, MeshVertex::NormalOffset });
-    }
-
-    specification.Topology = source.Topology;
-    specification.Cull = source.Cull;
-    specification.FrontFaceMode = source.FrontFaceMode;
-    specification.DepthCompare = source.DepthCompare;
-    specification.DepthTest = source.DepthTest;
-    specification.ColorFormat = target.ColorFormat;
-    specification.DepthFormat = target.DepthFormat;
-    specification.SampleCount = target.SampleCount;
-
-    // 通常RendererのSurface契約と同じく、OpaqueはDepthを書き込み、
-    // TransparentはDepth Testを維持したままBlendを有効化して書き込みを止めます。
-    specification.DepthWrite = true;
-    specification.Blend = false;
-    const std::string sourceName = source.DebugName != nullptr ?
-        source.DebugName : "Unnamed Pipeline";
-    specification.DebugName = sourceName + " RHI Opaque";
-
-    Ref<RHIGraphicsPipeline> opaque =
-        device.CreateGraphicsPipeline(specification);
-    if (opaque == nullptr)
+    if (BuildSceneMeshPipelineSpecification(device, source, vertexShader, fragmentShader,
+        false, specification) == false)
     {
         return false;
     }
 
-    specification.DepthWrite = false;
-    specification.Blend = true;
-    specification.DebugName = sourceName + " RHI Transparent";
-    Ref<RHIGraphicsPipeline> transparent =
-        device.CreateGraphicsPipeline(specification);
-    if (transparent == nullptr)
+    Ref<RHIGraphicsPipeline> opaque;
+    Ref<RHIGraphicsPipeline> transparent;
+    if (CreateSurfacePipelinePair(device, source, specification, opaque, transparent) == false)
     {
         return false;
     }
@@ -745,6 +788,47 @@ bool Renderer::CreateRHIScenePipelines(
     // 両方揃ってから出力を更新し、呼び出し側に片方だけのPipelineを残しません。
     outOpaquePipeline = std::move(opaque);
     outTransparentPipeline = std::move(transparent);
+    return true;
+}
+
+bool Renderer::CreateRHIMaterialPipelines(
+    RHIDevice& device,
+    const PipelineSpecification& source,
+    const RHIShaderBinary& unlitVertexShader,
+    const RHIShaderBinary& unlitFragmentShader,
+    const RHIShaderBinary& litVertexShader,
+    const RHIShaderBinary& litFragmentShader,
+    RHIMaterialPipelines& outPipelines)
+{
+    // Litの表裏はLitMaterialFactoryのLegacy Pipelineと同じ契約です。
+    PipelineSpecification litSource = source;
+    litSource.Cull = CullMode::Back;
+    litSource.FrontFaceMode = FrontFace::CounterClockwise;
+    litSource.DebugName = "Directional Lit Geometry Pipeline";
+
+    RHIGraphicsPipelineSpecification unlit{};
+    RHIGraphicsPipelineSpecification lit{};
+    if (BuildSceneMeshPipelineSpecification(device, source, unlitVertexShader,
+            unlitFragmentShader, true, unlit) == false ||
+        BuildSceneMeshPipelineSpecification(device, litSource, litVertexShader,
+            litFragmentShader, true, lit) == false)
+    {
+        return false;
+    }
+
+    RHIMaterialPipelines pipelines;
+    // MaskedはOpaqueと同じDepth書き込み・Blend無効のStateです。
+    unlit.DepthWrite = true;
+    unlit.Blend = false;
+    unlit.DebugName = "Unlit Masked RHI Opaque";
+    pipelines.UnlitMasked = device.CreateGraphicsPipeline(unlit);
+    if (pipelines.UnlitMasked == nullptr ||
+        CreateSurfacePipelinePair(device, litSource, lit,
+            pipelines.LitOpaque, pipelines.LitTransparent) == false)
+    {
+        return false;
+    }
+    outPipelines = std::move(pipelines);
     return true;
 }
 
@@ -769,7 +853,8 @@ bool Renderer::CreateRHISelectionOutlinePipeline(
 
 bool Renderer::DrawRHISelectionOutline(
     RHISceneCommandList& commands, const Ref<RHIGraphicsPipeline>& pipeline,
-    const std::vector<RHISceneDrawItem>& items, uint32_t selectedEntityID)
+    const std::vector<RHISceneDrawItem>& items, uint32_t selectedEntityID,
+    const Ref<RHIGraphicsPipeline>& materialPipeline)
 {
     if (selectedEntityID == 0u)
     {
@@ -777,7 +862,7 @@ bool Renderer::DrawRHISelectionOutline(
     }
 
     constexpr float outlineScale = 1.035f;
-    bool pipelineBound = false;
+    Ref<RHIGraphicsPipeline> boundPipeline;
     for (const RHISceneDrawItem& item : items)
     {
         if (item.EntityID != selectedEntityID)
@@ -785,13 +870,20 @@ bool Renderer::DrawRHISelectionOutline(
             continue;
         }
 
-        if (pipelineBound == false)
+        const bool usesMaterial = item.Material.RequiresMaterialConstants();
+        const Ref<RHIGraphicsPipeline>& itemPipeline =
+            usesMaterial == true ? materialPipeline : pipeline;
+        if (itemPipeline == nullptr)
         {
-            if (pipeline == nullptr || commands.BindPipeline(pipeline) == false)
+            return false;
+        }
+        if (itemPipeline != boundPipeline)
+        {
+            if (commands.BindPipeline(itemPipeline) == false)
             {
                 return false;
             }
-            pipelineBound = true;
+            boundPipeline = itemPipeline;
         }
 
         // column-majorのClip行列へLocal Scaleを右から掛けるため、
@@ -804,8 +896,10 @@ bool Renderer::DrawRHISelectionOutline(
 
         // 通常描画で準備済みのTexture bindingを再利用し、Outline ShaderはTintだけを出力します。
         auto material = item.Material;
-        material.Tint = { 1.0f, 0.55f, 0.05f, 1.0f };
+        // Material用Shaderは切り抜き判定に元のAlphaを使い、出力Alphaを1に固定します。
+        material.Tint = { 1.0f, 0.55f, 0.05f, usesMaterial == true ? material.Tint[3] : 1.0f };
         if (commands.BindMaterial(material) == false ||
+            (usesMaterial == true && commands.SetNormalTransform(item.NormalTransform) == false) ||
             commands.SetClipTransform(clipTransform) == false ||
             commands.DrawIndexed(item.VertexBuffer, item.IndexBuffer, item.IndexCount) == false)
         {
@@ -820,7 +914,8 @@ bool Renderer::CreateRHIEntityPickingPipeline(
     const PipelineSpecification& source,
     const RHIShaderBinary& vertexShader,
     const RHIShaderBinary& fragmentShader,
-    Ref<RHIGraphicsPipeline>& outPipeline)
+    Ref<RHIGraphicsPipeline>& outPipeline,
+    bool usesMaterialConstants)
 {
     outPipeline.reset();
     RHIGraphicsPipelineTarget target{};
@@ -831,7 +926,9 @@ bool Renderer::CreateRHIEntityPickingPipeline(
     }
 
     RHIGraphicsPipelineSpecification specification{};
-    specification.BindingLayout = GetRHIGraphicsBindingLayout(device.GetBackend());
+    specification.BindingLayout = usesMaterialConstants == true ?
+        GetRHIMaterialBindingLayout(device.GetBackend()) :
+        GetRHIGraphicsBindingLayout(device.GetBackend());
     specification.VertexShader = vertexShader;
     specification.FragmentShader = fragmentShader;
     specification.VertexBindings = {{ 0, MeshVertex::UploadStride }};
@@ -840,7 +937,7 @@ bool Renderer::CreateRHIEntityPickingPipeline(
         { 1, 0, ShaderDataType::Float3, MeshVertex::ColorOffset },
         { 2, 0, ShaderDataType::Float2, MeshVertex::TexCoordOffset }
     };
-    if (device.GetBackend() == RHIBackend::DirectX12)
+    if (device.GetBackend() == RHIBackend::DirectX12 || usesMaterialConstants == true)
     {
         specification.VertexAttributes.push_back(
             { 3, 0, ShaderDataType::Float3, MeshVertex::NormalOffset });
@@ -877,7 +974,8 @@ bool Renderer::PrepareRHISceneFrame(
     const Ref<RHIGraphicsPipeline>& transparentPipeline,
     const Ref<RHITexture>& defaultTexture,
     const math::Mat4& clipCorrection,
-    PreparedRHISceneFrame& outFrame)
+    PreparedRHISceneFrame& outFrame,
+    const RHIMaterialPipelines& materialPipelines)
 {
     // 前Frameの参照を先に解放し、失敗時に部分構築されたSnapshotを公開しません。
     outFrame = {};
@@ -897,6 +995,28 @@ bool Renderer::PrepareRHISceneFrame(
     s_OpaqueQueue.clear();
     s_TransparentQueue.clear();
     if (built == false || opaquePipeline == nullptr || transparentPipeline == nullptr)
+    {
+        return false;
+    }
+
+    std::uint32_t materialDrawCount = 0u;
+    for (RHISceneDrawItem& item : items)
+    {
+        if (item.Material.RequiresMaterialConstants() == false)
+        {
+            continue;
+        }
+        item.Pipeline = materialPipelines.Resolve(item.Material);
+        if (item.Pipeline == nullptr)
+        {
+            std::cerr << "[Renderer] No RHI pipeline for the Masked or Directional Lit Material.\n";
+            return false;
+        }
+        // 同じItemをColor、Entity Picking、Selection Outlineの最大3回記録します。
+        materialDrawCount += 3u;
+    }
+    if (materialDrawCount > 0u &&
+        device.PrepareSceneMaterialConstants(materialDrawCount) == false)
     {
         return false;
     }

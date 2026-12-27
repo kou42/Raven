@@ -44,6 +44,7 @@
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanFrameSync.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanGraphicsPipeline.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanInstance.cpp" />
+    <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanMaterialConstantBuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanOffscreenRenderTarget.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanPhysicalDevice.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanSceneBuffer.cpp" />
@@ -90,6 +91,7 @@
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHISceneDrawItemBuilder.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHISceneMeshRenderer.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIGraphicsPipeline.cpp" />
+    <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIMaterialProperties.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIShaderBinaryLoader.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Shader\Shader.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Texture\Texture.cpp" />
@@ -144,6 +146,7 @@
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanFrameSync.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanGraphicsPipeline.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanInstance.h" />
+    <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanMaterialConstantBuffer.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanOffscreenRenderTarget.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanPhysicalDevice.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanSceneBuffer.h" />

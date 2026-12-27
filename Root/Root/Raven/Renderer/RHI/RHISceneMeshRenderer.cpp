@@ -3,6 +3,29 @@
 
 namespace Raven
 {
+Ref<RHIGraphicsPipeline> RHIMaterialPipelines::Resolve(const RHIMaterialProperties& material) const
+{
+    if (material.ShadingModel == MaterialShadingModel::DirectionalLit)
+    {
+        return material.SurfaceType == MaterialSurfaceType::Transparent ? LitTransparent : LitOpaque;
+    }
+    if (material.ShadingModel == MaterialShadingModel::Unlit &&
+        material.SurfaceType == MaterialSurfaceType::Masked)
+    {
+        return UnlitMasked;
+    }
+    return nullptr;
+}
+
+bool RHISceneMeshRenderer::BindItem(RHISceneCommandList& commands,
+    const RHISceneDrawItem& item, const RHIMaterialProperties& material)
+{
+    return commands.BindMaterial(material) == true &&
+        (material.RequiresMaterialConstants() == false ||
+            commands.SetNormalTransform(item.NormalTransform) == true) &&
+        commands.SetClipTransform(item.ClipTransform) == true;
+}
+
 RHIFrameResult RHISceneMeshRenderer::FinishActiveFrame(RHISceneFrameLifecycle& frame)
 {
     RHIFrameResult end;

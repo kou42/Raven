@@ -56,6 +56,8 @@ public:
     bool ClearColor(const float color[4]) override;
     bool BindPipeline(const Ref<RHIGraphicsPipeline>& pipeline) override;
     bool BindMaterial(const RHIMaterialProperties& material) override;
+    bool SetNormalTransform(const std::array<float,
+        RHISceneMaterialConstants::NormalTransformFloatCount>& transform) override;
     bool SetClipTransform(const std::array<float, 16>& transform) override;
     bool DrawIndexed(const Ref<RHIBuffer>& vertexBuffer, const Ref<RHIBuffer>& indexBuffer,
         uint32_t indexCount, uint32_t firstIndex = 0) override;
@@ -71,6 +73,8 @@ private:
     bool CheckNativeResult();
     bool Fail();
     bool HasBoundProgram() const;
+    // Program内に存在するUniformだけを更新します。値の意味に必要なUniformは呼び出し側で検証します。
+    void UploadMaterialUniforms(const RHIMaterialProperties& material);
     void ApplyScissor(const RHIScenePixelRect& rect);
 
     OpenGLSceneFrameLifecycle& m_Frame;
@@ -82,6 +86,8 @@ private:
     std::vector<uint32_t> m_EnabledLocations;
     bool m_MaterialReady = false;
     bool m_TransformReady = false;
+    // Directional LitではWorld Normal行列を設定するまでDrawを拒否します。
+    bool m_NormalReady = false;
 };
 
 } // namespace Raven

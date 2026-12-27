@@ -11,6 +11,7 @@
 
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIBuffer.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLRHITexture.h"
 
 #include "Raven/Renderer/Buffer/IndexBuffer.h"
 #include "Raven/Renderer/Framebuffer.h"
@@ -569,6 +570,7 @@ bool OpenGLSceneCommandList::PrepareRecording()
     m_EnabledLocations.clear();
     m_MaterialReady = false;
     m_TransformReady = false;
+    m_NormalReady = false;
     glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
@@ -660,6 +662,7 @@ bool OpenGLSceneCommandList::BindPipeline(const Ref<RHIGraphicsPipeline>& pipeli
     m_Pipeline = pipeline;
     m_MaterialReady = false;
     m_TransformReady = false;
+    m_NormalReady = false;
     return true;
 }
 
@@ -673,25 +676,94 @@ bool OpenGLSceneCommandList::HasBoundProgram() const
 bool OpenGLSceneCommandList::BindMaterial(const RHIMaterialProperties& material)
 {
     if (PrepareRecording() == false || HasBoundProgram() == false ||
-        material.SurfaceType == MaterialSurfaceType::Masked ||
-        material.Texture != nullptr || material.BaseColorAsset != nullptr ||
+        material.ShadingModel == MaterialShadingModel::Custom ||
+        (material.Texture == nullptr &&
+            (material.BaseColorAsset != nullptr || material.HasBaseColorTexture == true)) ||
         std::all_of(material.Tint.begin(), material.Tint.end(),
             [](float channel) { return std::isfinite(channel); }) == false)
     {
         return Fail();
     }
 
-    // OpenGLNamedUniformsの標準UnlitではTintとAlphaだけを受け取ります。
-    const GLint tint = glGetUniformLocation(m_Program, "u_Tint");
-    const GLint alpha = glGetUniformLocation(m_Program, "u_Alpha");
-    if (tint < 0 || alpha < 0)
+    // 標準UnlitはTintとAlpha、Directional LitはBase Color Factorを受け取ります。
+    // 種別とProgramが食い違うMaterialを、別のShaderで描画しません。
+    const bool lit = material.ShadingModel == MaterialShadingModel::DirectionalLit;
+    const bool masked = material.SurfaceType == MaterialSurfaceType::Masked;
+    const bool programMatches = lit == true ?
+        glGetUniformLocation(m_Program, "u_BaseColorFactor") >= 0 :
+        glGetUniformLocation(m_Program, "u_Tint") >= 0 &&
+            glGetUniformLocation(m_Program, "u_Alpha") >= 0;
+    if (programMatches == false ||
+        (masked == true && (glGetUniformLocation(m_Program, "u_AlphaMaskEnabled") < 0 ||
+            glGetUniformLocation(m_Program, "u_AlphaCutoff") < 0)))
     {
         return Fail();
     }
-    glUniform3fv(tint, 1, material.Tint.data());
-    glUniform1f(alpha, material.Tint[3]);
+
+    if (material.Texture != nullptr)
+    {
+        const auto texture = std::dynamic_pointer_cast<OpenGLRHITexture>(material.Texture);
+        // GetRendererIDは、現在のContextから使用できないTextureでは0を返します。
+        const GLuint textureID = texture != nullptr ? texture->GetRendererID() : 0;
+        const GLint sampler = glGetUniformLocation(m_Program, "u_BaseColorTexture");
+        if (textureID == 0 || sampler < 0 ||
+            glGetUniformLocation(m_Program, "u_HasBaseColorTexture") < 0)
+        {
+            return Fail();
+        }
+        // Unit 0のBindingはFrame終了時に、記録開始前の値へ復元されます。
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, textureID);
+        glUniform1i(sampler, 0);
+    }
+
+    UploadMaterialUniforms(material);
+    m_NormalReady = lit == false;
     m_MaterialReady = CheckNativeResult();
     return m_MaterialReady;
+}
+
+void OpenGLSceneCommandList::UploadMaterialUniforms(const RHIMaterialProperties& material)
+{
+    // glUniform*はlocation -1を無視するため、Shaderが宣言しない値は更新されません。
+    const auto location = [this](const char* name)
+    {
+        return glGetUniformLocation(m_Program, name);
+    };
+    glUniform3fv(location("u_Tint"), 1, material.Tint.data());
+    glUniform1f(location("u_Alpha"), material.Tint[3]);
+    glUniform4fv(location("u_BaseColorFactor"), 1, material.Tint.data());
+    glUniform1i(location("u_HasBaseColorTexture"), material.Texture != nullptr ? 1 : 0);
+    glUniform1i(location("u_AlphaMaskEnabled"),
+        material.SurfaceType == MaterialSurfaceType::Masked ? 1 : 0);
+    glUniform1f(location("u_AlphaCutoff"), material.AlphaCutoff);
+    glUniform3f(location("u_LightDirection"),
+        material.Light.Direction.x, material.Light.Direction.y, material.Light.Direction.z);
+    glUniform3f(location("u_LightColor"),
+        material.Light.Color.x, material.Light.Color.y, material.Light.Color.z);
+    glUniform1f(location("u_LightIntensity"), material.Light.Intensity);
+    glUniform1f(location("u_AmbientIntensity"), material.Light.AmbientIntensity);
+}
+
+bool OpenGLSceneCommandList::SetNormalTransform(
+    const std::array<float, RHISceneMaterialConstants::NormalTransformFloatCount>& transform)
+{
+    if (PrepareRecording() == false || HasBoundProgram() == false ||
+        std::all_of(transform.begin(), transform.end(), [](float value) { return std::isfinite(value); }) == false)
+    {
+        return Fail();
+    }
+    // 各rowの4要素目は整列用です。GLSLのmat3へはrow-majorとして転置しながら渡します。
+    // 法線を使わないUnlitのProgramではlocationが-1となり、値は無視されます。
+    const std::array<float, 9> rows{
+        transform[0], transform[1], transform[2],
+        transform[4], transform[5], transform[6],
+        transform[8], transform[9], transform[10]
+    };
+    glUniformMatrix3fv(glGetUniformLocation(m_Program, "u_NormalMatrix"), 1, GL_TRUE, rows.data());
+    glUniform1i(glGetUniformLocation(m_Program, "u_UseNormalMatrix"), 1);
+    m_NormalReady = CheckNativeResult();
+    return m_NormalReady;
 }
 
 bool OpenGLSceneCommandList::SetClipTransform(const std::array<float, 16>& transform)
@@ -722,7 +794,7 @@ bool OpenGLSceneCommandList::DrawIndexed(const Ref<RHIBuffer>& vertexBuffer,
     const Ref<RHIBuffer>& indexBuffer, uint32_t indexCount, uint32_t firstIndex)
 {
     if (PrepareRecording() == false || HasBoundProgram() == false ||
-        m_MaterialReady == false || m_TransformReady == false)
+        m_MaterialReady == false || m_TransformReady == false || m_NormalReady == false)
     {
         return Fail();
     }

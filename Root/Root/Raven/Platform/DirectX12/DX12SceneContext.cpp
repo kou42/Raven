@@ -504,6 +504,20 @@ bool DX12SceneContext::SetMaterialTint(
     return true;
 }
 
+bool DX12SceneContext::SetMaterialConstants(const float* pValues, uint32_t count, uint32_t offset)
+{
+    constexpr uint32_t capacity = sizeof(RHISceneMaterialConstants) / sizeof(float);
+    ID3D12GraphicsCommandList* commandList = GetActiveCommandList();
+    if (commandList == nullptr || m_GraphicsPipelineBound == false || pValues == nullptr ||
+        count == 0u || offset > capacity || count > capacity - offset)
+    {
+        return false;
+    }
+    // 呼び出し側は、b3を持つSceneMaterialConstants契約のPipelineをBind済みです。
+    commandList->SetGraphicsRoot32BitConstants(4, count, pValues, offset);
+    return true;
+}
+
 bool DX12SceneContext::SetEntityID(std::int32_t entityID)
 {
     ID3D12GraphicsCommandList* commandList = GetActiveCommandList();

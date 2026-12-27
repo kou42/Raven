@@ -11,6 +11,7 @@
 #include "VulkanFrameSync.h"
 #include "VulkanGraphicsPipeline.h"
 #include "VulkanInstance.h"
+#include "VulkanMaterialConstantBuffer.h"
 #include "VulkanSceneRenderTarget.h"
 #include "VulkanSceneBuffer.h"
 #include "VulkanSurface.h"
@@ -104,6 +105,14 @@ public:
     bool BindTexture(const Ref<RHITexture>& texture);
     bool SetMaterialTint(const std::array<float, 4>& tint);
     bool SetClipTransform(const std::array<float, 16>& model);
+    // 次のBeginFrameでFrame Slotへ確保する、Material定数Blockの件数を加算します。Frame外専用です。
+    bool ReserveMaterialConstants(uint32_t drawCount);
+    // SceneMaterialConstants契約のPipelineへ渡す値です。DrawIndexedで1件としてBufferへ書き込みます。
+    bool SetMaterialConstants(const RHIMaterialProperties& material);
+    bool SetNormalTransform(
+        const std::array<float, RHISceneMaterialConstants::NormalTransformFloatCount>& transform);
+    // 現在のPipelineがMaterial定数を受け取る契約かを返します。
+    bool UsesMaterialConstants() const;
     bool DrawIndexed(const VulkanSceneBuffer& vertexBuffer,
         const VulkanSceneBuffer& indexBuffer, uint32_t indexCount = 0,
         bool usePipelineVertexStride = false, uint32_t firstIndex = 0);
@@ -154,6 +163,13 @@ private:
         m_OffscreenRenderTargets;
     Ref<RHIOffscreenRenderTarget> m_ActiveOffscreenRenderTarget;
     Ref<VulkanGraphicsPipeline> m_BoundGraphicsPipeline;
+    bool BindMaterialConstants(VkCommandBuffer commandBuffer);
+    // Frame Slot別の領域へ、Fence完了後のFrame記録中だけ書き込みます。
+    VulkanMaterialConstantBuffer m_MaterialConstantBuffer;
+    RHISceneMaterialConstants m_MaterialConstants;
+    uint32_t m_PendingMaterialDraws = 0;
+    bool m_MaterialConstantsReady = false;
+    bool m_NormalTransformReady = false;
     VkDescriptorPool m_TextureDescriptorPool = VK_NULL_HANDLE;
     // 同じPipelineとTexture列ならDescriptor再生成とWaitIdleを省略します。
     Ref<VulkanGraphicsPipeline> m_TextureDescriptorPipeline;

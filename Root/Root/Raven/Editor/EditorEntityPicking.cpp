@@ -137,6 +137,12 @@ void EditorLayer::RenderEntityPickingPass(
             "u_Model",
             world);
 
+        // Maskedの透明部分を選択対象から外すため、描画Materialと同じ切り抜き条件を渡します。
+        if (meshRenderer.Material != nullptr)
+        {
+            m_EntityPickingMaterial->SetAlphaMaskUniformsFrom(*meshRenderer.Material);
+        }
+
         // Editor専用Passも通常Materialと同じRHICommandList経路を利用します。
         // RendererAPI objectを受け渡さないことでPicking描画をBackend非依存のMaterial APIへ揃えます。
         m_EntityPickingMaterial->Bind();

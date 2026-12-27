@@ -40,6 +40,11 @@ public:
 
     static std::array<float, 16> ToColumnMajor(const math::Mat4& matrix);
 
+    // Model行列の左上3x3から、World Normal用の逆転置行列をrow順で求めます。
+    // Shader側で正規化するため、全体のScaleは保証しません。
+    static std::array<float, RHISceneMaterialConstants::NormalTransformFloatCount>
+        BuildNormalTransform(const math::Mat4& model);
+
     // GPU操作前に描画データを値で構築し、Frame中のScene変更を参照しません。
     // ソート深度はMeshごとに事前計算したLocalCenterを代表点とする近似です。
     static std::vector<RHISceneDrawItem> Build(

@@ -94,6 +94,7 @@ private:
         RHISceneCommandList& commands,
         const PreparedOffscreenSceneFrame& prepared);
     bool CreatePipelines();
+    bool HasMaterialShaders() const;
     bool CreateDefaultTexture();
 
 private:
@@ -105,6 +106,11 @@ private:
     Ref<RHIShaderAsset> m_FragmentShader;
     Ref<RHIShaderAsset> m_PickingFragmentShader;
     Ref<RHIShaderAsset> m_OutlineFragmentShader;
+    // Directional Lit/Masked用です。
+    Ref<RHIShaderAsset> m_MaterialVertexShader;
+    Ref<RHIShaderAsset> m_MaterialFragmentShader;
+    Ref<RHIShaderAsset> m_MaterialPickingFragmentShader;
+    Ref<RHIShaderAsset> m_MaterialOutlineFragmentShader;
     PipelineSpecification m_PipelineSpecification;
     std::string m_PipelineDebugName;
     Ref<RHIGraphicsPipeline> m_OpaquePipeline;
@@ -112,6 +118,9 @@ private:
     Ref<RHIGraphicsPipeline> m_DebugLinePipeline;
     Ref<RHIGraphicsPipeline> m_PickingPipeline;
     Ref<RHIGraphicsPipeline> m_OutlinePipeline;
+    RHIMaterialPipelines m_MaterialPipelines;
+    Ref<RHIGraphicsPipeline> m_MaterialPickingPipeline;
+    Ref<RHIGraphicsPipeline> m_MaterialOutlinePipeline;
     Ref<RHIShaderAsset> m_UIVertexShader;
     Ref<RHIShaderAsset> m_UIFragmentShader;
     Ref<RHIGraphicsPipeline> m_UIPipeline;

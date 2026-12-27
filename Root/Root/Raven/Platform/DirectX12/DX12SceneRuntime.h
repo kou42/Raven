@@ -91,6 +91,27 @@ public:
             Shutdown();
             return false;
         }
+        // Directional Lit/Masked用Shaderです。欠落してもUnlit SceneとUIは継続し、
+        // 該当MaterialのDrawはPipeline解決時に診断付きで失敗します。
+        const auto loadMaterialShader = [this](const char* path, const char* entryPoint)
+        {
+            RHIShaderAssetSpecification shader{};
+            shader.DirectX12Path = path;
+            shader.EntryPoint = entryPoint;
+            return m_ShaderAssets.Load(shader, RHIBackend::DirectX12);
+        };
+        m_MaterialVertexShader = loadMaterialShader(
+            "Raven/Assets/Shaders/DirectX12/SceneMaterial.vs.dxil", "VSMain");
+        m_MaterialFragmentShader = loadMaterialShader(
+            "Raven/Assets/Shaders/DirectX12/SceneMaterial.ps.dxil", "PSMain");
+        m_MaterialPickingFragmentShader = loadMaterialShader(
+            "Raven/Assets/Shaders/DirectX12/SceneMaterial.picking.ps.dxil", "PickingPSMain");
+        m_MaterialOutlineFragmentShader = loadMaterialShader(
+            "Raven/Assets/Shaders/DirectX12/SceneMaterial.outline.ps.dxil", "OutlinePSMain");
+        if (HasMaterialShaders() == false)
+        {
+            std::cerr << "[DX12 Scene] Masked/Directional Lit shaders are unavailable.\n";
+        }
         if (CreatePipelines() == false)
         {
             std::cerr << "[DX12 Scene] Graphics Pipeline creation failed.\n";
@@ -260,6 +281,9 @@ public:
         m_DebugLinePipeline.reset();
         m_PickingPipeline.reset();
         m_OutlinePipeline.reset();
+        m_MaterialPipelines = {};
+        m_MaterialPickingPipeline.reset();
+        m_MaterialOutlinePipeline.reset();
         m_UIPipeline.reset();
         if (CreatePipelines() == false)
         {
@@ -283,6 +307,9 @@ public:
         m_DebugLinePipeline.reset();
         m_PickingPipeline.reset();
         m_OutlinePipeline.reset();
+        m_MaterialPipelines = {};
+        m_MaterialPickingPipeline.reset();
+        m_MaterialOutlinePipeline.reset();
         m_UIPipeline.reset();
         m_UIVertexShader.reset();
         m_UIFragmentShader.reset();
@@ -291,6 +318,10 @@ public:
         m_FragmentShader.reset();
         m_PickingFragmentShader.reset();
         m_OutlineFragmentShader.reset();
+        m_MaterialVertexShader.reset();
+        m_MaterialFragmentShader.reset();
+        m_MaterialPickingFragmentShader.reset();
+        m_MaterialOutlineFragmentShader.reset();
         m_ShaderAssets.Clear();
         m_Device.reset();
         m_Context.Shutdown();
@@ -393,6 +424,28 @@ private:
         {
             return false;
         }
+        RHIMaterialPipelines materialPipelines;
+        Ref<RHIGraphicsPipeline> materialPicking;
+        Ref<RHIGraphicsPipeline> materialOutline;
+        if (HasMaterialShaders() == true)
+        {
+            const RHIShaderBinary& materialVertex = m_MaterialVertexShader->GetBinary();
+            const RHIShaderBinary& materialFragment = m_MaterialFragmentShader->GetBinary();
+            if (Renderer::CreateRHIMaterialPipelines(*m_Device, m_PipelineSpecification,
+                    materialVertex, materialFragment, materialVertex, materialFragment,
+                    materialPipelines) == false ||
+                Renderer::CreateRHIEntityPickingPipeline(*m_Device, m_PipelineSpecification,
+                    materialVertex, m_MaterialPickingFragmentShader->GetBinary(),
+                    materialPicking, true) == false ||
+                Renderer::CreateRHISelectionOutlinePipeline(*m_Device, *materialPipelines.LitOpaque,
+                    m_MaterialOutlineFragmentShader->GetBinary(), materialOutline) == false)
+            {
+                return false;
+            }
+        }
+        m_MaterialPipelines = std::move(materialPipelines);
+        m_MaterialPickingPipeline = std::move(materialPicking);
+        m_MaterialOutlinePipeline = std::move(materialOutline);
         m_OutlinePipeline = std::move(outline);
         m_OpaquePipeline = std::move(opaque);
         m_TransparentPipeline = std::move(transparent);
@@ -400,6 +453,12 @@ private:
         m_PickingPipeline = std::move(pickingPipeline);
         m_UIPipeline = std::move(uiPipeline);
         return true;
+    }
+
+    bool HasMaterialShaders() const
+    {
+        return m_MaterialVertexShader != nullptr && m_MaterialFragmentShader != nullptr &&
+            m_MaterialPickingFragmentShader != nullptr && m_MaterialOutlineFragmentShader != nullptr;
     }
 
     bool CreateDefaultTexture()
@@ -439,6 +498,11 @@ private:
     Ref<RHIShaderAsset> m_FragmentShader;
     Ref<RHIShaderAsset> m_PickingFragmentShader;
     Ref<RHIShaderAsset> m_OutlineFragmentShader;
+    // Directional Lit/Masked用です。SceneMaterial.hlslの4つのEntry Pointに対応します。
+    Ref<RHIShaderAsset> m_MaterialVertexShader;
+    Ref<RHIShaderAsset> m_MaterialFragmentShader;
+    Ref<RHIShaderAsset> m_MaterialPickingFragmentShader;
+    Ref<RHIShaderAsset> m_MaterialOutlineFragmentShader;
     PipelineSpecification m_PipelineSpecification{};
     std::string m_PipelineDebugName;
     Ref<RHIGraphicsPipeline> m_OpaquePipeline;
@@ -446,6 +510,9 @@ private:
     Ref<RHIGraphicsPipeline> m_DebugLinePipeline;
     Ref<RHIGraphicsPipeline> m_PickingPipeline;
     Ref<RHIGraphicsPipeline> m_OutlinePipeline;
+    RHIMaterialPipelines m_MaterialPipelines;
+    Ref<RHIGraphicsPipeline> m_MaterialPickingPipeline;
+    Ref<RHIGraphicsPipeline> m_MaterialOutlinePipeline;
     Ref<RHIShaderAsset> m_UIVertexShader;
     Ref<RHIShaderAsset> m_UIFragmentShader;
     Ref<RHIGraphicsPipeline> m_UIPipeline;

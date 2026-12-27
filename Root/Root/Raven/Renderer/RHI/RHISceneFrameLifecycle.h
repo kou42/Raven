@@ -79,6 +79,14 @@ public:
     virtual bool BindMaterial(const RHIMaterialProperties& material) = 0;
     // column-majorのclip-space変換行列を設定します。
     virtual bool SetClipTransform(const std::array<float, 16>& transform) = 0;
+    // World Normal行列のrow 0..2(各4要素目は未使用)です。RequiresMaterialConstants()の
+    // MaterialをBindした後、Drawごとに設定します。
+    virtual bool SetNormalTransform(
+        const std::array<float, RHISceneMaterialConstants::NormalTransformFloatCount>& transform)
+    {
+        (void)transform;
+        return false;
+    }
     // Entity Picking専用の整数値です。通常Surface Pipelineでは設定不要です。
     virtual bool SetEntityID(std::int32_t entityID)
     {

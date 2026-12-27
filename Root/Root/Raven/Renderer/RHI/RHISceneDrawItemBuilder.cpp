@@ -1,5 +1,8 @@
 #include "Raven/Renderer/RHI/RHISceneDrawItemBuilder.h"
 
+#include <algorithm>
+#include <cmath>
+
 namespace Raven
 {
 math::Mat4 RHISceneDrawItemBuilder::VulkanClipCorrection()
@@ -32,6 +35,46 @@ std::array<float, 16> RHISceneDrawItemBuilder::ToColumnMajor(const math::Mat4& m
         for (std::size_t row = 0; row < 4; ++row)
         {
             result[column * 4 + row] = matrix.m[row][column];
+        }
+    }
+    return result;
+}
+
+std::array<float, RHISceneMaterialConstants::NormalTransformFloatCount>
+RHISceneDrawItemBuilder::BuildNormalTransform(const math::Mat4& model)
+{
+    // 逆転置行列は余因子行列 / 行列式です。大きさはShaderの正規化で消えるため、
+    // 行列式は符号だけを使います。潰れたScaleでも0除算を起こしません。
+    const auto& m = model.m;
+    std::array<float, RHISceneMaterialConstants::NormalTransformFloatCount> result{
+        m[1][1] * m[2][2] - m[1][2] * m[2][1],
+        m[1][2] * m[2][0] - m[1][0] * m[2][2],
+        m[1][0] * m[2][1] - m[1][1] * m[2][0],
+        0.0f,
+        m[0][2] * m[2][1] - m[0][1] * m[2][2],
+        m[0][0] * m[2][2] - m[0][2] * m[2][0],
+        m[0][1] * m[2][0] - m[0][0] * m[2][1],
+        0.0f,
+        m[0][1] * m[1][2] - m[0][2] * m[1][1],
+        m[0][2] * m[1][0] - m[0][0] * m[1][2],
+        m[0][0] * m[1][1] - m[0][1] * m[1][0],
+        0.0f
+    };
+    const float determinant =
+        m[0][0] * result[0] + m[0][1] * result[1] + m[0][2] * result[2];
+
+    float largest = 0.0f;
+    for (const float value : result)
+    {
+        largest = std::max(largest, std::abs(value));
+    }
+    if (largest > 0.0f && std::isfinite(largest) == true)
+    {
+        // 極端なScaleでShader内の長さ計算が0や無限大にならないよう、最大要素を1に揃えます。
+        const float scale = (determinant < 0.0f ? -1.0f : 1.0f) / largest;
+        for (float& value : result)
+        {
+            value *= scale;
         }
     }
     return result;
@@ -71,6 +114,10 @@ void RHISceneDrawItemBuilder::BuildInto(
         item.Material = mesh.Material;
         const math::Mat4 model = FromColumnMajor(mesh.Model);
         item.ClipTransform = ToColumnMajor(viewProjection * model);
+        if (item.Material.RequiresMaterialConstants() == true)
+        {
+            item.NormalTransform = BuildNormalTransform(model);
+        }
         const math::Mat4 modelView = view * model;
         const auto& center = mesh.LocalCenter;
         item.ViewDepth = modelView.m[2][0] * center[0] +

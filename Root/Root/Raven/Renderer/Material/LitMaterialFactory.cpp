@@ -55,27 +55,21 @@ Ref<Material> CreateLitMaterial(
         return nullptr;
     }
 
+    // Explicit BackendではShaderがnullのため、種別を明示して光源とCutoffの対応表を選びます。
+    material->SetShadingModel(MaterialShadingModel::DirectionalLit);
+
     // SurfaceTypeはRender Queue分類の正規データです。
     // MaskedをBlend扱いにせずOpaque Passへ残すことで、cutout部分以外は通常Geometryと同様に
     // Depthを書き込みます。Transparentだけが後段のTransparent Passへ送られます。
     material->SetSurfaceType(surfaceType);
 
     material->SetBaseColor({baseColorFactor.x, baseColorFactor.y, baseColorFactor.z, baseColorFactor.w});
-    material->SetUniform("u_HasBaseColorTexture", baseColorTexture != nullptr ? 1 : 0);
     if (baseColorTexture != nullptr)
     {
         material->SetTexture("u_BaseColorTexture", baseColorTexture, 0);
     }
-
-    material->SetUniform(
-        "u_AlphaMaskEnabled",
-        surfaceType == MaterialSurfaceType::Masked ? 1 : 0);
-    material->SetUniform("u_AlphaCutoff", alphaCutoff);
-
-    material->SetUniform("u_LightDirection", light.Direction);
-    material->SetUniform("u_LightColor", light.Color);
-    material->SetUniform("u_LightIntensity", light.Intensity);
-    material->SetUniform("u_AmbientIntensity", light.AmbientIntensity);
+    material->SetAlphaCutoff(alphaCutoff);
+    material->SetDirectionalLight(light);
 
     return material;
 }

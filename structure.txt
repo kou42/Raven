@@ -210,9 +210,11 @@ D:.
     |   |   |   |   |       UniformGrid.hlsl
     |   |   |   |   |
     |   |   |   |   +---DirectX12
+    |   |   |   |   |       BuildSceneMaterial.ps1
     |   |   |   |   |       BuildSceneMesh.ps1
     |   |   |   |   |       BuildUI.ps1
     |   |   |   |   |       README.md
+    |   |   |   |   |       SceneMaterial.hlsl
     |   |   |   |   |       SceneMesh.hlsl
     |   |   |   |   |       SceneMesh.outline.ps.dxil
     |   |   |   |   |       SceneMesh.picking.ps.dxil
@@ -253,6 +255,14 @@ D:.
     |   |   |   |           EntityPicking.frag
     |   |   |   |           EntityPicking.frag.spv
     |   |   |   |           README.md
+    |   |   |   |           SceneMaterial.frag
+    |   |   |   |           SceneMaterial.frag.spv
+    |   |   |   |           SceneMaterial.vert
+    |   |   |   |           SceneMaterial.vert.spv
+    |   |   |   |           SceneMaterialOutline.frag
+    |   |   |   |           SceneMaterialOutline.frag.spv
+    |   |   |   |           SceneMaterialPicking.frag
+    |   |   |   |           SceneMaterialPicking.frag.spv
     |   |   |   |           SceneTriangle.frag
     |   |   |   |           SceneTriangle.frag.spv
     |   |   |   |           SceneTriangle.vert
@@ -1926,6 +1936,8 @@ D:.
     |   |   |   |       VulkanGraphicsPipeline.h
     |   |   |   |       VulkanInstance.cpp
     |   |   |   |       VulkanInstance.h
+    |   |   |   |       VulkanMaterialConstantBuffer.cpp
+    |   |   |   |       VulkanMaterialConstantBuffer.h
     |   |   |   |       VulkanOffscreenRenderTarget.cpp
     |   |   |   |       VulkanOffscreenRenderTarget.h
     |   |   |   |       VulkanPhysicalDevice.cpp
@@ -2066,6 +2078,7 @@ D:.
     |   |   |   |       RHIGraphicsPipelineSpecification.h
     |   |   |   |       RHILegacyBackendFactory.cpp
     |   |   |   |       RHILegacyBackendFactory.h
+    |   |   |   |       RHIMaterialProperties.cpp
     |   |   |   |       RHIMaterialProperties.h
     |   |   |   |       RHIOffscreenRenderTarget.cpp
     |   |   |   |       RHIOffscreenRenderTarget.h

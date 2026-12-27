@@ -1,4 +1,5 @@
 #include "VulkanGraphicsPipeline.h"
+#include "VulkanMaterialConstantBuffer.h"
 
 #include <cstring>
 #include <vector>
@@ -241,10 +242,22 @@ bool VulkanGraphicsPipeline::Init(VkDevice device, VkRenderPass renderPass,
         Shutdown();
         return false;
     }
+    const bool usesMaterialConstants =
+        specification.BindingLayout == RHIGraphicsBindingLayout::SceneMaterialConstants;
+    if (usesMaterialConstants == true &&
+        VulkanMaterialConstantBuffer::CreateSetLayout(device, m_MaterialSetLayout) == false)
+    {
+        vkDestroyShaderModule(device, fragmentModule, nullptr);
+        vkDestroyShaderModule(device, vertexModule, nullptr);
+        Shutdown();
+        return false;
+    }
+    // set=0とPush Constantは全Pipelineで共通です。Textureの既存Descriptor Setを共用できます。
+    const VkDescriptorSetLayout setLayouts[] = { m_TextureSetLayout, m_MaterialSetLayout };
     VkPipelineLayoutCreateInfo layoutInfo{};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-    layoutInfo.setLayoutCount = 1;
-    layoutInfo.pSetLayouts = &m_TextureSetLayout;
+    layoutInfo.setLayoutCount = usesMaterialConstants == true ? 2u : 1u;
+    layoutInfo.pSetLayouts = setLayouts;
     layoutInfo.pushConstantRangeCount = 1;
     layoutInfo.pPushConstantRanges = &constantsRange;
     const VkResult layoutResult = vkCreatePipelineLayout(device, &layoutInfo, nullptr, &m_Layout);
@@ -295,10 +308,15 @@ void VulkanGraphicsPipeline::Shutdown()
         {
             vkDestroyDescriptorSetLayout(m_Device, m_TextureSetLayout, nullptr);
         }
+        if (m_MaterialSetLayout != VK_NULL_HANDLE)
+        {
+            vkDestroyDescriptorSetLayout(m_Device, m_MaterialSetLayout, nullptr);
+        }
     }
     m_Pipeline = VK_NULL_HANDLE;
     m_Layout = VK_NULL_HANDLE;
     m_TextureSetLayout = VK_NULL_HANDLE;
+    m_MaterialSetLayout = VK_NULL_HANDLE;
     m_Device = VK_NULL_HANDLE;
     m_Specification = {};
 }

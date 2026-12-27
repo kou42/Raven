@@ -191,6 +191,26 @@ bool VulkanSceneRuntime::Init(
     uiFragment.VulkanPath = "Raven/Assets/Shaders/Vulkan/UI.frag.spv";
     m_UIVertexShader = m_ShaderAssets.Load(uiVertex, RHIBackend::Vulkan);
     m_UIFragmentShader = m_ShaderAssets.Load(uiFragment, RHIBackend::Vulkan);
+    // Directional Lit/Masked用Shaderです。欠落してもUnlit SceneとUIは継続し、
+    // 該当MaterialのDrawはPipeline解決時に診断付きで失敗します。
+    const auto loadMaterialShader = [this](const char* path)
+    {
+        RHIShaderAssetSpecification shader{};
+        shader.VulkanPath = path;
+        return m_ShaderAssets.Load(shader, RHIBackend::Vulkan);
+    };
+    m_MaterialVertexShader = loadMaterialShader(
+        "Raven/Assets/Shaders/Vulkan/SceneMaterial.vert.spv");
+    m_MaterialFragmentShader = loadMaterialShader(
+        "Raven/Assets/Shaders/Vulkan/SceneMaterial.frag.spv");
+    m_MaterialPickingFragmentShader = loadMaterialShader(
+        "Raven/Assets/Shaders/Vulkan/SceneMaterialPicking.frag.spv");
+    m_MaterialOutlineFragmentShader = loadMaterialShader(
+        "Raven/Assets/Shaders/Vulkan/SceneMaterialOutline.frag.spv");
+    if (HasMaterialShaders() == false)
+    {
+        std::cerr << "[Vulkan Scene] Masked/Directional Lit shaders are unavailable.\n";
+    }
     if (m_VertexShader == nullptr || m_FragmentShader == nullptr ||
         m_UIVertexShader == nullptr || m_UIFragmentShader == nullptr ||
         m_PickingFragmentShader == nullptr || m_OutlineFragmentShader == nullptr ||
@@ -405,6 +425,9 @@ bool VulkanSceneRuntime::Resize(uint32_t width, uint32_t height)
     m_DebugLinePipeline.reset();
     m_PickingPipeline.reset();
     m_OutlinePipeline.reset();
+    m_MaterialPipelines = {};
+    m_MaterialPickingPipeline.reset();
+    m_MaterialOutlinePipeline.reset();
     m_UIPipeline.reset();
     if (CreatePipelines() == false)
     {
@@ -434,6 +457,9 @@ void VulkanSceneRuntime::Shutdown()
     m_DebugLinePipeline.reset();
     m_PickingPipeline.reset();
     m_OutlinePipeline.reset();
+    m_MaterialPipelines = {};
+    m_MaterialPickingPipeline.reset();
+    m_MaterialOutlinePipeline.reset();
     m_UIPipeline.reset();
     m_UIVertexShader.reset();
     m_UIFragmentShader.reset();
@@ -444,6 +470,10 @@ void VulkanSceneRuntime::Shutdown()
     m_FragmentShader.reset();
     m_PickingFragmentShader.reset();
     m_OutlineFragmentShader.reset();
+    m_MaterialVertexShader.reset();
+    m_MaterialFragmentShader.reset();
+    m_MaterialPickingFragmentShader.reset();
+    m_MaterialOutlineFragmentShader.reset();
     m_ShaderAssets.Clear();
     m_Device.reset();
     m_Context.Shutdown();
@@ -486,7 +516,7 @@ bool VulkanSceneRuntime::PrepareCurrentSceneFrame(
 {
     if (Renderer::PrepareRHISceneFrame(*m_Device, m_OpaquePipeline,
         m_TransparentPipeline, m_DefaultTexture,
-        RHISceneDrawItemBuilder::VulkanClipCorrection(), outFrame) == false)
+        RHISceneDrawItemBuilder::VulkanClipCorrection(), outFrame, m_MaterialPipelines) == false)
     {
         std::cerr << "Vulkan Scene frame preparation failed.\n";
         return false;
@@ -523,7 +553,7 @@ bool VulkanSceneRuntime::DrawPreparedOffscreenSceneFrame(
     if (drawn == true)
     {
         drawn = Renderer::DrawRHISelectionOutline(commands, m_OutlinePipeline,
-            prepared.SceneFrame.Items, prepared.SelectedEntityID);
+            prepared.SceneFrame.Items, prepared.SelectedEntityID, m_MaterialOutlinePipeline);
     }
     if (drawn == true &&
         prepared.SceneFrame.DebugLineItems.empty() == false)
@@ -545,7 +575,8 @@ bool VulkanSceneRuntime::DrawPreparedOffscreenSceneFrame(
         bool endedPicking = false;
         if (beganPicking == true)
         {
-            picked = RHISceneMeshRenderer::DrawEntityPicking(commands, m_PickingPipeline, prepared.SceneFrame.Items);
+            picked = RHISceneMeshRenderer::DrawEntityPicking(commands, m_PickingPipeline,
+                prepared.SceneFrame.Items, m_MaterialPickingPipeline);
             // Draw失敗時もPassを閉じ、通常ColorをSampled Layoutへ戻す機会を残します。
             endedPicking = commands.EndEntityPickingPass(prepared.RenderTarget, pickingRequest);
         }
@@ -611,7 +642,29 @@ bool VulkanSceneRuntime::CreatePipelines()
     {
         return false;
     }
+    RHIMaterialPipelines materialPipelines;
+    Ref<RHIGraphicsPipeline> materialPicking;
+    Ref<RHIGraphicsPipeline> materialOutline;
+    if (HasMaterialShaders() == true)
+    {
+        const RHIShaderBinary& materialVertex = m_MaterialVertexShader->GetBinary();
+        const RHIShaderBinary& materialFragment = m_MaterialFragmentShader->GetBinary();
+        if (Renderer::CreateRHIMaterialPipelines(*m_Device, m_PipelineSpecification,
+                materialVertex, materialFragment, materialVertex, materialFragment,
+                materialPipelines) == false ||
+            Renderer::CreateRHIEntityPickingPipeline(*m_Device, m_PipelineSpecification,
+                materialVertex, m_MaterialPickingFragmentShader->GetBinary(),
+                materialPicking, true) == false ||
+            Renderer::CreateRHISelectionOutlinePipeline(*m_Device, *materialPipelines.LitOpaque,
+                m_MaterialOutlineFragmentShader->GetBinary(), materialOutline) == false)
+        {
+            return false;
+        }
+    }
     // Surface/Debugの全Pipelineが揃ってから差し替え、Resize途中の部分状態を公開しません。
+    m_MaterialPipelines = std::move(materialPipelines);
+    m_MaterialPickingPipeline = std::move(materialPicking);
+    m_MaterialOutlinePipeline = std::move(materialOutline);
     m_OutlinePipeline = std::move(outline);
     m_OpaquePipeline = std::move(opaque);
     m_TransparentPipeline = std::move(transparent);
@@ -619,6 +672,12 @@ bool VulkanSceneRuntime::CreatePipelines()
     m_UIPipeline = std::move(uiPipeline);
     m_PickingPipeline = std::move(pickingPipeline);
     return true;
+}
+
+bool VulkanSceneRuntime::HasMaterialShaders() const
+{
+    return m_MaterialVertexShader != nullptr && m_MaterialFragmentShader != nullptr &&
+        m_MaterialPickingFragmentShader != nullptr && m_MaterialOutlineFragmentShader != nullptr;
 }
 
 bool VulkanSceneRuntime::CreateDefaultTexture()

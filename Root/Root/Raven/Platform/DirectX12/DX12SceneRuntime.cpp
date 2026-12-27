@@ -136,7 +136,7 @@ bool DX12SceneRuntime::PrepareCurrentSceneFrame(
 {
     if (Renderer::PrepareRHISceneFrame(*m_Device, m_OpaquePipeline,
         m_TransparentPipeline, m_DefaultTexture,
-        DX12ClipCorrection(), outFrame) == false ||
+        DX12ClipCorrection(), outFrame, m_MaterialPipelines) == false ||
         Renderer::PrepareRHIDebugLines(*m_Device, m_DefaultTexture,
             m_DebugLinePipeline, DX12ClipCorrection(),
             outFrame.DebugLineItems) == false)
@@ -168,7 +168,7 @@ bool DX12SceneRuntime::DrawPreparedOffscreenSceneFrame(
     if (drawn == true)
     {
         drawn = Renderer::DrawRHISelectionOutline(commands, m_OutlinePipeline,
-            prepared.SceneFrame.Items, prepared.SelectedEntityID);
+            prepared.SceneFrame.Items, prepared.SelectedEntityID, m_MaterialOutlinePipeline);
     }
     if (drawn == true &&
         prepared.SceneFrame.DebugLineItems.empty() == false)
@@ -194,7 +194,8 @@ bool DX12SceneRuntime::DrawPreparedOffscreenSceneFrame(
         if (beganPicking == true)
         {
             picked = RHISceneMeshRenderer::DrawEntityPicking(
-                commands, m_PickingPipeline, prepared.SceneFrame.Items);
+                commands, m_PickingPipeline, prepared.SceneFrame.Items,
+                m_MaterialPickingPipeline);
             // Draw失敗時もAttachmentをCOPY_SOURCEから戻すためEndを必ず試みます。
             endedPicking = commands.EndEntityPickingPass(
                 prepared.RenderTarget, pickingRequest);

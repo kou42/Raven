@@ -292,9 +292,10 @@ bool VulkanSceneTriangleDemo::SetMeshMaterial(
     {
         return false;
     }
-    if (properties.SurfaceType == MaterialSurfaceType::Masked)
+    if (properties.RequiresMaterialConstants() == true ||
+        properties.ShadingModel == MaterialShadingModel::Custom)
     {
-        // 現行Scene Shaderにはalpha cutoffがないため、MaskedをOpaque扱いしません。
+        // このデモのShaderはalpha cutoffと光源を持たないため、標準Unlitとして表示しません。
         return false;
     }
     const bool alphaBlend =

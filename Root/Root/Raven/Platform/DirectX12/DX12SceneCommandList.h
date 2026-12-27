@@ -71,14 +71,36 @@ public:
 
     bool BindMaterial(const RHIMaterialProperties& material) override
     {
-        if (material.SurfaceType == MaterialSurfaceType::Masked ||
+        if (material.ShadingModel == MaterialShadingModel::Custom ||
             material.Texture == nullptr || m_Pipeline == nullptr ||
             m_Context.IsGraphicsPipelineBound() == false ||
             m_Context.BindTexture(material.Texture) == false)
         {
             return Record(false);
         }
-        return Record(m_Context.SetMaterialTint(material.Tint));
+        if (UsesMaterialConstants() == false)
+        {
+            // Cutoffや光源を受け取れないPipelineで、Unlit Opaqueとして描画しません。
+            return Record(material.RequiresMaterialConstants() == false &&
+                m_Context.SetMaterialTint(material.Tint));
+        }
+        const RHISceneMaterialConstants constants = BuildRHISceneMaterialConstants(material);
+        constexpr uint32_t offset = RHISceneMaterialConstants::NormalTransformFloatCount;
+        // NormalTransformはDraw単位の値なので、後続のMaterial値だけを更新します。
+        return Record(m_Context.SetMaterialTint(material.Tint) &&
+            m_Context.SetMaterialConstants(
+                constants.LightDirectionIntensity.data(), 4u, offset) &&
+            m_Context.SetMaterialConstants(
+                constants.LightColorAmbient.data(), 4u, offset + 4u) &&
+            m_Context.SetMaterialConstants(
+                constants.Parameters.data(), 4u, offset + 8u));
+    }
+
+    bool SetNormalTransform(const std::array<float,
+        RHISceneMaterialConstants::NormalTransformFloatCount>& transform) override
+    {
+        return Record(UsesMaterialConstants() == true && m_Context.SetMaterialConstants(
+            transform.data(), static_cast<uint32_t>(transform.size()), 0u));
     }
 
     bool SetClipTransform(const std::array<float, 16>& transform) override
@@ -143,6 +165,13 @@ public:
     }
 
 private:
+    bool UsesMaterialConstants() const
+    {
+        return m_Pipeline != nullptr && m_Context.IsGraphicsPipelineBound() == true &&
+            m_Pipeline->GetSpecification().BindingLayout ==
+                RHIGraphicsBindingLayout::SceneMaterialConstants;
+    }
+
     bool Record(bool success)
     {
         if (success == false)

@@ -119,16 +119,19 @@ public:
 
     static bool DrawRHISelectionOutline(
         RHISceneCommandList& commands, const Ref<RHIGraphicsPipeline>& pipeline,
-        const std::vector<RHISceneDrawItem>& items, uint32_t selectedEntityID);
+        const std::vector<RHISceneDrawItem>& items, uint32_t selectedEntityID,
+        const Ref<RHIGraphicsPipeline>& materialPipeline = nullptr);
 
     // Explicit Scene ViewのEntity Picking専用Pipelineを生成します。
     // 通常Color PipelineとShader/Attachment形式を分離し、R32Sintだけへ書き込みます。
+    // usesMaterialConstantsはDirectional Lit/Masked用Shaderを渡す場合に指定します。
     static bool CreateRHIEntityPickingPipeline(
         RHIDevice& device,
         const PipelineSpecification& source,
         const RHIShaderBinary& vertexShader,
         const RHIShaderBinary& fragmentShader,
-        Ref<RHIGraphicsPipeline>& outPipeline);
+        Ref<RHIGraphicsPipeline>& outPipeline,
+        bool usesMaterialConstants = false);
     static bool PrepareRHIDebugLines(
         RHIDevice& device,
         const Ref<RHITexture>& defaultTexture,
@@ -184,6 +187,18 @@ public:
         Ref<RHIGraphicsPipeline>& outOpaquePipeline,
         Ref<RHIGraphicsPipeline>& outTransparentPipeline);
 
+    // MaskedとDirectional Lit用のPipelineを生成します。Unlit Maskedはsource、
+    // Directional LitはLitMaterialFactoryと同じBack CullのStateを使用します。
+    // 全Pipelineが揃った場合だけ出力を更新します。
+    static bool CreateRHIMaterialPipelines(
+        RHIDevice& device,
+        const PipelineSpecification& source,
+        const RHIShaderBinary& unlitVertexShader,
+        const RHIShaderBinary& unlitFragmentShader,
+        const RHIShaderBinary& litVertexShader,
+        const RHIShaderBinary& litFragmentShader,
+        RHIMaterialPipelines& outPipelines);
+
     // Queueを閉じ、Texture Binding準備後にExplicit RHIのBegin/Draw/End/Presentを実行します。
     // Debug OverlayはまだLegacy専用のため、この経路には含めません。
     // BeginFrame前に構築・Descriptor準備を済ませる描画Snapshotです。
@@ -202,7 +217,8 @@ public:
         const Ref<RHIGraphicsPipeline>& transparentPipeline,
         const Ref<RHITexture>& defaultTexture,
         const math::Mat4& clipCorrection,
-        PreparedRHISceneFrame& outFrame);
+        PreparedRHISceneFrame& outFrame,
+        const RHIMaterialPipelines& materialPipelines = {});
 
     // 呼び出し側がBeginFrameを実行済みのときに使用します。
     static RHIFrameResult DrawPreparedRHISceneFrame(

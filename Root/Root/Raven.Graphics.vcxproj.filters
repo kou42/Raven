@@ -116,6 +116,8 @@
     <ClInclude Include="Raven\Platform\Vulkan\VulkanGraphicsPipeline.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanInstance.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\Vulkan\VulkanInstance.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
+    <ClCompile Include="Raven\Platform\Vulkan\VulkanMaterialConstantBuffer.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
+    <ClInclude Include="Raven\Platform\Vulkan\VulkanMaterialConstantBuffer.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanOffscreenRenderTarget.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\Vulkan\VulkanOffscreenRenderTarget.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanPhysicalDevice.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
@@ -213,7 +215,6 @@
     <ClInclude Include="Raven\Renderer\RHI\RHIGraphicsPipelineSpecification.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHILegacyBackendFactory.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHILegacyBackendFactory.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
-    <ClInclude Include="Raven\Renderer\RHI\RHIMaterialProperties.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHIOffscreenRenderTarget.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHIOffscreenRenderTarget.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHIResource.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
@@ -224,6 +225,8 @@
     <ClCompile Include="Raven\Renderer\RHI\RHISceneMeshRenderer.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHISceneMeshRenderer.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHIGraphicsPipeline.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
+    <ClCompile Include="Raven\Renderer\RHI\RHIMaterialProperties.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
+    <ClInclude Include="Raven\Renderer\RHI\RHIMaterialProperties.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHIShaderBinaryLoader.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHIShaderBinaryLoader.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClInclude Include="Raven\Renderer\RHI\RHITexture.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
