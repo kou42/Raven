@@ -125,7 +125,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 
 | ID | マイルストーン | 優先 | 主な先行条件 | 状態 |
 |---|---|---|---|---|
-| RU00 | 現状監査・検証基準確定 | P0 | なし | 未着手 |
+| RU00 | 現状監査・検証基準確定 | P0 | なし | 実装済み・検証待ち |
 | RU01 | Device / Resource / Lifetime契約 | P0 | RU00 | 未着手 |
 | RU02 | Material Color / Draw Item | P0 | RU00, RU01 | 未着手 |
 | RU03 | Texture / Texture Asset | P1 | RU01, RU02 | 未着手 |
@@ -162,18 +162,102 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 
 **実装指示**
 
-- [ ] RU00-01: master SHA、対象ブランチとの差分、既存のRHI関連PR・テストを収集。構造の正本と実ファイルを照合。
-- [ ] RU00-02: `SetRHITint`, `SetRHITexture`, `GetRHIProperties`, `HasLegacyPipeline`, `IsExplicitSceneMode`, `LegacyMeshResourceCreation`, `BuildLegacyResources`, `SyncRHIResources`, `GetLegacyTexture`, `SetRHIRenderTargetTexture`, `RenderCommand`, 各Factory、およびPlatform外のnative API利用を検索。宣言・テスト・実行到達箇所・意図的な境界・移行RUに分類する。単に検索hitを全削除対象としない。
-- [ ] RU00-03: 各Backend/DeviceでBuffer/Texture/Format・Mip/Sampler/Shader/Pipeline/Draw/Target/Picking/Depth/Blend/Compute/Windowの対応表を作る。実装存在、GPU実機確認済み、未対応、未確認を区別。
-- [ ] RU00-04: 所有関係図とData Flow（Asset Import→Resource→Draw Snapshot、Application→Frame→GPU完了→Release、Main/Auxiliary）を1件ずつ追跡。ComputeのCompletionと既存Diagnosticsも確認。
+- [x] RU00-01: master SHA、対象ブランチとの差分、既存のRHI関連PR・テストを収集。構造の正本と実ファイルを照合。
+- [x] RU00-02: `SetRHITint`, `SetRHITexture`, `GetRHIProperties`, `HasLegacyPipeline`, `IsExplicitSceneMode`, `LegacyMeshResourceCreation`, `BuildLegacyResources`, `SyncRHIResources`, `GetLegacyTexture`, `SetRHIRenderTargetTexture`, `RenderCommand`, 各Factory、およびPlatform外のnative API利用を検索。宣言・テスト・実行到達箇所・意図的な境界・移行RUに分類する。単に検索hitを全削除対象としない。
+- [x] RU00-03: 各Backend/DeviceでBuffer/Texture/Format・Mip/Sampler/Shader/Pipeline/Draw/Target/Picking/Depth/Blend/Compute/Windowの対応表を作る。実装存在、GPU実機確認済み、未対応、未確認を区別。
+- [x] RU00-04: 所有関係図とData Flow（Asset Import→Resource→Draw Snapshot、Application→Frame→GPU完了→Release、Main/Auxiliary）を1件ずつ追跡。ComputeのCompletionと既存Diagnosticsも確認。
 - [ ] RU00-05: Windows Debug/Releaseビルド、CPU SelfTest、3 Backend通常起動/固定Comparison Sceneの再現手順、描画・性能・Validation基準を取得。暫定または過去のCSVは別扱い。使用したGPU/Driver/SDK/Toolset、DPI、Resolution、実行SHA、未実施の理由を保持。
-- [ ] RU00-06: 次RUの変更ファイル・具体的なAPI互換方針・先行依存・テストを確定。必要な関連文書修正は別範囲として提示。
+- [x] RU00-06: 次RUの変更ファイル・具体的なAPI互換方針・先行依存・テストを確定。必要な関連文書修正は別範囲として提示。
 
 **検証:** 共通ビルドB1/B2、CPU C1〜C3、実機 G1/G2/G5/G7（§6）。全個別機能の試験実施可否を一覧にする。
 
 **完了条件:** 監査台帳が作成され、すべての主要残存境界がRUに対応し、同一HEADのビルド・3 Backend実機Baselineの結果/未確認範囲が明示される。基準未取得または致命的な回帰は検証待ち/Blockedとし、実装前に判断する。
 
 **注意:** 旧計画やNotionの過去状況は現行実装の証拠にしない。既存実機検証の記録を破棄しない。
+
+#### RU00 監査台帳
+
+**基準・構造（RU00-01）**
+
+- 基準は [master 5f99506d](https://github.com/kou42/Raven/commit/5f99506d912814b1972b8bab031633b0fc145673)。着手時の `work` と同一で差分0。監査ブランチはこのSHAから作成。
+- 関連PRは DX12補助Window [#353](https://github.com/kou42/Raven/pull/353)、Vulkan補助Window [#354](https://github.com/kou42/Raven/pull/354)、固定比較Scene [#355](https://github.com/kou42/Raven/pull/355)、Explicit Outline [#364](https://github.com/kou42/Raven/pull/364)、Compute基盤 [#388](https://github.com/kou42/Raven/pull/388)〜[#397](https://github.com/kou42/Raven/pull/397)、GPU水面 [#622](https://github.com/kou42/Raven/pull/622)。テスト入口と現行結果は下表に記録。
+- `structure.txt` のWindowsツリーを階層ごとに展開し、`Root/Root/Raven` の実ファイルおよびGit追跡件数と照合。181ディレクトリは一致。双方1865ファイルのうち1848パスが一致し、Math直下の17ファイルが台帳上では `Math/Control/` に含まれる（例 `MathClosestPoint.h`、`MathCurve.h`、`MathGeometry.inl`）。今回は差異を記録し、正本更新は別範囲とする。
+
+**残存境界（RU00-02）**
+
+パスは `Root/Root/Raven/` 基準。宣言・コメント、テスト、および実行経路は区別する。
+
+| 検索対象 | 所在・実行上の役割 | 移行先 |
+|---|---|---|
+| `SetRHITint` / `SetRHITexture` / `GetRHIProperties` | 宣言とアクセサは `Renderer/Material/Material.h`。Tintの設定元は `Scene/Debug/EditorBackendComparisonScene.cpp` と `Scene/ExplicitCubeSceneDemo.h`。Texture setterは基準の製品コードに呼び出しなし。読み出しは `Renderer/Renderer.cpp` のSnapshotと `Platform/Vulkan/VulkanSceneTriangleDemo.cpp` のデモ経路。 | RU02/RU03/RU07 |
+| `HasLegacyPipeline` / `IsExplicitSceneMode` | 前者はMaterial宣言、RendererのLegacy描画判定、比較Scene・ExplicitCubeの生成、`Core/Tests/ExplicitSceneFrameSelfTests.cpp` の回帰。後者はRendererのモード判定を `SceneGame`、`SceneTitle`、比較Scene、`DestructionWallScene`、`DebugTextOverlay`、`PhysicsDebugRenderer` が参照。 | RU05/RU09/RU10/RU11 |
+| `LegacyMeshResourceCreation` / `BuildLegacyResources` / `SyncRHIResources` | Mesh内部でLegacy Resourceの構築を選択。PrimitiveMeshFactory、SceneGame、比較Scene、ExplicitCube、DestructionWallが生成条件を渡す。Explicit側では `Scene/Scene.cpp` とRendererがMesh Revisionを同期。Explicit FrameとDam Breakにテスト参照あり。 | RU04/RU09/RU12 |
+| `GetLegacyTexture` / `SetRHIRenderTargetTexture` | UITextureView、UIGeometryBuilder、UITessellator、OpenGLUIRendererでLegacy Textureを解決。EditorViewportRavenPanelはUIImageへExplicit ViewportのRHI Textureを渡す。UIからView参照を失効させる境界も追跡対象。 | RU03/RU08/RU10 |
+| `RenderCommand` | OpenGL Device/CommandListの入口。Application/WindowManager、Renderer、Mesh/Material/Texture、OpenGLUIRenderer、Sandbox、SceneGame・比較Scene、Physics DebugとAstro/EM/Fluid/SoftBody/Thermalデモが使用。Platform内のOpenGL Buffer/Texture adapterはnative実装境界。 | RU01/RU04/RU05/RU06/RU09/RU10/RU11/RU12/RU13 |
+| Factory | `RHILegacyBackendFactory` はOpenGL Device/CommandList、`RHIExplicitSceneRuntimeFactory` はDX12/Vulkan Runtimeを作成し、未対応の組み合わせではnullを返す。PrimitiveMeshFactoryとLitMaterialFactoryは生成callerの互換対象。PlatformのDX12FactoryおよびVulkan Device/SwapChain生成はnative所有境界。 | RU01/RU04/RU05/RU07/RU11 |
+| Platform外のnative利用 | `Physics/Fluid/Debug/FluidSurfaceRenderer.cpp` のGL texture/FBO/Pass/Draw、FluidSPHDemoLayer・RunGPUGridFluidDemoのデモ境界、`Core/Application.cpp` のGLFW Clipboard/入力/時刻/Window操作、`Renderer/RHI/ClearBackendDemo.cpp` とExplicitCubeのGLFWデモ。GLFWキー定数だけの参照、コメント、Mock変数も検索で当たる。 | 水面・ComputeはRU12、WindowはRU11、Debug/UIはRU10。専用Smoke入口はRU13で残存要否を判定 |
+
+**Backend / Device（RU00-03）**
+
+ここでの「あり」は基準SHAのソースで実装を確認した項目。全行とも同一SHAのGPU結果は未確認。過去の実機確認範囲は [Phase 7記録](../../docs/phase7-backend-comparison.md) にある。
+
+| 契約 | OpenGL（`OpenGLRHIDevice`） | DX12（`DX12SceneRHIDevice`） | Vulkan（`VulkanSceneRHIDevice`） |
+|---|---|---|---|
+| Buffer | RHI BufferとLegacy VAO/Buffer | Scene RHI Buffer、Frame保持 | Scene RHI Buffer、Context保持 |
+| Texture / Format / Mip | RHI TextureにR8/RGB8/RGBA8/R32I/D24S8の変換。水面R16F/R32Fは専用native GL | Scene Texture生成はRGBA8、1 mip。Targetは別経路 | Scene Texture生成はRGBA8、1 mip。Targetは別経路 |
+| Sampler | GL Texture設定。共通Sampler仕様は未確定 | Pipeline側のSampler設定。共通Sampler仕様は未確定 | Scene TextureのVkSampler。共通Sampler仕様は未確定 |
+| Shader / Pipeline | Legacy GLSL/Pipeline。Scene RHI Graphics Pipeline未対応 | DXIL、Scene Graphics Pipeline | SPIR-V、Scene Graphics Pipeline |
+| Draw | Legacy CommandList/Indexed Draw。Scene CommandList未対応 | Scene CommandList/Indexed Draw | Scene CommandList/Indexed Draw |
+| Target / Picking | Legacy Framebufferの整数Picking Attachment | Explicit Offscreen Targetと非同期Readback | Explicit Offscreen Targetと非同期Readback |
+| Depth / Blend | Legacy Pipelineと比較Scene用Profile | Scene Graphics Pipelineと比較Scene用Profile | Scene Graphics Pipelineと比較Scene用Profile |
+| Compute | RHI ComputeはCapability条件付き。Graphics初期化はGL 3.3も対象 | RHI Compute Encoder、Queue/Fence連携 | RHI Compute Encoder、Queue/Frame Sync連携 |
+| Main / 補助Window | OpenGL Frame LifecycleとWindowManager。共有ContextとContext固有状態を区別 | Runtime所有のMain/補助Contextと共有Device/Queue | Runtime所有のMain/補助Contextと共有native Device。SwapChain/Descriptor互換は別判定 |
+
+Depth/Blendの実装は個別の描画経路に存在する。Explicit SceneのMasked Materialは現行Snapshotが拒否し、すべてのFormat/Pass/Shader組み合わせをサポートする根拠はない。
+
+**所有関係・Data Flow（RU00-04）**
+
+```text
+Asset Import → TextureAsset（CPU Pixel）
+  ├→ FinalizeRuntimeTexture → Legacy Texture → OpenGL UI
+  └→ ExplicitUIRenderer → CreateRHITexture(Device) → RHI Texture → UI描画
+
+Primitive / glTF Geometry → Mesh（CPU Geometry / Revision）
+  → Scene Entity・Renderer Queue（Mesh/Material Ref）
+  → SyncRHIResources → BuildRHISceneMeshSnapshot（Buffer / Tint / Texture Ref）
+  → Scene CommandList → ContextのGPU参照保持 → GPU完了後に解放
+
+Application → Main Window + Main Lifecycle（GL）または Explicit Runtime（DX12/Vulkan）
+  → Main Begin / 描画 / End / Present → 補助Window描画
+  → Context / Frame SlotのGPU完了 → 保持ResourceとWindowの解放
+```
+
+- `Assets/TextureAssetImporter.cpp` と `Assets/TextureAsset.cpp` はdecode結果をCPU側に保持。基準SHAで `CreateRHITexture` を呼ぶ製品コードは `UI/Rendering/ExplicitUIRenderer.cpp`。Scene MaterialのSnapshotは `GetRHIProperties` のTextureまたは白fallbackを使用するため、AssetのdecodeだけではSceneへのRHI Texture接続は成立しない。
+- `Renderer/Renderer.cpp` はMesh同期と空Indexを確認してからSnapshotを構築。Queueが保持する共有MaterialはSnapshot構築まで参照されるため、同一Materialに別Entityの設定を上書きする場合はRU02でSubmit単位の値保持を扱う。
+- `Core/Application.cpp` はOpenGL MainのEnd/Presentを所有し、ExplicitのMain End/PresentはRuntimeへ委譲。Explicit補助UIはMain後に同一Queueへ投入。DX12 ContextはFrameにBuffer/Pipeline/Texture/Targetを保持してFence完了後に解放。Vulkan ContextはFrame Sync、Draw Buffer保持、SwapChain再生成・Shutdown時のWaitIdleを持つ。OpenGL側はWindow/Context生存と共有範囲を確認する必要があり、Presentだけから共通GPU完了を推定できない。
+- `RHIExplicitComputeFrame::Retain` はResourceを保持し、`TrackCompletion` はcallbackから成功/失敗を受け取る。DX12/Vulkan ContextはSubmit後のGPU完了確認結果を通知する。CPU参照の寿命とGPU完了は別契約。観測点はRendererのSnapshot拒否ログ、ApplicationのRHI TraceScope、比較SceneのManifest、BackendのValidation、保留Readbackの結果。
+
+**検証エビデンスと追試（RU00-05）**
+
+| ID | 基準SHAの結果 | 追試・観測 |
+|---|---|---|
+| B1/B2 | [Windows Build #738](https://github.com/kou42/Raven/actions/runs/52087588671) のDebug x64、Release x64ともsuccess。各Bootstrap、Build、ログArtifact stepもsuccess | Windows 2022、Vulkan SDK 1.4.363.0（bootstrap指定）。`./scripts/build-windows.ps1 -Configuration Debug -Platform x64 -SkipBootstrap` とRelease版。コンパイラ実版と警告件数は未採取 |
+| C1 | 未実行。mainに入口あり | Debug Root.exe `--test-explicit-frame` |
+| C2 | 未実行。mainに全入口あり | Debug Root.exeで `--test-scene-runtime`、`--test-scene-view`、`--test-scene-transforms`、`--test-scene-lifecycle` を個別実行 |
+| C3 | 未実行。mainに全入口あり | Debug Root.exeで `--test-editor-viewport`、`--test-editor-entity-commands`、`--test-editor-scene-lifetime` を個別実行 |
+| C4/C5 | 個別入口を確認。未実行 | `RavenUITest=true` の `RavenUITests.exe` と§6の各Root.exe入口。UI GPU統合は `RavenUIGPUTest=true`。引数と必要環境は [テストREADME](../../Root/Tests/README.md) |
+| G1/G2 | 3 Backendとも未実行 | `Root/Root` を作業ディレクトリにし、同じRelease x64 Root.exeで `--backend=opengl` / `--backend=dx12` / `--backend=vulkan` を個別起動。通常起動を検証後、各引数に `--editor-backend-comparison` を追加 |
+| G3/G4/G6 | 個別実機は未実行 | §6のMaterial/Mesh、UI/Debug、GPU Compute入口で分けて検証。手動GPU workflowのOpenGL統合のみでは3 Backendの比較をカバーできない |
+| G5/G7 | 3 Backendとも未実行 | Scene/Game表示、選択・非選択、Picking/Outline、Resize/minimize/restore、Dock分離・異DPI・Close復帰、終了時Validation。一部の補助WindowはGPUテストの `--dx12-auxiliary` / `--vulkan-auxiliary` で先に確認可 |
+| G8 | 未計測 | 同一Release、固定Scene、DPI/解像度/パネル/選択状態を揃え、Warmup後のFrame時間・Draw/Index/Upload/メモリ、利用可能なGPU時間、30分操作を測定。過去CSVは参考記録のまま保持 |
+
+CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBuildおよび3 BackendのWindows実機環境がないため。GPUモデル、Driver、DPI、解像度、GPU実行SHAは未採取。追試では§6の記録テンプレートへ実行コマンド、SHA、終了コード、GPU/Driver/SDK/Toolset、DPI/解像度、画像・ログを記録する。G2は `static-cubes-v1` の5 Entity/4 Mesh、Camera、Geometry、Tint、色とDepth、選択前後のOutline/Gizmoを照合する。透明合成は固定Opaque Sceneとは別にG3で判定する。許容差は観測対象と測定条件を決めて記録し、画像・readback・Validationが揃うまで合格判定を保留する。
+
+**RU01への引き継ぎ（RU00-06）**
+
+- 共通契約は `Renderer/RHI/RHIDevice.h`、`RHIResource.*`、`RHITypes.h`、`RHIBuffer.h`、`RHITexture.h`、`RHICompute.h`、`RHIExplicitComputeFrame.*`、`RHISceneFrameLifecycle.h`、`IExplicitSceneRuntime.h`。Backend側はRU01対象のOpenGL Device/Context、DX12 Device/Context/Runtime/Fence、Vulkan Device/Context/Runtime/FrameSync。Applicationは生成・破棄境界、`ExplicitSceneFrameSelfTests.*` はMock回帰の対象。
+- 既存 `CreateBuffer` / `CreateTexture` 等の署名とnull/falseの失敗契約を維持し、名前付きIdentity（native sharing domain、Context、Generation）を追加する方針。同一native Deviceの異なるラッパーは許容し、Context固有Resourceは同じsharing domainでも互換と判定しない。失効Generation、異Device、Shutdown中はnative処理前に拒否する。Frame保持とCompute Completionは既存Backendの機構を再利用し、再生成失敗時は有効Resourceを維持するかBackendの終端状態を返す。
+- 先行RUなし。RU00の同一SHA実機Baselineが検証待ち。RU01ではB1/B2、C1の同一domain別ラッパー・異Device・再生成・保留破棄・失敗Completion、G5/G7、ComputeのC5/G6回帰を確認する。Structure台帳と既存比較資料の更新が必要な場合は別範囲として扱う。
 
 ### RU01 — Device / Resource / Lifetime契約
 
