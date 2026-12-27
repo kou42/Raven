@@ -2,7 +2,7 @@
 
 #include "Raven/Core/Input.h"
 #include "Raven/Core/KeyCodes.h"
-#include "Raven/Renderer/Texture/Texture.h"
+#include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 #include "Raven/Renderer/RHI/RHITexture.h"
 #include "Raven/UI/Core/UIContext.h"
 #include "Raven/UI/Widgets/UIImage.h"
@@ -136,22 +136,15 @@ public:
         }
     }
 
-    void SetRenderTargetTexture(const Ref<Texture>& texture)
+    void SetRHIRenderTargetTexture(
+        const Ref<RHITexture>& texture, RHIRenderTargetOrigin origin)
     {
         if (m_Image != nullptr)
         {
-            m_Image->SetRenderTargetTexture(
-                texture, UITextureOrigin::BottomLeft);
-        }
-    }
-
-    void SetRHIRenderTargetTexture(const Ref<RHITexture>& texture)
-    {
-        if (m_Image != nullptr)
-        {
-            // DX12/VulkanのViewport規約は左上原点へ統一し、OpenGLだけをBottomLeftとして扱います。
-            m_Image->SetRHIRenderTargetTexture(
-                texture, UITextureOrigin::TopLeft);
+            // 行の原点はBackendがTargetの属性として公開し、Panelでは判定しません。
+            m_Image->SetRHIRenderTargetTexture(texture,
+                origin == RHIRenderTargetOrigin::BottomLeft ?
+                    UITextureOrigin::BottomLeft : UITextureOrigin::TopLeft);
         }
     }
 
@@ -363,7 +356,8 @@ void EditorViewportRavenPanel::Detach()
     m_InputRegion = nullptr;
 }
 
-void EditorViewportRavenPanel::Update(const Ref<Texture>& renderTargetTexture)
+void EditorViewportRavenPanel::Update(
+    const Ref<RHITexture>& renderTargetTexture, RHIRenderTargetOrigin origin)
 {
     if (m_Root == nullptr || m_InputRegion == nullptr)
     {
@@ -371,31 +365,14 @@ void EditorViewportRavenPanel::Update(const Ref<Texture>& renderTargetTexture)
     }
 
     // UIWindow ResizeはWindow本体のSizeだけを更新するため、Contentを毎Frame追従させます。
-    // Textureは前のOnRender()で確定したAttachmentです。Resizeによる交換後もRefが旧Resourceを
-    // 描画完了まで保持し、次FrameのUpdateで新Attachmentへ安全に差し替えます。
-    const math::Vec2 windowSize = m_Root->GetSize();
-    const math::Vec2 imageSize(
-        std::max(0.0f, windowSize.x),
-        std::max(0.0f, windowSize.y - TitleBarHeight));
-    m_InputRegion->SetViewportSize(imageSize);
-    m_InputRegion->SetRenderTargetTexture(renderTargetTexture);
-}
-
-void EditorViewportRavenPanel::Update(const Ref<RHITexture>& renderTargetTexture)
-{
-    if (m_Root == nullptr || m_InputRegion == nullptr)
-    {
-        return;
-    }
-
-    // UIDrawList内のUITextureViewがRefを保持します。Explicit BackendがResizeでColor Attachmentを
+    // UIDrawList内のUITextureViewがRefを保持します。ResizeでTargetを
     // 交換しても、既に準備済みのUI Frameが古いGPU Resourceを参照中に破棄されません。
     const math::Vec2 windowSize = m_Root->GetSize();
     const math::Vec2 imageSize(
         std::max(0.0f, windowSize.x),
         std::max(0.0f, windowSize.y - TitleBarHeight));
     m_InputRegion->SetViewportSize(imageSize);
-    m_InputRegion->SetRHIRenderTargetTexture(renderTargetTexture);
+    m_InputRegion->SetRHIRenderTargetTexture(renderTargetTexture, origin);
 }
 
 void EditorViewportRavenPanel::SetVisible(bool visible)

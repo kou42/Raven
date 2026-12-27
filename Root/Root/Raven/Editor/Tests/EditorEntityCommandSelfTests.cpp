@@ -70,8 +70,9 @@ void RunEditorSceneLifetimeSelfTests()
     editor.m_SceneHierarchyRavenPanel.Update(CaptureSceneHierarchySnapshot(oldScene, selected));
     require(editor.m_SceneHierarchyRavenPanel.GetNodeCount() == 1u,
         "old Scene hierarchy snapshot populated");
-    editor.m_ExplicitPickingScene = oldScene;
-    editor.m_ExplicitPickingSequence = 42u;
+    editor.m_PickingScene = oldScene;
+    editor.m_PickingSequence = 42u;
+    editor.m_PickingGenerations.emplace(oldHandle.m_Index, oldHandle.m_Generation);
     SetEditorCommandHistoryScene(oldScene);
     require(ExecuteAndRecordEditorCommand(std::make_unique<RenameEntityCommand>(
         selected, "Old", "Edited")), "record old Scene command");
@@ -100,7 +101,8 @@ void RunEditorSceneLifetimeSelfTests()
     require(editor.m_RavenViewportGizmo.IsActive() == false, "cancel old Scene drag");
     require(editor.m_SceneHierarchyRavenPanel.GetSelectedHandle() == InvalidEntityHandle
         && editor.m_SceneHierarchyRavenPanel.GetNodeCount() == 0u, "clear old hierarchy snapshot");
-    require(editor.m_ExplicitPickingScene == nullptr && editor.m_ExplicitPickingSequence == 0u,
+    require(editor.m_PickingScene == nullptr && editor.m_PickingSequence == 0u &&
+        editor.m_PickingGenerations.empty() == true,
         "invalidate in-flight old Scene picking");
     require(CanUndoEditorCommand() == false && CanRedoEditorCommand() == false, "clear history");
     require(UndoEditorCommand() == false, "old command cannot execute after notification");
@@ -122,6 +124,37 @@ void RunEditorSceneLifetimeSelfTests()
     layer.OnActiveSceneChanging(replacement);
     replacement->OnDestroy();
     std::destroy_at(replacement);
+
+    // Pickingの描画から結果の適用までにIndexが再利用されても、別のEntityを選択しません。
+    {
+        Scene pickingScene;
+        Entity picked = pickingScene.CreateEntity("Picked");
+        picked.AddComponent<MeshRendererComponent>();
+        const EntityHandle pickedHandle = picked.GetHandle();
+        const std::int32_t pickedID = static_cast<std::int32_t>(pickedHandle.m_Index);
+        editor.CapturePickingGenerations(pickingScene);
+        require(editor.m_PickingGenerations.size() == 1u, "capture generations of drawable entities");
+        editor.ApplyPickedEntityID(pickedID, &pickingScene);
+        require(editor.m_SelectedEntity.GetHandle() == pickedHandle, "select the Entity drawn in the picked frame");
+        editor.ApplyPickedEntityID(-1, &pickingScene);
+        require(editor.m_SelectedEntity.GetScene() == nullptr, "empty hit clears selection");
+
+        pickingScene.DestroyEntity(picked);
+        Entity reused = pickingScene.CreateEntity("Reused");
+        reused.AddComponent<MeshRendererComponent>();
+        require(reused.GetHandle().m_Index == pickedHandle.m_Index &&
+            reused.GetHandle().m_Generation != pickedHandle.m_Generation, "Entity index is reused");
+        editor.ApplyPickedEntityID(pickedID, &pickingScene);
+        require(editor.m_SelectedEntity.GetScene() == nullptr, "reject a result for the destroyed generation");
+        editor.CapturePickingGenerations(pickingScene);
+        editor.ApplyPickedEntityID(pickedID, &pickingScene);
+        require(editor.m_SelectedEntity.GetHandle() == reused.GetHandle(), "select the current generation");
+        // 描画していないIndexは、生存していても選択しません。
+        editor.ResetPicking();
+        editor.ApplyPickedEntityID(pickedID, &pickingScene);
+        require(editor.m_SelectedEntity.GetScene() == nullptr, "reject an index outside the picked frame");
+        pickingScene.OnDestroy();
+    }
 
     // 別Scene由来ならEntityのbool変換を呼ばずに解除します。
     Scene current;

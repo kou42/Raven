@@ -1,7 +1,5 @@
 #include "DX12SceneRuntime.h"
 
-#include "DX12OffscreenRenderTarget.h"
-
 #include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 #include "Raven/Renderer/RHI/RHISceneMeshRenderer.h"
 
@@ -180,12 +178,9 @@ bool DX12SceneRuntime::DrawPreparedOffscreenSceneFrame(
                 prepared.SceneFrame.DebugLineItems);
     }
 
-    auto nativeTarget =
-        std::dynamic_pointer_cast<DX12OffscreenRenderTarget>(
-            prepared.RenderTarget);
     RHIEntityPickingRequest pickingRequest{};
-    if (drawn == true && nativeTarget != nullptr &&
-        nativeTarget->TakePendingEntityPickingRequest(pickingRequest) == true)
+    if (drawn == true &&
+        prepared.RenderTarget->TakePendingEntityPickingRequest(pickingRequest) == true)
     {
         const bool beganPicking = commands.BeginEntityPickingPass(
             prepared.RenderTarget, pickingRequest);

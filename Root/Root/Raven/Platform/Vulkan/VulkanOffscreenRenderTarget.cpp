@@ -3,6 +3,7 @@
 #include "VulkanDevice.h"
 #include "VulkanSceneRHITexture.h"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -46,6 +47,16 @@ bool VulkanOffscreenRenderTarget::Init(const VulkanDevice& device,
     if (device.IsValid() == false || renderPass == VK_NULL_HANDLE ||
         colorFormat == VK_FORMAT_UNDEFINED || specification.EnableDepth == false ||
         IsValidRHIOffscreenRenderTargetSpecification(specification) == false)
+    {
+        return false;
+    }
+
+    // 上限を超えるImageの生成結果はDriver依存なので、他Backendと同じく生成前に拒否します。
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(device.GetPhysicalDeviceHandle(), &properties);
+    const VkPhysicalDeviceLimits& limits = properties.limits;
+    if (specification.Width > std::min(limits.maxImageDimension2D, limits.maxFramebufferWidth) ||
+        specification.Height > std::min(limits.maxImageDimension2D, limits.maxFramebufferHeight))
     {
         return false;
     }
@@ -474,6 +485,11 @@ bool VulkanOffscreenRenderTarget::ConsumeEntityPickingResult(
     std::uint64_t& outSequence, std::int32_t& outEntityID)
 {
     return m_PickingState.ConsumeResult(outSequence, outEntityID);
+}
+
+bool VulkanOffscreenRenderTarget::HasPendingEntityPickingRequest() const
+{
+    return SupportsEntityPicking() == true && m_PickingState.HasPendingRequest();
 }
 
 bool VulkanOffscreenRenderTarget::TakePendingEntityPickingRequest(RHIEntityPickingRequest& outRequest)

@@ -11,15 +11,15 @@
 namespace Raven
 {
 
-class Texture;
 class RHITexture;
 class UIContext;
 class UIElement;
 class UIFontAtlas;
 class EditorViewportInputRegion;
+enum class RHIRenderTargetOrigin;
 
-// Scene View / Game ViewのFramebuffer Textureを表示するRaven UI Panelです。
-// Framebuffer自体は所有せず、EditorLayerが毎Frame渡すColor AttachmentだけをRefで保持します。
+// Scene View / Game Viewのoff-screen Targetを表示するRaven UI Panelです。
+// Target自体は所有せず、EditorLayerが毎Frame渡すColor AttachmentだけをRefで保持します。
 class EditorViewportRavenPanel
 {
 public:
@@ -35,9 +35,8 @@ public:
         const math::Vec2& position,
         const math::Vec2& size);
     void Detach();
-    void Update(const Ref<Texture>& renderTargetTexture);
-    // Explicit BackendのColor Attachmentはnative handleへ変換せずRHITextureのRefを渡します。
-    void Update(const Ref<RHITexture>& renderTargetTexture);
+    // Color Attachmentはnative handleへ変換せず、RHITextureのRefと行の原点を渡します。
+    void Update(const Ref<RHITexture>& renderTargetTexture, RHIRenderTargetOrigin origin);
     void SetVisible(bool visible);
     void SetPickingRequestedHandler(PickingRequestedHandler handler);
     void SetGizmoPointerHandler(GizmoPointerHandler handler);

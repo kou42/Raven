@@ -16,6 +16,7 @@
 #include "Raven/Scene/Scene.h"
 #include "Raven/Scene/SceneGame.h"
 #include "Raven/Scene/SceneViewportRenderer.h"
+#include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 #include "Raven/UI/Core/UIContext.h"
 #include "Raven/UI/Core/UIElement.h"
@@ -37,6 +38,44 @@ namespace
 {
 
 constexpr float EditorMenuBarHeight = 32.0f;
+
+// Legacy Queueの描画先をscopeで切り替えます。描画中に例外が発生しても、
+// 後続のUIがoff-screen Targetへ、Sceneの続きがWindowへ描画されることを防ぎます。
+class EditorOffscreenPass final
+{
+public:
+    explicit EditorOffscreenPass(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+        : m_RenderTarget(renderTarget),
+          m_IsActive(RenderCommand::BeginOffscreenRenderTarget(
+              renderTarget, renderTarget->GetSpecification().ClearColor.data()))
+    {
+    }
+    ~EditorOffscreenPass()
+    {
+        static_cast<void>(End());
+    }
+    EditorOffscreenPass(const EditorOffscreenPass&) = delete;
+    EditorOffscreenPass& operator=(const EditorOffscreenPass&) = delete;
+
+    bool IsActive() const
+    {
+        return m_IsActive;
+    }
+
+    bool End()
+    {
+        if (m_IsActive == false)
+        {
+            return false;
+        }
+        m_IsActive = false;
+        return RenderCommand::EndOffscreenRenderTarget(m_RenderTarget);
+    }
+
+private:
+    Ref<RHIOffscreenRenderTarget> m_RenderTarget;
+    bool m_IsActive = false;
+};
 
 std::uint64_t EditorTabValue(EditorDockTabId id)
 {
@@ -659,7 +698,7 @@ void EditorLayer::OnAttach()
 
     if (m_ViewportRenderingEnabled == true && m_Application != nullptr)
     {
-        // PanelはSceneやFramebufferを所有せず、入力時点のPixel座標だけをEditorLayerへ返します。
+        // PanelはSceneや描画先を所有せず、入力時点のPixel座標だけをEditorLayerへ返します。
         // CallbackのLifetimeはEditorLayer所有Panelの範囲内であり、Detach時に外部へ残りません。
         m_SceneViewportRavenPanel.SetPickingRequestedHandler(
             [this](std::uint32_t pixelX, std::uint32_t pixelY)
@@ -704,89 +743,39 @@ void EditorLayer::OnAttach()
     // Editor Viewport GPU resources
     // ========================================================================
     // Scene View / Game ViewはMain framebufferを直接見せるのではなく、
-    // それぞれ専用FramebufferへSceneを描画し、そのColor Attachment Textureを
+    // それぞれ専用のoff-screen TargetへSceneを描画し、そのColor Attachment Textureを
     // Raven UIのViewport Panel内へ表示します。
     //
     // 重要:
     // EditorLayerはOpenGLFramebuffer等の具体的なPlatform実装を直接生成しません。
-    // Framebuffer::Create()を通すことで、現在のRendererAPIに対応した実装をRenderer層で選択し、
-    // Editor側からOpenGL / DirectX / Vulkan等の違いを隠蔽します。
+    // ApplicationがBackendに応じたRHIDeviceへ生成を委譲し、Editor側からは
+    // OpenGL / DirectX / Vulkanの違いを意識せず同じ契約で扱います。
     //
     // 初期サイズはDock Layout確定前なので仮値です。
     // 実際の表示サイズはRaven UI Panelの論理領域から取得し、
-    // 次FrameのOnRender()でFramebuffer::Resize()へ反映します。
+    // 次FrameのOnRender()で同じ寸法のTargetへ交換します。
     //
-    // SceneとGameを最初から別Framebufferにしている理由は、Scene Viewだけへ
+    // SceneとGameを最初から別Targetにしている理由は、Scene Viewだけへ
     // Editor Camera / Grid / Selection Outline / Gizmo等を追加しても、Game Viewの
     // Runtime表示へEditor専用描画が混入しない構造を保つためです。
     //
-    // Explicit Backendでは同じRHITextureをRenderTarget書き込みとRaven UI Samplingで共有します。
-    // Picking用ID AttachmentはまだOpenGL Framebuffer経路だけに存在するため、この段階では
-    // DX12 / VulkanのScene/Game View表示に責務を限定します。
-    if (m_ExplicitViewportRenderingEnabled == true)
+    // Scene ViewだけはEntity Picking用R32I Attachmentを追加します。
+    // Game ViewはEditor選択情報を必要としないため、Color + Depth構成にします。
+    if (EnsureViewportRenderTarget(m_SceneRHIRenderTarget,
+            m_SceneViewportWidth, m_SceneViewportHeight, true, "Editor Scene View") == false ||
+        EnsureViewportRenderTarget(m_GameRHIRenderTarget,
+            m_GameViewportWidth, m_GameViewportHeight, false, "Editor Game View") == false)
     {
-        RHIOffscreenRenderTargetSpecification sceneSpecification{};
-        sceneSpecification.Width =
-            static_cast<std::uint32_t>(m_SceneViewportWidth);
-        sceneSpecification.Height =
-            static_cast<std::uint32_t>(m_SceneViewportHeight);
-        sceneSpecification.ColorFormat = RHITextureFormat::RGBA8;
-        sceneSpecification.EnableDepth = true;
-        sceneSpecification.EnableEntityPicking = true;
-        sceneSpecification.DebugName = "Explicit Editor Scene View";
-
-        RHIOffscreenRenderTargetSpecification gameSpecification = sceneSpecification;
-        gameSpecification.Width =
-            static_cast<std::uint32_t>(m_GameViewportWidth);
-        gameSpecification.Height =
-            static_cast<std::uint32_t>(m_GameViewportHeight);
-        gameSpecification.EnableEntityPicking = false;
-        gameSpecification.DebugName = "Explicit Editor Game View";
-
-        m_SceneRHIRenderTarget =
-            m_Application->CreateExplicitEditorViewportRenderTarget(
-                sceneSpecification);
-        m_GameRHIRenderTarget =
-            m_Application->CreateExplicitEditorViewportRenderTarget(
-                gameSpecification);
-        if (m_SceneRHIRenderTarget == nullptr ||
-            m_GameRHIRenderTarget == nullptr)
-        {
-            // 片方だけのViewportを公開するとUI表示とSnapshot数が不一致になるため、
-            // 両Targetを破棄してExplicit Viewport全体を無効化します。
-            m_SceneRHIRenderTarget.reset();
-            m_GameRHIRenderTarget.reset();
-            m_SceneViewportRavenPanel.Detach();
-            m_GameViewportRavenPanel.Detach();
-            m_ExplicitViewportRenderingEnabled = false;
-            m_ViewportRenderingEnabled = false;
-            return;
-        }
-
-        m_EditorCamera.SetViewportSize(
-            m_SceneViewportWidth, m_SceneViewportHeight);
+        // 片方だけのViewportを公開するとUI表示とSnapshot数が不一致になるため、
+        // 両Targetを破棄してViewport全体を無効化します。
+        m_SceneRHIRenderTarget.reset();
+        m_GameRHIRenderTarget.reset();
+        m_SceneViewportRavenPanel.Detach();
+        m_GameViewportRavenPanel.Detach();
+        m_ExplicitViewportRenderingEnabled = false;
+        m_ViewportRenderingEnabled = false;
         return;
     }
-
-    // Scene ViewだけはEntity Picking用R32I Attachmentを追加します。
-    // Game ViewはEditor選択情報を必要としないため、従来のRGBA8 + Depth構成を維持します。
-    FramebufferSpecification sceneFramebufferSpecification;
-    sceneFramebufferSpecification.Width =
-        static_cast<std::uint32_t>(m_SceneViewportWidth);
-    sceneFramebufferSpecification.Height =
-        static_cast<std::uint32_t>(m_SceneViewportHeight);
-    sceneFramebufferSpecification.Attachments =
-    {
-        TextureFormat::RGBA8,
-        TextureFormat::R32I,
-        TextureFormat::Depth24Stencil8
-    };
-
-    m_SceneFramebuffer = Framebuffer::Create(sceneFramebufferSpecification);
-
-    m_GameFramebuffer = Framebuffer::Create(
-        static_cast<std::uint32_t>(m_GameViewportWidth),
-        static_cast<std::uint32_t>(m_GameViewportHeight));
 
     // EditorCameraのProjectionも初期Viewportサイズへ合わせます。
     // 以降はScene ViewのContentRegionサイズが変わるたびRenderSceneView()から更新します。
@@ -816,16 +805,13 @@ void EditorLayer::OnDetach()
     // Editor Viewport GPU resource shutdown
     // ========================================================================
     // Applicationの破棄順序により、この時点ではWindow / Graphics Contextがまだ生存しています。
-    // Framebufferの具体実装はGPU Resourceを所有するため、Graphics Contextが破棄される前の
+    // off-screen TargetはGPU Resourceを所有するため、Graphics Contextが破棄される前の
     // EditorLayer::OnDetach()で明示的に解放します。
     m_EntityPickingMaterial.reset();
     m_SelectionOutlineMaterial.reset();
-    m_SceneFramebuffer.reset();
-    m_GameFramebuffer.reset();
     m_SceneRHIRenderTarget.reset();
     m_GameRHIRenderTarget.reset();
-    m_ExplicitPickingScene = nullptr;
-    m_ExplicitPickingSequence = 0u;
+    ResetPicking();
     m_ExplicitViewportRenderingEnabled = false;
     m_ViewportRenderingEnabled = false;
 }
@@ -839,8 +825,7 @@ void EditorLayer::OnActiveSceneChanging(Scene* scene)
     m_InspectorController.ResetPresentation();
     m_SelectedEntity = Entity{};
     m_RavenViewportGizmo.Reset();
-    m_ExplicitPickingScene = nullptr;
-    m_ExplicitPickingSequence = 0u;
+    ResetPicking();
     // Panelは値Snapshotを持ちますが、Handle付き編集Actionを新Sceneへ送らないよう、
     // 同じHandle値の新Entityが表示される前に編集Sessionと旧Snapshotを解除します。
     m_InspectorRavenPanel.Update(InspectorSnapshot{});
@@ -859,24 +844,7 @@ void EditorLayer::OnUpdate(float dt)
     SetEditorCommandHistoryScene(m_Application->GetScene());
     ValidateSelectedEntity();
 
-    if (m_ExplicitViewportRenderingEnabled == true &&
-        m_SceneRHIRenderTarget != nullptr)
-    {
-        std::uint64_t completedSequence = 0u;
-        std::int32_t entityID = -1;
-        if (m_SceneRHIRenderTarget->ConsumeEntityPickingResult(
-                completedSequence, entityID) == true)
-        {
-            Scene* activeScene = m_Application->GetScene();
-            if (completedSequence == m_ExplicitPickingSequence &&
-                activeScene != nullptr && activeScene == m_ExplicitPickingScene)
-            {
-                ApplyPickedEntityID(entityID);
-            }
-            m_ExplicitPickingScene = nullptr;
-            m_ExplicitPickingSequence = 0u;
-        }
-    }
+    ConsumePickingResult();
 
     if (m_ViewportRenderingEnabled == false)
     {
@@ -909,7 +877,7 @@ void EditorLayer::OnUpdate(float dt)
 
     m_EditorCamera.Update(dt, editorCameraInputEnabled);
 
-    // Framebuffer ResizeはGPU Resourceの再生成を伴うため、UI構築中ではなく
+    // TargetのResizeはGPU Resourceの再生成を伴うため、UI構築中ではなく
     // 描画処理側のOnRender()でまとめて行います。
 }
 
@@ -925,124 +893,20 @@ void EditorLayer::OnRender()
     Diagnostics::TraceScope trace("Editor.ViewportRender", Diagnostics::DiagnosticCategory::RHI);
     Scene* activeScene = m_Application->GetScene();
 
-    if (m_ExplicitViewportRenderingEnabled == true)
+    // Applicationが通常Cameraで積んだMain Scene Queueを先に確定します。
+    // これより前にScene Viewを再描画するとRendererの単一Queueを上書きし、
+    // SwapChainへEditor Cameraの結果が出るため順序を変えてはいけません。
+    if (m_ExplicitViewportRenderingEnabled == true &&
+        m_Application->CaptureExplicitMainSceneFrame() == false)
     {
-        // Applicationが通常Cameraで積んだMain Scene Queueを先に確定します。
-        // これより前にScene Viewを再描画するとRendererの単一Queueを上書きし、
-        // SwapChainへEditor Cameraの結果が出るため順序を変えてはいけません。
-        if (m_Application->CaptureExplicitMainSceneFrame() == false)
-        {
-            return;
-        }
-
-        const auto ensureRenderTarget =
-            [this](Ref<RHIOffscreenRenderTarget>& target,
-                std::uint32_t width, std::uint32_t height,
-                bool enableEntityPicking,
-                const char* debugName)
-            {
-                if (target != nullptr && target->IsValid() == true)
-                {
-                    const RHIOffscreenRenderTargetSpecification& current =
-                        target->GetSpecification();
-                    if (current.Width == width && current.Height == height &&
-                        current.EnableEntityPicking == enableEntityPicking)
-                    {
-                        return true;
-                    }
-                }
-
-                RHIOffscreenRenderTargetSpecification specification{};
-                specification.Width = width;
-                specification.Height = height;
-                specification.ColorFormat = RHITextureFormat::RGBA8;
-                specification.EnableDepth = true;
-                specification.EnableEntityPicking = enableEntityPicking;
-                specification.DebugName = debugName;
-
-                Ref<RHIOffscreenRenderTarget> replacement =
-                    m_Application->CreateExplicitEditorViewportRenderTarget(
-                        specification);
-                if (replacement == nullptr)
-                {
-                    return false;
-                }
-
-                // UI DrawListまたはGPU Frameが旧Targetを参照中でも、Ref交換により
-                // それぞれの所有境界が完了するまで旧Resourceを生存させます。
-                target = std::move(replacement);
-                if (enableEntityPicking == true)
-                {
-                    // 旧Targetへ記録済みのReadback結果は、新寸法の座標系へ適用しません。
-                    m_ExplicitPickingScene = nullptr;
-                    m_ExplicitPickingSequence = 0u;
-                }
-                return true;
-            };
-
-        if (m_ShowSceneView == true)
-        {
-            const std::uint32_t width = static_cast<std::uint32_t>(
-                std::max(m_SceneViewportWidth, 1.0f));
-            const std::uint32_t height = static_cast<std::uint32_t>(
-                std::max(m_SceneViewportHeight, 1.0f));
-            if (ensureRenderTarget(
-                m_SceneRHIRenderTarget, width, height, true,
-                "Explicit Editor Scene View") == true)
-            {
-                SceneViewportRenderer* viewportRenderer =
-                    dynamic_cast<SceneViewportRenderer*>(activeScene);
-                if (viewportRenderer != nullptr)
-                {
-                    viewportRenderer->RenderWithCamera(m_EditorCamera);
-                }
-                else
-                {
-                    activeScene->OnRender();
-                }
-
-                // SceneとGenerationを検証した時点のIDだけを渡します。
-                // GPU描画時にはSceneを参照せず、同じFrameで取得したMeshだけを強調します。
-                uint32_t selectedEntityID = 0u;
-                if (m_SelectedEntity.GetScene() == activeScene &&
-                    activeScene->IsEntityAlive(m_SelectedEntity) == true)
-                {
-                    selectedEntityID = m_SelectedEntity.GetHandle().m_Index;
-                }
-                if (m_Application->CaptureExplicitEditorViewportFrame(
-                    m_SceneRHIRenderTarget, selectedEntityID) == false)
-                {
-                    return;
-                }
-            }
-        }
-
-        if (m_ShowGameView == true)
-        {
-            const std::uint32_t width = static_cast<std::uint32_t>(
-                std::max(m_GameViewportWidth, 1.0f));
-            const std::uint32_t height = static_cast<std::uint32_t>(
-                std::max(m_GameViewportHeight, 1.0f));
-            if (ensureRenderTarget(
-                m_GameRHIRenderTarget, width, height, false,
-                "Explicit Editor Game View") == true)
-            {
-                activeScene->OnRender();
-                if (m_Application->CaptureExplicitEditorViewportFrame(
-                    m_GameRHIRenderTarget) == false)
-                {
-                    return;
-                }
-            }
-        }
         return;
     }
 
     // ========================================================================
-    // OpenGL off-screen Scene / Game rendering
+    // Off-screen Scene / Game rendering
     // ========================================================================
     // Applicationは現在、互換性維持のためRuntime SceneをMain framebufferへ一度描画します。
-    // その後EditorLayerからScene View / Game View専用Framebufferへ再描画しています。
+    // その後EditorLayerからScene View / Game View専用Targetへ再描画しています。
     //
     // ここからScene ViewとGame ViewのCameraを明確に分離します。
     //   Scene View -> EditorCamera
@@ -1050,77 +914,115 @@ void EditorLayer::OnRender()
     //
     // 同じScene状態を別Cameraから描くだけなので、Entity/Physics/AnimationのUpdateを
     // Scene View用に二重実行しないことが重要です。
-    if (m_ShowSceneView && m_SceneFramebuffer != nullptr)
+    // UI側は0サイズ・最小化中に新しいResize要求を作らず、最後の有効な寸法を保持します。
+    if (m_ShowSceneView == true &&
+        EnsureViewportRenderTarget(m_SceneRHIRenderTarget,
+            m_SceneViewportWidth, m_SceneViewportHeight, true, "Editor Scene View") == true &&
+        RenderSceneView(*activeScene) == false)
     {
-        // UI側は0サイズ・最小化中に新しいResize要求を作らず、最後の有効な寸法を保持します。
-        // GPUへ渡す値も防御的に最低1 pixelへ丸めます。
-        const std::uint32_t width = static_cast<std::uint32_t>(std::max(m_SceneViewportWidth, 1.0f));
-        const std::uint32_t height = static_cast<std::uint32_t>(std::max(m_SceneViewportHeight, 1.0f));
-
-        m_SceneFramebuffer->Resize(width, height);
-
-        // EditorCameraはCamera基底を実装しているため、View/Projectionを個別に取り出さず
-        // Cameraオブジェクトそのものを描画経路へ渡します。
-        // これにより将来SceneCameraを追加しても同じ描画入口を再利用できます。
-        RenderSceneToFramebuffer(*m_SceneFramebuffer, m_EditorCamera);
+        return;
     }
-
-    if (m_ShowGameView && m_GameFramebuffer != nullptr)
+    if (m_ShowGameView == true &&
+        EnsureViewportRenderTarget(m_GameRHIRenderTarget,
+            m_GameViewportWidth, m_GameViewportHeight, false, "Editor Game View") == true)
     {
-        const std::uint32_t width = static_cast<std::uint32_t>(std::max(m_GameViewportWidth, 1.0f));
-        const std::uint32_t height = static_cast<std::uint32_t>(std::max(m_GameViewportHeight, 1.0f));
-
-        m_GameFramebuffer->Resize(width, height);
-
-        // Game ViewはRuntime Cameraを変更せず、Scene本来のOnRender()をそのまま使います。
-        RenderSceneToFramebuffer(*m_GameFramebuffer);
+        static_cast<void>(RenderGameView(*activeScene));
     }
 }
 
-void EditorLayer::RenderSceneToFramebuffer(Framebuffer& framebuffer)
+bool EditorLayer::EnsureViewportRenderTarget(Ref<RHIOffscreenRenderTarget>& target,
+    float width, float height, bool enableEntityPicking, const char* debugName)
 {
-    if (m_Application == nullptr)
+    // GPUへ渡す寸法は防御的に最低1 pixelへ丸めます。
+    RHIOffscreenRenderTargetSpecification specification{};
+    specification.Width = static_cast<std::uint32_t>(std::max(width, 1.0f));
+    specification.Height = static_cast<std::uint32_t>(std::max(height, 1.0f));
+    specification.ColorFormat = RHITextureFormat::RGBA8;
+    specification.EnableDepth = true;
+    specification.EnableEntityPicking = enableEntityPicking;
+    specification.DebugName = debugName;
+    if (target != nullptr && target->IsValid() == true)
     {
-        return;
+        const RHIOffscreenRenderTargetSpecification& current = target->GetSpecification();
+        if (current.Width == specification.Width && current.Height == specification.Height &&
+            current.EnableEntityPicking == enableEntityPicking)
+        {
+            return true;
+        }
     }
 
-    Scene* activeScene = m_Application->GetScene();
-    if (activeScene == nullptr)
+    Ref<RHIOffscreenRenderTarget> replacement =
+        m_Application->CreateEditorViewportRenderTarget(specification);
+    if (replacement == nullptr)
     {
-        return;
+        return false;
     }
 
-    // ========================================================================
-    // Runtime camera render target switching
-    // ========================================================================
-    // EditorLayerから見えるのはFramebuffer共通インターフェースだけです。
-    // Bind()内部でOpenGLならFBO、将来DirectXなら対応するRender Targetを設定します。
-    // 具体APIをEditorへ漏らさないことでRenderer backendの差し替え範囲を限定します。
-    //
-    // Scene::OnRender()内のClearを含む全描画命令は、Bindされたoff-screen描画先へ出力されます。
-    // 描画終了後はUnbind()で通常の描画先へ戻し、後続のUI描画へ影響を残しません。
-    framebuffer.Bind();
-    activeScene->OnRender();
-    framebuffer.Unbind();
+    // UI DrawListまたはGPU Frameが旧Targetを参照中でも、Ref交換により
+    // それぞれの所有境界が完了するまで旧Resourceを生存させます。
+    target = std::move(replacement);
+    if (enableEntityPicking == true)
+    {
+        // 旧Targetへ記録済みのReadback結果は、新寸法の座標系へ適用しません。
+        ResetPicking();
+    }
+    return true;
 }
 
-void EditorLayer::RenderSceneToFramebuffer(
-    Framebuffer& framebuffer,
-    const Camera& camera)
+bool EditorLayer::RenderSceneView(Scene& scene)
 {
-    if (m_Application == nullptr)
+    if (m_SceneRHIRenderTarget->HasPendingEntityPickingRequest() == true)
     {
-        return;
+        CapturePickingGenerations(scene);
     }
 
-    Scene* activeScene = m_Application->GetScene();
-    if (activeScene == nullptr)
+    if (m_ExplicitViewportRenderingEnabled == true)
     {
-        return;
+        DrawSceneWithCamera(scene, m_EditorCamera);
+        // SceneとGenerationを検証した時点のIDだけを渡します。
+        // GPU描画時にはSceneを参照せず、同じFrameで取得したMeshだけを強調します。
+        std::uint32_t selectedEntityID = 0u;
+        if (m_SelectedEntity.GetScene() == &scene &&
+            scene.IsEntityAlive(m_SelectedEntity) == true)
+        {
+            selectedEntityID = m_SelectedEntity.GetHandle().m_Index;
+        }
+        return m_Application->CaptureExplicitEditorViewportFrame(
+            m_SceneRHIRenderTarget, selectedEntityID);
     }
 
-    framebuffer.Bind();
+    EditorOffscreenPass pass(m_SceneRHIRenderTarget);
+    if (pass.IsActive() == false)
+    {
+        return false;
+    }
+    DrawSceneWithCamera(scene, m_EditorCamera);
+    // Picking PassはDepthを更新するため、通常描画のDepthを使うOutlineを先に描きます。
+    RenderSelectionOutlinePass(m_EditorCamera);
+    RenderEntityPickingPass(m_SceneRHIRenderTarget, m_EditorCamera);
+    return pass.End();
+}
 
+bool EditorLayer::RenderGameView(Scene& scene)
+{
+    if (m_ExplicitViewportRenderingEnabled == true)
+    {
+        scene.OnRender();
+        return m_Application->CaptureExplicitEditorViewportFrame(m_GameRHIRenderTarget);
+    }
+
+    EditorOffscreenPass pass(m_GameRHIRenderTarget);
+    if (pass.IsActive() == false)
+    {
+        return false;
+    }
+    // Game ViewはRuntime Cameraを変更せず、Scene本来のOnRender()をそのまま使います。
+    scene.OnRender();
+    return pass.End();
+}
+
+void EditorLayer::DrawSceneWithCamera(Scene& scene, const Camera& camera)
+{
     // ========================================================================
     // External camera rendering
     // ========================================================================
@@ -1131,21 +1033,15 @@ void EditorLayer::RenderSceneToFramebuffer(
     //
     // SceneViewportRendererを実装していないSceneでもEditorを完全に描画不能にしないため、
     // 通常のOnRender()へfallbackします。この場合Scene ViewはRuntime Camera表示になります。
-    SceneViewportRenderer* viewportRenderer = dynamic_cast<SceneViewportRenderer*>(activeScene);
+    SceneViewportRenderer* viewportRenderer = dynamic_cast<SceneViewportRenderer*>(&scene);
     if (viewportRenderer != nullptr)
     {
         viewportRenderer->RenderWithCamera(camera);
     }
     else
     {
-        activeScene->OnRender();
+        scene.OnRender();
     }
-
-    // 通常Scene描画で確定したDepth Bufferを利用してPicking IDだけを別Passで書き込みます。
-    // ゲーム用ShaderへEditor専用出力を追加しないため、描画責務を分離したままEntity選択を実現できます。
-    RenderEntityPickingPass(framebuffer, camera);
-
-    framebuffer.Unbind();
 }
 
 void EditorLayer::OnRavenUIRender(float dt)
@@ -1248,19 +1144,11 @@ void EditorLayer::OnRavenUIRender(float dt)
     {
         m_SceneViewportRavenPanel.SetVisible(m_ShowSceneView);
         if (m_ShowSceneView == true &&
-            (m_SceneFramebuffer != nullptr ||
-                m_SceneRHIRenderTarget != nullptr))
+            m_SceneRHIRenderTarget != nullptr)
         {
-            if (m_SceneFramebuffer != nullptr)
-            {
-                m_SceneViewportRavenPanel.Update(
-                    m_SceneFramebuffer->GetColorAttachment());
-            }
-            else
-            {
-                m_SceneViewportRavenPanel.Update(
-                    m_SceneRHIRenderTarget->GetColorAttachment());
-            }
+            m_SceneViewportRavenPanel.Update(
+                m_SceneRHIRenderTarget->GetColorAttachment(),
+                m_SceneRHIRenderTarget->GetColorOrigin());
             EditorViewportRenderTargetExtent extent;
             if (TryCalculateEditorViewportRenderTargetExtent(
                 m_SceneViewportRavenPanel.GetViewportLogicalSize(),
@@ -1307,19 +1195,11 @@ void EditorLayer::OnRavenUIRender(float dt)
     {
         m_GameViewportRavenPanel.SetVisible(m_ShowGameView);
         if (m_ShowGameView == true &&
-            (m_GameFramebuffer != nullptr ||
-                m_GameRHIRenderTarget != nullptr))
+            m_GameRHIRenderTarget != nullptr)
         {
-            if (m_GameFramebuffer != nullptr)
-            {
-                m_GameViewportRavenPanel.Update(
-                    m_GameFramebuffer->GetColorAttachment());
-            }
-            else
-            {
-                m_GameViewportRavenPanel.Update(
-                    m_GameRHIRenderTarget->GetColorAttachment());
-            }
+            m_GameViewportRavenPanel.Update(
+                m_GameRHIRenderTarget->GetColorAttachment(),
+                m_GameRHIRenderTarget->GetColorOrigin());
             EditorViewportRenderTargetExtent extent;
             if (TryCalculateEditorViewportRenderTargetExtent(
                 m_GameViewportRavenPanel.GetViewportLogicalSize(),
@@ -1451,43 +1331,63 @@ void EditorLayer::PickSceneEntityAt(
         return;
     }
 
-    if (m_ExplicitViewportRenderingEnabled == true)
-    {
-        if (m_SceneRHIRenderTarget == nullptr ||
-            m_SceneRHIRenderTarget->SupportsEntityPicking() == false)
-        {
-            return;
-        }
-
-        std::uint64_t sequence = 0u;
-        if (m_SceneRHIRenderTarget->RequestEntityPicking(
-                pixelX, pixelY, sequence) == true)
-        {
-            m_ExplicitPickingScene = activeScene;
-            m_ExplicitPickingSequence = sequence;
-        }
-        return;
-    }
-
-    if (m_SceneFramebuffer == nullptr ||
-        m_SceneFramebuffer->GetColorAttachmentCount() <= 1 ||
-        pixelX >= m_SceneFramebuffer->GetWidth() ||
-        pixelY >= m_SceneFramebuffer->GetHeight())
+    if (m_SceneRHIRenderTarget == nullptr ||
+        m_SceneRHIRenderTarget->SupportsEntityPicking() == false)
     {
         return;
     }
 
-    const int entityID = m_SceneFramebuffer->ReadPixel(
-        1,
-        static_cast<int>(pixelX),
-        static_cast<int>(pixelY));
-    ApplyPickedEntityID(entityID);
+    std::uint64_t sequence = 0u;
+    if (m_SceneRHIRenderTarget->RequestEntityPicking(pixelX, pixelY, sequence) == true)
+    {
+        ResetPicking();
+        m_PickingScene = activeScene;
+        m_PickingSequence = sequence;
+        // Scene View記録後でGPU提出前に届いた要求は、このFrameの描画結果から読み戻されます。
+        CapturePickingGenerations(*activeScene);
+    }
 }
 
-void EditorLayer::ApplyPickedEntityID(std::int32_t entityID)
+void EditorLayer::ConsumePickingResult()
 {
-    Scene* activeScene =
-        m_Application != nullptr ? m_Application->GetScene() : nullptr;
+    std::uint64_t completedSequence = 0u;
+    std::int32_t entityID = -1;
+    if (m_SceneRHIRenderTarget == nullptr ||
+        m_SceneRHIRenderTarget->ConsumeEntityPickingResult(completedSequence, entityID) == false)
+    {
+        return;
+    }
+    Scene* activeScene = m_Application->GetScene();
+    if (completedSequence == m_PickingSequence &&
+        activeScene != nullptr && activeScene == m_PickingScene)
+    {
+        ApplyPickedEntityID(entityID, activeScene);
+    }
+    ResetPicking();
+}
+
+void EditorLayer::CapturePickingGenerations(Scene& scene)
+{
+    // 描画に失敗したFrameの要求は次のFrameへ残るため、描画のたびに取り直します。
+    m_PickingGenerations.clear();
+    for (auto [entity, transform, meshRenderer]
+        : scene.View<TransformComponent, MeshRendererComponent>())
+    {
+        static_cast<void>(transform);
+        static_cast<void>(meshRenderer);
+        m_PickingGenerations.emplace(entity.GetIndex(), entity.GetGeneration());
+    }
+}
+
+void EditorLayer::ResetPicking()
+{
+    m_PickingScene = nullptr;
+    m_PickingSequence = 0u;
+    m_PickingGenerations.clear();
+}
+
+void EditorLayer::ApplyPickedEntityID(std::int32_t entityID, Scene* activeScene)
+{
     if (activeScene == nullptr)
     {
         return;
@@ -1501,24 +1401,16 @@ void EditorLayer::ApplyPickedEntityID(std::int32_t entityID)
     }
 
     // Picking AttachmentへはEntityIndexだけを書き込みます。
-    // GenerationはScene側の正規データから現在値を取得してEntityを再構築し、
-    // Destroy/Index再利用後の古いHandleをEditor選択へ持ち込まないようにします。
+    // 描画したFrameのGenerationと組み合わせ、Destroy/Index再利用後の別Entityを選択しません。
     const EntityIndex entityIndex = static_cast<EntityIndex>(entityID);
-    try
+    const auto generation = m_PickingGenerations.find(entityIndex);
+    if (generation == m_PickingGenerations.end() ||
+        activeScene->IsEntityAlive(entityIndex, generation->second) == false)
     {
-        const EntityGeneration generation =
-            activeScene->GetEntityGeneration(entityIndex);
-        Entity pickedEntity(entityIndex, generation, activeScene);
-        SetSelectedEntity(activeScene->IsEntityAlive(pickedEntity) == true
-            ? pickedEntity
-            : Entity{});
-    }
-    catch (const std::out_of_range&)
-    {
-        // GPU Bufferへ古いIndexが残った場合でもEditorを落とさず選択解除します。
-        // 通常はPicking Pass直後に読むため発生しませんが、安全な境界として扱います。
         SetSelectedEntity(Entity{});
+        return;
     }
+    SetSelectedEntity(Entity(entityIndex, generation->second, activeScene));
 }
 
 void EditorLayer::ValidateSelectedEntity()

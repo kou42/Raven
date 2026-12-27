@@ -1,7 +1,6 @@
 #include "VulkanSceneRuntime.h"
 
 #include "VulkanSceneCommandList.h"
-#include "VulkanOffscreenRenderTarget.h"
 #include "VulkanSceneRHIDevice.h"
 
 #include "Raven/Core/Window.h"
@@ -565,10 +564,9 @@ bool VulkanSceneRuntime::DrawPreparedOffscreenSceneFrame(
                 prepared.SceneFrame.DebugLineItems);
     }
 
-    const auto nativeTarget = std::dynamic_pointer_cast<VulkanOffscreenRenderTarget>(prepared.RenderTarget);
     RHIEntityPickingRequest pickingRequest{};
-    if (drawn == true && nativeTarget != nullptr &&
-        nativeTarget->TakePendingEntityPickingRequest(pickingRequest) == true)
+    if (drawn == true &&
+        prepared.RenderTarget->TakePendingEntityPickingRequest(pickingRequest) == true)
     {
         const bool beganPicking = commands.BeginEntityPickingPass(prepared.RenderTarget, pickingRequest);
         bool picked = false;

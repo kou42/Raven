@@ -385,8 +385,9 @@ void OpenGLFramebuffer::Invalidate()
 
     // Color + Depth/Stencil Attachmentの組み合わせが描画可能か必ず検証します。
     // Attachment Formatやサイズに不整合がある場合、ここで早期に検出できます。
+    // 生成失敗時に旧Targetを使い続ける呼び出し元があるため、ここでは停止せず結果を公開します。
     const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    assert(status == GL_FRAMEBUFFER_COMPLETE);
+    m_IsComplete = status == GL_FRAMEBUFFER_COMPLETE;
 
     // Resource生成処理の副作用を最小化するため、一時的に変更したbindingを解除します。
     // Textureの生成過程でもGL_TEXTURE_2DがBindされるため、後続のRenderer処理へ不要なStateを残しません。
@@ -394,8 +395,23 @@ void OpenGLFramebuffer::Invalidate()
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+void OpenGLFramebuffer::SelectDrawAttachment(std::size_t attachmentIndex) const
+{
+    if (attachmentIndex >= m_ColorAttachments.size())
+    {
+        assert(false && "Framebuffer::SelectDrawAttachment attachment index is out of range.");
+        return;
+    }
+
+    // Shaderのlayout(location = N)とAttachment Nの対応を保つため、対象より前はGL_NONEで埋めます。
+    std::vector<GLenum> drawBuffers(attachmentIndex + 1u, GL_NONE);
+    drawBuffers.back() = GL_COLOR_ATTACHMENT0 + static_cast<GLenum>(attachmentIndex);
+    glDrawBuffers(static_cast<GLsizei>(drawBuffers.size()), drawBuffers.data());
+}
+
 void OpenGLFramebuffer::Release()
 {
+    m_IsComplete = false;
     // ========================================================================
     // OpenGL resource release
     // ========================================================================

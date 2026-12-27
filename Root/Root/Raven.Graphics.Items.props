@@ -25,6 +25,7 @@
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLClearContext.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLContext.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLFramebuffer.cpp" />
+    <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLOffscreenRenderTarget.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLIndexBuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLPipeline.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLShader.cpp" />
@@ -127,6 +128,7 @@
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLClearContext.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLContext.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLFramebuffer.h" />
+    <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLOffscreenRenderTarget.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLIndexBuffer.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLPipeline.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLShader.h" />

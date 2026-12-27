@@ -349,9 +349,10 @@ public:
     Ref<RHIComputeCommandEncoder> CreateSceneComputeEncoder();
 
     // EditorLayerはRuntime本体を借用せず、Backend非依存のViewport操作だけをApplicationへ依頼します。
-    // 未対応Backendではfalse/nullptrを返し、OpenGL Framebufferへ暗黙fallbackしません。
+    // Targetの生成は全Backend共通です。Capture系はExplicit Runtimeを使うBackendだけが対応し、
+    // 未対応Backendではfalse/nullptrを返して別の経路へ暗黙fallbackしません。
     bool SupportsExplicitEditorViewportRendering() const;
-    Ref<RHIOffscreenRenderTarget> CreateExplicitEditorViewportRenderTarget(
+    Ref<RHIOffscreenRenderTarget> CreateEditorViewportRenderTarget(
         const RHIOffscreenRenderTargetSpecification& specification);
     bool CaptureExplicitMainSceneFrame();
     bool CaptureExplicitEditorViewportFrame(

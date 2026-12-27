@@ -53,6 +53,14 @@ public:
     std::uint32_t GetWidth() const override { return m_Specification.Width; }
     std::uint32_t GetHeight() const override { return m_Specification.Height; }
 
+    // OpenGL Backend内部だけが使用するAPIです。
+    std::uint32_t GetRendererID() const { return m_RendererID; }
+    bool IsComplete() const { return m_IsComplete; }
+    // Bind中のFramebufferの出力先を、指定した1つのColor Attachmentへ限定します。
+    void SelectDrawAttachment(std::size_t attachmentIndex) const;
+    // 所有Contextが破棄済みの場合に、GL命令を発行せずFramebuffer Objectの所有を放棄します。
+    void AbandonNativeObject() { m_RendererID = 0; }
+
 private:
     // 現在のSpecificationを使ってOpenGL Resource一式を再生成します。
     // Resize時にも同じ処理を使うため、生成処理を一箇所へ集約します。
@@ -64,6 +72,7 @@ private:
 
 private:
     std::uint32_t m_RendererID = 0;
+    bool m_IsComplete = false;
 
     // Color AttachmentはSpecification内のColor Formatの出現順で格納します。
     // vector indexとGL_COLOR_ATTACHMENT0 + indexを対応させることで、Renderer共通側では

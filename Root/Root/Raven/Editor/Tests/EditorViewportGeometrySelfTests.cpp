@@ -5,7 +5,6 @@
 #include "Raven/Editor/EditorCommandHistory.h"
 #include "Raven/Editor/Panels/EditorViewportRavenPanel.h"
 #include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
-#include "Raven/Renderer/Texture/Texture.h"
 #include "Raven/Scene/Components.h"
 #include "Raven/Scene/Scene.h"
 #include "Raven/UI/Core/UIContext.h"
@@ -18,36 +17,6 @@ namespace Raven::tests
 {
 namespace
 {
-
-class EditorViewportFixtureTexture final : public Texture
-{
-public:
-    EditorViewportFixtureTexture(std::uint32_t width, std::uint32_t height)
-    {
-        m_Specification.Width = width;
-        m_Specification.Height = height;
-        m_Specification.Usage = TextureUsage::RenderTarget;
-        m_Specification.GenerateMips = false;
-    }
-
-    void Bind(unsigned int slot = 0u) const override { static_cast<void>(slot); }
-    void Unbind() const override {}
-    void SetData(const void* data, std::size_t dataSize) override
-    {
-        static_cast<void>(data);
-        static_cast<void>(dataSize);
-    }
-    unsigned int GetID() const override { return 1u; }
-    int GetWidth() const override { return static_cast<int>(m_Specification.Width); }
-    int GetHeight() const override { return static_cast<int>(m_Specification.Height); }
-    const TextureSpecification& GetSpecification() const override
-    {
-        return m_Specification;
-    }
-
-private:
-    TextureSpecification m_Specification{};
-};
 
 class EditorViewportFixtureRHITexture final : public RHITexture
 {
@@ -97,8 +66,9 @@ void RunEditorViewportInputRegionSelfTests()
         "Scene View",
         math::Vec2(10.0f, 10.0f),
         math::Vec2(220.0f, 228.0f)) == true);
-    const Ref<Texture> texture = CreateRef<EditorViewportFixtureTexture>(200u, 100u);
-    panel.Update(texture);
+    const Ref<RHITexture> bottomLeftTexture =
+        CreateRef<EditorViewportFixtureRHITexture>(200u, 100u);
+    panel.Update(bottomLeftTexture, RHIRenderTargetOrigin::BottomLeft);
     context.BeginFrame(math::Vec2(800.0f, 600.0f));
     context.EndFrame();
 
@@ -111,12 +81,12 @@ void RunEditorViewportInputRegionSelfTests()
     assert(context.RouteMouseUp(
         math::Vec2(20.0f, 50.0f), UIMouseButton::Left) == true);
 
-    // 実映像の左上はBottomLeft原点Attachmentの(0, 99)へ変換されます。
+    // 行の原点がBottomLeftのAttachmentでも、Picking座標は画像の左上を(0, 0)とします。
     assert(context.RouteMouseDown(
         math::Vec2(10.0f, 83.0f), UIMouseButton::Left) == true);
     assert(pickingRequestCount == 1u);
     assert(pickedX == 0u);
-    assert(pickedY == 99u);
+    assert(pickedY == 0u);
     assert(panel.HasKeyboardFocus() == true);
     assert(panel.IsPointerOverViewport(math::Vec2(10.0f, 83.0f)) == true);
     assert(context.HasMouseCapture() == true);
@@ -169,12 +139,12 @@ void RunEditorViewportInputRegionSelfTests()
     assert(gizmoActive == false);
     assert(context.HasMouseCapture() == false);
 
-    // Explicit BackendのColor AttachmentはTopLeft原点のRHITextureとして同じPanelへ渡します。
+    // DX12/VulkanのColor AttachmentはTopLeft原点のRHITextureとして同じPanelへ渡します。
     // DrawListがRefを保持し、OpenGL用Legacy Textureへ変換されていないことも確認します。
     panel.SetGizmoPointerHandler({});
     const Ref<RHITexture> rhiTexture =
         CreateRef<EditorViewportFixtureRHITexture>(200u, 100u);
-    panel.Update(rhiTexture);
+    panel.Update(rhiTexture, RHIRenderTargetOrigin::TopLeft);
     context.BeginFrame(math::Vec2(800.0f, 600.0f));
     context.EndFrame();
     bool foundRHIImage = false;
@@ -383,6 +353,13 @@ void RunEditorViewportGeometrySelfTests()
     renderTargetSpecification.EnableDepth = false;
     assert(IsValidRHIOffscreenRenderTargetSpecification(
         renderTargetSpecification) == false);
+    renderTargetSpecification.EnableDepth = true;
+    assert(IsValidRHIOffscreenRenderTargetSpecification(
+        renderTargetSpecification) == true);
+    // MSAAは未対応です。無視して1 Sampleで生成せず、仕様の時点で拒否します。
+    renderTargetSpecification.SampleCount = 4u;
+    assert(IsValidRHIOffscreenRenderTargetSpecification(
+        renderTargetSpecification) == false);
 
     // UI論理座標へ150%のWindow framebuffer倍率を一度だけ適用します。
     assert(TryCalculateEditorViewportRenderTargetExtent(
@@ -424,13 +401,15 @@ void RunEditorViewportGeometrySelfTests()
         math::Vec2(1280.0f, 720.0f),
         math::Vec2(1280.0f, 720.0f), extent) == false);
 
-    // Explicit PickingはGPU Fenceを待たず要求し、後続Frameで最新Clickの結果だけを受け取ります。
+    // PickingはGPU Fenceを待たず要求し、後続Frameで最新Clickの結果だけを受け取ります。
     RHIEntityPickingReadbackState pickingState;
     std::uint64_t firstSequence = 0u;
     assert(pickingState.Request(640u, 360u, 12u, 34u, firstSequence) == true);
     assert(firstSequence != 0u);
     RHIEntityPickingRequest request{};
+    assert(pickingState.HasPendingRequest() == true);
     assert(pickingState.TakePendingRequest(request) == true);
+    assert(pickingState.HasPendingRequest() == false);
     assert(request.Sequence == firstSequence);
     assert(request.X == 12u && request.Y == 34u);
     assert(pickingState.TakePendingRequest(request) == false);

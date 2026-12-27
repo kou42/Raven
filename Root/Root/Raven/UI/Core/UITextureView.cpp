@@ -183,6 +183,16 @@ math::Vec2 UITextureView::ResolveResourceUV(const math::Vec2& logicalUV) const
     return logicalUV;
 }
 
+bool UITextureView::TryMapLogicalUVToImagePixel(
+    const math::Vec2& logicalUV,
+    std::uint32_t& outX,
+    std::uint32_t& outY) const
+{
+    UITextureView imageView = *this;
+    imageView.m_Origin = UITextureOrigin::TopLeft;
+    return imageView.TryMapLogicalUVToPixel(logicalUV, outX, outY);
+}
+
 bool UITextureView::TryMapLogicalUVToPixel(
     const math::Vec2& logicalUV,
     std::uint32_t& outX,

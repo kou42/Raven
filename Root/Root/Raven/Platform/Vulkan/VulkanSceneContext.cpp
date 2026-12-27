@@ -946,7 +946,10 @@ bool VulkanSceneContext::BindTexture(const Ref<RHITexture>& texture)
 {
     const auto native = std::dynamic_pointer_cast<VulkanSceneRHITexture>(texture);
     if (native == nullptr || native->IsCompatibleWith(GetIdentity()) == false ||
-        native->GetNativeTexture().IsValid() == false)
+        native->GetNativeTexture().IsValid() == false ||
+        // 書き込み中のColor Attachmentは、End後にShader読み取り用Layoutへ戻るまで参照できません。
+        (m_ActiveOffscreenRenderTarget != nullptr &&
+            m_ActiveOffscreenRenderTarget->GetColorAttachment() == texture))
     {
         return false;
     }

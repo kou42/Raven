@@ -15,8 +15,10 @@ namespace Raven
 class Framebuffer;
 class Pipeline;
 class RHIDevice;
+class RHIOffscreenRenderTarget;
 class RHISceneCommandList;
 class RHISceneFrameLifecycle;
+struct RHIEntityPickingRequest;
 class Texture;
 class VertexArray;
 
@@ -33,6 +35,15 @@ public:
     // Windowのdefault render targetを選択します。UI Overlay等で使用します。
     static void BindDefaultRenderTarget();
     static void BindRenderTarget(const Framebuffer& framebuffer);
+
+    // Legacy Queueの描画を共通off-screen Targetへ向けます。失敗時は描画先を変更しません。
+    static bool BeginOffscreenRenderTarget(
+        const Ref<RHIOffscreenRenderTarget>& renderTarget, const float clearColor[4]);
+    static bool EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>& renderTarget);
+    static bool BeginEntityPickingPass(
+        const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request);
+    static bool EndEntityPickingPass(
+        const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request);
     static RHIRenderTargetState CaptureRenderTargetState();
     static void RestoreRenderTargetState(const RHIRenderTargetState& state);
     static void SetViewport(int32_t x, int32_t y, uint32_t width, uint32_t height);
