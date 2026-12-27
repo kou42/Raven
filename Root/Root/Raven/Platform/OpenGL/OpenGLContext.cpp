@@ -178,6 +178,22 @@ RHIContextIdentity OpenGLContext::GetCurrentIdentity()
     return FindIdentity(glfwGetCurrentContext());
 }
 
+GLFWwindow* OpenGLContext::FindWindowForContext(const RHIContextIdentity& identity)
+{
+    const auto context = identity.Context.lock();
+    if (context != nullptr)
+    {
+        for (const auto& [pWindow, registered] : s_Contexts)
+        {
+            if (registered.Context.lock() == context)
+            {
+                return pWindow;
+            }
+        }
+    }
+    return nullptr;
+}
+
 bool OpenGLContext::CanUseResource(const RHIResource& resource)
 {
     GLFWwindow* pCurrent = glfwGetCurrentContext();

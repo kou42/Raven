@@ -14,6 +14,11 @@ OpenGLVertexBuffer::OpenGLVertexBuffer(const float* vertices, uint32_t size)
     RecreateBuffer(vertices, size);
 }
 
+OpenGLVertexBuffer::OpenGLVertexBuffer(const Ref<RHIBuffer>& buffer)
+    : m_RHIBuffer(buffer), m_Capacity(static_cast<uint32_t>(buffer->GetSpecification().Size))
+{
+}
+
 void OpenGLVertexBuffer::Bind() const
 {
     if (m_RHIBuffer == nullptr)
@@ -69,8 +74,10 @@ void OpenGLVertexBuffer::SetData(const void* data, uint32_t size)
     // glVertexAttribPointerは設定時のBuffer object名をVAOへ保持します。
     // 容量拡張でRHIBuffer objectを交換すると既存VAOが古いBufferを参照するため、
     // OpenGL BackendではRHIBuffer::Resize()により同一objectのstorageだけを拡張します。
-    m_RHIBuffer->Resize(size, data);
-    m_Capacity = size;
+    if (m_RHIBuffer->TryResize(size, data) == true)
+    {
+        m_Capacity = size;
+    }
 }
 
 void OpenGLVertexBuffer::SetLayout(const BufferLayout& layout)

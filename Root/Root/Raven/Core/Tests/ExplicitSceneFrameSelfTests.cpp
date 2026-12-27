@@ -147,9 +147,18 @@ public:
     {
     }
 
-    bool TrySetData(const void*, std::size_t, std::size_t) override { return false; }
+    bool SupportsInPlaceUpdate() const override { return CanUpdate; }
+    bool TrySetData(const void*, std::size_t size, std::size_t offset) override
+    {
+        ++UpdateAttempts;
+        return CanUpdate && FailUpdate == false && size == m_Specification.Size && offset == 0;
+    }
     bool TryResize(std::size_t, const void*) override { return false; }
     const RHIBufferSpecification& GetSpecification() const override { return m_Specification; }
+
+    int UpdateAttempts = 0;
+    bool CanUpdate = true;
+    bool FailUpdate = false;
 
 private:
     RHIBufferSpecification m_Specification;
@@ -281,9 +290,11 @@ public:
 
     RHIBackend GetBackend() const override { return RHIBackend::Vulkan; }
     RHIContextIdentity GetIdentity() const override { return {m_Domain, m_Context}; }
-    Ref<RHIBuffer> CreateBuffer(const RHIBufferSpecification&, const void*) override
+    Ref<RHIBuffer> CreateBuffer(const RHIBufferSpecification& specification, const void*) override
     {
-        return nullptr;
+        auto buffer = CreateRef<MockDrawBuffer>(specification);
+        buffer->SetLifetime(GetIdentity(), true, true);
+        return buffer;
     }
     bool SupportsTexture(const RHITextureSpecification& specification) const override
     {
@@ -393,6 +404,144 @@ void TestTextureAssetDecodedRGBA()
     assert(pixels.Format == TextureFormat::RGBA8 && pixels.Pixels == expected);
 }
 
+class MockMeshDevice final : public RHIDevice
+{
+public:
+    explicit MockMeshDevice(const RHILifetimeToken& domain)
+        : Domain(domain)
+    {
+    }
+    RHIBackend GetBackend() const override { return RHIBackend::DirectX12; }
+    RHIContextIdentity GetIdentity() const override { return {Domain, Context}; }
+    Ref<RHIBuffer> CreateBuffer(const RHIBufferSpecification& specification, const void*) override
+    {
+        if (specification.Usage == RHIBufferUsage::Vertex)
+        {
+            ++VertexCreations;
+        }
+        else
+        {
+            ++IndexCreations;
+            if (FailIndex == true)
+            {
+                return nullptr;
+            }
+        }
+        auto buffer = CreateRef<MockDrawBuffer>(specification);
+        buffer->SetLifetime(GetIdentity(), ContextSpecific, ContextSpecific);
+        buffer->CanUpdate = InPlaceUpdate;
+        return buffer;
+    }
+    Ref<RHITexture> CreateTexture(const RHITextureSpecification&, const void*, std::size_t) override
+    {
+        return nullptr;
+    }
+
+    std::weak_ptr<const RHILifetimeMarker> Domain;
+    RHILifetimeToken Context = CreateRHILifetimeToken();
+    int VertexCreations = 0;
+    int IndexCreations = 0;
+    bool FailIndex = false;
+    bool InPlaceUpdate = true;
+    bool ContextSpecific = false;
+};
+
+void TestMeshBufferRevisions()
+{
+    auto mainDomain = CreateRHILifetimeToken();
+    const auto otherDomain = CreateRHILifetimeToken();
+    MockMeshDevice primary(mainDomain);
+    MockMeshDevice shared(mainDomain);
+    MockMeshDevice other(otherDomain);
+
+    const std::vector<MeshVertex> triangle(3);
+    const std::vector<uint32_t> indices{0u, 1u, 2u};
+    Mesh empty(CreateRef<MeshGeometry>(), LegacyMeshResourceCreation::Deferred);
+    Mesh invalid(CreateRef<MeshGeometry>(triangle, std::vector<uint32_t>{0u, 1u, 3u}),
+        LegacyMeshResourceCreation::Deferred);
+    assert(empty.PrepareResources(primary) == false);
+    assert(invalid.PrepareResources(primary) == false && primary.VertexCreations == 0);
+    const auto staticGeometry = CreateRef<MeshGeometry>(triangle, indices);
+    Mesh staticMesh(staticGeometry, LegacyMeshResourceCreation::Deferred);
+    assert(staticGeometry->SetVertices(triangle) == false);
+    assert(staticMesh.PrepareResources(primary) && staticMesh.PrepareResources(primary));
+    assert(primary.VertexCreations == 1 && primary.IndexCreations == 1);
+
+    const auto geometry = CreateRef<MeshGeometry>(
+        triangle, indices, GeometryUsage::Dynamic, TopologyUsage::Fixed);
+    Mesh mesh(geometry, LegacyMeshResourceCreation::Deferred);
+    assert(geometry->SetTopology(triangle, indices) == false);
+    assert(geometry->SetVertices(std::vector<MeshVertex>(4)) == false);
+    assert(mesh.PrepareResources(primary));
+    const auto primaryVertex = std::static_pointer_cast<MockDrawBuffer>(
+        mesh.GetSynchronizedBuffers(&primary)->Vertex);
+    const auto primaryIndex = mesh.GetSynchronizedBuffers(&primary)->Index;
+    assert(mesh.PrepareResources(shared) && shared.VertexCreations == 0);
+    assert(mesh.PrepareResources(other));
+    const auto otherVertex = mesh.GetSynchronizedBuffers(&other)->Vertex;
+    assert(otherVertex != primaryVertex && other.VertexCreations == 1);
+
+    auto vertices = triangle;
+    assert(geometry->SwapVertices(vertices));
+    primaryVertex->FailUpdate = true;
+    assert(mesh.PrepareResources(primary) == false);
+    assert(mesh.GetSynchronizedBuffers(&primary) == nullptr);
+    primaryVertex->FailUpdate = false;
+    assert(mesh.PrepareResources(primary) && mesh.PrepareResources(primary));
+    assert(primaryVertex->UpdateAttempts == 2 && primary.VertexCreations == 2);
+    assert(mesh.GetSynchronizedBuffers(&primary)->Index == primaryIndex);
+    assert(mesh.GetSynchronizedBuffers(&other) == nullptr);
+    assert(mesh.PrepareResources(other) && mesh.GetSynchronizedBuffers(&other)->Vertex == otherVertex);
+
+    // VulkanのようにContext固有の同期を行うBufferは同一Deviceの別Contextでも別セットです。
+    const auto contextDomain = CreateRHILifetimeToken();
+    MockMeshDevice contextA(contextDomain);
+    MockMeshDevice contextB(contextDomain);
+    contextA.ContextSpecific = true;
+    contextB.ContextSpecific = true;
+    assert(mesh.PrepareResources(contextA) && mesh.PrepareResources(contextB));
+    const auto oldContextBuffer = mesh.GetSynchronizedBuffers(&contextA)->Vertex;
+    contextA.Context = CreateRHILifetimeToken();
+    assert(mesh.GetSynchronizedBuffers(&contextA) == nullptr && mesh.PrepareResources(contextA));
+    assert(mesh.GetSynchronizedBuffers(&contextA)->Vertex != oldContextBuffer);
+
+    mainDomain.reset();
+    mainDomain = CreateRHILifetimeToken();
+    primary.Domain = mainDomain;
+    assert(mesh.GetSynchronizedBuffers(&primary) == nullptr && mesh.PrepareResources(primary));
+    assert(mesh.GetSynchronizedBuffers(&primary)->Vertex != primaryVertex);
+
+    // DX12では書き換えできないVBOだけを交換し、変更のないEBOは再利用します。
+    MockMeshDevice immutable(otherDomain);
+    immutable.InPlaceUpdate = false;
+    const auto topology = CreateRef<MeshGeometry>(
+        triangle, indices, GeometryUsage::Dynamic, TopologyUsage::Dynamic);
+    Mesh dynamicMesh(topology, LegacyMeshResourceCreation::Deferred);
+    assert(dynamicMesh.PrepareResources(immutable));
+    const auto immutableVertex = dynamicMesh.GetRHIVertexBuffer();
+    const auto immutableIndex = dynamicMesh.GetRHIIndexBuffer();
+    assert(topology->SetVertices(triangle) && dynamicMesh.PrepareResources(immutable));
+    assert(dynamicMesh.GetRHIVertexBuffer() != immutableVertex);
+    assert(dynamicMesh.GetRHIIndexBuffer() == immutableIndex && immutable.IndexCreations == 1);
+
+    const uint64_t previousRevision = topology->GetRevision();
+    assert(topology->SetVertices(std::vector<MeshVertex>(2)) == false);
+    assert(topology->SetTopology(triangle, {0u, 1u, 3u}) == false);
+    assert(topology->GetRevision() == previousRevision);
+    const auto lastVertex = dynamicMesh.GetRHIVertexBuffer();
+    assert(topology->SetTopology(std::vector<MeshVertex>(4), {0u, 1u, 2u, 0u, 2u, 3u}));
+    immutable.FailIndex = true;
+    assert(dynamicMesh.PrepareResources(immutable) == false);
+    assert(dynamicMesh.GetRHIVertexBuffer() == lastVertex && dynamicMesh.GetRHIIndexBuffer() == immutableIndex);
+    assert(dynamicMesh.GetSynchronizedBuffers(&immutable) == nullptr);
+    immutable.FailIndex = false;
+    assert(dynamicMesh.PrepareResources(immutable));
+    assert(dynamicMesh.GetSynchronizedBuffers(&immutable)->IndexCount == 6u);
+    assert(dynamicMesh.GetRHIIndexBuffer() != immutableIndex);
+    assert(topology->SetTopology(triangle, indices) && dynamicMesh.PrepareResources(immutable));
+    assert(dynamicMesh.GetSynchronizedBuffers(&immutable)->IndexCount == 3u);
+}
+
 void TestSubmittedMaterialColors(MockPipelineDevice& device)
 {
     struct IdentityCamera final : Camera
@@ -416,6 +565,7 @@ void TestSubmittedMaterialColors(MockPipelineDevice& device)
     material->SetBaseColor(green);
     const auto domain = CreateRHILifetimeToken();
     MockTextureAssetDevice textureDevice(domain);
+    assert(mesh->PrepareResources(textureDevice));
     TextureAssetPixelData pixels;
     pixels.Width = 1u;
     pixels.Height = 1u;
@@ -441,6 +591,8 @@ void TestSubmittedMaterialColors(MockPipelineDevice& device)
     assert(items[2].EntityID == 3u && items[2].Material.Tint == translucentBlue);
     assert(items[0].Material.SurfaceType == MaterialSurfaceType::Opaque);
     assert(items[2].Material.SurfaceType == MaterialSurfaceType::Transparent);
+    assert(items[0].VertexBuffer == mesh->GetSynchronizedBuffers(&textureDevice)->Vertex);
+    assert(items[0].VertexBuffer != mesh->GetSynchronizedBuffers(&device)->Vertex);
     assert(items[0].Material.Texture == texture);
     assert(items[1].Material.Texture != texture);
     assert(items[1].Material.Texture == items[2].Material.Texture && textureDevice.Creations == 1);
@@ -511,6 +663,7 @@ void RunExplicitSceneFrameSelfTests()
     TestMaterialColorContract();
     TestTextureAssetDeviceCache();
     TestTextureAssetDecodedRGBA();
+    TestMeshBufferRevisions();
     MockPipelineDevice colorDevice(RHIBackend::DirectX12);
     TestSubmittedMaterialColors(colorDevice);
 

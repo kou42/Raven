@@ -18,6 +18,9 @@ class RHIBuffer : public RHIResource
 public:
     ~RHIBuffer() override = default;
 
+    // 書き換え非対応のResourceは、呼び出し元が旧Submitの参照を保持したまま交換します。
+    virtual bool SupportsInPlaceUpdate() const { return true; }
+
     // GPU同期や範囲検証を含む更新結果を、Backend固有型へcastせず共通層へ返します。
     // 既存のvoid APIは互換性のため残し、結果を扱わない呼び出しをTry版へ転送します。
     virtual bool TrySetData(

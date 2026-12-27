@@ -28,7 +28,9 @@ public:
     virtual ~RHIDevice() = default;
 
     virtual RHIBackend GetBackend() const = 0;
-    virtual RHIContextIdentity GetIdentity() const { return {}; }
+    // native Backendは共有DeviceとContextの世代を上書きします。
+    // CPU Device等の既定値は物理Device共有を主張せず、Adapter自身の寿命を使います。
+    virtual RHIContextIdentity GetIdentity() const { return {m_AdapterLifetime, m_AdapterLifetime}; }
 
     virtual RHIComputeCapabilities QueryComputeCapabilities() const { return {}; }
     virtual Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() { return nullptr; }
@@ -83,6 +85,8 @@ public:
         (void)specification;
         return nullptr;
     }
+private:
+    RHILifetimeToken m_AdapterLifetime = CreateRHILifetimeToken();
 };
 
 } // namespace Raven

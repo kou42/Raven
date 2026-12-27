@@ -129,7 +129,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU01 | Device / Resource / Lifetime契約 | P0 | RU00 | 実装済み・検証待ち |
 | RU02 | Material Color / Draw Item | P0 | RU00, RU01 | 実装済み・検証待ち |
 | RU03 | Texture / Texture Asset | P1 | RU01, RU02 | 実装済み・検証待ち |
-| RU04 | Buffer / Mesh / Revision | P1 | RU01 | 未着手 |
+| RU04 | Buffer / Mesh / Revision | P1 | RU01 | 実装済み・検証待ち |
 | RU05 | Shader / Graphics Pipeline | P1 | RU01, RU03, RU04 | 未着手 |
 | RU06 | Graphics CommandList | P1 | RU05 | 未着手 |
 | RU07 | Material Snapshot / Shader Binding | P1 | RU02, RU03, RU05, RU06 | 未着手 |
@@ -369,18 +369,26 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU04-01: MeshGeometryをCPU正本とし、Geometry usage / topology usage / Revision / Layoutを整理。現行Position3/Color3/UV2/Normal3の11-float転送契約を保持し、Padding/Alignmentに依存するreinterpret_castを避ける。
-- [ ] RU04-02: 名前付きGPU Resourceセット（Vertex/Index Buffer、Index Count、Layout、UploadedRevision、Device識別/Generation）をDevice単位で管理する案を確定。既存Meshの2種類のRevisionは移行期間のみ。OpenGL VAOはContext/Vertex layoutとBufferの関連をBackendが管理する。
-- [ ] RU04-03: BuildResources / SyncGeometry相当を共通生成・更新入口にする。Dynamic/Fixed Topologyでは頂点更新、Indexや頂点数・Topology変化時は容量/Index更新や再生成を明示判定。必要なDynamic Topologyの対象範囲はRU00で確定。それ以外は明示拒否しRevisionを進めない。
-- [ ] RU04-04: 生成途中失敗時にはVertex/Indexの両方が揃うまで交換しない。TrySetData失敗時は成功Revisionを進めず再試行。部分更新を旧描画が参照している場合はFrame Slot別Buffer、書き込み領域、GPU完了等を考慮し、実質的に旧状態を守れる方式を選ぶ。
-- [ ] RU04-05: PrepareQueuedMeshResourcesの同一Mesh重複準備防止を再利用。Scene/Layer/Deformation/SkinnedMeshの更新元を確認し、1 Frame内での重複uploadを計測、不要な再生成を避ける。
-- [ ] RU04-06: LegacyMeshResourceCreationのImmediate/DeferredをCPU生成とGPU準備の時点指定に置き換える。旧VertexArray直接生成Sandbox/Debug等はAdapterとして残り、RU06/RU10で移行。
+- [x] RU04-01: MeshGeometryをCPU正本とし、Geometry usage / topology usage / Revision / Layoutを整理。現行Position3/Color3/UV2/Normal3の11-float転送契約を保持し、Padding/Alignmentに依存するreinterpret_castを避ける。
+- [x] RU04-02: 名前付きGPU Resourceセット（Vertex/Index Buffer、Index Count、Layout、UploadedRevision、Device識別/Generation）をDevice単位で管理する案を確定。既存Meshの2種類のRevisionは移行期間のみ。OpenGL VAOはContext/Vertex layoutとBufferの関連をBackendが管理する。
+- [x] RU04-03: BuildResources / SyncGeometry相当を共通生成・更新入口にする。Dynamic/Fixed Topologyでは頂点更新、Indexや頂点数・Topology変化時は容量/Index更新や再生成を明示判定。必要なDynamic Topologyの対象範囲はRU00で確定。それ以外は明示拒否しRevisionを進めない。
+- [x] RU04-04: 生成途中失敗時にはVertex/Indexの両方が揃うまで交換しない。TrySetData失敗時は成功Revisionを進めず再試行。部分更新を旧描画が参照している場合はFrame Slot別Buffer、書き込み領域、GPU完了等を考慮し、実質的に旧状態を守れる方式を選ぶ。
+- [x] RU04-05: PrepareQueuedMeshResourcesの同一Mesh重複準備防止を再利用。Scene/Layer/Deformation/SkinnedMeshの更新元を確認し、1 Frame内での重複uploadを計測、不要な再生成を避ける。
+- [x] RU04-06: LegacyMeshResourceCreationのImmediate/DeferredをCPU生成とGPU準備の時点指定に置き換える。旧VertexArray直接生成Sandbox/Debug等はAdapterとして残り、RU06/RU10で移行。
 
 **検証:** B1/B2、C1/C2/C5。Mockで空Geometry、Static、Fixed Dynamic、サイズ増減、Index範囲、同一Revision再利用、更新失敗・再試行、Device別Revision、古い世代。G2/G3/G6でCube/Floor、Wave、Cloth、Jelly、Skinning、SPH Dynamic Meshを比較。
 
 **完了条件:** CPU Geometryから共通GPU Resourceが用意され、Revision成功判定がDevice別に正しい。更新失敗で不正Resource/古いRevisionを成功扱いしない。対象Dynamic Geometryの3 Backend更新を維持。
 
 **注意:** すべてのMeshがCPU Geometryを持つとは限らない。GPU生成や低レベルMeshは別入口またはAdapterが必要。SoftBody Solverの変更はこのRUに含めない。
+
+#### RU04 実装契約・検証記録
+
+- CPU正本は `MeshGeometry`。Position3/Color3/UV2/Normal3 の11-float LayoutをMesh転送とScene/Picking Pipelineで共有し、C++ベクトル型のpaddingに依存しない。生成時に空Geometry、範囲外Index、Bufferのbyte数超過を拒否する。
+- `Mesh::PrepareResources` はDevice共有範囲/Context互換性ごとの `MeshBufferSet` にVertex/Index、Index Count、Upload/Topology Revisionを保持する。VulkanのBufferは生成Context固有の同期規則に従う。Sceneの事前準備とRenderer Queueから同じ入口を呼び、同一Revisionでの再生成・再Uploadを省略する。Draw Snapshotには準備したDeviceのBufferとIndex Countを渡す。
+- Deformerが使うDynamic/Fixed TopologyはサイズとIndex接続を維持して頂点だけ同期する。OpenGL/Vulkanは既存の同期付き更新を使い、失敗した場合はRevisionを進めない。DX12は書き換え非対応のVertex Bufferだけを交換し、変更のないIndex Bufferを再利用する。旧Submitの参照保持はContextの既存Frame Slotを使う。
+- Dynamic/Dynamic Topologyでは、検証済みの頂点数・Index変更を `SetTopology` で明示できる。構造変更時は両Bufferの生成成功後に交換し、OpenGLでLegacy描画する場合は同じBufferを参照するVAOも構築する。固定トポロジーやStaticへの構造変更、無効なIndexは受理しない。既存DeformerのSolverと低レベルVAO直接描画は従来の経路を使う。
+- LinuxのGCC C++20で静的確認し、GPU不要テストで無効入力、サイズ増減、Device/Context分離、固定更新の失敗と再試行、EBO再利用、同一Revisionの重複抑止、Draw SnapshotのDevice選択を確認した。WindowsのB1/B2・C1/C2/C5および実機でのVAO互換、G2/G3/G6、実際のUpload性能は検証待ち。
 
 ### RU05 — Shader / Graphics Pipeline
 

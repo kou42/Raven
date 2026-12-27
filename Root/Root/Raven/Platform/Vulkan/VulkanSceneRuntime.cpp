@@ -214,7 +214,7 @@ bool VulkanSceneRuntime::PrepareMesh(const Ref<Mesh>& mesh)
     }
 
     // Meshが別ContextのBufferを保持している可能性があるため、このDeviceで必ず再構築します。
-    return mesh->BuildRHIResources(*m_Device);
+    return mesh->PrepareResources(*m_Device);
 }
 
 bool VulkanSceneRuntime::PrepareScene(Scene& scene)

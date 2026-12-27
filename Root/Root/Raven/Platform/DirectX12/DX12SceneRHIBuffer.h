@@ -59,6 +59,8 @@ public:
         return true;
     }
 
+    bool SupportsInPlaceUpdate() const override { return false; }
+
     bool TrySetData(
         const void* data, std::size_t size, std::size_t offset = 0) override
     {

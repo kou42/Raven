@@ -50,6 +50,7 @@ public :
 	~OpenGLContext() override;
 
     static RHIContextIdentity GetCurrentIdentity();
+    static GLFWwindow* FindWindowForContext(const RHIContextIdentity& identity);
     static bool CanUseResource(const RHIResource& resource);
 
 	virtual void Init() override;
