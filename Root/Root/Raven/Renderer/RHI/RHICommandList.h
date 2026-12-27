@@ -133,15 +133,14 @@ public:
     // OpenGLでは現在のGL viewportを取得し、Explicit APIではCommandListが保持するstateを返す想定です。
     virtual RHIViewport GetViewport() const = 0;
 
-    // ScissorはFramebufferの左下原点Pixel座標。UIの左上原点からの変換は呼び出し側が行います。
+    // ScissorはFramebufferの左下原点Pixel座標です。
     virtual void SetScissor(bool enabled, int32_t x, int32_t y, uint32_t width, uint32_t height) = 0;
     // Enabledがfalseの場合も矩形を保持し、Overlay終了時に元のstateを復元できます。
     virtual RHIScissor GetScissor() const = 0;
 
-    // UI描画の前後でPipelineの固定機能stateを退避・設定・復元します。
+    // 共通Scene命令の記録前後で、Pipelineの固定機能stateを退避・復元します。
     // Shader / VAO / Texture / RenderTargetは既存の別契約で扱います。
     virtual RHIOverlayRasterState CaptureOverlayRasterState() const = 0;
-    virtual void SetOverlayRasterState() = 0;
     virtual void RestoreOverlayRasterState(const RHIOverlayRasterState& state) = 0;
 
     // Buffer生成より前に取得し、失敗経路でも元のVAO/VBOを復元します。
@@ -153,8 +152,6 @@ public:
     virtual void Clear() = 0;
 
     virtual void BindPipeline(const Ref<Pipeline>& pipeline) = 0;
-    // 一時Overlay終了時に以前のPipeline追跡を復元します。nullptrは追跡解除です。
-    virtual void RestorePipelineBinding(const Ref<Pipeline>& pipeline) = 0;
     virtual void BindTexture(const std::string& name, const Ref<Texture>& texture, uint32_t slot) = 0;
     virtual void UploadUniform(const std::string& name, const UniformValue& value) = 0;
 

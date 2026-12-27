@@ -250,18 +250,6 @@ RHIOverlayRasterState OpenGLRHICommandList::CaptureOverlayRasterState() const
     return state;
 }
 
-void OpenGLRHICommandList::SetOverlayRasterState()
-{
-    // 直前の3D Pipelineに依存せずUIを塗りつぶし・Alpha合成で描画します。
-    glDisable(GL_DEPTH_TEST);
-    glDepthMask(GL_FALSE);
-    glDisable(GL_CULL_FACE);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-}
-
 void OpenGLRHICommandList::RestoreOverlayRasterState(const RHIOverlayRasterState& state)
 {
     // Pipeline::Bind()が上書きするstateもUI開始時の実際のGL値へ戻します。
@@ -350,13 +338,6 @@ void OpenGLRHICommandList::BindPipeline(const Ref<Pipeline>& pipeline)
     // CommandList側で現在Pipelineを保持することで、DrawIndexed / Texture / Uniformは
     // RendererAPIへ戻らず同じPipeline stateを基準に処理できます。
     pipeline->Bind();
-    m_CurrentPipeline = pipeline;
-}
-
-void OpenGLRHICommandList::RestorePipelineBinding(const Ref<Pipeline>& pipeline)
-{
-    // Pipelineのnative stateはOverlay側が別途復元します。ここではDraw topologyとUniform解決の
-    // 追跡だけ戻し、復元済みのBlend/Depth/Shaderを再度上書きしません。
     m_CurrentPipeline = pipeline;
 }
 

@@ -1,12 +1,12 @@
 #include "Raven/UI/Rendering/ExplicitUIRenderer.h"
 
-#include <iostream>
-
+#include "Raven/Diagnostics/DiagnosticMeasurement.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <iostream>
 
 namespace Raven
 {
@@ -17,7 +17,7 @@ std::array<float, 16> BuildUIClipTransform(
 {
     const float sx = 2.0f / static_cast<float>(width);
     // Vulkanは正のViewport heightを使うためNDC -YがFramebuffer上端です。
-    // DX12はNDC +Yが上端なので、pixel Yの係数とoffsetをBackendごとに切り替えます。
+    // OpenGLとDX12はNDC +Yが上端なので、pixel Yの係数とoffsetをBackendごとに切り替えます。
     const bool vulkan = backend == RHIBackend::Vulkan;
     const float sy = (vulkan == true ? 2.0f : -2.0f) /
         static_cast<float>(height);
@@ -91,7 +91,8 @@ bool ExplicitUIRenderer::Prepare(RHIDevice& device, const UIDrawList& drawList,
     const Ref<RHITexture>& defaultTexture, const Ref<RHIGraphicsPipeline>& pipeline, PreparedExplicitUI& outUI)
 {
     outUI = {};
-    if (viewportWidth == 0u || viewportHeight == 0u || defaultTexture == nullptr)
+    if (viewportWidth == 0u || viewportHeight == 0u ||
+        (defaultTexture == nullptr && device.GetBackend() != RHIBackend::OpenGL))
     {
         return false;
     }
@@ -111,48 +112,147 @@ bool ExplicitUIRenderer::Prepare(RHIDevice& device, const UIDrawList& drawList,
         return true;
     }
 
-    RHIBufferSpecification vertexSpecification{};
-    vertexSpecification.Usage = RHIBufferUsage::Vertex;
-    vertexSpecification.Size = tessellated.Vertices.size() * sizeof(UIVertex);
-    vertexSpecification.DebugName = "Raven UI Vertex Buffer";
-
-    RHIBufferSpecification indexSpecification{};
-    indexSpecification.Usage = RHIBufferUsage::Index;
-    indexSpecification.Size = tessellated.Indices.size() * sizeof(uint32_t);
-    indexSpecification.DebugName = "Raven UI Index Buffer";
-
-    Ref<RHIBuffer> vertexBuffer = device.CreateBuffer(
-        vertexSpecification, tessellated.Vertices.data());
-    Ref<RHIBuffer> indexBuffer = device.CreateBuffer(
-        indexSpecification, tessellated.Indices.data());
-    if (vertexBuffer == nullptr || indexBuffer == nullptr)
+    std::vector<Ref<RHITexture>> sampledTextures;
+    outUI.Commands.reserve(tessellated.Batches.size());
+    outUI.Textures.reserve(tessellated.Batches.size());
+    for (UIRenderBatch& batch : tessellated.Batches)
     {
-        return false;
-    }
-
-    outUI.VertexBuffer = std::move(vertexBuffer);
-    outUI.IndexBuffer = std::move(indexBuffer);
-    outUI.Commands = std::move(tessellated.Batches);
-    outUI.Textures.reserve(outUI.Commands.size());
-    for (const UIRenderBatch& command : outUI.Commands)
-    {
-        outUI.Textures.push_back(
-            command.UseTexture == true ?
-            command.TextureView.ResolveRHITexture(device) :
-            defaultTexture);
-        if (outUI.Textures.back() == nullptr)
+        const Ref<RHITexture> texture = batch.UseTexture == true ?
+            ResolveTexture(device, batch.TextureView) : defaultTexture;
+        if (texture == nullptr && batch.UseTexture == true)
         {
-            std::cerr << "[ExplicitUIRenderer] Failed to resolve a UI texture.\n";
-            return false;
+            continue;
         }
+        if (texture != nullptr)
+        {
+            sampledTextures.push_back(texture);
+        }
+        outUI.Textures.push_back(texture);
+        outUI.Commands.push_back(std::move(batch));
     }
     outUI.ViewportWidth = viewportWidth;
     outUI.ViewportHeight = viewportHeight;
     outUI.Backend = device.GetBackend();
-    if (device.PrepareSceneTextures(outUI.Textures, pipeline) == false)
+    if (outUI.Commands.empty() == true)
     {
+        // 全ての画像を用意できなかったFrameです。UI以外の描画は続けます。
+        return true;
+    }
+    return UploadGeometry(device, tessellated, outUI) == true &&
+        (sampledTextures.empty() == true ||
+            device.PrepareSceneTextures(sampledTextures, pipeline) == true);
+}
+
+Ref<RHITexture> ExplicitUIRenderer::ResolveTexture(RHIDevice& device, const UITextureView& view)
+{
+    std::weak_ptr<const void> source;
+    switch (view.GetSourceType())
+    {
+    case UITextureSourceType::Asset:
+        source = view.GetAsset();
+        break;
+    case UITextureSourceType::LegacyTexture:
+        source = view.GetLegacyTexture();
+        break;
+    case UITextureSourceType::RHITexture:
+        source = view.GetRHITexture();
+        break;
+    case UITextureSourceType::None:
+    default:
+        return nullptr;
+    }
+
+    std::erase_if(m_FailedTextures, [](const std::weak_ptr<const void>& failed)
+        {
+            return failed.expired();
+        });
+    const bool reported = m_FailedTextures.contains(source);
+    if (reported == true && view.GetSourceType() == UITextureSourceType::Asset)
+    {
+        // 生成に失敗したAssetのUploadと診断を、毎Frame繰り返しません。
+        return nullptr;
+    }
+    Ref<RHITexture> texture = view.ResolveRHITexture(device);
+    if (texture == nullptr && reported == false)
+    {
+        std::cerr << "[ExplicitUIRenderer] Failed to resolve a UI texture; skipping this image.\n";
+        m_FailedTextures.insert(source);
+    }
+    return texture;
+}
+
+bool ExplicitUIRenderer::UploadGeometry(
+    RHIDevice& device, const UIRenderGeometry& geometry, PreparedExplicitUI& outUI)
+{
+    const std::size_t vertexSize = geometry.Vertices.size() * sizeof(UIVertex);
+    const std::size_t indexSize = geometry.Indices.size() * sizeof(uint32_t);
+    constexpr const char* pVertexName = "Raven UI Vertex Buffer";
+    constexpr const char* pIndexName = "Raven UI Index Buffer";
+    if (device.GetBackend() == RHIBackend::OpenGL)
+    {
+        // OpenGLは発行済みのDrawとの順序をDriverが保証するため、同じBufferを書き換えられます。
+        if (UploadReusableBuffer(device, RHIBufferUsage::Vertex, geometry.Vertices.data(), vertexSize,
+                sizeof(UIVertex), pVertexName, m_VertexBuffer) == false ||
+            UploadReusableBuffer(device, RHIBufferUsage::Index, geometry.Indices.data(), indexSize,
+                sizeof(uint32_t), pIndexName, m_IndexBuffer) == false)
+        {
+            return false;
+        }
+        outUI.VertexBuffer = m_VertexBuffer;
+        outUI.IndexBuffer = m_IndexBuffer;
+    }
+    else
+    {
+        RHIBufferSpecification vertexSpecification{};
+        vertexSpecification.Usage = RHIBufferUsage::Vertex;
+        vertexSpecification.Size = vertexSize;
+        vertexSpecification.DebugName = pVertexName;
+        RHIBufferSpecification indexSpecification{};
+        indexSpecification.Usage = RHIBufferUsage::Index;
+        indexSpecification.Size = indexSize;
+        indexSpecification.DebugName = pIndexName;
+        outUI.VertexBuffer = device.CreateBuffer(vertexSpecification, geometry.Vertices.data());
+        outUI.IndexBuffer = device.CreateBuffer(indexSpecification, geometry.Indices.data());
+        if (outUI.VertexBuffer == nullptr || outUI.IndexBuffer == nullptr)
+        {
+            return false;
+        }
+        m_BufferStatistics.Creations += 2u;
+    }
+    m_BufferStatistics.VertexCapacity = outUI.VertexBuffer->GetSpecification().Size;
+    m_BufferStatistics.IndexCapacity = outUI.IndexBuffer->GetSpecification().Size;
+    // Windowごとの値です。生成回数は、このRendererを作ってからの累計です。
+    Diagnostics::RecordCounter("Renderer.UI.BufferCreations", static_cast<double>(m_BufferStatistics.Creations),
+        Diagnostics::DiagnosticCategory::Renderer);
+    Diagnostics::RecordCounter("Renderer.UI.BufferCapacityBytes",
+        static_cast<double>(m_BufferStatistics.VertexCapacity + m_BufferStatistics.IndexCapacity),
+        Diagnostics::DiagnosticCategory::Renderer);
+    return true;
+}
+
+bool ExplicitUIRenderer::UploadReusableBuffer(RHIDevice& device, RHIBufferUsage usage, const void* data,
+    std::size_t size, std::size_t stride, const char* pDebugName, Ref<RHIBuffer>& buffer)
+{
+    if (buffer != nullptr && size <= buffer->GetSpecification().Size &&
+        buffer->TrySetData(data, size) == true)
+    {
+        ++m_BufferStatistics.Updates;
+        return true;
+    }
+
+    // 文字数の増減ごとに作り直さないよう、必要量の1.5倍をstride単位で確保します。
+    RHIBufferSpecification specification{};
+    specification.Usage = usage;
+    specification.MemoryUsage = RHIMemoryUsage::Dynamic;
+    specification.Size = size + size / stride / 2u * stride;
+    specification.DebugName = pDebugName;
+    buffer = device.CreateBuffer(specification, nullptr);
+    if (buffer == nullptr || buffer->TrySetData(data, size) == false)
+    {
+        buffer.reset();
         return false;
     }
+    ++m_BufferStatistics.Creations;
     return true;
 }
 
@@ -190,7 +290,7 @@ bool ExplicitUIRenderer::Draw(
             continue;
         }
 
-        // BuilderのScissorは左上原点の実Pixel。DX12/VulkanのCommand契約と一致します。
+        // BuilderのScissorは左上原点の実Pixel。共通Scene命令の契約と一致します。
         if (commands.SetScissor(command.Clip.X, command.Clip.Y,
             command.Clip.Width, command.Clip.Height) == false)
         {

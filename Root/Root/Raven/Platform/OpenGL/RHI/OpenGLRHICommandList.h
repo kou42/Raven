@@ -32,7 +32,6 @@ public:
     void SetScissor(bool enabled, int32_t x, int32_t y, uint32_t width, uint32_t height) override;
     RHIScissor GetScissor() const override;
     RHIOverlayRasterState CaptureOverlayRasterState() const override;
-    void SetOverlayRasterState() override;
     void RestoreOverlayRasterState(const RHIOverlayRasterState& state) override;
     RHIOverlayBindingState CaptureOverlayBindingState() const override;
     void RestoreOverlayBindingState(const RHIOverlayBindingState& state) override;
@@ -40,7 +39,6 @@ public:
     void Clear() override;
 
     void BindPipeline(const Ref<Pipeline>& pipeline) override;
-    void RestorePipelineBinding(const Ref<Pipeline>& pipeline) override;
     void BindTexture(const std::string& name, const Ref<Texture>& texture, uint32_t slot) override;
     void UploadUniform(const std::string& name, const UniformValue& value) override;
     void DrawIndexed(const Ref<VertexArray>& vertexArray, uint32_t indexCount = 0, uint32_t firstIndex = 0) override;

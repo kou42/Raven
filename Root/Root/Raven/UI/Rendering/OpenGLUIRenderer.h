@@ -1,42 +1,45 @@
 #pragma once
 
+#include "Raven/UI/Rendering/ExplicitUIRenderer.h"
 #include "Raven/UI/Rendering/UIRenderer.h"
-
-#include <cstdint>
 
 namespace Raven
 {
 
-class IndexBuffer;
-class Pipeline;
-class Shader;
-class VertexArray;
-class VertexBuffer;
+class RHIDevice;
+class RHIShaderAsset;
 
+// OpenGLはUIContextのEndFrame内で描画を完了するため、共通のUI描画をその場で記録します。
+// 描画先は、記録中のFrameが持つWindowの既定Framebufferです。
 class OpenGLUIRenderer final : public UIRenderer
 {
 public:
-    OpenGLUIRenderer();
-    virtual ~OpenGLUIRenderer() = default;
+    OpenGLUIRenderer() = default;
+    ~OpenGLUIRenderer() override = default;
 
-    virtual void Render(
+    void Render(
         const UIDrawList& drawList,
         const math::Vec2& viewportSize,
         const math::Vec2& framebufferSize) override;
 
-private:
-    void EnsureBuffers(
-        const float* vertices,
-        uint32_t vertexDataSize,
-        const uint32_t* indices,
-        uint32_t indexCount);
+    const UIGeometryBufferStatistics& GetBufferStatistics() const
+    {
+        return m_Renderer.GetBufferStatistics();
+    }
 
 private:
-    Ref<VertexArray> m_VertexArray;
-    Ref<VertexBuffer> m_VertexBuffer;
-    Ref<IndexBuffer> m_IndexBuffer;
-    Ref<Shader> m_Shader;
-    Ref<Pipeline> m_Pipeline;
+    void RenderToWindow(const UIDrawList& drawList, const math::Vec2& viewportSize,
+        uint32_t framebufferWidth, uint32_t framebufferHeight);
+    // 描けない理由を返します。描ける場合はnullptrです。
+    const char* PreparePipeline(RHIDevice& device);
+    void ReportUnavailable(const char* pReason);
+
+    ExplicitUIRenderer m_Renderer;
+    Ref<RHIShaderAsset> m_VertexShader;
+    Ref<RHIShaderAsset> m_FragmentShader;
+    Ref<RHIGraphicsPipeline> m_Pipeline;
+    bool m_ShadersRequested = false;
+    bool m_ReportedUnavailable = false;
 };
 
 } // namespace Raven

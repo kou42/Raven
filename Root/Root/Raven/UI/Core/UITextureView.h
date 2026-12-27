@@ -57,7 +57,6 @@ public:
 
     // GPUの解決は描画準備境界で呼びます。Assetと直接ResourceのUV規約は変更しません。
     Ref<RHITexture> ResolveRHITexture(RHIDevice& device) const;
-    Ref<Texture> ResolveLegacyTexture() const;
 
     // Raven UI左上原点UVをResource生成規約のUVへ変換します。
     math::Vec2 ResolveResourceUV(const math::Vec2& logicalUV) const;

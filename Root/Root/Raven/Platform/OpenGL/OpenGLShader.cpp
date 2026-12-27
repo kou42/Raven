@@ -97,8 +97,9 @@ OpenGLShader::OpenGLShader(const std::string& vertexFilePath, const std::string&
 OpenGLShader::OpenGLShader(SourceStages sources)
 {
     std::unordered_map<GLuint, std::string> stages;
-    stages.emplace(GL_VERTEX_SHADER, std::move(sources.Vertex));
-    stages.emplace(GL_FRAGMENT_SHADER, std::move(sources.Fragment));
+    // File経由の生成と同じく、Driverへ非ASCII文字を渡さないようCommentを取り除きます。
+    stages.emplace(GL_VERTEX_SHADER, RemoveComments(sources.Vertex));
+    stages.emplace(GL_FRAGMENT_SHADER, RemoveComments(sources.Fragment));
     Compile(stages);
 }
 

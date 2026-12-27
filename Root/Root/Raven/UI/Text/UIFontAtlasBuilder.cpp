@@ -215,7 +215,7 @@ bool UIFontAtlasBuilder::BuildFromFile(
         return fail(UIFontAtlasBuildFailure::FontDataInvalid);
     }
 
-    // UI.glslはRGBAのRGBを文字色、AをCoverageとして使用します。
+    // UI.fragはRGBAのRGBを文字色、AをCoverageとして使用します。
     // R8をそのままImageとして描くとAlphaにCoverageが入らないため、RGBAへ展開します。
     const std::size_t width = options.AtlasWidth;
     const std::size_t height = options.AtlasHeight;
