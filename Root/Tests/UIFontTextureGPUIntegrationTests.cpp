@@ -213,6 +213,45 @@ private:
     int m_Height = 0;
 };
 
+// 製品のWindowと同じく、開始したFrameをRenderCommandの記録先に設定します。
+class OpenGLWindowFrame final
+{
+public:
+    explicit OpenGLWindowFrame(GLFWwindow* pWindow) : m_Window(pWindow), m_Frame(m_Window)
+    {
+    }
+    ~OpenGLWindowFrame()
+    {
+        if (m_Active == true)
+        {
+            static_cast<void>(End());
+        }
+    }
+    bool Begin()
+    {
+        if (m_Frame.BeginFrame() != Raven::RHIFrameResult::Success)
+        {
+            return false;
+        }
+        m_pPrevious = Raven::RenderCommand::SetSceneFrame(&m_Frame);
+        m_Active = true;
+        return true;
+    }
+    bool End()
+    {
+        m_Active = false;
+        Raven::RenderCommand::SetSceneFrame(m_pPrevious);
+        return m_Frame.EndFrame() == Raven::RHIFrameResult::Success &&
+            m_Frame.Present() == Raven::RHIFrameResult::Success;
+    }
+
+private:
+    CommandTestWindow m_Window;
+    Raven::OpenGLSceneFrameLifecycle m_Frame;
+    Raven::RHISceneFrameLifecycle* m_pPrevious = nullptr;
+    bool m_Active = false;
+};
+
 bool TestOpenGLIndexedCommands(GLFWwindow* pWindow, Raven::OpenGLRHIDevice& device,
     const Raven::Ref<Raven::RHIGraphicsPipeline>& pipeline)
 {
@@ -1022,6 +1061,198 @@ bool TestOpenGLCommonScene(GLFWwindow* pWindow)
     return passed;
 }
 
+// Editorが別の描画先と状態を使った直後でも、UIはWindowへ描き、呼び出し前の状態へ戻します。
+bool TestOpenGLUIFrame(GLFWwindow* pWindow)
+{
+    Raven::OpenGLContext context(pWindow);
+    context.Init();
+    const CommandTestWindow window(pWindow);
+    const std::uint32_t width = window.GetWidth();
+    const std::uint32_t height = window.GetHeight();
+    const Raven::math::Vec2 size(static_cast<float>(width), static_cast<float>(height));
+    const Raven::math::Vec4 red{ 1.0f, 0.0f, 0.0f, 1.0f };
+    const Raven::math::Vec4 blue{ 0.0f, 0.0f, 1.0f, 1.0f };
+    const auto matches = [width, height](float x, float y, const std::array<int, 3>& color)
+    {
+        return OpenGLSceneFixture::Matches(
+            OpenGLSceneFixture::ReadPixels(width, height), width, height, x, y, color);
+    };
+    const auto clear = []()
+    {
+        glDisable(GL_SCISSOR_TEST);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    };
+    Raven::OpenGLUIRenderer renderer;
+    Raven::UIDrawList list;
+    list.AddRect({ 0.0f, 0.0f }, { size.x * 0.5f, size.y }, red);
+
+    Raven::RHIOffscreenRenderTargetSpecification specification{};
+    specification.Width = 40u;
+    specification.Height = 32u;
+    const auto target = Raven::RenderCommand::GetDevice()->CreateOffscreenRenderTarget(specification);
+    OpenGLWindowFrame frame(pWindow);
+    if (Check(target != nullptr && frame.Begin(), "begin the UI window frame") == false)
+    {
+        return false;
+    }
+    clear();
+    GLuint framebuffer = 0u;
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glViewport(3, 4, 17, 19);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(5, 6, 7, 8);
+    glEnable(GL_DEPTH_TEST);
+    glEnable(GL_CULL_FACE);
+    glDisable(GL_BLEND);
+    glDepthMask(GL_TRUE);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+    glActiveTexture(GL_TEXTURE3);
+    renderer.Render(list, size, size);
+    GLint boundFramebuffer = 0;
+    GLint viewport[4]{};
+    GLint scissor[4]{};
+    GLint activeTexture = 0;
+    GLint polygonMode[2]{};
+    GLboolean depthWrite = GL_FALSE;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &boundFramebuffer);
+    glGetIntegerv(GL_VIEWPORT, viewport);
+    glGetIntegerv(GL_SCISSOR_BOX, scissor);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
+    glGetIntegerv(GL_POLYGON_MODE, polygonMode);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+    const bool restored = boundFramebuffer == static_cast<GLint>(framebuffer) &&
+        viewport[0] == 3 && viewport[1] == 4 && viewport[2] == 17 && viewport[3] == 19 &&
+        scissor[0] == 5 && scissor[1] == 6 && scissor[2] == 7 && scissor[3] == 8 &&
+        glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE && glIsEnabled(GL_DEPTH_TEST) == GL_TRUE &&
+        glIsEnabled(GL_CULL_FACE) == GL_TRUE && glIsEnabled(GL_BLEND) == GL_FALSE &&
+        depthWrite == GL_TRUE && polygonMode[0] == GL_LINE && activeTexture == GL_TEXTURE3;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &framebuffer);
+    glActiveTexture(GL_TEXTURE0);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    glDisable(GL_CULL_FACE);
+    glViewport(0, 0, static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+    bool passed = Check(restored, "UI restores the previous target and raster state") &&
+        Check(matches(0.25f, 0.5f, { 255, 0, 0 }) && matches(0.75f, 0.5f, { 0, 0, 0 }) &&
+            glGetError() == GL_NO_ERROR, "UI draws to the window from another target");
+
+    // 使えない画像だけを省きます。同じ大きさのUIはBufferを作り直しません。
+    const auto otherDevice = Raven::CreateRHILifetimeToken();
+    Raven::RHITextureSpecification textureSpecification{};
+    textureSpecification.GenerateMips = false;
+    const std::uint8_t white[]{ 255u, 255u, 255u, 255u };
+    const auto foreign = Raven::CreateRef<Raven::OpenGLRHITexture>(textureSpecification, white, sizeof(white));
+    foreign->SetLifetime({ otherDevice, otherDevice });
+    list.Clear();
+    list.AddImage({ 0.0f, 0.0f }, size, Raven::UITextureView::FromRHITexture(foreign));
+    list.AddRect({ size.x * 0.5f, 0.0f }, size, blue);
+    renderer.Render(list, size, size);
+    const auto creations = renderer.GetBufferStatistics().Creations;
+    clear();
+    renderer.Render(list, size, size);
+    passed = passed && Check(matches(0.25f, 0.5f, { 0, 0, 0 }) && matches(0.75f, 0.5f, { 0, 0, 255 }),
+            "skip only the unavailable UI image") &&
+        Check(creations > 0u && renderer.GetBufferStatistics().Creations == creations, "UI reuses vertex and index buffers") &&
+        Check(frame.End(), "present the UI frame");
+
+    // 破棄したFrameへは描かず、次のFrameから復帰します。
+    if (frame.Begin() == false)
+    {
+        return false;
+    }
+    clear();
+    Raven::RenderCommand::AbortSceneFrame();
+    renderer.Render(list, size, size);
+    const bool untouched = matches(0.75f, 0.5f, { 0, 0, 0 });
+    passed = passed && Check(frame.End() == false && untouched, "do not draw UI to a discarded frame");
+    if (frame.Begin() == false)
+    {
+        return false;
+    }
+    clear();
+    renderer.Render(list, size, size);
+    return passed && Check(matches(0.75f, 0.5f, { 0, 0, 255 }) && frame.End(), "UI recovers in the next frame");
+}
+
+// 線の深度の扱いと統計を、通常Sceneの面と組み合わせて確認します。
+bool TestOpenGLDebugLines(GLFWwindow* pWindow)
+{
+    using Mat4 = Raven::math::Mat4;
+    using Vertex = Raven::Renderer::DebugLineVertex;
+    Raven::OpenGLContext context(pWindow);
+    context.Init();
+    OpenGLSceneFixture fixture;
+    CommandTestWindow window(pWindow);
+    Raven::OpenGLSceneFrameLifecycle frame(window);
+    if (fixture.Init() == false)
+    {
+        return false;
+    }
+    const std::uint32_t width = window.GetWidth();
+    const std::uint32_t height = window.GetHeight();
+    const auto submit = [height](float y, float z, const Raven::math::Vec3& color, Raven::DebugLineDepth depth)
+    {
+        // 幅1の線が画素中心を通るよう、行の中央へ合わせます。
+        const float row = std::floor(y * static_cast<float>(height)) + 0.5f;
+        const float clipY = row / static_cast<float>(height) * 2.0f - 1.0f;
+        const std::vector<Vertex> vertices{ Vertex{ { -1.0f, clipY, z }, color, {} }, Vertex{ { 1.0f, clipY, z }, color, {} } };
+        Raven::Renderer::SubmitDebugLines(vertices, { 0u, 1u }, Mat4::Identity(),
+            Mat4::Scaling({ 1.0f, 1.0f, -1.0f }), depth);
+    };
+    const auto draw = [&](bool duringScene)
+    {
+        const Raven::math::Vec3 green{ 0.0f, 1.0f, 0.0f };
+        const Raven::math::Vec3 blue{ 0.0f, 0.0f, 1.0f };
+        const auto submitAll = [&]()
+        {
+            // 面の深度は0.5です。奥の線は、深度比較を使う場合だけ隠れます。
+            submit(0.2f, -0.8f, green, Raven::DebugLineDepth::Overlay);
+            submit(0.4f, -0.8f, green, Raven::DebugLineDepth::Tested);
+            submit(0.6f, -0.2f, blue, Raven::DebugLineDepth::Tested);
+            // 線は深度を書き込まないため、同じ位置では後に登録した線が見えます。
+            submit(0.8f, -0.2f, blue, Raven::DebugLineDepth::Tested);
+            submit(0.8f, -0.4f, green, Raven::DebugLineDepth::Tested);
+        };
+        Raven::Renderer::BeginFrame();
+        const bool began = frame.BeginFrame() == Raven::RHIFrameResult::Success;
+        Raven::Renderer::ClearSceneTarget(0.0f, 0.0f, 0.0f, 1.0f);
+        Raven::Renderer::BeginScene(fixture.Camera);
+        Raven::Renderer::Draw(fixture.Quad, fixture.Floor, Mat4::Translation({ 0.0f, 0.0f, -0.5f }), 1u);
+        if (duringScene == true)
+        {
+            Raven::Renderer::EndScene(submitAll);
+        }
+        else
+        {
+            Raven::Renderer::EndScene();
+            submitAll();
+        }
+        return began && frame.EndFrame() == Raven::RHIFrameResult::Success &&
+            frame.Present() == Raven::RHIFrameResult::Success;
+    };
+    const auto matchesLines = [&]()
+    {
+        const auto pixels = OpenGLSceneFixture::ReadPixels(width, height);
+        return OpenGLSceneFixture::Matches(pixels, width, height, 0.5f, 0.2f, { 0, 255, 0 }) &&
+            OpenGLSceneFixture::Matches(pixels, width, height, 0.5f, 0.4f, { 255, 0, 0 }) &&
+            OpenGLSceneFixture::Matches(pixels, width, height, 0.5f, 0.6f, { 0, 0, 255 }) &&
+            OpenGLSceneFixture::Matches(pixels, width, height, 0.5f, 0.8f, { 0, 255, 0 }) &&
+            OpenGLSceneFixture::Matches(pixels, width, height, 0.5f, 0.9f, { 255, 0, 0 });
+    };
+
+    Raven::Renderer::SetSceneFrame(&frame);
+    bool passed = Check(draw(true) && matchesLines() && glGetError() == GL_NO_ERROR,
+        "draw depth-tested and overlay debug lines");
+    const auto& statistics = Raven::Renderer::GetStatistics();
+    passed = passed && Check(statistics.DrawCalls == 6u && statistics.TriangleCount == 2u,
+            "debug lines are counted without triangles") &&
+        Check(draw(false) && matchesLines(), "draw debug lines submitted after the scene");
+    Raven::Renderer::SetSceneFrame(nullptr);
+    return passed;
+}
+
 bool TestOpenGLCommonGraphicsPipeline(GLFWwindow* pWindow)
 {
     Raven::RHIShaderAssetManager assets;
@@ -1065,7 +1296,7 @@ bool TestOpenGLCommonGraphicsPipeline(GLFWwindow* pWindow)
     return bound && layoutRejected && targetRejected && TestOpenGLIndexedCommands(pWindow, device, opaque) &&
         TestOpenGLOffscreenTargets(pWindow, device, opaque) &&
         TestOpenGLMaterials(pWindow, device, vertex->GetBinary(), fragment->GetBinary()) &&
-        TestOpenGLCommonScene(pWindow);
+        TestOpenGLCommonScene(pWindow) && TestOpenGLUIFrame(pWindow) && TestOpenGLDebugLines(pWindow);
 }
 
 bool TestFontAtlas()
@@ -1120,6 +1351,11 @@ bool CheckRedFrame(GLFWwindow* window, Raven::UIContext& context, bool requireCa
     {
         return false;
     }
+    OpenGLWindowFrame windowFrame(window);
+    if (Check(windowFrame.Begin(), "begin the UI test frame") == false)
+    {
+        return false;
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -1168,7 +1404,8 @@ bool CheckRedFrame(GLFWwindow* window, Raven::UIContext& context, bool requireCa
         std::cerr << "polygon mode=" << mode[0] << " framebuffer="
             << framebufferWidth << ',' << framebufferHeight << '\n';
     }
-    return Check(error == GL_NO_ERROR, "UI shared-context render/readback GL error") &&
+    return Check(windowFrame.End(), "present the UI test frame") &&
+        Check(error == GL_NO_ERROR, "UI shared-context render/readback GL error") &&
         Check(mode[0] == GL_LINE, "UI restores Core polygon mode") &&
         Check(pixel[0] == 255u && pixel[1] == 0u && pixel[2] == 0u && pixel[3] == 255u,
             "detached UI produces visible red pixel");
@@ -1191,10 +1428,13 @@ bool TestDetachedUIRendering(GLFWwindow* mainWindow, bool enableCache)
             std::filesystem::current_path(Original, error);
         }
     } directory;
-    if (std::filesystem::exists("Raven/Assets/Shaders/Glsl/UI.glsl") == false)
+    if (std::filesystem::exists("Raven/Assets/Shaders/Vertex/UI.vert") == false)
     {
         std::filesystem::current_path(directory.Original / "Root" / "Root");
     }
+    // UIのGPU Resourceは、製品のWindowと同じく登録済みのContextへ所属させます。
+    Raven::OpenGLContext mainContext(mainWindow);
+    mainContext.Init();
     Raven::UIContext main;
     main.SetRenderer(Raven::UIRenderer::Create(Raven::RHIBackend::OpenGL));
     auto dock = std::make_unique<Raven::UIDockSpace>();
@@ -1238,6 +1478,8 @@ bool TestDetachedUIRendering(GLFWwindow* mainWindow, bool enableCache)
         bool success = false;
         {
             // RendererのVAO/VBO/EBOは所属ContextがCurrentな間に破棄します。
+            Raven::OpenGLContext auxiliaryContext(window, mainWindow);
+            auxiliaryContext.Init();
             Raven::UIContext auxiliary;
             auxiliary.SetRenderer(Raven::UIRenderer::Create(Raven::RHIBackend::OpenGL));
             Raven::UITabItem metadata;
@@ -2461,6 +2703,8 @@ bool TestUIGeometryParity()
     glfwMakeContextCurrent(window.get());
     if (gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) == 0 ||
         Raven::RenderCommand::TryInit(Raven::RHIBackend::OpenGL) == false) { return false; }
+    Raven::OpenGLContext context(window.get());
+    context.Init();
     // FontのCPU Pixelを同一Assetとして各Backendへ渡し、Rasterizer差を比較から除きます。
     Raven::UIFontAtlas font;
     Raven::UIFontAtlasBuildOptions fontOptions;
@@ -2507,6 +2751,8 @@ bool TestUIGeometryParity()
         const Raven::math::Vec2 logical(static_cast<float>(test.Width) / test.Scale, static_cast<float>(test.Height) / test.Scale);
         ParityPixels bottom(static_cast<std::size_t>(test.Width) * test.Height * 4u), reference(bottom.size());
         glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, test.Width, test.Height);
+        OpenGLWindowFrame frame(window.get());
+        if (Check(frame.Begin(), "begin the parity reference frame") == false) { return false; }
         glDisable(GL_SCISSOR_TEST); glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
         {
             Raven::OpenGLUIRenderer renderer;
@@ -2519,6 +2765,7 @@ bool TestUIGeometryParity()
             std::memcpy(reference.data() + static_cast<std::size_t>(y) * test.Width * 4u,
                 bottom.data() + static_cast<std::size_t>(test.Height - y - 1u) * test.Width * 4u, test.Width * 4u);
         }
+        if (Check(frame.End(), "present the parity reference frame") == false) { return false; }
         const auto nonzero = std::count_if(reference.begin(), reference.end(), [](std::uint8_t value) { return value != 0u && value != 255u; });
         if (Check(nonzero > 1000, "parity reference contains rendered content") == false) { return false; }
         Raven::UIRenderGeometry geometry;

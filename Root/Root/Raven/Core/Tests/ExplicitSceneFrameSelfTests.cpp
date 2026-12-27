@@ -4,7 +4,9 @@
 #include "Raven/Assets/TextureAsset.h"
 #include "Raven/Assets/TextureAssetImporter.h"
 #include "Raven/Assets/RHIShaderAsset.h"
+#include "Raven/UI/Core/UIDrawList.h"
 #include "Raven/UI/Core/UITextureView.h"
+#include "Raven/UI/Rendering/ExplicitUIRenderer.h"
 #include "Raven/Renderer/RHI/RHIClearContext.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
@@ -30,6 +32,7 @@
 
 #include <cassert>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -158,7 +161,8 @@ public:
     bool TrySetData(const void*, std::size_t size, std::size_t offset) override
     {
         ++UpdateAttempts;
-        return CanUpdate && FailUpdate == false && size == m_Specification.Size && offset == 0;
+        return CanUpdate && FailUpdate == false && offset <= m_Specification.Size &&
+            size <= m_Specification.Size - offset;
     }
     bool TryResize(std::size_t, const void*) override { return false; }
     const RHIBufferSpecification& GetSpecification() const override { return m_Specification; }
@@ -326,6 +330,12 @@ public:
         auto texture = CreateRef<MockDrawTexture>(specification);
         texture->SetLifetime(GetIdentity(), true);
         return texture;
+    }
+
+    bool PrepareSceneTextures(const std::vector<Ref<RHITexture>>&,
+        const Ref<RHIGraphicsPipeline>&) override
+    {
+        return true;
     }
 
     void CloseContext() { m_Context.reset(); }
@@ -1238,10 +1248,18 @@ class MockStatisticsCommands final : public RHISceneCommandList
 {
 public:
     bool SetViewport(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
-    bool SetScissor(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+    bool SetScissor(int32_t x, int32_t y, uint32_t width, uint32_t height) override
+    {
+        Scissors.push_back({ static_cast<uint32_t>(x), static_cast<uint32_t>(y), width, height });
+        return true;
+    }
     bool ClearColor(const float[4]) override { return true; }
     bool BindPipeline(const Ref<RHIGraphicsPipeline>&) override { return true; }
-    bool BindMaterial(const RHIMaterialProperties&) override { return true; }
+    bool BindMaterial(const RHIMaterialProperties& material) override
+    {
+        BoundTextures.push_back(material.Texture);
+        return true;
+    }
     bool SetClipTransform(const std::array<float, 16>&) override { return true; }
     bool DrawIndexed(const Ref<RHIBuffer>&, const Ref<RHIBuffer>&, uint32_t, uint32_t) override
     {
@@ -1255,6 +1273,8 @@ public:
         const RHIEntityPickingRequest&) override { return true; }
 
     bool FailDraw = false;
+    std::vector<std::array<uint32_t, 4>> Scissors;
+    std::vector<Ref<RHITexture>> BoundTextures;
 };
 
 void TestDrawStatistics()
@@ -1322,6 +1342,140 @@ void TestDrawStatistics()
     // 次のFrameを開始すると、完了したFrameの値として参照できます。
     Renderer::BeginFrame();
     assert(Renderer::GetStatistics().DrawCalls == 0u && Renderer::GetCompletedStatistics().DrawCalls == 8u);
+}
+
+void TestDebugLineQueue()
+{
+    MockPipelineDevice device(RHIBackend::DirectX12);
+    const RHIShaderBinary dxil = MakeShaderBinary(RHIShaderBinaryFormat::DXIL);
+    RHIDebugLinePipelines pipelines;
+    assert(Renderer::CreateRHIDebugLinePipelines(device, dxil, dxil, pipelines) == true);
+    const Ref<RHITexture> texture = CreateRef<MockDrawTexture>();
+    const std::vector<Renderer::DebugLineVertex> vertices(4u);
+    const std::vector<uint32_t> two{ 0u, 1u };
+    const std::vector<uint32_t> four{ 0u, 1u, 2u, 3u };
+    const std::vector<uint32_t> three{ 0u, 1u, 2u };
+    const math::Mat4 identity = math::Mat4::Identity();
+
+    // 深度の指定によらず登録順を保ち、線ごとに対応するPipelineを選びます。
+    Renderer::SetExplicitSceneMode(true);
+    Renderer::SubmitDebugLines(vertices, two, identity, identity, DebugLineDepth::Tested);
+    Renderer::SubmitDebugLines(vertices, four, identity, identity);
+    Renderer::SubmitDebugLines(vertices, three, identity, identity, DebugLineDepth::Tested);
+    Renderer::SubmitDebugLines({}, two, identity, identity);
+    std::vector<RHISceneDrawItem> items;
+    assert(Renderer::PrepareRHIDebugLines(device, texture, pipelines, identity, items) == true);
+    assert(items.size() == 3u);
+    assert(items[0].IndexCount == 2u && items[0].Pipeline == pipelines.DepthTested);
+    assert(items[1].IndexCount == 4u && items[1].Pipeline == pipelines.Overlay);
+    assert(items[2].IndexCount == 3u && items[2].Pipeline == pipelines.DepthTested);
+
+    // 取り出した線を次のFrameへ残しません。準備に失敗した場合も同じです。
+    assert(Renderer::PrepareRHIDebugLines(device, texture, pipelines, identity, items) == true);
+    assert(items.empty() == true);
+    Renderer::SubmitDebugLines(vertices, two, identity, identity);
+    assert(Renderer::PrepareRHIDebugLines(device, texture, {}, identity, items) == false);
+    assert(Renderer::PrepareRHIDebugLines(device, texture, pipelines, identity, items) == true);
+    assert(items.empty() == true);
+    Renderer::SetExplicitSceneMode(false);
+}
+
+void TestUIPreparation()
+{
+    const RHILifetimeToken domain = CreateRHILifetimeToken();
+    MockTextureAssetDevice device(domain);
+    const Ref<RHITexture> white = CreateRef<MockDrawTexture>();
+    const auto makeImage = [](const char* pName)
+    {
+        TextureAssetPixelData pixels{};
+        pixels.Width = 1u;
+        pixels.Height = 1u;
+        pixels.Format = TextureFormat::RGBA8;
+        pixels.GenerateMips = false;
+        pixels.Pixels.resize(4u, std::byte{ 0xff });
+        return CreateRef<TextureAsset>(pName, Ref<Texture>{}, std::move(pixels));
+    };
+    const math::Vec4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
+    const auto addImage = [&color](UIDrawList& list, const Ref<TextureAsset>& image)
+    {
+        list.AddImage({ 10.0f, 20.0f }, { 40.0f, 60.0f }, image, color);
+    };
+
+    // 生成に失敗した画像だけを省き、前後の矩形は描きます。診断とUploadの試行は1回です。
+    device.FailUpload = true;
+    ExplicitUIRenderer renderer;
+    PreparedExplicitUI prepared;
+    std::ostringstream log;
+    std::streambuf* pPrevious = std::cerr.rdbuf(log.rdbuf());
+    const Ref<TextureAsset> broken = makeImage("broken");
+    for (int frame = 0; frame < 3; ++frame)
+    {
+        UIDrawList list;
+        list.AddRect({ 0.0f, 0.0f }, { 5.0f, 5.0f }, color);
+        addImage(list, broken);
+        list.AddRect({ 50.0f, 50.0f }, { 55.0f, 55.0f }, color);
+        assert(renderer.Prepare(device, list, 100u, 100u, white, nullptr, prepared) == true);
+        assert(prepared.Commands.size() == 2u && prepared.Textures[0] == white && prepared.Textures[1] == white);
+    }
+    std::cerr.rdbuf(pPrevious);
+    const std::string message = "Failed to resolve a UI texture";
+    assert(log.str().find(message) != std::string::npos);
+    assert(log.str().find(message) == log.str().rfind(message));
+    assert(device.Creations == 1);
+
+    // 全ての画像が失敗しても、空のUIとして成功します。
+    UIDrawList onlyBroken;
+    addImage(onlyBroken, broken);
+    assert(renderer.Prepare(device, onlyBroken, 100u, 100u, white, nullptr, prepared) == true);
+    assert(prepared.Commands.empty() == true);
+
+    // 別の画像は失敗の影響を受けません。論理座標のClipは2倍のFramebuffer画素へ変換します。
+    device.FailUpload = false;
+    UIDrawList valid;
+    addImage(valid, makeImage("valid"));
+    valid.ApplyClip(0u, UIClipRect::FromRect(UIRect{ { 10.0f, 20.0f }, { 30.0f, 50.0f } }));
+    assert(renderer.Prepare(device, valid, math::Vec2(100.0f, 100.0f), 200u, 200u, white, nullptr, prepared) == true);
+    MockStatisticsCommands commands;
+    const auto pipeline = CreateRef<MockGraphicsPipeline>(RHIGraphicsPipelineSpecification{});
+    assert(renderer.Draw(commands, pipeline, prepared) == true);
+    assert(commands.BoundTextures.size() == 1u && commands.BoundTextures[0] != nullptr &&
+        commands.BoundTextures[0] != white);
+    assert(commands.Scissors.size() == 1u);
+    assert((commands.Scissors[0] == std::array<uint32_t, 4>{ 20u, 40u, 40u, 60u }));
+
+    // DX12/VulkanはGPUが参照中かもしれないBufferを書き換えず、毎Frame生成します。
+    const auto prepareRects = [&color, &prepared](ExplicitUIRenderer& target, RHIDevice& backend,
+        const Ref<RHITexture>& texture, int count)
+    {
+        UIDrawList list;
+        for (int index = 0; index < count; ++index)
+        {
+            const float left = static_cast<float>(index);
+            list.AddRect({ left, 0.0f }, { left + 1.0f, 1.0f }, color);
+        }
+        assert(target.Prepare(backend, list, 100u, 100u, texture, nullptr, prepared) == true);
+        return prepared.VertexBuffer;
+    };
+    ExplicitUIRenderer perFrame;
+    const Ref<RHIBuffer> first = prepareRects(perFrame, device, white, 4);
+    assert(prepareRects(perFrame, device, white, 4) != first);
+    assert(perFrame.GetBufferStatistics().Creations == 4u && perFrame.GetBufferStatistics().Updates == 0u);
+
+    // OpenGLは容量内なら同じBufferを書き換え、超えた場合だけ余裕を持たせて作り直します。
+    MockPipelineDevice openGL(RHIBackend::OpenGL);
+    ExplicitUIRenderer reused;
+    const Ref<RHIBuffer> small = prepareRects(reused, openGL, nullptr, 4);
+    const std::size_t capacity = reused.GetBufferStatistics().VertexCapacity;
+    assert(capacity == 24u * sizeof(UIVertex));
+    assert(prepareRects(reused, openGL, nullptr, 6) == small);
+    assert(prepareRects(reused, openGL, nullptr, 2) == small);
+    assert(reused.GetBufferStatistics().Creations == 2u && reused.GetBufferStatistics().Updates == 4u);
+    const Ref<RHIBuffer> grown = prepareRects(reused, openGL, nullptr, 7);
+    assert(grown != small && reused.GetBufferStatistics().Creations == 4u);
+    assert(reused.GetBufferStatistics().VertexCapacity > capacity);
+    static_cast<MockDrawBuffer&>(*grown).FailUpdate = true;
+    assert(prepareRects(reused, openGL, nullptr, 7) != grown);
+    assert(reused.GetBufferStatistics().Creations == 5u);
 }
 
 void TestScenePipelineSelection()
@@ -1435,6 +1589,8 @@ void RunExplicitSceneFrameSelfTests()
     TestResourceLifetimeAndCompletion();
     TestTransparentSort();
     TestDrawStatistics();
+    TestDebugLineQueue();
+    TestUIPreparation();
     TestScenePipelineSelection();
     TestMaterialColorContract();
     TestMaterialParameterContract();
@@ -1561,19 +1717,25 @@ void RunExplicitSceneFrameSelfTests()
     assert(dx12Device.Specifications[0].VertexAttributes.size() == 4u);
     assert(dx12Device.Specifications[0].VertexAttributes[3].Location == 3u);
 
-    Ref<RHIGraphicsPipeline> debugLine;
-    assert(Renderer::CreateRHIDebugLinePipeline(
-        dx12Device, dxil, dxil, debugLine) == true);
-    assert(dx12Device.Specifications.size() == 3u);
-    assert(dx12Device.Specifications[2].VertexAttributes.size() == 4u);
-    assert(dx12Device.Specifications[2].VertexAttributes[3].Location == 3u);
+    RHIDebugLinePipelines debugLines;
+    assert(Renderer::CreateRHIDebugLinePipelines(
+        dx12Device, dxil, dxil, debugLines) == true);
+    assert(dx12Device.Specifications.size() == 4u);
+    for (std::size_t index = 2u; index < 4u; ++index)
+    {
+        const RHIGraphicsPipelineSpecification& line = dx12Device.Specifications[index];
+        assert(line.VertexAttributes.size() == 4u && line.VertexAttributes[3].Location == 3u);
+        assert(line.Topology == PrimitiveTopology::Lines && line.DepthWrite == false);
+        assert(line.DepthTest == (index == 3u));
+    }
+    assert(debugLines.DepthTested->GetSpecification().DepthCompare == DepthCompareOperator::LessEqual);
 
     Ref<RHIGraphicsPipeline> pickingPipeline;
     assert(Renderer::CreateRHIEntityPickingPipeline(
         dx12Device, sourcePipeline, dxil, dxil, pickingPipeline) == true);
-    assert(dx12Device.Specifications.size() == 4u);
+    assert(dx12Device.Specifications.size() == 5u);
     const RHIGraphicsPipelineSpecification& pickingSpecification =
-        dx12Device.Specifications[3];
+        dx12Device.Specifications[4];
     assert(pickingSpecification.ColorFormat == RHIColorFormat::R32Sint);
     assert(pickingSpecification.Cull == CullMode::None);
     assert(pickingSpecification.DepthCompare == DepthCompareOperator::LessEqual);
