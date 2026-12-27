@@ -53,6 +53,7 @@
     <Filter Include="Raven\Physics\Solver" />
     <Filter Include="Raven\Physics\Spatial" />
     <Filter Include="Raven\Physics\Thermal" />
+    <Filter Include="Raven\Physics\Thermal\Debug" />
     <Filter Include="Raven\Platform" />
     <Filter Include="Raven\Platform\DirectX12" />
     <Filter Include="Raven\Platform\Vulkan" />
@@ -560,6 +561,8 @@
     <ClInclude Include="Raven\Physics\Solver\SolverTemporaryAllocationCounter.h"><Filter>Raven\Physics\Solver</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Spatial\LongRangeOctree.cpp"><Filter>Raven\Physics\Spatial</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Spatial\LongRangeOctree.h"><Filter>Raven\Physics\Spatial</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Thermal\Debug\ThermalContactScene.cpp"><Filter>Raven\Physics\Thermal\Debug</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Thermal\Debug\ThermalContactScene.h"><Filter>Raven\Physics\Thermal\Debug</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Thermal\GridTemperatureField.cpp"><Filter>Raven\Physics\Thermal</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Thermal\GridTemperatureField.h"><Filter>Raven\Physics\Thermal</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Thermal\TemperatureField.cpp"><Filter>Raven\Physics\Thermal</Filter></ClCompile>
