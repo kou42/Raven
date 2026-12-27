@@ -62,6 +62,13 @@ public:
     // Raven UI左上原点UVをResource生成規約のUVへ変換します。
     math::Vec2 ResolveResourceUV(const math::Vec2& logicalUV) const;
 
+    // Resourceの行順によらず、画像の左上を原点とするPixelへ変換します。
+    // RHIのPicking要求等、左上原点を契約とする座標に使用します。
+    bool TryMapLogicalUVToImagePixel(
+        const math::Vec2& logicalUV,
+        std::uint32_t& outX,
+        std::uint32_t& outY) const;
+
     // logicalUVをResource Pixelへ変換します。Pixel座標もResource原点に従うため、
     // Framebuffer::ReadPixel等のBackend境界へそのまま渡せます。
     bool TryMapLogicalUVToPixel(

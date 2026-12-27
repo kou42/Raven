@@ -1336,9 +1336,15 @@ bool Application::SupportsExplicitEditorViewportRendering() const
 }
 
 Ref<RHIOffscreenRenderTarget>
-Application::CreateExplicitEditorViewportRenderTarget(
+Application::CreateEditorViewportRenderTarget(
     const RHIOffscreenRenderTargetSpecification& specification)
 {
+    if (m_ExplicitSceneRuntime == nullptr)
+    {
+        // OpenGLのDeviceはRenderCommandが所有します。未初期化または未対応ならnullptrです。
+        RHIDevice* device = RenderCommand::GetDevice();
+        return device != nullptr ? device->CreateOffscreenRenderTarget(specification) : nullptr;
+    }
     if (SupportsExplicitEditorViewportRendering() == false)
     {
         return nullptr;

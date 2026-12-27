@@ -16,12 +16,8 @@
 namespace Raven
 {
 
-void EditorLayer::RenderSelectionOutlinePass(
-    Framebuffer& framebuffer,
-    const Camera& camera)
+void EditorLayer::RenderSelectionOutlinePass(const Camera& camera)
 {
-    static_cast<void>(framebuffer);
-
     if (m_Application == nullptr)
     {
         return;

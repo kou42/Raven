@@ -10,7 +10,6 @@
 #include "Raven/Editor/Panels/SceneHierarchyRavenPanel.h"
 #include "Raven/Editor/Panels/StatisticsRavenPanel.h"
 #include "Raven/Editor/Panels/DiagnosticsRavenPanel.h"
-#include "Raven/Renderer/Framebuffer.h"
 #include "Raven/Renderer/Layer/Layer.h"
 #include "Raven/Scene/Entity.h"
 
@@ -55,8 +54,8 @@ class UIMenuBar;
 //     - 各Panelの表示とSnapshot更新契機の管理
 //
 // 一方、FPS表示やHierarchy描画など個々のUI詳細はPanel側へ置きます。
-// Framebufferの具体的なOpenGL処理もPlatform/OpenGL側へ置き、EditorLayerは
-// Renderer共通のFramebufferインターフェースだけを利用します。
+// 描画先の具体的なGraphics API処理もPlatform側へ置き、EditorLayerは
+// 共通のRHIOffscreenRenderTargetだけを利用します。
 // この境界を維持することで、Editor機能追加のたびにApplicationやEditorLayerが
 // 巨大化したり、Editor層へ特定Graphics API依存が漏れることを避けます。
 class EditorLayer : public Layer
@@ -69,7 +68,7 @@ public:
     ~EditorLayer() override = default;
 
     // Editor専用リソースやPanelの初期化入口です。
-    // OpenGLではScene View / Game View用Framebuffer、DX12 / VulkanではRHI off-screen Targetを生成します。
+    // Scene View / Game View用のRHI off-screen Targetを、全Backend共通の契約で生成します。
     // 未対応Explicit BackendではBackend非依存状態だけを初期化し、GPU Resourceは生成しません。
     void OnAttach() override;
 
@@ -128,40 +127,51 @@ private:
     // Scene View / Game ViewはMain framebufferを直接透過表示するのではなく、
     // それぞれ専用FramebufferのColor Attachment TextureをRaven UI Panel内へ表示します。
     //
-    // WindowのContentRegionサイズを保存し、次のOnRender()でFramebufferを同じ大きさへ
-    // ResizeすることでDock/Window Resizeへ追従します。
-    // Runtime Cameraをそのまま利用してActive Sceneを指定Framebufferへ描画します。
-    // Game Viewではこの経路を使用します。
-    void RenderSceneToFramebuffer(Framebuffer& framebuffer);
+    // WindowのContentRegionサイズを保存し、次のOnRender()で同じ大きさのTargetへ
+    // 交換することでDock/Window Resizeへ追従します。
+    // 寸法と用途が一致する間は再生成しません。生成に失敗した場合は旧Targetを保持し、
+    // falseを返してそのFrameの描画だけを省略します。
+    bool EnsureViewportRenderTarget(Ref<RHIOffscreenRenderTarget>& target,
+        float width, float height, bool enableEntityPicking, const char* debugName);
 
-    // 指定Cameraを利用してActive SceneをFramebufferへ描画します。
+    // Scene ViewをTargetへ描画し、選択Outlineと要求済みのEntity Pickingまでを処理します。
+    // Backendによる違いは、描画命令をその場で発行するか(Legacy Queue)、
+    // Snapshotとして取得しFrame終了時に描画するか(Explicit Runtime)だけです。
+    bool RenderSceneView(Scene& scene);
+    // Game ViewはRuntime Cameraを使用し、OutlineとPickingを持ちません。
+    bool RenderGameView(Scene& scene);
+
+    // 指定Cameraを利用してActive Sceneの描画命令を積みます。
     // Scene ViewではEditorCameraをCamera基底参照としてそのまま渡し、Runtime Cameraとは
     // 独立した視点で描画します。View/Projectionを個別引数として渡さないことで、
     // EditorLayer側も具体的なCamera内部表現へ依存しない構造にします。
     // SceneがSceneViewportRendererを実装していない場合は通常OnRender()へfallbackします。
-    void RenderSceneToFramebuffer(
-        Framebuffer& framebuffer,
-        const Camera& camera);
+    void DrawSceneWithCamera(Scene& scene, const Camera& camera);
 
     // Scene View専用のEntity Picking Passです。
     // 通常Scene描画後のDepth Bufferを再利用し、Color Attachment 1(R32I)だけへEntityIndexを書き込みます。
     // 既存Material/ShaderへPicking出力を追加しないため、ゲーム描画ShaderとEditor機能を分離できます。
+    // 未処理の要求があるFrameだけ描画します。Legacy Queueを使うOpenGLだけが呼び出します。
     void RenderEntityPickingPass(
-        Framebuffer& framebuffer,
+        const Ref<RHIOffscreenRenderTarget>& renderTarget,
         const Camera& camera);
+    void DrawPickableEntities(Scene& scene, const Camera& camera);
 
-    // UI側で実表示矩形から変換済みのPicking Attachment Pixelを受け取り、
-    // GPU上のEntityIndexを現在のActive SceneのGenerationと組み合わせて安全に選択へ反映します。
+    // UI側で実表示矩形から変換済みの、左上原点のPixelを受け取りPickingを要求します。
+    // 結果は後続のOnUpdate()で受け取り、描画時のGenerationと組み合わせて選択へ反映します。
     void PickSceneEntityAt(std::uint32_t pixelX, std::uint32_t pixelY);
-    void ApplyPickedEntityID(std::int32_t entityID);
+    void ConsumePickingResult();
+    void ApplyPickedEntityID(std::int32_t entityID, Scene* activeScene);
+    // 整数AttachmentにはEntityIndexしか書けないため、描画したFrameのGenerationを記録します。
+    // 結果が届くまでにIndexが再利用されても、別のEntityを選択しません。
+    void CapturePickingGenerations(Scene& scene);
+    void ResetPicking();
 
     // Scene View専用のSelection Outline Passです。
     // 選択EntityのMeshを少し拡大した「Inverted Hull」として再描画し、Front FaceをCullすることで
     // 元Geometryの外側へはみ出したBack Faceだけを単色表示します。
     // Stencilを使わないためPipeline State追加を最小限にしつつ、通常ゲーム描画とは完全に分離します。
-    void RenderSelectionOutlinePass(
-        Framebuffer& framebuffer,
-        const Camera& camera);
+    void RenderSelectionOutlinePass(const Camera& camera);
 
 private:
     // ========================================================================
@@ -220,24 +230,20 @@ private:
     // ========================================================================
     // Editor Viewport resources
     // ========================================================================
-    // Scene ViewとGame Viewを最初から別Framebufferにします。
+    // Scene ViewとGame Viewを最初から別Targetにします。
     // Scene ViewはEditor Camera、Game ViewはRuntime Cameraで描画し、さらに今後Scene Viewだけに
     // Grid / Selection Outline / Gizmo等を追加できる構造にしています。
     //
-    // std::unique_ptr<Framebuffer>として抽象クラスを所有し、生成はFramebuffer::Create()へ
-    // 委譲します。そのためEditorLayerは現在のRendererAPIがOpenGLかDirectXかを知りません。
-    std::unique_ptr<Framebuffer> m_SceneFramebuffer;
-    std::unique_ptr<Framebuffer> m_GameFramebuffer;
-
-    // Explicit BackendではFramebuffer互換層を経由せず、RHI TargetをRuntimeとRaven UIへ共有します。
+    // 生成はApplicationへ委譲し、同じTargetを描画とRaven UIで共有します。
     // Targetは寸法不変とし、Resize時はRef全体を交換して旧ResourceのFence Lifetimeを保ちます。
     Ref<RHIOffscreenRenderTarget> m_SceneRHIRenderTarget;
     Ref<RHIOffscreenRenderTarget> m_GameRHIRenderTarget;
 
-    // Explicit BackendのReadbackは数Frame遅延できます。要求時のSceneとSequenceを保持し、
+    // DX12/VulkanのReadbackは数Frame遅延できます。要求時のSceneとSequenceを保持し、
     // Scene交換後または新しいClickより古い結果を現在の選択へ適用しません。
-    Scene* m_ExplicitPickingScene = nullptr;
-    std::uint64_t m_ExplicitPickingSequence = 0u;
+    Scene* m_PickingScene = nullptr;
+    std::uint64_t m_PickingSequence = 0u;
+    std::unordered_map<EntityIndex, EntityGeneration> m_PickingGenerations;
 
     // Picking Pass専用Materialです。
     // ゲーム内Materialを変更せず、EditorだけがR32I AttachmentへEntityIndexを書き込むために使用します。
@@ -289,6 +295,7 @@ private:
     // Scene/Game Viewのoff-screen描画先を利用できる場合だけ有効です。
     // Editorの選択・Command履歴等はこの値と分離し、描画未対応BackendでもLayerを登録できます。
     bool m_ViewportRenderingEnabled = false;
+    // Scene描画をExplicit RuntimeのSnapshotで行う場合にtrueです。Targetの扱いは変わりません。
     bool m_ExplicitViewportRenderingEnabled = false;
 };
 

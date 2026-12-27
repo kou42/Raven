@@ -4,7 +4,9 @@
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
+#include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Renderer.h"
+#include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 #include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/Components.h"
 #include "Raven/Scene/Scene.h"
@@ -16,34 +18,17 @@ namespace Raven
 {
 
 void EditorLayer::RenderEntityPickingPass(
-    Framebuffer& framebuffer,
+    const Ref<RHIOffscreenRenderTarget>& renderTarget,
     const Camera& camera)
 {
-    if (m_Application == nullptr)
+    // 要求がないFrameでは、描画もGPU完了待ちも行いません。
+    if (m_Application == nullptr || renderTarget->HasPendingEntityPickingRequest() == false)
     {
         return;
     }
 
     Scene* activeScene = m_Application->GetScene();
     if (activeScene == nullptr)
-    {
-        return;
-    }
-
-    // Scene View用Framebufferは
-    //   Color 0 = RGBA8 Scene表示
-    //   Color 1 = R32I Entity Picking
-    //   Depth   = Depth24Stencil8
-    // という構成で生成します。
-    // Game View等の従来Framebufferへ誤ってPicking Passを適用しないよう、Attachment数とFormatを検証します。
-    if (framebuffer.GetColorAttachmentCount() <= 1)
-    {
-        return;
-    }
-
-    const Ref<Texture>& pickingAttachment = framebuffer.GetColorAttachment(1);
-    if (pickingAttachment == nullptr
-        || pickingAttachment->GetSpecification().Format != TextureFormat::R32I)
     {
         return;
     }
@@ -75,10 +60,10 @@ void EditorLayer::RenderEntityPickingPass(
         pipelineSpecification.FrontFaceMode = FrontFace::CounterClockwise;
 
         // 通常Scene描画済みのDepth Bufferを再利用します。
-        // 同じGeometryを再描画するとDepth値はほぼ等しいためLessではなくLessEqualを使い、
-        // Picking Pass自身はDepthを書き換えずR32I Attachmentだけを更新します。
+        // 同じGeometryを再描画するとDepth値はほぼ等しいためLessではなくLessEqualを使います。
+        // DX12/Vulkanと同じくDepthを書き、透明Geometryが重なる場合も最前面のIDを残します。
         pipelineSpecification.DepthTest = true;
-        pipelineSpecification.DepthWrite = false;
+        pipelineSpecification.DepthWrite = true;
         pipelineSpecification.DepthCompare = DepthCompareOperator::LessEqual;
         pipelineSpecification.Blend = false;
 
@@ -92,11 +77,20 @@ void EditorLayer::RenderEntityPickingPass(
         m_EntityPickingMaterial = CreateRef<Material>(pickingPipeline);
     }
 
-    // Entityが存在しないpixelは-1にします。
-    // 0はRavenのInvalidEntityIndexですが、-1を使うことでClear済みpixelとEntity Indexの
-    // 値域を視覚的にも明確に分離できます。
-    framebuffer.ClearAttachment(1, -1);
+    // 要求はPassを開始できる状態になってから取り出します。
+    RHIEntityPickingRequest request{};
+    if (renderTarget->TakePendingEntityPickingRequest(request) == false ||
+        RenderCommand::BeginEntityPickingPass(renderTarget, request) == false)
+    {
+        return;
+    }
+    DrawPickableEntities(*activeScene, camera);
+    // 同期Readbackに失敗した場合は結果を公開せず、現在の選択を維持します。
+    static_cast<void>(RenderCommand::EndEntityPickingPass(renderTarget, request));
+}
 
+void EditorLayer::DrawPickableEntities(Scene& scene, const Camera& camera)
+{
     // Camera UniformはPass全体で共通です。
     // Renderer::BeginScene()/EndScene()を使うとDebug Overlayまで再描画されるため、
     // Picking PassではMaterialへ直接設定し、Mesh::Draw()だけを発行します。
@@ -108,9 +102,9 @@ void EditorLayer::RenderEntityPickingPass(
     // ========================================================================
     // SceneGame固有の所有ListではなくECS Viewを走査することで、Cloth / Jelly / Human等、
     // Layer側が生成したMeshRenderer Entityも同じPicking経路へ自動的に参加します。
-    activeScene->EvaluateWorldTransforms();
+    scene.EvaluateWorldTransforms();
     for (auto [entity, transform, meshRenderer]
-        : activeScene->View<TransformComponent, MeshRendererComponent>())
+        : scene.View<TransformComponent, MeshRendererComponent>())
     {
         if (meshRenderer.IsValid() == false)
         {
@@ -118,7 +112,7 @@ void EditorLayer::RenderEntityPickingPass(
         }
 
         math::Mat4 world;
-        if (activeScene->TryGetEvaluatedWorldMatrix(entity.GetHandle(), world) == false)
+        if (scene.TryGetEvaluatedWorldMatrix(entity.GetHandle(), world) == false)
         {
             continue;
         }
@@ -148,10 +142,6 @@ void EditorLayer::RenderEntityPickingPass(
         m_EntityPickingMaterial->Bind();
         meshRenderer.Mesh->Draw();
     }
-
-    // Picking結果を書き終えた後、同じScene View Framebufferへ選択EntityのOutlineを重ねます。
-    // Outline ShaderはColor Attachment 0だけへ出力するため、ここまで生成したR32I Entity IDは保持されます。
-    RenderSelectionOutlinePass(framebuffer, camera);
 }
 
 } // namespace Raven

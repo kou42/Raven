@@ -107,7 +107,7 @@ bool UIImage::TryMapLocalPositionToTexturePixel(
     const math::Vec2 logicalUV(
         m_UVMin.x + (m_UVMax.x - m_UVMin.x) * normalized.x,
         m_UVMin.y + (m_UVMax.y - m_UVMin.y) * normalized.y);
-    return m_TextureView.TryMapLogicalUVToPixel(logicalUV, outX, outY);
+    return m_TextureView.TryMapLogicalUVToImagePixel(logicalUV, outX, outY);
 }
 
 bool UIImage::TryMapScreenPositionToTexturePixel(

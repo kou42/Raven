@@ -42,6 +42,7 @@ public:
 
     // localPositionはUIImage左上を(0,0)とするUI論理座標です。
     // AspectFitのLetterbox外はfalseとし、Pickingを映像外へ伝播させません。
+    // 戻り値はTextureの行順によらず、画像の左上を原点とするPixelです。
     bool TryMapLocalPositionToTexturePixel(
         const math::Vec2& localPosition,
         std::uint32_t& outX,
