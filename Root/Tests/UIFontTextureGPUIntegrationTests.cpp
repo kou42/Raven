@@ -960,6 +960,17 @@ bool TestOpenGLCommonScene(GLFWwindow* pWindow)
             OpenGLSceneFixture::MatchesScene(common, width, height), "draw the common scene") &&
         Check(difference <= 1, "common scene matches the legacy pixels");
 
+    // 白Textureを設定したMaterialは、Textureなしと同じ色で描けます。
+    Raven::RHITextureSpecification sampledSpecification{};
+    sampledSpecification.GenerateMips = false;
+    const std::uint8_t opaqueWhite[]{ 255u, 255u, 255u, 255u };
+    fixture.Lit->SetRHITexture(Raven::RenderCommand::GetDevice()->CreateTexture(
+        sampledSpecification, opaqueWhite, sizeof(opaqueWhite)));
+    const bool textured = drawToWindow() && countsMain() &&
+        OpenGLSceneFixture::MatchesScene(OpenGLSceneFixture::ReadPixels(width, height), width, height);
+    fixture.Lit->SetRHITexture(nullptr);
+    passed = passed && Check(textured, "draw a textured material in the common scene");
+
     // Editor Viewと同じく、RenderCommandが開いたoff-screen Passの中でもSceneを描きます。
     Raven::RHIOffscreenRenderTargetSpecification specification{};
     specification.Width = 40u;
@@ -993,7 +1004,8 @@ bool TestOpenGLCommonScene(GLFWwindow* pWindow)
     Raven::RHITextureSpecification textureSpecification{};
     textureSpecification.GenerateMips = false;
     const std::uint8_t white[]{ 255u, 255u, 255u, 255u };
-    const auto foreign = Raven::RenderCommand::GetDevice()->CreateTexture(textureSpecification, white, sizeof(white));
+    // Device経由の生成は現在のContextを所有者にするため、直接生成して別Deviceの寿命を設定します。
+    const auto foreign = Raven::CreateRef<Raven::OpenGLRHITexture>(textureSpecification, white, sizeof(white));
     if (Check(foreign != nullptr, "create texture for scene failure") == false)
     {
         return false;
