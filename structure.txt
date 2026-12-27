@@ -1448,6 +1448,8 @@ D:.
     |   |   |   |       ConservationDebugReport.cpp
     |   |   |   |       DestructionWallScene.cpp
     |   |   |   |       ConservationDebugReport.h
+    |   |   |   |       DebugTextOverlay.cpp
+    |   |   |   |       DebugTextOverlay.h
     |   |   |   |       DestructionWallScene.h
     |   |   |   |       PhysicsDebugImmediatePanel.h
     |   |   |   |       PhysicsDebugOverlayFont.h

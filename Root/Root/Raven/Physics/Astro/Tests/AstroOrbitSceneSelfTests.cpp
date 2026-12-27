@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <string>
 #include <vector>
 
 #include "Raven/Core/Event.h"
@@ -10,6 +11,8 @@
 #include "Raven/Physics/Astro/AstroWorld.h"
 #include "Raven/Physics/Astro/Debug/AstroOrbitScene.h"
 #include "Raven/Physics/Astro/OrbitalDiagnostics.h"
+#include "Raven/Physics/Debug/DebugTextOverlay.h"
+#include "Raven/Physics/Debug/PhysicsDebugOverlayFont.h"
 #include "Raven/Scene/Components.h"
 
 namespace Raven::ph::tests
@@ -131,7 +134,149 @@ struct AstroOrbitSceneTests
             << " originDistance=" << result.m_MaximumOriginDistance << '\n';
     }
 
-    static bool Run()
+    // 最新の点が現在位置と一致し、隣り合う点の間隔が離れていなければ、書き込み順のまま読めています。
+    static bool IsTrailContinuous(AstroOrbitScene& scene)
+    {
+        const BodyStates states = Capture(scene);
+        // 惑星の速さは約5.8、点の間隔は1/15秒です。衛星の速さを加えても1未満に収まります。
+        constexpr float maximumSpacing = 1.0f;
+        for (std::size_t body = 0u; body < states.size(); ++body)
+        {
+            if ((AstroVector3(scene.GetTrailPoint(body, 0u)) - states[body].Position).Length() != 0.0)
+            {
+                return false;
+            }
+            for (std::size_t age = 1u; age < scene.m_TrailCount; ++age)
+            {
+                const auto offset = scene.GetTrailPoint(body, age) - scene.GetTrailPoint(body, age - 1u);
+                if (offset.Length() > maximumSpacing)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    static bool RunTrail()
+    {
+        constexpr int interval = static_cast<int>(AstroOrbitScene::s_TrailIntervalSteps);
+        constexpr std::size_t capacity = AstroOrbitScene::s_TrailCapacity;
+        AstroOrbitScene scene;
+        scene.CreateBodies({}, {});
+        bool success = Check(scene.m_TrailCount == 0u, "Trail starts empty");
+        Advance(scene, interval * 10);
+        success = Check(scene.m_TrailCount == 10u && IsTrailContinuous(scene), "Trail records at its interval")
+            && success;
+        // 上限の2.5倍まで進め、リングバッファの途中で折り返した状態を確認します。
+        Advance(scene, interval * static_cast<int>(capacity * 5u / 2u - 10u));
+        success = Check(scene.m_TrailCount == capacity && scene.m_TrailNext == capacity / 2u
+            && IsTrailContinuous(scene), "Trail keeps the newest points within its capacity") && success;
+
+        Press(scene, Key::R);
+        success = Check(scene.m_TrailCount == 0u, "Reset clears the trail") && success;
+        Advance(scene, interval * 3);
+        success = Check(scene.m_TrailCount == 3u && IsTrailContinuous(scene), "Trail restarts after reset") && success;
+        Press(scene, Key::Tab);
+        success = Check(scene.m_TrailCount == 0u, "Switching clears the trail") && success;
+
+        Press(scene, Key::T);
+        Advance(scene, interval * 2);
+        success = Check(scene.m_IsTrailVisible == false && scene.m_TrailCount == 2u,
+            "Hidden trail keeps recording") && success;
+        Press(scene, Key::T);
+        return Check(scene.m_IsTrailVisible == true, "Trail is shown again") && success;
+    }
+
+    static bool RunPause()
+    {
+        AstroOrbitScene scene;
+        scene.CreateBodies({}, {});
+        const std::vector<std::string> initialLines = scene.BuildStatusLines();
+        Advance(scene, 90);
+        const BodyStates states = Capture(scene);
+        const std::vector<std::string> lines = scene.BuildStatusLines();
+        const std::size_t trailCount = scene.m_TrailCount;
+        bool success = Check(lines[1] == "TIME: 1.50 S", "Elapsed time follows the fixed steps");
+
+        // 診断値は直前のステップの開始時点なので、1ステップ戻した状態から計算した値と比べます。
+        AstroOrbitScene previous;
+        previous.CreateBodies({}, {});
+        Advance(previous, 89);
+        const OrbitalDiagnostics expected = Diagnose(previous);
+        const OrbitalDiagnostics& shown = scene.GetPhysicsSimulationWorld().GetAstroWorld().GetLastDiagnostics();
+        success = Check(shown.TotalEnergy == expected.TotalEnergy
+            && (shown.TotalAngularMomentum - expected.TotalAngularMomentum).Length() == 0.0,
+            "Shown diagnostics are one step behind") && success;
+
+        Press(scene, Key::Space);
+        const std::vector<std::string> pausedLines = scene.BuildStatusLines();
+        Advance(scene, 120);
+        success = Check(IsSame(Capture(scene), states) && scene.m_TrailCount == trailCount
+            && scene.BuildStatusLines() == pausedLines && std::equal(lines.begin(), lines.end() - 1, pausedLines.begin()),
+            "Pause keeps the orbit, trail, time and conserved quantities") && success;
+
+        // 停止中のリセットでは次のステップが来ないため、前の軌道の値が残らないことを確認します。
+        Press(scene, Key::R);
+        const std::vector<std::string> resetLines = scene.BuildStatusLines();
+        success = Check(std::equal(initialLines.begin(), initialLines.end() - 1, resetLines.begin()),
+            "Reset while paused clears the shown values") && success;
+
+        Press(scene, Key::Space);
+        Advance(scene, 90);
+        return Check(IsSame(Capture(scene), states) && scene.BuildStatusLines() == lines,
+            "Resume continues from the paused state") && success;
+    }
+
+    static bool RunText()
+    {
+        AstroOrbitScene scene;
+        scene.CreateBodies({}, {});
+        bool success = true;
+        const auto unknownGlyph = detail::GetPhysicsDebugGlyph('?');
+        for (int preset = 0; preset < 2; ++preset)
+        {
+            // 600秒後の桁数で、最小幅のウィンドウに収まることを確認します。
+            Advance(scene, OrbitSteps);
+            const std::vector<std::string> lines = scene.BuildStatusLines();
+            bool hasGlyphs = true;
+            for (const std::string& line : lines)
+            {
+                std::cout << "  " << line << '\n';
+                for (char character : line)
+                {
+                    hasGlyphs = hasGlyphs && detail::GetPhysicsDebugGlyph(character) != unknownGlyph;
+                }
+            }
+            success = Check(hasGlyphs, "Status text uses only available glyphs") && success;
+
+            constexpr uint32_t narrowWidth = 320u;
+            constexpr uint32_t narrowHeight = 240u;
+            constexpr uint32_t wideWidth = 1920u;
+            constexpr uint32_t wideHeight = 1080u;
+            std::vector<DebugTextOverlay::Vertex> narrow;
+            std::vector<DebugTextOverlay::Vertex> wide;
+            std::vector<uint32_t> narrowIndices;
+            std::vector<uint32_t> wideIndices;
+            DebugTextOverlay::Build(lines, narrowWidth, narrowHeight, narrow, narrowIndices);
+            DebugTextOverlay::Build(lines, wideWidth, wideHeight, wide, wideIndices);
+            bool hasSamePixels = narrow.empty() == false && narrow.size() == wide.size();
+            for (std::size_t index = 0u; hasSamePixels == true && index < narrow.size(); ++index)
+            {
+                const auto& a = narrow[index].Position;
+                const auto& b = wide[index].Position;
+                const float offsetX = (a.x + 1.0f) * narrowWidth - (b.x + 1.0f) * wideWidth;
+                const float offsetY = (1.0f - a.y) * narrowHeight - (1.0f - b.y) * wideHeight;
+                hasSamePixels = std::abs(a.x) <= 1.0f && std::abs(a.y) <= 1.0f
+                    && std::abs(offsetX) < 0.01f && std::abs(offsetY) < 0.01f;
+            }
+            success = Check(hasSamePixels, "Status text keeps its pixel size and fits the smallest window") && success;
+            Press(scene, Key::Tab);
+        }
+        return success;
+    }
+
+    static bool RunConservation()
     {
         AstroOrbitScene scene;
         scene.CreateBodies({}, {});
@@ -177,6 +322,9 @@ struct AstroOrbitSceneTests
 
 bool RunAstroOrbitSceneSelfTests()
 {
-    return AstroOrbitSceneTests::Run();
+    bool success = AstroOrbitSceneTests::RunConservation();
+    success = AstroOrbitSceneTests::RunTrail() && success;
+    success = AstroOrbitSceneTests::RunPause() && success;
+    return AstroOrbitSceneTests::RunText() && success;
 }
 }

@@ -1,6 +1,9 @@
 #include "Raven/Physics/Astro/Debug/AstroOrbitScene.h"
 
+#include <algorithm>
 #include <cmath>
+#include <iomanip>
+#include <sstream>
 
 #include "Raven/Core/Application.h"
 #include "Raven/Core/Event.h"
@@ -38,6 +41,8 @@ struct OrbitSetup
 // 天体同士がこの距離まで近づくと力の式が変わります。どちらの軌道も最短距離はこの値より十分に大きくなります。
 constexpr double MinimumDistance = 0.01;
 constexpr float CameraPitch = -1.0f;
+// 視点までの距離に比例させ、どちらの軌道でも軌跡の点を画面上で同じ大きさにします。
+constexpr float TrailPointSizeRatio = 0.006f;
 
 // 惑星は恒星の周り、衛星は惑星の周りの円軌道速度を初期値とします。
 // 衛星は恒星からも力を受けるため、実際の軌道は円からわずかにずれます。
@@ -159,6 +164,10 @@ void AstroOrbitScene::CreateBodies(
 void AstroOrbitScene::ApplyPreset(AstroOrbitPreset preset)
 {
     m_Preset = preset;
+    m_StepCount = 0u;
+    // 前の軌道の点を残さないよう、中身ではなく件数を戻して読み出し対象から外します。
+    m_TrailNext = 0u;
+    m_TrailCount = 0u;
     const OrbitSetup setup = preset == AstroOrbitPreset::FigureEight ? CreateFigureEight() : CreateStarPlanetMoon();
 
     ph::AstroWorld& astro = GetPhysicsSimulationWorld().GetAstroWorld();
@@ -190,6 +199,7 @@ void AstroOrbitScene::ApplyPreset(AstroOrbitPreset preset)
         m_Bodies[index].GetComponent<RigidBodyComponent>() = body;
     }
 
+    m_TrailPointSize = setup.m_CameraDistance * TrailPointSizeRatio;
     // 原点を画面の中央に置き、軌道面を斜め上から見下ろします。
     auto& view = m_Camera.GetComponent<TransformComponent>();
     view.Position = math::Vec3{ 0.0f, -std::sin(CameraPitch), std::cos(CameraPitch) } * setup.m_CameraDistance;
@@ -218,6 +228,98 @@ void AstroOrbitScene::OnEvent(Event& event)
     {
         ApplyPreset(m_Preset);
     }
+    if (key.GetKeyCode() == Key::Space)
+    {
+        m_IsPaused = m_IsPaused == false;
+    }
+    if (key.GetKeyCode() == Key::T)
+    {
+        m_IsTrailVisible = m_IsTrailVisible == false;
+    }
+}
+
+bool AstroOrbitScene::ShouldUpdateSimulation() const
+{
+    return m_IsPaused == false;
+}
+
+void AstroOrbitScene::OnAfterPhysicsStep()
+{
+    ++m_StepCount;
+    if (m_StepCount % s_TrailIntervalSteps != 0u)
+    {
+        return;
+    }
+    // 表示を切っている間も記録し、再表示した時に途切れた軌跡にならないようにします。
+    for (std::size_t index = 0u; index < s_BodyCount; ++index)
+    {
+        m_Trails[index][m_TrailNext] = m_Bodies[index].GetComponent<TransformComponent>().Position;
+    }
+    m_TrailNext = (m_TrailNext + 1u) % s_TrailCapacity;
+    m_TrailCount = std::min(m_TrailCount + 1u, s_TrailCapacity);
+}
+
+const math::Vec3& AstroOrbitScene::GetTrailPoint(std::size_t body, std::size_t age) const
+{
+    return m_Trails[body][(m_TrailNext + s_TrailCapacity - 1u - age) % s_TrailCapacity];
+}
+
+void AstroOrbitScene::DrawTrails()
+{
+    if (m_IsTrailVisible == false)
+    {
+        return;
+    }
+    TransformComponent transform{};
+    for (std::size_t body = 0u; body < s_BodyCount; ++body)
+    {
+        // Explicit BackendはEntityが持つMeshだけをGPUへ用意するため、天体のMeshとMaterialを共用します。
+        const auto& renderer = m_Bodies[body].GetComponent<MeshRendererComponent>();
+        for (std::size_t age = 0u; age < m_TrailCount; ++age)
+        {
+            // 古い点ほど小さくし、進む向きがわかるようにします。
+            const float fade = 1.0f - 0.7f * static_cast<float>(age) / static_cast<float>(s_TrailCapacity);
+            const float size = m_TrailPointSize * fade;
+            transform.Position = GetTrailPoint(body, age);
+            transform.Scale = { size, size, size };
+            Renderer::Draw(renderer.Mesh, renderer.Material, transform.GetTransform());
+        }
+    }
+}
+
+std::vector<std::string> AstroOrbitScene::BuildStatusLines() const
+{
+    // 最小幅320のウィンドウにも収まるよう、1行を25文字以内にします。
+    std::ostringstream time;
+    std::ostringstream energy;
+    std::ostringstream angularMomentum;
+    time << std::fixed << std::setprecision(2) << "TIME: "
+        << static_cast<double>(m_StepCount) * GetFixedPhysicsDeltaTime() << " S";
+    energy << "ENERGY: ";
+    angularMomentum << "ANGULAR MOM.: ";
+    if (m_StepCount == 0u)
+    {
+        // 診断値は固定ステップの中で更新されます。リセット直後は前の軌道の値が残っているため表示しません。
+        energy << "-";
+        angularMomentum << "-";
+    }
+    else
+    {
+        const auto& diagnostics = GetPhysicsSimulationWorld().GetAstroWorld().GetLastDiagnostics();
+        energy << std::fixed << std::setprecision(4) << diagnostics.TotalEnergy;
+        angularMomentum << std::fixed << std::setprecision(4) << diagnostics.TotalAngularMomentum.Length();
+    }
+
+    return {
+        m_Preset == AstroOrbitPreset::FigureEight ? "FIGURE-EIGHT" : "STAR-PLANET-MOON",
+        time.str(),
+        energy.str(),
+        angularMomentum.str(),
+        // AstroWorldは力を計算する前の状態を診断するため、上の2つはTIMEより1ステップ前の値です。
+        "[VALUES 1 STEP BEFORE]",
+        "[TAB] ORBIT  [R] RESET",
+        m_IsPaused == true ? "[SPACE] RESUME  [T] TRAIL" : "[SPACE] PAUSE  [T] TRAIL"
+    };
 }
 
 void AstroOrbitScene::OnRender()
@@ -236,6 +338,8 @@ void AstroOrbitScene::OnRender()
     }
     Renderer::BeginScene(*pCamera);
     RenderEntities();
+    DrawTrails();
     EndRenderScene(this);
+    m_StatusText.Draw(BuildStatusLines());
 }
 }

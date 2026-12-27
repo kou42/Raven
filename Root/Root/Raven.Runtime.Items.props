@@ -122,6 +122,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Continuum\LinearElasticStatic.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\LinearTetElement.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\NeoHookeanMaterial.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Debug\DebugTextOverlay.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsDebugRenderer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsDebugRendererCameraContext.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Debug\PhysicsFieldDebugDraw.cpp" />
@@ -449,6 +450,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\PhysicsConservationMonitor.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugImmediatePanel.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugOverlayFont.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Debug\DebugTextOverlay.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugRenderer.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsDebugSettings.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\PhysicsFieldDebugDraw.h" />
