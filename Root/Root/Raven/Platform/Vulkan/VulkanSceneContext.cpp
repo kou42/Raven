@@ -4,6 +4,7 @@
 #include "VulkanSceneRHITexture.h"
 
 #include "Raven/Core/Window.h"
+#include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
 
 #include <GLFW/glfw3.h>
 
@@ -211,6 +212,9 @@ RHIFrameResult VulkanSceneContext::BeginFrame()
         m_RecordedComputeWork[frame]->Complete(m_SubmittedBufferFrames[frame]);
         m_RecordedComputeWork[frame].reset();
     }
+    // 前回SubmitのQuery結果もここで回収します。QueryのResetはRender Passの外で記録します。
+    m_TimestampQueries.BeginFrame(GetDevice(), commandBuffer.GetHandle(), frame,
+        m_FrameSync.GetFrameCount(), m_SubmittedBufferFrames[frame]);
     m_SubmittedBufferFrames[frame] = false;
 
     // Acquire成功後に記録が失敗した場合はSemaphoreが未消費になり得ます。
@@ -243,6 +247,7 @@ RHIFrameResult VulkanSceneContext::BeginFrame()
         return RHIFrameResult::FatalError;
     }
     m_SwapChainRenderPassActive = true;
+    m_OffscreenSequenceActive = false;
     m_FrameSubmitted = false;
     m_BoundGraphicsPipeline.reset();
     const VkExtent2D extent = m_SwapChain.GetExtent();
@@ -350,6 +355,7 @@ bool VulkanSceneContext::Resize(uint32_t width, uint32_t height)
     m_OffscreenRenderTargets.clear();
     // Frame Slot数が変わり得るため、GPU完了後に解放して次のBeginFrameで作り直します。
     m_MaterialConstantBuffer.Shutdown();
+    m_TimestampQueries.Shutdown();
     m_RecordedOffscreenRenderTargets.clear();
     m_ActiveOffscreenRenderTarget.reset();
     m_RecordedBuffers.clear();
@@ -553,7 +559,7 @@ bool VulkanSceneContext::BeginOffscreenRenderTarget(
         native->IsCompatibleWith(GetIdentity()) == false ||
         native->GetOwnerDevice() != GetDevice().GetHandle() ||
         m_ActiveOffscreenRenderTarget != nullptr ||
-        m_SwapChainRenderPassActive == false ||
+        m_SwapChainRenderPassActive == m_OffscreenSequenceActive ||
         m_ActiveFrame >= m_RecordedOffscreenRenderTargets.size())
     {
         return false;
@@ -562,8 +568,11 @@ bool VulkanSceneContext::BeginOffscreenRenderTarget(
     // SwapChainのRenderPassだけを一時終了します。Present用Layout遷移は行わず、
     // off-screen描画後にLOAD RenderPassで同じColor/Depth内容へ復帰します。
     m_BoundGraphicsPipeline.reset();
-    m_RenderTarget.End(commandBuffer);
-    m_SwapChainRenderPassActive = false;
+    if (m_SwapChainRenderPassActive == true)
+    {
+        m_RenderTarget.End(commandBuffer);
+        m_SwapChainRenderPassActive = false;
+    }
     if (native->Begin(commandBuffer, clearColor) == false)
     {
         return false;
@@ -599,8 +608,61 @@ bool VulkanSceneContext::EndOffscreenRenderTarget(
     // Framebuffer/Depth/ImageViewをSubmit後のFence完了まで保持します。
     m_RecordedOffscreenRenderTargets[m_ActiveFrame].push_back(renderTarget);
     m_ActiveOffscreenRenderTarget.reset();
+    return m_OffscreenSequenceActive == true || ResumeSwapChainPass() == true;
+}
 
-    if (m_RenderTarget.Begin(commandBuffer,
+bool VulkanSceneContext::BeginOffscreenSequence()
+{
+    const VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
+    if (commandBuffer == VK_NULL_HANDLE || m_SwapChainRenderPassActive == false ||
+        m_OffscreenSequenceActive == true || m_ActiveOffscreenRenderTarget != nullptr)
+    {
+        return false;
+    }
+    m_BoundGraphicsPipeline.reset();
+    m_RenderTarget.End(commandBuffer);
+    m_SwapChainRenderPassActive = false;
+    m_OffscreenSequenceActive = true;
+    return true;
+}
+
+bool VulkanSceneContext::EndOffscreenSequence()
+{
+    if (GetActiveCommandBuffer() == VK_NULL_HANDLE || m_OffscreenSequenceActive == false ||
+        m_ActiveOffscreenRenderTarget != nullptr)
+    {
+        return false;
+    }
+    m_OffscreenSequenceActive = false;
+    return ResumeSwapChainPass();
+}
+
+bool VulkanSceneContext::MeasureGpuTime(
+    const std::function<bool()>& work, Ref<RHIComputeTimestamp>& timestamp)
+{
+    timestamp.reset();
+    const VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
+    if (commandBuffer == VK_NULL_HANDLE || work == nullptr)
+    {
+        return false;
+    }
+    uint32_t interval = 0u;
+    const auto result = m_TimestampQueries.Begin(commandBuffer, m_ActiveFrame, interval);
+    const bool success = work();
+    if (result != nullptr)
+    {
+        m_TimestampQueries.End(commandBuffer, m_ActiveFrame, interval);
+    }
+    if (success == true)
+    {
+        timestamp = result;
+    }
+    return success;
+}
+
+bool VulkanSceneContext::ResumeSwapChainPass()
+{
+    if (m_RenderTarget.Begin(GetActiveCommandBuffer(),
         m_FrameRenderer.GetAcquiredImageIndex(), m_ClearColor, true) == false)
     {
         return false;
@@ -704,11 +766,22 @@ Ref<RHIGraphicsPipeline> VulkanSceneContext::CreateGraphicsPipeline(
     // 色出力はnative SurfaceではなくUNORM ViewのRenderPassと一致させます。
     // SRGB fallback時もここだけnative形式へ戻さず、SceneとUIで同じ出力契約を維持します。
     // Pickingは色表示ではなく整数IDなので、従来どおりR32_SINTの別Pass/形式を使います。
-    if (pipeline->Init(GetDevice().GetHandle(),
-        specification.ColorFormat == RHIColorFormat::R32Sint ?
-            m_RenderTarget.GetPickingRenderPass() : m_RenderTarget.GetRenderPass(),
-        specification.ColorFormat == RHIColorFormat::R32Sint ?
-            VK_FORMAT_R32_SINT : m_SwapChain.GetColorAttachmentFormat(), specification) == false)
+    // R16F/R32Fは途中の値を持つTarget用の別Passで、Depthの有無もRenderPassの互換性に含まれます。
+    VkRenderPass renderPass = m_RenderTarget.GetRenderPass();
+    VkFormat colorFormat = m_SwapChain.GetColorAttachmentFormat();
+    if (specification.ColorFormat == RHIColorFormat::R32Sint)
+    {
+        renderPass = m_RenderTarget.GetPickingRenderPass();
+        colorFormat = VK_FORMAT_R32_SINT;
+    }
+    else if (IsRHIFloatColorFormat(specification.ColorFormat) == true)
+    {
+        colorFormat = specification.ColorFormat == RHIColorFormat::R16Float ?
+            VK_FORMAT_R16_SFLOAT : VK_FORMAT_R32_SFLOAT;
+        renderPass = m_RenderTarget.GetFloatRenderPass(
+            colorFormat, specification.DepthFormat != RHIDepthFormat::None);
+    }
+    if (pipeline->Init(GetDevice().GetHandle(), renderPass, colorFormat, specification) == false)
     {
         return nullptr;
     }
@@ -734,7 +807,8 @@ bool VulkanSceneContext::BindGraphicsPipeline(const Ref<RHIGraphicsPipeline>& pi
     }
 
     if ((nativePipeline->GetSpecification().ColorFormat == RHIColorFormat::R32Sint) !=
-        m_EntityPickingPassActive)
+            m_EntityPickingPassActive ||
+        MatchesActiveTarget(nativePipeline->GetSpecification()) == false)
     {
         return false;
     }
@@ -759,10 +833,60 @@ bool VulkanSceneContext::BindGraphicsPipeline(const Ref<RHIGraphicsPipeline>& pi
     // 前のPipelineで設定した値を、未設定のまま次のDrawへ使用しません。
     m_MaterialConstantsReady = false;
     m_NormalTransformReady = false;
+    m_ScreenPassReady = false;
     return true;
 }
 
-bool VulkanSceneContext::BindTextureDescriptor(VkDescriptorSet descriptorSet)
+bool VulkanSceneContext::MatchesActiveTarget(const RHIGraphicsPipelineSpecification& specification) const
+{
+    const RHITextureFormat target = m_ActiveOffscreenRenderTarget != nullptr ?
+        m_ActiveOffscreenRenderTarget->GetSpecification().ColorFormat : RHITextureFormat::RGBA8;
+    if (IsRHIFloatTextureFormat(target) == false)
+    {
+        // 表示用Targetの残りの形式は、Pipeline生成時にSwapChainの形式と一致を確認済みです。
+        return IsRHIFloatColorFormat(specification.ColorFormat) == false;
+    }
+    return specification.ColorFormat ==
+            (target == RHITextureFormat::R16F ? RHIColorFormat::R16Float : RHIColorFormat::R32Float) &&
+        (specification.DepthFormat != RHIDepthFormat::None) ==
+            m_ActiveOffscreenRenderTarget->GetSpecification().EnableDepth;
+}
+
+bool VulkanSceneContext::BindScreenPass(const Ref<RHITexture>& first,
+    const Ref<RHITexture>& second, const RHIScreenPassConstants& constants)
+{
+    const VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
+    m_ScreenPassReady = false;
+    if (commandBuffer == VK_NULL_HANDLE || m_BoundGraphicsPipeline == nullptr ||
+        m_BoundGraphicsPipeline->IsValid() == false ||
+        m_BoundGraphicsPipeline->GetSpecification().BindingLayout != RHIGraphicsBindingLayout::ScreenPass ||
+        (first != nullptr && BindTexture(first, 0u) == false) ||
+        (second != nullptr && BindTexture(second, 1u) == false))
+    {
+        return false;
+    }
+    vkCmdPushConstants(commandBuffer, m_BoundGraphicsPipeline->GetLayout(),
+        VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0u,
+        static_cast<uint32_t>(sizeof(constants)), constants.data());
+    m_ScreenPassReady = true;
+    return true;
+}
+
+bool VulkanSceneContext::Draw(uint32_t vertexCount)
+{
+    const VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
+    if (commandBuffer == VK_NULL_HANDLE || m_BoundGraphicsPipeline == nullptr ||
+        m_BoundGraphicsPipeline->IsValid() == false || m_ScreenPassReady == false ||
+        m_BoundGraphicsPipeline->GetSpecification().VertexBindings.empty() == false ||
+        IsSceneVertexCountValid(vertexCount, m_BoundGraphicsPipeline->GetSpecification().Topology) == false)
+    {
+        return false;
+    }
+    vkCmdDraw(commandBuffer, vertexCount, 1u, 0u, 0u);
+    return true;
+}
+
+bool VulkanSceneContext::BindTextureDescriptor(VkDescriptorSet descriptorSet, uint32_t set)
 {
     VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
     if (commandBuffer == VK_NULL_HANDLE || descriptorSet == VK_NULL_HANDLE ||
@@ -772,7 +896,7 @@ bool VulkanSceneContext::BindTextureDescriptor(VkDescriptorSet descriptorSet)
         return false;
     }
     vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
-        m_BoundGraphicsPipeline->GetLayout(), 0, 1, &descriptorSet,
+        m_BoundGraphicsPipeline->GetLayout(), set, 1, &descriptorSet,
         0, nullptr);
     return true;
 }
@@ -942,7 +1066,7 @@ void VulkanSceneContext::DestroyTextureDescriptors()
     m_DescriptorTextures.clear();
 }
 
-bool VulkanSceneContext::BindTexture(const Ref<RHITexture>& texture)
+bool VulkanSceneContext::BindTexture(const Ref<RHITexture>& texture, uint32_t set)
 {
     const auto native = std::dynamic_pointer_cast<VulkanSceneRHITexture>(texture);
     if (native == nullptr || native->IsCompatibleWith(GetIdentity()) == false ||
@@ -957,7 +1081,7 @@ bool VulkanSceneContext::BindTexture(const Ref<RHITexture>& texture)
     {
         if (m_DescriptorTextures[index] == texture)
         {
-            return BindTextureDescriptor(m_TextureDescriptors[index]);
+            return BindTextureDescriptor(m_TextureDescriptors[index], set);
         }
     }
     return false;
@@ -1093,6 +1217,11 @@ bool VulkanSceneContext::DrawIndexed(const VulkanSceneBuffer& vertexBuffer,
         (usePipelineVertexStride == true && vertexBuffer.GetVertexStride() != 1) ||
         vertexBuffer.GetCapacity() % vertexStride != 0 ||
         bindings[0].Stride != vertexStride)
+    {
+        return false;
+    }
+    if (m_BoundGraphicsPipeline->GetSpecification().BindingLayout == RHIGraphicsBindingLayout::ScreenPass &&
+        m_ScreenPassReady == false)
     {
         return false;
     }
@@ -1282,6 +1411,7 @@ void VulkanSceneContext::Shutdown()
     // Descriptorが参照するImageView/Samplerより先にPoolを解放します。
     DestroyTextureDescriptors();
     m_MaterialConstantBuffer.Shutdown();
+    m_TimestampQueries.Shutdown();
     m_PendingMaterialDraws = 0;
     // off-screen FramebufferはScene RenderPassを借用するため、RenderPassより先に破棄します。
     for (const auto& weakTarget : m_OffscreenRenderTargets)
@@ -1311,6 +1441,7 @@ void VulkanSceneContext::Shutdown()
     m_FrameSubmitted = false;
     m_SwapChainRenderPassActive = false;
     m_EntityPickingPassActive = false;
+    m_OffscreenSequenceActive = false;
     m_FatalError = false;
     m_ActiveFrame = 0;
     m_BoundGraphicsPipeline.reset();

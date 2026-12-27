@@ -153,6 +153,13 @@ public:
         return texture;
     }
 
+    bool SupportsOffscreenRenderTarget(
+        const RHIOffscreenRenderTargetSpecification& specification) const override
+    {
+        return GetIdentity().IsLive() == true && DX12OffscreenRenderTarget::SupportsSpecification(
+            m_Context.GetNativeDevice(), specification);
+    }
+
     Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(
         const RHIOffscreenRenderTargetSpecification& specification) override
     {

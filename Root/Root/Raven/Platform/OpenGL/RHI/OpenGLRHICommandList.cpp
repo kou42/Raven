@@ -10,6 +10,7 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIBuffer.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHITexture.h"
@@ -470,7 +471,20 @@ struct OpenGLSceneState
     GLint DepthFunction = GL_LESS;
     GLint CullMode = GL_BACK;
     GLint FrontFace = GL_CCW;
+    // ScreenPass契約だけが使うUnit 1のBindingです。Unit 0はBindingsに含まれます。
+    GLint TextureUnit1 = 0;
 };
+
+GLint GetTextureUnit1Binding()
+{
+    GLint activeUnit = GL_TEXTURE0;
+    GLint texture = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &activeUnit);
+    glActiveTexture(GL_TEXTURE1);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+    glActiveTexture(static_cast<GLenum>(activeUnit));
+    return texture;
+}
 
 GLint VertexComponentCount(ShaderDataType type)
 {
@@ -548,6 +562,7 @@ void OpenGLSceneCommandList::ResetPipeline()
     m_TransformReady = false;
     m_NormalReady = false;
     m_EntityReady = false;
+    m_ScreenPassReady = false;
 }
 
 RHIScenePixelRect OpenGLSceneCommandList::GetActiveRenderRect() const
@@ -594,6 +609,7 @@ bool OpenGLSceneCommandList::PrepareRecording()
     glGetIntegerv(GL_DEPTH_FUNC, &saved.DepthFunction);
     glGetIntegerv(GL_CULL_FACE_MODE, &saved.CullMode);
     glGetIntegerv(GL_FRONT_FACE, &saved.FrontFace);
+    saved.TextureUnit1 = GetTextureUnit1Binding();
     GLuint vertexArray = 0;
     glGenVertexArrays(1, &vertexArray);
     if (vertexArray == 0 || glGetError() != GL_NO_ERROR ||
@@ -602,12 +618,15 @@ bool OpenGLSceneCommandList::PrepareRecording()
         {
             // 記録中に開始してEndされていないoff-screen Passが残るFrameは、描画先を戻したうえで
             // 失敗とします。記録前から開いているPassは、開始した側が閉じるため変更しません。
-            const bool passClosed = offscreenPass->GetTarget() == initialTarget;
+            const bool passClosed = offscreenPass->IsSequenceActive() == false &&
+                offscreenPass->GetTarget() == initialTarget;
             if (passClosed == false)
             {
                 offscreenPass->Abort();
             }
             OpenGLRHICommandList restore;
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(saved.TextureUnit1));
             restore.RestoreOverlayBindingState(saved.Bindings);
             restore.RestoreOverlayRasterState(saved.Raster);
             restore.SetViewport(saved.Viewport.X, saved.Viewport.Y, saved.Viewport.Width, saved.Viewport.Height);
@@ -695,7 +714,9 @@ bool OpenGLSceneCommandList::ClearColor(const float color[4])
     if (color == nullptr ||
         std::all_of(color, color + 4, [](float channel) { return std::isfinite(channel); }) == false ||
         // Picking中の出力先は整数Attachmentなので、Color用のClearを受け付けません。
-        m_OffscreenPass->IsEntityPickingActive() == true || PrepareRecording() == false)
+        m_OffscreenPass->IsEntityPickingActive() == true ||
+        (m_OffscreenPass->IsSequenceActive() == true && m_OffscreenPass->IsActive() == false) ||
+        PrepareRecording() == false)
     {
         return Fail();
     }
@@ -713,7 +734,10 @@ bool OpenGLSceneCommandList::ClearColor(const float color[4])
 
 bool OpenGLSceneCommandList::BindPipeline(const Ref<RHIGraphicsPipeline>& pipeline)
 {
-    if (PrepareRecording() == false || m_Device.BindGraphicsPipeline(pipeline) == false)
+    // 連続するoff-screen Passの間は、閉じているMain描画先へ描きません。
+    if (PrepareRecording() == false ||
+        (m_OffscreenPass->IsSequenceActive() == true && m_OffscreenPass->IsActive() == false) ||
+        m_Device.BindGraphicsPipeline(pipeline) == false)
     {
         return Fail();
     }
@@ -875,12 +899,129 @@ bool OpenGLSceneCommandList::SetClipTransform(const std::array<float, 16>& trans
     return m_TransformReady;
 }
 
+bool OpenGLSceneCommandList::UsesScreenPass() const
+{
+    return m_Pipeline != nullptr &&
+        m_Pipeline->GetSpecification().BindingLayout == RHIGraphicsBindingLayout::ScreenPass;
+}
+
+bool OpenGLSceneCommandList::AreDrawInputsReady() const
+{
+    if (UsesScreenPass() == true)
+    {
+        return m_ScreenPassReady;
+    }
+    return m_MaterialReady == true && m_TransformReady == true && m_NormalReady == true &&
+        m_OffscreenPass->IsEntityPickingActive() == m_EntityReady;
+}
+
+bool OpenGLSceneCommandList::BindScreenPass(const Ref<RHITexture>& first,
+    const Ref<RHITexture>& second, const RHIScreenPassConstants& constants)
+{
+    if (PrepareRecording() == false || HasBoundProgram() == false || UsesScreenPass() == false ||
+        std::all_of(constants.begin(), constants.end(),
+            [](float value) { return std::isfinite(value); }) == false)
+    {
+        return Fail();
+    }
+    m_ScreenPassReady = false;
+    const std::array<const Ref<RHITexture>*, 2> textures{ &first, &second };
+    constexpr std::array<const char*, 2> samplers{ "u_Texture0", "u_Texture1" };
+    for (std::size_t unit = 0; unit < textures.size(); ++unit)
+    {
+        const Ref<RHITexture>& texture = *textures[unit];
+        const GLint sampler = GetUniformLocation(samplers[unit]);
+        if (texture == nullptr)
+        {
+            if (sampler >= 0)
+            {
+                // Shaderが読むTextureを、前の描画が残したBindingで代用しません。
+                return Fail();
+            }
+            continue;
+        }
+        const auto native = std::dynamic_pointer_cast<OpenGLRHITexture>(texture);
+        const GLuint textureID = native != nullptr ? native->GetRendererID() : 0;
+        const bool feedback = m_OffscreenPass->IsActive() == true &&
+            m_OffscreenPass->GetTarget()->GetColorAttachment() == texture;
+        if (textureID == 0 || feedback == true || sampler < 0)
+        {
+            return Fail();
+        }
+        glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(unit));
+        glBindTexture(GL_TEXTURE_2D, textureID);
+        glUniform1i(sampler, static_cast<GLint>(unit));
+    }
+    glUniform4fv(GetUniformLocation("u_PassConstants"),
+        static_cast<GLsizei>(constants.size() / 4u), constants.data());
+    m_ScreenPassReady = CheckNativeResult();
+    return m_ScreenPassReady;
+}
+
+bool OpenGLSceneCommandList::Draw(uint32_t vertexCount)
+{
+    if (PrepareRecording() == false || HasBoundProgram() == false || UsesScreenPass() == false ||
+        AreDrawInputsReady() == false ||
+        m_Pipeline->GetSpecification().VertexBindings.empty() == false ||
+        vertexCount > static_cast<uint32_t>((std::numeric_limits<GLsizei>::max)()) ||
+        IsSceneVertexCountValid(vertexCount, m_Pipeline->GetSpecification().Topology) == false)
+    {
+        return Fail();
+    }
+    glBindVertexArray(m_VertexArray);
+    for (const uint32_t location : m_EnabledLocations)
+    {
+        glDisableVertexAttribArray(location);
+    }
+    m_EnabledLocations.clear();
+    glDrawArrays(ToOpenGLPrimitiveTopology(m_Pipeline->GetSpecification().Topology),
+        0, static_cast<GLsizei>(vertexCount));
+    return CheckNativeResult();
+}
+
+bool OpenGLSceneCommandList::BeginOffscreenSequence()
+{
+    if (PrepareRecording() == false || m_OffscreenPass->BeginSequence() == false)
+    {
+        return Fail();
+    }
+    ResetPipeline();
+    return CheckNativeResult();
+}
+
+bool OpenGLSceneCommandList::EndOffscreenSequence()
+{
+    if (PrepareRecording() == false || m_OffscreenPass->EndSequence() == false)
+    {
+        return Fail();
+    }
+    ResetPipeline();
+    return CheckNativeResult();
+}
+
+bool OpenGLSceneCommandList::MeasureGpuTime(
+    const std::function<bool(RHISceneCommandList&)>& work, Ref<RHIComputeTimestamp>& timestamp)
+{
+    timestamp.reset();
+    if (work == nullptr || PrepareRecording() == false)
+    {
+        return Fail();
+    }
+    const auto result = BeginOpenGLTimestamp(m_Device.GetIdentity());
+    const bool success = work(*this);
+    EndOpenGLTimestamp(result);
+    if (success == false || CheckNativeResult() == false)
+    {
+        return false;
+    }
+    timestamp = result;
+    return true;
+}
+
 bool OpenGLSceneCommandList::DrawIndexed(const Ref<RHIBuffer>& vertexBuffer,
     const Ref<RHIBuffer>& indexBuffer, uint32_t indexCount, uint32_t firstIndex)
 {
-    if (PrepareRecording() == false || HasBoundProgram() == false ||
-        m_MaterialReady == false || m_TransformReady == false || m_NormalReady == false ||
-        m_OffscreenPass->IsEntityPickingActive() != m_EntityReady)
+    if (PrepareRecording() == false || HasBoundProgram() == false || AreDrawInputsReady() == false)
     {
         return Fail();
     }

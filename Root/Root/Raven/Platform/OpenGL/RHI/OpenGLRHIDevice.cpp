@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <iostream>
 #include <limits>
+#include <string_view>
 
 namespace Raven
 {
@@ -38,7 +39,14 @@ public:
             m_pOwnerWindow != nullptr && m_pOwnerWindow == glfwGetCurrentContext();
     }
 
-    void Bind() const { m_LegacyState.BindWithAlpha(m_Specification.AlphaBlend); }
+    void Bind() const
+    {
+        m_LegacyState.BindWithAlpha(m_Specification.AlphaBlend);
+        if (m_Specification.Blend == true && m_Specification.BlendMode == RHIBlendMode::Additive)
+        {
+            glBlendFunc(GL_ONE, GL_ONE);
+        }
+    }
 
 private:
     static PipelineSpecification MakeLegacySpecification(
@@ -102,7 +110,9 @@ bool IsOffscreenPipelineTarget(const RHIGraphicsPipelineTarget& target)
     const bool hasDepth = target.DepthFormat == RHIDepthFormat::D24UnormS8Uint;
     return (target.ColorFormat == RHIColorFormat::RGBA8Unorm &&
             (hasDepth == true || target.DepthFormat == RHIDepthFormat::None)) ||
-        (target.ColorFormat == RHIColorFormat::R32Sint && hasDepth == true);
+        (target.ColorFormat == RHIColorFormat::R32Sint && hasDepth == true) ||
+        (IsRHIFloatColorFormat(target.ColorFormat) == true &&
+            (hasDepth == true || target.DepthFormat == RHIDepthFormat::None));
 }
 
 GLenum ToOpenGLVertexType(ShaderDataType type)
@@ -159,6 +169,11 @@ bool MatchesLinkedVertexInputs(GLuint program, const std::vector<RHIVertexAttrib
         GLenum type = GL_NONE;
         glGetActiveAttrib(program, static_cast<GLuint>(index), maxNameLength, nullptr,
             &elements, &type, name.data());
+        if (std::string_view(name.data()).starts_with("gl_") == true)
+        {
+            // gl_VertexID等の組み込み入力を列挙するDriverがあります。Vertex Bufferの宣言は不要です。
+            continue;
+        }
         const GLint location = glGetAttribLocation(program, name.data());
         const auto expected = std::find_if(layout.begin(), layout.end(), [location](const auto& attribute)
         {
@@ -216,7 +231,17 @@ bool OpenGLRHIDevice::GetGraphicsPipelineTarget(RHIGraphicsPipelineTarget& targe
         ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) == GL_INT &&
         ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE) == 32 &&
         ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE) == 0;
-    if (picking == false && (ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) != GL_UNSIGNED_NORMALIZED ||
+    // R16F/R32Fのoff-screen Targetは、Redだけを持つ浮動小数点Attachmentです。
+    RHIColorFormat floatFormat = RHIColorFormat::None;
+    if (offscreen == true && ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) == GL_FLOAT &&
+        ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE) == 0)
+    {
+        const GLint bits = ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE);
+        floatFormat = bits == 32 ? RHIColorFormat::R32Float :
+            bits == 16 ? RHIColorFormat::R16Float : RHIColorFormat::None;
+    }
+    if (picking == false && floatFormat == RHIColorFormat::None &&
+        (ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE) != GL_UNSIGNED_NORMALIZED ||
         ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE) != 8 ||
         ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_GREEN_SIZE) != 8 ||
         ReadAttachment(color, GL_FRAMEBUFFER_ATTACHMENT_BLUE_SIZE) != 8 ||
@@ -232,6 +257,10 @@ bool OpenGLRHIDevice::GetGraphicsPipelineTarget(RHIGraphicsPipelineTarget& targe
     if (picking == true)
     {
         current.ColorFormat = RHIColorFormat::R32Sint;
+    }
+    if (floatFormat != RHIColorFormat::None)
+    {
+        current.ColorFormat = floatFormat;
     }
 
     // Default FramebufferとFramebuffer ObjectではDepth/Stencilの問い合わせ名が異なります。
@@ -364,7 +393,7 @@ bool OpenGLRHIDevice::SupportsTexture(const RHITextureSpecification& specificati
     switch (specification.Usage)
     {
     case RHITextureUsage::Sampled:
-        return depth == false &&
+        return depth == false && IsRHIFloatTextureFormat(specification.Format) == false &&
             (specification.Format != RHITextureFormat::R32I || specification.GenerateMips == false);
     case RHITextureUsage::RenderTarget:
         return depth == false && specification.GenerateMips == false;
@@ -395,6 +424,13 @@ Ref<RHITexture> OpenGLRHIDevice::CreateTexture(
     }
     texture->SetLifetime(GetIdentity());
     return texture;
+}
+
+bool OpenGLRHIDevice::SupportsOffscreenRenderTarget(
+    const RHIOffscreenRenderTargetSpecification& specification) const
+{
+    return glfwGetCurrentContext() != nullptr && glad_glGenFramebuffers != nullptr &&
+        OpenGLOffscreenRenderTarget::SupportsSpecification(specification);
 }
 
 Ref<RHIOffscreenRenderTarget> OpenGLRHIDevice::CreateOffscreenRenderTarget(

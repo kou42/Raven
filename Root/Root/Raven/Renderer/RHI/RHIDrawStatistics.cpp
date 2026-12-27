@@ -92,6 +92,39 @@ bool RHIStatisticsCommandList::DrawIndexed(const Ref<RHIBuffer>& vertexBuffer,
     return true;
 }
 
+bool RHIStatisticsCommandList::BindScreenPass(const Ref<RHITexture>& first,
+    const Ref<RHITexture>& second, const RHIScreenPassConstants& constants)
+{
+    return m_Target.BindScreenPass(first, second, constants);
+}
+
+bool RHIStatisticsCommandList::Draw(uint32_t vertexCount)
+{
+    if (m_Target.Draw(vertexCount) == false)
+    {
+        return false;
+    }
+    m_Statistics[static_cast<std::size_t>(m_Scope)].Record(vertexCount, m_Topology);
+    return true;
+}
+
+bool RHIStatisticsCommandList::BeginOffscreenSequence()
+{
+    return m_Target.BeginOffscreenSequence();
+}
+
+bool RHIStatisticsCommandList::EndOffscreenSequence()
+{
+    return m_Target.EndOffscreenSequence();
+}
+
+bool RHIStatisticsCommandList::MeasureGpuTime(
+    const std::function<bool(RHISceneCommandList&)>& work, Ref<RHIComputeTimestamp>& timestamp)
+{
+    // work内のDrawも数えるため、転送先ではなくこのCommandListを渡します。
+    return m_Target.MeasureGpuTime([this, &work](RHISceneCommandList&) { return work(*this); }, timestamp);
+}
+
 bool RHIStatisticsCommandList::BeginOffscreenRenderTarget(
     const Ref<RHIOffscreenRenderTarget>& renderTarget, const float clearColor[4])
 {

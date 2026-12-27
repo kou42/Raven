@@ -17,6 +17,11 @@ class VulkanOffscreenRenderTarget final : public RHIOffscreenRenderTarget
 public:
     ~VulkanOffscreenRenderTarget() override;
 
+    // 生成前に、形式の機能と上限を満たすかを調べます。colorFormatはToNativeColorFormat()の値です。
+    static bool SupportsSpecification(const VulkanDevice& device, VkFormat colorFormat,
+        const RHIOffscreenRenderTargetSpecification& specification);
+    // 表示用のRGBA8はSwapChainと同じnative形式、R16F/R32Fはそれぞれの形式で生成します。
+    static VkFormat ToNativeColorFormat(RHITextureFormat format, VkFormat swapChainColorFormat);
     bool Init(const VulkanDevice& device, VkRenderPass renderPass,
         VkFormat colorFormat,
         const RHIOffscreenRenderTargetSpecification& specification,
@@ -42,6 +47,9 @@ public:
     VkDevice GetOwnerDevice() const;
 
 private:
+    // 失敗時の解放は、呼び出し側のInitがまとめて行います。
+    bool CreateDepth(const VulkanDevice& device,
+        const RHIOffscreenRenderTargetSpecification& specification);
     bool InitEntityPicking(const VulkanDevice& device, VkRenderPass renderPass,
         const RHIOffscreenRenderTargetSpecification& specification, uint32_t frameSlotCount);
     struct PickingReadbackSlot

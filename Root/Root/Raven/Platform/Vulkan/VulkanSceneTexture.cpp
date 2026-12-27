@@ -4,7 +4,7 @@ namespace Raven
 {
 
 bool VulkanSceneTexture::InitRenderTarget(const VulkanDevice& device,
-    uint32_t width, uint32_t height, VkFormat format)
+    uint32_t width, uint32_t height, VkFormat format, VkFilter filter)
 {
     Shutdown();
     if (device.IsValid() == false || width == 0u || height == 0u ||
@@ -19,7 +19,7 @@ bool VulkanSceneTexture::InitRenderTarget(const VulkanDevice& device,
     const VkFormatFeatureFlags required =
         VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
         VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+        (filter == VK_FILTER_LINEAR ? VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT : 0u);
     if ((properties.optimalTilingFeatures & required) != required)
     {
         return false;
@@ -82,8 +82,8 @@ bool VulkanSceneTexture::InitRenderTarget(const VulkanDevice& device,
 
     VkSamplerCreateInfo sampler{};
     sampler.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    sampler.magFilter = VK_FILTER_LINEAR;
-    sampler.minFilter = VK_FILTER_LINEAR;
+    sampler.magFilter = filter;
+    sampler.minFilter = filter;
     sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
     // Editor Viewport端で反対側の画素を拾わないよう、RenderTargetはClampします。
     sampler.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;

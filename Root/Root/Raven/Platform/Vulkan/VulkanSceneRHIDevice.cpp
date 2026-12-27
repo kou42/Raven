@@ -5,6 +5,14 @@
 namespace Raven
 {
 
+bool VulkanSceneRHIDevice::SupportsOffscreenRenderTarget(
+    const RHIOffscreenRenderTargetSpecification& specification) const
+{
+    return GetIdentity().IsLive() == true && VulkanOffscreenRenderTarget::SupportsSpecification(
+        m_Context.GetDevice(), VulkanOffscreenRenderTarget::ToNativeColorFormat(
+            specification.ColorFormat, m_Context.GetColorFormat()), specification);
+}
+
 Ref<RHIOffscreenRenderTarget>
 VulkanSceneRHIDevice::CreateOffscreenRenderTarget(
     const RHIOffscreenRenderTargetSpecification& specification)
@@ -16,8 +24,11 @@ VulkanSceneRHIDevice::CreateOffscreenRenderTarget(
     }
 
     auto renderTarget = CreateRef<VulkanOffscreenRenderTarget>();
-    if (renderTarget->Init(m_Context.GetDevice(), m_Context.GetRenderPass(),
-        m_Context.GetColorFormat(), specification,
+    const VkFormat colorFormat = VulkanOffscreenRenderTarget::ToNativeColorFormat(
+        specification.ColorFormat, m_Context.GetColorFormat());
+    const VkRenderPass renderPass = IsRHIFloatTextureFormat(specification.ColorFormat) == true ?
+        m_Context.GetFloatRenderPass(colorFormat, specification.EnableDepth) : m_Context.GetRenderPass();
+    if (renderTarget->Init(m_Context.GetDevice(), renderPass, colorFormat, specification,
         m_Context.GetPickingRenderPass(), m_Context.GetFrameSlotCount()) == false)
     {
         return nullptr;

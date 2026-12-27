@@ -24,6 +24,7 @@ struct RHIDrawStatistics
 
     // TriangleCountはTriangle Listだけを対象にします。
     // LinesとPointsはDrawCalls/IndexCountには含め、三角形数へは加算しません。
+    // 頂点Bufferを使わないDrawは、頂点数をindexCountとして渡します。
     void Record(uint32_t indexCount, PrimitiveTopology topology);
     void Add(const RHIDrawStatistics& other);
 };
@@ -49,6 +50,13 @@ public:
     bool SetEntityID(std::int32_t entityID) override;
     bool DrawIndexed(const Ref<RHIBuffer>& vertexBuffer, const Ref<RHIBuffer>& indexBuffer,
         uint32_t indexCount, uint32_t firstIndex = 0) override;
+    bool BindScreenPass(const Ref<RHITexture>& first, const Ref<RHITexture>& second,
+        const RHIScreenPassConstants& constants) override;
+    bool Draw(uint32_t vertexCount) override;
+    bool BeginOffscreenSequence() override;
+    bool EndOffscreenSequence() override;
+    bool MeasureGpuTime(const std::function<bool(RHISceneCommandList&)>& work,
+        Ref<RHIComputeTimestamp>& timestamp) override;
     bool BeginOffscreenRenderTarget(
         const Ref<RHIOffscreenRenderTarget>& renderTarget, const float clearColor[4]) override;
     bool EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>& renderTarget) override;

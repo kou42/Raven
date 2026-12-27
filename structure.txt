@@ -210,9 +210,11 @@ D:.
     |   |   |   |   |       UniformGrid.hlsl
     |   |   |   |   |
     |   |   |   |   +---DirectX12
+    |   |   |   |   |       BuildFluidSurface.ps1
     |   |   |   |   |       BuildSceneMaterial.ps1
     |   |   |   |   |       BuildSceneMesh.ps1
     |   |   |   |   |       BuildUI.ps1
+    |   |   |   |   |       FluidSurface.hlsl
     |   |   |   |   |       README.md
     |   |   |   |   |       SceneMaterial.hlsl
     |   |   |   |   |       SceneMesh.hlsl
@@ -255,6 +257,18 @@ D:.
     |   |   |   |   \---Vulkan
     |   |   |   |           EntityPicking.frag
     |   |   |   |           EntityPicking.frag.spv
+    |   |   |   |           FluidSurfaceComposite.frag
+    |   |   |   |           FluidSurfaceComposite.frag.spv
+    |   |   |   |           FluidSurfaceDepth.frag
+    |   |   |   |           FluidSurfaceDepth.frag.spv
+    |   |   |   |           FluidSurfaceParticle.vert
+    |   |   |   |           FluidSurfaceParticle.vert.spv
+    |   |   |   |           FluidSurfaceScreen.vert
+    |   |   |   |           FluidSurfaceScreen.vert.spv
+    |   |   |   |           FluidSurfaceSmooth.frag
+    |   |   |   |           FluidSurfaceSmooth.frag.spv
+    |   |   |   |           FluidSurfaceThickness.frag
+    |   |   |   |           FluidSurfaceThickness.frag.spv
     |   |   |   |           README.md
     |   |   |   |           SceneMaterial.frag
     |   |   |   |           SceneMaterial.frag.spv
@@ -270,6 +284,7 @@ D:.
     |   |   |   |           SceneTriangle.vert.spv
     |   |   |   |           SelectionOutline.frag
     |   |   |   |           SelectionOutline.frag.spv
+    |   |   |   |           SparseSDF.comp.spv
     |   |   |   |           UI.frag
     |   |   |   |           UI.frag.spv
     |   |   |   |           UI.vert
@@ -1882,6 +1897,8 @@ D:.
     |   |   |   |       DX12SceneRuntime.h
     |   |   |   |       DX12SwapChain.cpp
     |   |   |   |       DX12SwapChain.h
+    |   |   |   |       DX12TimestampQueries.cpp
+    |   |   |   |       DX12TimestampQueries.h
     |   |   |   |       RunDX12SceneRuntimeDemo.cpp
     |   |   |   |       RunDX12SceneRuntimeDemo.h
     |   |   |   |
@@ -1970,6 +1987,8 @@ D:.
     |   |   |   |       VulkanSurface.h
     |   |   |   |       VulkanSwapChain.cpp
     |   |   |   |       VulkanSwapChain.h
+    |   |   |   |       VulkanTimestampQueries.cpp
+    |   |   |   |       VulkanTimestampQueries.h
     |   |   |   |
     |   |   |   \---Windows
     |   |   |           WindowsInput.cpp
@@ -2089,6 +2108,7 @@ D:.
     |   |   |   |       RHIResource.h
     |   |   |   |       RHISceneDrawItemBuilder.cpp
     |   |   |   |       RHISceneDrawItemBuilder.h
+    |   |   |   |       RHISceneEffect.h
     |   |   |   |       RHISceneFrameLifecycle.h
     |   |   |   |       RHISceneMeshRenderer.cpp
     |   |   |   |       RHISceneMeshRenderer.h

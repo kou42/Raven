@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -80,8 +81,16 @@ enum class RHIColorFormat
     RGBA8Srgb,
     BGRA8Srgb,
     // Entity Picking用の符号付き整数Attachmentです。通常ColorやUI Textureには使用しません。
-    R32Sint
+    R32Sint,
+    // 描画途中の値を保持するoff-screen Target用です。RHITextureFormatのR16F/R32Fに対応します。
+    R16Float,
+    R32Float
 };
+
+inline bool IsRHIFloatColorFormat(RHIColorFormat format)
+{
+    return format == RHIColorFormat::R16Float || format == RHIColorFormat::R32Float;
+}
 
 enum class RHIDepthFormat
 {
@@ -103,11 +112,19 @@ struct RHIGraphicsPipelineTarget
     {
         const bool colorValid = ColorFormat == RHIColorFormat::RGBA8Unorm ||
             ColorFormat == RHIColorFormat::BGRA8Unorm || ColorFormat == RHIColorFormat::RGBA8Srgb ||
-            ColorFormat == RHIColorFormat::BGRA8Srgb || ColorFormat == RHIColorFormat::R32Sint;
+            ColorFormat == RHIColorFormat::BGRA8Srgb || ColorFormat == RHIColorFormat::R32Sint ||
+            IsRHIFloatColorFormat(ColorFormat) == true;
         const bool depthValid = DepthFormat == RHIDepthFormat::None ||
             DepthFormat == RHIDepthFormat::D24UnormS8Uint || DepthFormat == RHIDepthFormat::D32Float;
         return colorValid && depthValid && SampleCount > 0;
     }
+};
+
+// Blendが有効な場合の合成方法です。Additiveは全channelをSource + Destinationで加算します。
+enum class RHIBlendMode
+{
+    Alpha = 0,
+    Additive
 };
 
 // RGBは従来どおりSrcAlpha合成。Alpha出力の既存Backend差だけを明示します。
@@ -125,8 +142,14 @@ enum class RHIGraphicsBindingLayout
     SceneTextureAndConstants,
     OpenGLNamedUniforms,
     // SceneTextureAndConstantsへRHISceneMaterialConstantsを加えたDX12/Vulkan用の契約です。
-    SceneMaterialConstants
+    SceneMaterialConstants,
+    // 画面単位の処理用です。Texture 2枚とRHIScreenPassConstantsだけを、全Backendが同じ形で受け取ります。
+    ScreenPass
 };
+
+// ScreenPass契約でVertex/Fragmentの両方から読む定数です。Shader側はvec4[5]として宣言します。
+// VulkanのPush Constant、DX12のRoot Constantへそのまま記録できる大きさに限ります。
+using RHIScreenPassConstants = std::array<float, 20>;
 
 inline RHIGraphicsBindingLayout GetRHIGraphicsBindingLayout(RHIBackend backend)
 {
@@ -163,6 +186,7 @@ struct RHIGraphicsPipelineSpecification
     bool DepthWrite = false;
     bool Blend = false;
     RHIAlphaBlendMode AlphaBlend = RHIAlphaBlendMode::SourceOver;
+    RHIBlendMode BlendMode = RHIBlendMode::Alpha;
 
     RHIColorFormat ColorFormat = RHIColorFormat::None;
     RHIDepthFormat DepthFormat = RHIDepthFormat::None;
@@ -178,14 +202,19 @@ struct RHIGraphicsPipelineSpecification
     // Format/RenderPass/Root SignatureなどBackend固有の互換性は別途確認が必要です。
     bool IsValidForBackend(RHIBackend backend) const
     {
-        if (AlphaBlend != RHIAlphaBlendMode::SourceOver && AlphaBlend != RHIAlphaBlendMode::SourceAlphaWeighted)
+        if ((AlphaBlend != RHIAlphaBlendMode::SourceOver && AlphaBlend != RHIAlphaBlendMode::SourceAlphaWeighted) ||
+            (BlendMode != RHIBlendMode::Alpha && BlendMode != RHIBlendMode::Additive))
         {
             return false;
         }
         if (VertexShader.IsValidFor(backend) == false ||
             FragmentShader.IsValidFor(backend) == false ||
             (BindingLayout != GetRHIGraphicsBindingLayout(backend) &&
-                BindingLayout != GetRHIMaterialBindingLayout(backend)) ||
+                BindingLayout != GetRHIMaterialBindingLayout(backend) &&
+                BindingLayout != RHIGraphicsBindingLayout::ScreenPass) ||
+            // 途中の値を持つTargetへ、Scene用の契約で描画しません。
+            (IsRHIFloatColorFormat(ColorFormat) == true &&
+                BindingLayout != RHIGraphicsBindingLayout::ScreenPass) ||
             GetTarget().IsValid() == false ||
             (Topology != PrimitiveTopology::Triangles && Topology != PrimitiveTopology::Lines) ||
             (Cull != CullMode::None && Cull != CullMode::Back && Cull != CullMode::Front) ||

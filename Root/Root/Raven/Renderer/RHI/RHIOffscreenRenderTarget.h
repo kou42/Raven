@@ -24,7 +24,9 @@ enum class RHIRenderTargetOrigin
 // Native RTV / VkFramebufferやResource State / Image LayoutはBackend実装内へ閉じ込めます。
 //
 // Attachmentの構成とLoad/Storeは次の組み合わせに固定します。
-// - Color(RGBA8)     : Color Pass開始時にClear、終了時にStoreし、終了後はSampling可能です。
+// - Color            : Color Pass開始時にClear、終了時にStoreし、終了後はSampling可能です。
+//                      RGBA8は表示用です。R16F/R32Fは、同じFrameの後続Passが読む途中の値に使います。
+//                      Samplingは端で止め、RGBA8/R16Fは線形補間、R32Fは最近傍です。
 // - Depth(任意)      : Color Pass開始時に1.0でClearし、同じTargetのPicking Passへ引き継ぎます。
 //                      Color Pass終了後の内容は保証しません。
 // - Picking(R32I任意): Picking Pass開始時に-1でClearし、要求された1 Pixelだけを読み戻します。
@@ -48,6 +50,7 @@ struct RHIOffscreenRenderTargetSpecification
     std::string DebugName;
 };
 
+// 共通契約の検証です。Deviceが実際に生成できるかはRHIDevice::SupportsOffscreenRenderTarget()で調べます。
 bool IsValidRHIOffscreenRenderTargetSpecification(
     const RHIOffscreenRenderTargetSpecification& specification);
 

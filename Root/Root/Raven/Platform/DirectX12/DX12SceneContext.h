@@ -12,15 +12,18 @@
 #include "DX12Fence.h"
 #include "DX12FrameRenderer.h"
 #include "DX12SwapChain.h"
+#include "DX12TimestampQueries.h"
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
 namespace Raven
 {
 class DX12OffscreenRenderTarget;
+class DX12SceneRHITexture;
 // Clear DemoとGPU Resourceを共有しないDX12 Scene専用Frame Contextです。
 // DX12SceneRuntimeが所有し、ApplicationのExplicit Scene経路からFrame境界を借用します。
 class DX12SceneContext final : public RHISceneFrameLifecycle
@@ -80,6 +83,13 @@ public:
     bool SetMaterialConstants(const float* pValues, uint32_t count, uint32_t offset);
     bool SetEntityID(std::int32_t entityID);
     bool BindTexture(const Ref<RHITexture>& texture);
+    // ScreenPass契約のRoot SignatureへTexture 2枚と定数を渡します。secondは省略できます。
+    bool BindScreenPass(const Ref<RHITexture>& first, const Ref<RHITexture>& second,
+        const RHIScreenPassConstants& constants);
+    // 頂点Bufferを使わず、頂点番号だけで描画します。
+    bool Draw(uint32_t vertexCount, PrimitiveTopology topology);
+    // 現在のAttachment構成へ描画できるPipelineかを返します。
+    bool MatchesActiveTarget(const RHIGraphicsPipelineSpecification& specification) const;
     // SwapChain Passを一時的に閉じ、同じCommandList内でEditor用off-screen Targetへ切り替えます。
     bool BeginOffscreenRenderTarget(
         const Ref<RHIOffscreenRenderTarget>& renderTarget,
@@ -87,6 +97,11 @@ public:
     // ColorをSRV Sampling可能状態へ戻し、後続UI用にSwapChain Passを再開します。
     bool EndOffscreenRenderTarget(
         const Ref<RHIOffscreenRenderTarget>& renderTarget);
+    // 連続するoff-screen Passの間、SwapChainのRender Targetを閉じたままにします。
+    bool BeginOffscreenSequence();
+    bool EndOffscreenSequence();
+    // 現在のFrameのGPU時間を区間計測します。計測できない場合もworkを実行します。
+    bool MeasureGpuTime(const std::function<bool()>& work, Ref<RHIComputeTimestamp>& timestamp);
     bool BeginEntityPickingPass(
         const Ref<RHIOffscreenRenderTarget>& renderTarget,
         const RHIEntityPickingRequest& request);
@@ -95,6 +110,10 @@ public:
         const RHIEntityPickingRequest& request);
 
 private:
+    // firstとsecondがこのFrameで読み取れるScene Textureかを確認します。
+    Ref<DX12SceneRHITexture> ResolveBindableTexture(const Ref<RHITexture>& texture) const;
+    bool ResumeSwapChainPass();
+
     struct PendingEntityPickingReadback
     {
         Ref<DX12OffscreenRenderTarget> Target;
@@ -109,6 +128,7 @@ private:
         std::vector<Ref<RHIBuffer>> RetainedBuffers;
         std::vector<Ref<RHIGraphicsPipeline>> RetainedPipelines;
         std::vector<Ref<RHITexture>> RetainedTextures;
+        std::vector<Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>> RetainedDescriptorHeaps;
         std::vector<Ref<RHIOffscreenRenderTarget>> RetainedRenderTargets;
         std::vector<PendingEntityPickingReadback> PendingPickingReadbacks;
         Ref<RHIComputeFrameWork> ComputeWork;
@@ -133,6 +153,7 @@ private:
     Ref<RHIComputeFrameWork> m_PendingComputeWork;
     bool m_RecordingCompute = false;
     DX12FrameRenderer m_FrameRenderer;
+    DX12TimestampQueries m_TimestampQueries;
     std::vector<FrameResource> m_Frames;
     uint32_t m_CurrentFrame = 0;
     float m_ClearColor[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -140,6 +161,7 @@ private:
     bool m_FrameActive = false;
     bool m_FrameSubmitted = false;
     bool m_EntityPickingPassActive = false;
+    bool m_OffscreenSequenceActive = false;
     // FatalError後は部分的なCommand記録/同期状態を再利用せずShutdownします。
     bool m_FatalError = false;
     bool m_GraphicsPipelineBound = false;

@@ -63,7 +63,7 @@ public:
 
     // Scene更新で使うCompute Encoderです。未対応Backendはnullptrを返します。
     // Computeの記録位置はEncoderが管理し、Graphics Passの途中には記録しません。
-    // OpenGLはその場で実行し、DX12はEncoderへ予約した処理をBeginFrameの描画Pass開始前に記録します。
+    // OpenGLはその場で実行し、DX12とVulkanはEncoderへ予約した処理をBeginFrameの描画Pass開始前に記録します。
     virtual Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder();
 
     // 補助Windowは借用します。CloseはNative Window破棄前に必ず呼び、GPU完了を待ちます。

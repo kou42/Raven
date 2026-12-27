@@ -36,17 +36,27 @@ VulkanOffscreenRenderTarget::~VulkanOffscreenRenderTarget()
     Shutdown();
 }
 
-bool VulkanOffscreenRenderTarget::Init(const VulkanDevice& device,
-    VkRenderPass renderPass, VkFormat colorFormat,
-    const RHIOffscreenRenderTargetSpecification& specification,
-    VkRenderPass pickingRenderPass, uint32_t frameSlotCount)
+VkFormat VulkanOffscreenRenderTarget::ToNativeColorFormat(
+    RHITextureFormat format, VkFormat swapChainColorFormat)
 {
-    Shutdown();
-    // 現行Scene Pipelineは常にD32 Depth付きRenderPass向けです。
-    // DepthなしTargetを同じPipelineで扱うとRenderPass非互換になるため明示的に拒否します。
-    if (device.IsValid() == false || renderPass == VK_NULL_HANDLE ||
-        colorFormat == VK_FORMAT_UNDEFINED || specification.EnableDepth == false ||
-        IsValidRHIOffscreenRenderTargetSpecification(specification) == false)
+    switch (format)
+    {
+    case RHITextureFormat::RGBA8: return swapChainColorFormat;
+    case RHITextureFormat::R16F: return VK_FORMAT_R16_SFLOAT;
+    case RHITextureFormat::R32F: return VK_FORMAT_R32_SFLOAT;
+    default: return VK_FORMAT_UNDEFINED;
+    }
+}
+
+bool VulkanOffscreenRenderTarget::SupportsSpecification(const VulkanDevice& device,
+    VkFormat colorFormat, const RHIOffscreenRenderTargetSpecification& specification)
+{
+    // 表示用Targetを描くScene Pipelineは常にD32 Depth付きRenderPass向けです。
+    // DepthなしのRGBA8を同じPipelineで扱うとRenderPass非互換になるため明示的に拒否します。
+    const bool isFloat = IsRHIFloatTextureFormat(specification.ColorFormat);
+    if (device.IsValid() == false || colorFormat == VK_FORMAT_UNDEFINED ||
+        IsValidRHIOffscreenRenderTargetSpecification(specification) == false ||
+        (isFloat == false && specification.EnableDepth == false))
     {
         return false;
     }
@@ -57,6 +67,33 @@ bool VulkanOffscreenRenderTarget::Init(const VulkanDevice& device,
     const VkPhysicalDeviceLimits& limits = properties.limits;
     if (specification.Width > std::min(limits.maxImageDimension2D, limits.maxFramebufferWidth) ||
         specification.Height > std::min(limits.maxImageDimension2D, limits.maxFramebufferHeight))
+    {
+        return false;
+    }
+
+    VkFormatFeatureFlags required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    if (specification.ColorFormat != RHITextureFormat::R32F)
+    {
+        // R16Fは加算合成と線形補間で使います。R32Fは書き込みと最近傍の読み取りだけです。
+        required |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
+    }
+    VkFormatProperties color{};
+    vkGetPhysicalDeviceFormatProperties(device.GetPhysicalDeviceHandle(), colorFormat, &color);
+    VkFormatProperties depth{};
+    vkGetPhysicalDeviceFormatProperties(device.GetPhysicalDeviceHandle(), VK_FORMAT_D32_SFLOAT, &depth);
+    return (color.optimalTilingFeatures & required) == required &&
+        (specification.EnableDepth == false ||
+            (depth.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0u);
+}
+
+bool VulkanOffscreenRenderTarget::Init(const VulkanDevice& device,
+    VkRenderPass renderPass, VkFormat colorFormat,
+    const RHIOffscreenRenderTargetSpecification& specification,
+    VkRenderPass pickingRenderPass, uint32_t frameSlotCount)
+{
+    Shutdown();
+    if (renderPass == VK_NULL_HANDLE ||
+        SupportsSpecification(device, colorFormat, specification) == false)
     {
         return false;
     }
@@ -79,66 +116,7 @@ bool VulkanOffscreenRenderTarget::Init(const VulkanDevice& device,
         return false;
     }
 
-    VkFormatProperties depthProperties{};
-    vkGetPhysicalDeviceFormatProperties(device.GetPhysicalDeviceHandle(),
-        VK_FORMAT_D32_SFLOAT, &depthProperties);
-    if ((depthProperties.optimalTilingFeatures &
-        VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) == 0u)
-    {
-        Shutdown();
-        return false;
-    }
-
-    VkImageCreateInfo depth{};
-    depth.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-    depth.imageType = VK_IMAGE_TYPE_2D;
-    depth.format = VK_FORMAT_D32_SFLOAT;
-    depth.extent = {specification.Width, specification.Height, 1u};
-    depth.mipLevels = 1u;
-    depth.arrayLayers = 1u;
-    depth.samples = VK_SAMPLE_COUNT_1_BIT;
-    depth.tiling = VK_IMAGE_TILING_OPTIMAL;
-    depth.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
-    depth.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    depth.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    if (vkCreateImage(m_Device, &depth, nullptr, &m_DepthImage) != VK_SUCCESS)
-    {
-        Shutdown();
-        return false;
-    }
-
-    VkMemoryRequirements requirements{};
-    vkGetImageMemoryRequirements(m_Device, m_DepthImage, &requirements);
-    const uint32_t memoryType = FindMemoryType(
-        device, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-    if (memoryType == UINT32_MAX)
-    {
-        Shutdown();
-        return false;
-    }
-    VkMemoryAllocateInfo allocation{};
-    allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
-    allocation.allocationSize = requirements.size;
-    allocation.memoryTypeIndex = memoryType;
-    if (vkAllocateMemory(m_Device, &allocation, nullptr,
-        &m_DepthMemory) != VK_SUCCESS ||
-        vkBindImageMemory(m_Device, m_DepthImage,
-            m_DepthMemory, 0u) != VK_SUCCESS)
-    {
-        Shutdown();
-        return false;
-    }
-
-    VkImageViewCreateInfo depthView{};
-    depthView.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    depthView.image = m_DepthImage;
-    depthView.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    depthView.format = depth.format;
-    depthView.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
-    depthView.subresourceRange.levelCount = 1u;
-    depthView.subresourceRange.layerCount = 1u;
-    if (vkCreateImageView(m_Device, &depthView, nullptr,
-        &m_DepthView) != VK_SUCCESS)
+    if (specification.EnableDepth == true && CreateDepth(device, specification) == false)
     {
         Shutdown();
         return false;
@@ -150,7 +128,7 @@ bool VulkanOffscreenRenderTarget::Init(const VulkanDevice& device,
     VkFramebufferCreateInfo framebuffer{};
     framebuffer.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
     framebuffer.renderPass = m_RenderPass;
-    framebuffer.attachmentCount = static_cast<uint32_t>(attachments.size());
+    framebuffer.attachmentCount = specification.EnableDepth == true ? 2u : 1u;
     framebuffer.pAttachments = attachments.data();
     framebuffer.width = specification.Width;
     framebuffer.height = specification.Height;
@@ -174,6 +152,57 @@ bool VulkanOffscreenRenderTarget::Init(const VulkanDevice& device,
     m_Specification = specification;
     m_ColorLayout = VK_IMAGE_LAYOUT_UNDEFINED;
     return true;
+}
+
+bool VulkanOffscreenRenderTarget::CreateDepth(const VulkanDevice& device,
+    const RHIOffscreenRenderTargetSpecification& specification)
+{
+    VkImageCreateInfo depth{};
+    depth.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    depth.imageType = VK_IMAGE_TYPE_2D;
+    depth.format = VK_FORMAT_D32_SFLOAT;
+    depth.extent = {specification.Width, specification.Height, 1u};
+    depth.mipLevels = 1u;
+    depth.arrayLayers = 1u;
+    depth.samples = VK_SAMPLE_COUNT_1_BIT;
+    depth.tiling = VK_IMAGE_TILING_OPTIMAL;
+    depth.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    depth.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    depth.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (vkCreateImage(m_Device, &depth, nullptr, &m_DepthImage) != VK_SUCCESS)
+    {
+        return false;
+    }
+
+    VkMemoryRequirements requirements{};
+    vkGetImageMemoryRequirements(m_Device, m_DepthImage, &requirements);
+    const uint32_t memoryType = FindMemoryType(
+        device, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (memoryType == UINT32_MAX)
+    {
+        return false;
+    }
+    VkMemoryAllocateInfo allocation{};
+    allocation.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocation.allocationSize = requirements.size;
+    allocation.memoryTypeIndex = memoryType;
+    if (vkAllocateMemory(m_Device, &allocation, nullptr,
+        &m_DepthMemory) != VK_SUCCESS ||
+        vkBindImageMemory(m_Device, m_DepthImage,
+            m_DepthMemory, 0u) != VK_SUCCESS)
+    {
+        return false;
+    }
+
+    VkImageViewCreateInfo depthView{};
+    depthView.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    depthView.image = m_DepthImage;
+    depthView.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    depthView.format = depth.format;
+    depthView.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    depthView.subresourceRange.levelCount = 1u;
+    depthView.subresourceRange.layerCount = 1u;
+    return vkCreateImageView(m_Device, &depthView, nullptr, &m_DepthView) == VK_SUCCESS;
 }
 
 bool VulkanOffscreenRenderTarget::Begin(
@@ -223,7 +252,7 @@ bool VulkanOffscreenRenderTarget::Begin(
     begin.renderArea.extent = {
         m_Specification.Width, m_Specification.Height
     };
-    begin.clearValueCount = static_cast<uint32_t>(clears.size());
+    begin.clearValueCount = m_Specification.EnableDepth == true ? 2u : 1u;
     begin.pClearValues = clears.data();
     vkCmdBeginRenderPass(commandBuffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
     m_ColorLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -364,8 +393,10 @@ bool VulkanOffscreenRenderTarget::IsValid() const
     const auto color =
         std::dynamic_pointer_cast<VulkanSceneRHITexture>(m_ColorAttachment);
     return m_Device != VK_NULL_HANDLE && m_RenderPass != VK_NULL_HANDLE &&
-        m_Framebuffer != VK_NULL_HANDLE && m_DepthImage != VK_NULL_HANDLE &&
-        m_DepthMemory != VK_NULL_HANDLE && m_DepthView != VK_NULL_HANDLE &&
+        m_Framebuffer != VK_NULL_HANDLE &&
+        (m_Specification.EnableDepth == false ||
+            (m_DepthImage != VK_NULL_HANDLE && m_DepthMemory != VK_NULL_HANDLE &&
+                m_DepthView != VK_NULL_HANDLE)) &&
         color != nullptr && color->GetNativeTexture().IsValid() == true;
 }
 

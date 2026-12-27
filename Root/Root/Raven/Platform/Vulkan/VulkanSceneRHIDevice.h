@@ -133,6 +133,8 @@ public:
         return texture;
     }
 
+    bool SupportsOffscreenRenderTarget(
+        const RHIOffscreenRenderTargetSpecification& specification) const override;
     Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(
         const RHIOffscreenRenderTargetSpecification& specification) override;
 
