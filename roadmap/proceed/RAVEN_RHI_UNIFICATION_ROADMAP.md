@@ -137,7 +137,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU09 | Scene Renderer / Queue | P1 | RU04, RU06, RU07, RU08 | 実装済み・検証待ち |
 | RU10 | UI / Debug描画 | P2 | RU08, RU09 | 実装済み・検証待ち |
 | RU11 | Application / Frame Lifecycle | P1 | RU01, RU08, RU09, RU10 | 実装済み・検証待ち |
-| RU12 | Compute連携 / Multi-pass Rendering | P2 | RU01, RU06, RU08, RU11 | 未着手 |
+| RU12 | Compute連携 / Multi-pass Rendering | P2 | RU01, RU06, RU08, RU11 | 実装済み・検証待ち |
 | RU13 | Legacy撤去 / 最終検証 | P2 | RU00〜RU12 | 未着手 |
 
 原則 RU00 → RU01 → RU02 → RU03 → RU04 → RU05 → RU06 → RU07 → RU08 → RU09 → RU10 → RU11 → RU12 → RU13 の順に、承認された1つのRUのみ作業する。RU03/RU04のResource契約に不足する最小Device APIやRU05のTarget情報は承認範囲内で仮Adapterまたは共通仕様を用意する。RU01で同期・Frame契約を設計して循環参照を避け、Runtime一本化はRU11まで遅らせる。RU06時点の最小Default Passは既存Frame上で成立させ、汎用OffscreenはRU08で接続する。依存先の仕様・実装変更が承認範囲を超える場合は停止し再承認を求める。
@@ -190,12 +190,12 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | 検索対象 | 所在・実行上の役割 | 移行先 |
 |---|---|---|
 | `SetRHITint` / `SetRHITexture` / `GetRHIProperties` | 宣言とアクセサは `Renderer/Material/Material.h`。Tintの設定元は `Scene/Debug/EditorBackendComparisonScene.cpp` と `Scene/ExplicitCubeSceneDemo.h`。Texture setterは基準の製品コードに呼び出しなし。読み出しは `Renderer/Renderer.cpp` のSnapshotと `Platform/Vulkan/VulkanSceneTriangleDemo.cpp` のデモ経路。 | RU02/RU03/RU07 |
-| `HasLegacyPipeline` / `IsExplicitSceneMode` | 前者はMaterial宣言、RendererのLegacy描画判定、比較Scene・ExplicitCubeの生成、`Core/Tests/ExplicitSceneFrameSelfTests.cpp` の回帰。後者はRendererのモード判定を `SceneGame`、`SceneTitle`、比較Scene、`DestructionWallScene`、`DebugTextOverlay`、`PhysicsDebugRenderer` が参照。RU09後にSceneで残る参照は、SceneGameのSDF Compute記録とDam Breakの水面生成（どちらもRU12）だけ。Debug描画の3クラスは、RU10で参照をなくした。 | RU05/RU09/RU10/RU11 |
+| `HasLegacyPipeline` / `IsExplicitSceneMode` | 前者はMaterial宣言、RendererのLegacy描画判定、比較Scene・ExplicitCubeの生成、`Core/Tests/ExplicitSceneFrameSelfTests.cpp` の回帰。後者はRendererのモード判定を `SceneGame`、`SceneTitle`、比較Scene、`DestructionWallScene`、`DebugTextOverlay`、`PhysicsDebugRenderer` が参照。RU09後にSceneで残っていたSceneGameのSDF Compute記録とDam Breakの水面生成の参照は、RU12でなくした。Debug描画の3クラスは、RU10で参照をなくした。 | RU05/RU09/RU10/RU11 |
 | `LegacyMeshResourceCreation` / `BuildLegacyResources` / `SyncRHIResources` | Mesh内部でLegacy Resourceの構築を選択。PrimitiveMeshFactory、SceneGame、比較Scene、ExplicitCube、DestructionWallが生成条件を渡す。Explicit側では `Scene/Scene.cpp` とRendererがMesh Revisionを同期。Explicit FrameとDam Breakにテスト参照あり。RU09後、Sceneは生成条件を渡さない。残るのは比較Scene・ExplicitCubeの引数と、描画Resourceを作らないSelf Testの指定。 | RU04/RU09/RU12 |
 | `GetLegacyTexture` / `SetRHIRenderTargetTexture` | UITextureView、UIGeometryBuilder、UITessellatorでLegacy Textureを扱う。RU10後、描画時は `UITextureView::ResolveRHITexture` だけでRHI Textureへ解決する。EditorViewportRavenPanelはUIImageへExplicit ViewportのRHI Textureを渡す。UIからView参照を失効させる境界も追跡対象。 | RU03/RU08/RU10 |
 | `RenderCommand` | OpenGL Device/CommandListの入口。Application/WindowManager、Renderer、Mesh/Material/Texture、OpenGLUIRenderer、Sandbox、SceneGame・比較Scene、Physics DebugとAstro/EM/Fluid/SoftBody/Thermalデモが使用。Platform内のOpenGL Buffer/Texture adapterはnative実装境界。 | RU01/RU04/RU05/RU06/RU09/RU10/RU11/RU12/RU13 |
 | Factory | RU11後、`RHISceneRuntimeFactory` が3 BackendのRuntimeを作成し、未対応のBackendではnullを返す。OpenGLのDevice/CommandListは `RenderCommand` が1つだけ保持し、`OpenGLSceneRuntime` が生成と解放の時点を決める。PrimitiveMeshFactoryとLitMaterialFactoryは生成callerの互換対象。PlatformのDX12FactoryおよびVulkan Device/SwapChain生成はnative所有境界。 | RU01/RU04/RU05/RU07/RU11 |
-| Platform外のnative利用 | `Physics/Fluid/Debug/FluidSurfaceRenderer.cpp` のGL texture/FBO/Pass/Draw、FluidSPHDemoLayer・RunGPUGridFluidDemoのデモ境界、`Core/Application.cpp` のGLFW Clipboard/入力/時刻/Window操作、`Renderer/RHI/ClearBackendDemo.cpp` とExplicitCubeのGLFWデモ。GLFWキー定数だけの参照、コメント、Mock変数も検索で当たる。 | 水面・ComputeはRU12、WindowはRU11、Debug/UIはRU10。専用Smoke入口はRU13で残存要否を判定 |
+| Platform外のnative利用 | FluidSPHDemoLayer・RunGPUGridFluidDemoのデモ境界、`Core/Application.cpp` のGLFW Clipboard/入力/時刻/Window操作、`Renderer/RHI/ClearBackendDemo.cpp` とExplicitCubeのGLFWデモ。GLFWキー定数だけの参照、コメント、Mock変数も検索で当たる。 | 水面はRU12で共通RHIへ移行済み。FluidSPHDemoLayerとRunGPUGridFluidDemoはOpenGL専用のまま残る。WindowはRU11、Debug/UIはRU10。専用Smoke入口はRU13で残存要否を判定 |
 
 **Backend / Device（RU00-03）**
 
@@ -592,7 +592,7 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 | --- | --- | --- |
 | Scene QueueのLegacy描画（OpenGLのみ） | 独自Shaderまたは共通契約にないUniformを持つMaterial、`MeshGeometry` を持たないMesh、TrianglesとLines以外のTopology、寿命を追跡しない外部Context。理由ごとに1回診断を出す。描画順は共通Draw Itemと合わせて決める。 | RU13 |
 | OpenGLのPicking / Selection Outline | 専用ShaderのMaterialで描く。Pickingは通常描画と深度を一致させるため、同じ式のClip行列を使う。 | RU13 |
-| `FluidSurfaceRenderer`、`FluidSPHDemoLayer` のResident粒子描画 | GLを直接呼ぶため、統計に含まれない。 | RU12 |
+| `FluidSPHDemoLayer` のResident粒子描画 | GLを直接呼ぶため、統計に含まれない。計算用のGPUSPHにHLSLがなく、OpenGL専用の例外として残す。`FluidSurfaceRenderer` はRU12で共通RHIへ移行した。 | RU13 |
 | `SandboxLayer` | 即時描画の検証用Layer。`main.cpp` はHeaderを参照するだけで、生成していない。 | RU13 |
 
 - **表示の変更点:** DX12/Vulkanの透明ソートはBoundsの中心から最も奥の点へ変わり、MaterialのCullとDepthCompareが反映される。OpenGLの半透明は、描画先のAlphaへの合成式が他Backendと同じSource Overになる。RGBの式は変わらない。
@@ -717,14 +717,14 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU12-01: RHIDevice::QueryComputeCapabilities/CreateComputeCommandEncoder、FrameWork、Completion、Readback、Barrierを調査。既存Graphics Queue/Compute Frame合流の実装を再利用。Capability（GL 4.3条件、Vulkan queue等）不足時は現行CPU fallback/Unavailableを維持。Graphicsの基本要件を上げない。
-- [ ] RU12-02: Graphics/Compute間のResource用途とアクセス、Producer/Consumer、記録位置、Resource range、GPU完了とCPU readbackを整理。Storage/GraphicsStorage/TextureSampling/Copy、Indirect命令の既存Consumer契約を確認。GL memory barrier、DX12 resource/UAV barrier、Vulkan stage/access/layoutをBackendで扱う。通常のPass内外制約を維持し、暗黙CPU同期による置換を避ける。
-- [ ] RU12-03: 水面描画が必要とする最小Texture Format（R32F、R16F）、Sampled + Color/Depth Attachment usageと対応Format、Read/Write状態を実装。Texture FormatとPipeline Attachment Formatの両方を一致。線形フィルタ・Nearest・クリア値・Format未対応時の処理をCapabilityで検証。汎用MRT/MSAAの追加は必要性と承認範囲に限る。
-- [ ] RU12-04: 複数Texture/Sampler Binding、Fullscreen Triangleの非Indexed Draw（RU06で必要分）、必要な粒子用頂点入力・Blend、GPU Timestampと結果の非同期取得を既存Graphics/Compute診断へ接続。GPU Queryを同期取得して毎Frame待つことを避け、未取得/失敗を0msとして記録しない。
-- [ ] RU12-05: FluidSurfaceRendererのPassを共通RHIで表現。粒子深度Pass、厚みPass、深度平滑化（ping-pong Target）、SceneのDepthと比較する合成Passの順序を保つ。各Passの入力/出力/clear/Depth/Blend/viewportを表にし、同一Textureの同時read/writeを明示的に避ける。ShaderのClip/Depth規則はBackend対応成果物で検証。
-- [ ] RU12-06: 既存OpenGL動作を最初の縦断Sliceで維持し、DX12/VulkanのShader/PSO/Pass接続を同じ契約で実装。未対応Capability・Target生成失敗時に空の水面として黙って成功せず、既存Particle表示等の明示Fallbackと診断を保つ。水面Rendererを切り離す際のGPU完了とResizeを検証。
-- [ ] RU12-07: DamBreakSceneの描画機能選択を `IsExplicitSceneMode()` から機能CapabilityとResource生成成功に変更。SimulationとRendererを分離し、CPU粒子Readback/Updateの追加負荷を計測する。CPU/GPU Solver設定や水面の利用可能性を別々に扱う。
-- [ ] RU12-08: SPH、GPU Sort/Scan/Reduction、FFT、SDF/Fieldと既存Compute検証の回帰を行い、Frame同期の変更が結果/Completion/Readbackへ影響しないことを記録。追加の汎用Bloom/Shadow/PostProcess/Render Graphは別ロードマップ候補。
+- [x] RU12-01: RHIDevice::QueryComputeCapabilities/CreateComputeCommandEncoder、FrameWork、Completion、Readback、Barrierを調査。既存Graphics Queue/Compute Frame合流の実装を再利用。Capability（GL 4.3条件、Vulkan queue等）不足時は現行CPU fallback/Unavailableを維持。Graphicsの基本要件を上げない。
+- [x] RU12-02: Graphics/Compute間のResource用途とアクセス、Producer/Consumer、記録位置、Resource range、GPU完了とCPU readbackを整理。Storage/GraphicsStorage/TextureSampling/Copy、Indirect命令の既存Consumer契約を確認。GL memory barrier、DX12 resource/UAV barrier、Vulkan stage/access/layoutをBackendで扱う。通常のPass内外制約を維持し、暗黙CPU同期による置換を避ける。
+- [x] RU12-03: 水面描画が必要とする最小Texture Format（R32F、R16F）、Sampled + Color/Depth Attachment usageと対応Format、Read/Write状態を実装。Texture FormatとPipeline Attachment Formatの両方を一致。線形フィルタ・Nearest・クリア値・Format未対応時の処理をCapabilityで検証。汎用MRT/MSAAの追加は必要性と承認範囲に限る。
+- [x] RU12-04: 複数Texture/Sampler Binding、Fullscreen Triangleの非Indexed Draw（RU06で必要分）、必要な粒子用頂点入力・Blend、GPU Timestampと結果の非同期取得を既存Graphics/Compute診断へ接続。GPU Queryを同期取得して毎Frame待つことを避け、未取得/失敗を0msとして記録しない。
+- [x] RU12-05: FluidSurfaceRendererのPassを共通RHIで表現。粒子深度Pass、厚みPass、深度平滑化（ping-pong Target）、SceneのDepthと比較する合成Passの順序を保つ。各Passの入力/出力/clear/Depth/Blend/viewportを表にし、同一Textureの同時read/writeを明示的に避ける。ShaderのClip/Depth規則はBackend対応成果物で検証。
+- [x] RU12-06: 既存OpenGL動作を最初の縦断Sliceで維持し、DX12/VulkanのShader/PSO/Pass接続を同じ契約で実装。未対応Capability・Target生成失敗時に空の水面として黙って成功せず、既存Particle表示等の明示Fallbackと診断を保つ。水面Rendererを切り離す際のGPU完了とResizeを検証。
+- [x] RU12-07: DamBreakSceneの描画機能選択を `IsExplicitSceneMode()` から機能CapabilityとResource生成成功に変更。SimulationとRendererを分離し、CPU粒子Readback/Updateの追加負荷を計測する。CPU/GPU Solver設定や水面の利用可能性を別々に扱う。
+- [x] RU12-08: SPH、GPU Sort/Scan/Reduction、FFT、SDF/Fieldと既存Compute検証の回帰を行い、Frame同期の変更が結果/Completion/Readbackへ影響しないことを記録。追加の汎用Bloom/Shadow/PostProcess/Render Graphは別ロードマップ候補。
 
 **最小Pass契約（確定時に現行Shader・drawを精査）**
 
@@ -740,6 +740,41 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 **完了条件:** 既存Compute機能結果と同期を維持し、指定最小Multi-passが共通RHIで記録できる。3 Backendの対応環境で同等の水面表示・遮蔽・Depth/Thickness・合成が確認され、非対応環境は明示Fallback/診断。実機未確認を完了扱いしない。
 
 **注意:** 既存FluidSurfaceRendererはOpenGL専用native stateを持つ。まず共通RHIによる等価な表示を目指し、物理モデルや見た目の再設計を行わない。Shader/Format/Draw不足により対象範囲を越える場合は停止して別承認を得る。
+
+#### RU12 実装契約・検証記録
+
+水面の1 Viewは次の順で記録する。途中の画像は、Viewと同じ縦横比で高さ540までとする。どのPassも、書き込み先と同じTextureを読まない。
+
+| Pass | 入力 | 出力とClear | Depth / Blend | 描画 | 記録位置 |
+| --- | --- | --- | --- | --- | --- |
+| Particle depth | 視点座標の粒子（正方形4頂点とIndex） | R32F（0）、専用Depth（1） | Less、書き込みあり / なし | Indexed | Main描画先の前 |
+| Thickness | 同上 | R16F（0） | なし / 全channel加算 | Indexed | 同上 |
+| Smooth × 50 | 前段のR32F | もう一方のR32F（0） | なし / なし | 頂点Bufferなしの3頂点 | 同上 |
+| Composite | 平滑化後のR32F、Thickness | Viewの色とDepth（Clearしない） | Less、書き込みあり / Source Alpha | 同上 | 物体の後、Debug線の前 |
+
+| Resourceの受け渡し | 記録位置 | OpenGL | DX12 | Vulkan |
+| --- | --- | --- | --- | --- |
+| off-screen Color → 次のPassのSampling | Passの間 | Framebufferの切り替え | `RENDER_TARGET` と `PIXEL_SHADER_RESOURCE` の遷移 | Image LayoutとRender Passの依存 |
+| Compute → Graphics | Frame開始時、描画Passの前 | `glMemoryBarrier` | ResourceとUAVのBarrier | Stage / Access / LayoutのBarrier |
+| Compute → CPU | GPU完了後のPoll | Fence Sync | Fence | Fence |
+| GPU時間 → CPU | GPU完了後のPoll | `GL_TIMESTAMP` | Timestamp Query | Timestamp Query |
+
+- **共通契約:** `RHITextureFormat` と `RHIColorFormat` にR16FとR32Fを追加した。用途はoff-screen Targetだけで、R16Fは線形補間、R32Fは最近傍とする。`RHIGraphicsBindingLayout::ScreenPass` はTexture 2枚と20個の定数を渡す。`RHIBlendMode::Additive`、頂点Bufferを使わない `Draw`、off-screen Passをまとめる `BeginOffscreenSequence` / `EndOffscreenSequence`、GPU時間を待たずに取得する `MeasureGpuTime` を追加した。MRT、MSAA、Render Graphは追加していない。
+- **対応の判定:** `RHIDevice::SupportsOffscreenRenderTarget` が、生成前に形式、寸法、加算合成と補間への対応を調べる。対応を宣言しないDeviceは拒否する。
+- **View単位の処理:** `RHISceneEffect` はScene更新中に登録し、準備、off-screen Pass、合成の順にRendererが呼ぶ。Main、Scene View、Game Viewで同じ順序を使う。準備に失敗しても、残りの描画は続ける。
+- **Fallback:** 水面の可否はBackend名ではなく、形式への対応と生成の結果で決める。失敗した場合は理由を1回出力し、次のFrameから粒子を表示する。Vキーで再び試す。
+- **Compute:** Vulkanの通常Applicationでも `ISceneRuntime::CreateComputeCommandEncoder` を使える。予約と即時実行の区別は `RHIComputeCommandEncoder::RecordsImmediately` で判定する。既存のBarrier、Completion、Readbackの処理は変更していない。
+- **GPU時間:** 未取得、失敗、対応しないQueueでは値を返さず、0 msとして表示しない。結果待ちは4回分までとし、超えるFrameでは計測しない。
+- **表示の変更点:** 水面はPhysicsのDebug線より先に描く。粒子はPoint Spriteから正方形へ変えたため、中心が画面外にある粒子も欠けない。Viewと画素の縦横比が異なる場合も、粒子は投影どおりの形になる。水面を生成できない環境では、粒子へ切り替わるまでの1 Frameに水が表示されない。
+- **あわせて直した不具合:** DX12/Vulkanの通常ApplicationがScene描画領域を設定しておらず、状態表示とPhysics Overlayの文字が出ていなかった。Frame開始時にWindowの寸法を、Editorの各Viewではその寸法を設定した。VulkanとDX12のCompute GPUテストは、Contextの初期化前にDeviceを生成していたため開始できなかった。生成順を直した。
+- **残る例外:** `FluidSPHDemoLayer` のResident粒子描画と `RunGPUGridFluidDemo` はOpenGL専用のまま残す。扱いはRU13で決める。DX12/Vulkanの背景色は従来どおりRuntimeの設定を使い、Sceneの指定は反映しない。
+- CPU回帰（Linux、clang 18）: 形式と契約の組み合わせ、Pipeline Cacheの区別、頂点数、処理の順序と統計、失敗時の破棄、空の粒子、形式未対応・Target・Buffer・Pipelineの生成失敗、再試行、寸法別のTargetの再利用を確認した。
+- 移行前とのOpenGL画素比較（Mesa llvmpipe、1280×800、同じ粒子とCamera）: 差が1を超えたのは8画素で、最大差は75だった。大きな差は水面の縁の画素にある。状態表示の文字は処理時間を含むため除いた。Dam Break以外の9つの画面は全画素が一致した。
+- OpenGLとVulkanの比較（Mesa llvmpipe）: Dam Breakは、背景と文字を除いて差が1を超えたのは9画素だった。GPUテストの2つの寸法では最大差が1だった。Resize、Editor、通常表示でValidation Layerのエラーは0件だった。
+- Computeの回帰（Mesa llvmpipe、OpenGLとVulkan）: Dense/Sparse SDF、Scan、Reduction、Compaction、Radix Sort、Histogram、Uniform Grid、Indirect、Stochastic、FFT、Poissonを実行し、すべて成功した。`SceneGame` のSparse SDFはVulkanでも生成が完了した。
+- CPU負荷（Linux、`-O2`、2744粒子、50回の中央値）: 登録時の複写と展開が0.06 ms、準備とBufferの生成が0.09 msだった。頂点の転送量は、1粒子あたり12 byteから80 byteに増えた。CPUのSolverが持つ粒子を直接読むため、GPUからの読み戻しは増えていない。
+- DX12: C++は構文検査だけを行った。HLSLはglslangで構文を確認し、DXILはWindowsのMSBuildで生成する。
+- 検証待ち: Windows B1/B2、C1/C5、DX12の描画、実機GPUでのG6/G7、平滑化50回のGPU時間。GPUテストの `--fluid-surface-parity` は、3 Backendの水面を同じ粒子で比較する。
 
 ### RU13 — Legacy互換層削除・最終検証
 
