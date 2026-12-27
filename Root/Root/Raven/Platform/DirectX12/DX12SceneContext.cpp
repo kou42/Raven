@@ -224,6 +224,15 @@ RHIFrameResult DX12SceneContext::BeginFrame()
     return RHIFrameResult::Success;
 }
 
+void DX12SceneContext::AbortFrame()
+{
+    if (m_FrameActive == true && m_FrameSubmitted == false)
+    {
+        // 記録中のnative命令はSubmitせず、既存Shutdownに破棄を任せます。
+        m_FatalError = true;
+    }
+}
+
 RHIFrameResult DX12SceneContext::EndFrame()
 {
     if (m_FatalError == true || m_FrameActive == false || m_FrameSubmitted == true ||
@@ -335,21 +344,43 @@ bool DX12SceneContext::SetViewport(
     return true;
 }
 
+RHIScenePixelRect DX12SceneContext::GetActiveRenderRect() const
+{
+    if (m_ActiveOffscreenRenderTarget != nullptr)
+    {
+        const auto& specification = m_ActiveOffscreenRenderTarget->GetSpecification();
+        return {0, 0, specification.Width, specification.Height};
+    }
+    const auto& buffers = m_SwapChain.GetBackBuffers();
+    const auto frame = m_SwapChain.GetCurrentBackBufferIndex();
+    if (frame >= buffers.size() || buffers[frame] == nullptr)
+    {
+        return {};
+    }
+    const auto description = buffers[frame]->GetDesc();
+    return {0, 0, static_cast<uint32_t>(description.Width), description.Height};
+}
+
 bool DX12SceneContext::SetScissor(
-    uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+    int32_t x, int32_t y, uint32_t width, uint32_t height)
 {
     ID3D12GraphicsCommandList* commandList = GetActiveCommandList();
-    if (commandList == nullptr || width == 0 || height == 0)
+    const auto target = GetActiveRenderRect();
+    if (commandList == nullptr || IsSceneViewportInBounds(target, target.Width, target.Height) == false)
     {
         return false;
     }
-    D3D12_RECT scissor{};
-    scissor.left = static_cast<LONG>(x);
-    scissor.top = static_cast<LONG>(y);
-    scissor.right = static_cast<LONG>(x + width);
-    scissor.bottom = static_cast<LONG>(y + height);
+    const auto clipped = ClipSceneScissor({x, y, width, height}, target.Width, target.Height);
+    const D3D12_RECT scissor{clipped.X, clipped.Y,
+        clipped.X + static_cast<LONG>(clipped.Width), clipped.Y + static_cast<LONG>(clipped.Height)};
     commandList->RSSetScissorRects(1, &scissor);
     return true;
+}
+
+bool DX12SceneContext::DisableScissor()
+{
+    const auto target = GetActiveRenderRect();
+    return SetScissor(0, 0, target.Width, target.Height);
 }
 
 bool DX12SceneContext::ClearColorAttachment(const float color[4])
@@ -381,7 +412,7 @@ void DX12SceneContext::SetClearColor(const float color[4])
 
 ID3D12GraphicsCommandList* DX12SceneContext::GetActiveCommandList() const
 {
-    if (m_FrameActive == false || m_FrameSubmitted == true ||
+    if (m_FatalError == true || m_FrameActive == false || m_FrameSubmitted == true ||
         m_CurrentFrame >= m_Frames.size() ||
         m_Frames[m_CurrentFrame].CommandList == nullptr)
     {
@@ -413,8 +444,8 @@ bool DX12SceneContext::BindGraphicsPipeline(
     ID3D12PipelineState* pipelineState, ID3D12RootSignature* rootSignature)
 {
     ID3D12GraphicsCommandList* commandList = GetActiveCommandList();
-    if (commandList == nullptr || pipelineState == nullptr ||
-        rootSignature == nullptr)
+    if (commandList == nullptr || pipelineState == nullptr || rootSignature == nullptr ||
+        (m_FrameRenderer.IsRenderTargetActive() == false && m_ActiveOffscreenRenderTarget == nullptr))
     {
         return false;
     }
@@ -582,7 +613,7 @@ bool DX12SceneContext::EndOffscreenRenderTarget(
     auto native = std::dynamic_pointer_cast<DX12OffscreenRenderTarget>(renderTarget);
     ID3D12GraphicsCommandList* commands = GetActiveCommandList();
     if (commands == nullptr || native == nullptr ||
-        m_ActiveOffscreenRenderTarget != renderTarget ||
+        m_ActiveOffscreenRenderTarget != renderTarget || m_EntityPickingPassActive ||
         m_CurrentFrame >= m_Frames.size())
     {
         return false;
@@ -629,7 +660,7 @@ bool DX12SceneContext::BeginEntityPickingPass(
     auto native = std::dynamic_pointer_cast<DX12OffscreenRenderTarget>(renderTarget);
     ID3D12GraphicsCommandList* commands = GetActiveCommandList();
     if (commands == nullptr || native == nullptr ||
-        native->SupportsEntityPicking() == false ||
+        native->SupportsEntityPicking() == false || m_EntityPickingPassActive ||
         m_ActiveOffscreenRenderTarget != renderTarget ||
         request.Sequence == 0u ||
         request.X >= native->GetSpecification().Width ||
@@ -648,6 +679,7 @@ bool DX12SceneContext::BeginEntityPickingPass(
     constexpr float clearEntity[4] = { -1.0f, 0.0f, 0.0f, 0.0f };
     commands->ClearRenderTargetView(rtv, clearEntity, 0u, nullptr);
     m_GraphicsPipelineBound = false;
+    m_EntityPickingPassActive = true;
     return true;
 }
 
@@ -658,7 +690,9 @@ bool DX12SceneContext::EndEntityPickingPass(
     auto native = std::dynamic_pointer_cast<DX12OffscreenRenderTarget>(renderTarget);
     ID3D12GraphicsCommandList* commands = GetActiveCommandList();
     if (commands == nullptr || native == nullptr ||
-        m_ActiveOffscreenRenderTarget != renderTarget ||
+        m_ActiveOffscreenRenderTarget != renderTarget || m_EntityPickingPassActive == false ||
+        request.Sequence == 0u || request.X >= native->GetSpecification().Width ||
+        request.Y >= native->GetSpecification().Height ||
         m_CurrentFrame >= m_Frames.size() ||
         m_CurrentFrame >= DX12OffscreenRenderTarget::PickingReadbackSlotCount)
     {
@@ -704,6 +738,11 @@ bool DX12SceneContext::EndEntityPickingPass(
     toRenderTarget.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
     commands->ResourceBarrier(1u, &toRenderTarget);
 
+    const auto rtv = native->GetRTV();
+    const auto dsv = native->GetDSV();
+    commands->OMSetRenderTargets(1u, &rtv, FALSE, &dsv);
+    m_EntityPickingPassActive = false;
+
     FrameResource& frame = m_Frames[m_CurrentFrame];
     frame.PendingPickingReadbacks.push_back(
         { native, request.Sequence, m_CurrentFrame });
@@ -747,13 +786,11 @@ bool DX12SceneContext::DrawIndexed(
         vertex->GetSceneBuffer().GetVertexView();
     const D3D12_INDEX_BUFFER_VIEW& indexView =
         index->GetSceneBuffer().GetIndexView();
-    const uint32_t availableIndices = index->GetSceneBuffer().GetIndexCount();
-    const uint32_t drawCount = indexCount == 0 ? availableIndices : indexCount;
-    if (drawCount == 0 || firstIndex > availableIndices ||
-        drawCount > availableIndices - firstIndex ||
+    const auto availableIndices = std::min<std::size_t>(
+        index->GetSceneBuffer().GetIndexCount(), indexView.SizeInBytes / sizeof(uint32_t));
+    if (IsSceneIndexRangeValid(availableIndices, firstIndex, indexCount, topology) == false ||
         originalVertexView.SizeInBytes < stride ||
-        originalVertexView.SizeInBytes % stride != 0 ||
-        drawCount > indexView.SizeInBytes / sizeof(uint32_t))
+        originalVertexView.SizeInBytes % stride != 0)
     {
         return false;
     }
@@ -773,7 +810,7 @@ bool DX12SceneContext::DrawIndexed(
     commandList->IASetPrimitiveTopology(nativeTopology);
     commandList->IASetVertexBuffers(0, 1, &vertexView);
     commandList->IASetIndexBuffer(&indexView);
-    commandList->DrawIndexedInstanced(drawCount, 1, firstIndex, 0, 0);
+    commandList->DrawIndexedInstanced(indexCount, 1, firstIndex, 0, 0);
     return true;
 }
 
@@ -795,6 +832,7 @@ void DX12SceneContext::Shutdown()
         }
     }
     m_FrameActive = false;
+    m_EntityPickingPassActive = false;
     m_FrameSubmitted = false;
     m_FatalError = false;
     m_GraphicsPipelineBound = false;

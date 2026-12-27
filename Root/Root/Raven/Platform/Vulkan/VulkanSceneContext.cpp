@@ -245,6 +245,15 @@ RHIFrameResult VulkanSceneContext::BeginFrame()
     return RHIFrameResult::Success;
 }
 
+void VulkanSceneContext::AbortFrame()
+{
+    if (m_FrameActive == true && m_FrameSubmitted == false)
+    {
+        // 記録中のnative命令はSubmitせず、既存Shutdownに破棄を任せます。
+        m_FatalError = true;
+    }
+}
+
 RHIFrameResult VulkanSceneContext::EndFrame()
 {
     if (m_FatalError == true || m_FrameActive == false || m_FrameSubmitted == true ||
@@ -395,21 +404,25 @@ bool VulkanSceneContext::SetViewport(
 }
 
 bool VulkanSceneContext::SetScissor(
-    uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+    int32_t x, int32_t y, uint32_t width, uint32_t height)
 {
-    VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
+    const VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
     const VkExtent2D extent = GetActiveRenderExtent();
-    if (commandBuffer == VK_NULL_HANDLE || width == 0 || height == 0 ||
-        x >= extent.width || y >= extent.height ||
-        width > extent.width - x || height > extent.height - y)
+    if (commandBuffer == VK_NULL_HANDLE ||
+        IsSceneViewportInBounds({0, 0, extent.width, extent.height}, extent.width, extent.height) == false)
     {
         return false;
     }
-    VkRect2D scissor{};
-    scissor.offset = { static_cast<int32_t>(x), static_cast<int32_t>(y) };
-    scissor.extent = { width, height };
+    const auto clipped = ClipSceneScissor({x, y, width, height}, extent.width, extent.height);
+    const VkRect2D scissor{{clipped.X, clipped.Y}, {clipped.Width, clipped.Height}};
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
     return true;
+}
+
+bool VulkanSceneContext::DisableScissor()
+{
+    const auto extent = GetActiveRenderExtent();
+    return SetScissor(0, 0, extent.width, extent.height);
 }
 
 void VulkanSceneContext::SetClearColor(const float color[4])
@@ -491,7 +504,8 @@ bool VulkanSceneContext::ClearColorAttachment(const float color[4])
     // Frame開始時のLoadOp Clearと異なり、Scene描画途中のClearを明示的に記録します。
     VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
     const VkExtent2D extent = GetActiveRenderExtent();
-    if (color == nullptr || commandBuffer == VK_NULL_HANDLE ||
+    if (color == nullptr || commandBuffer == VK_NULL_HANDLE || m_EntityPickingPassActive ||
+        (m_SwapChainRenderPassActive == false && m_ActiveOffscreenRenderTarget == nullptr) ||
         m_RenderTarget.IsValid() == false || extent.width == 0 || extent.height == 0)
     {
         return false;
@@ -649,7 +663,7 @@ VkExtent2D VulkanSceneContext::GetActiveRenderExtent() const
 
 VkCommandBuffer VulkanSceneContext::GetActiveCommandBuffer() const
 {
-    if (m_FrameActive == false || m_FrameSubmitted == true ||
+    if (m_FatalError == true || m_FrameActive == false || m_FrameSubmitted == true ||
         m_ActiveFrame >= m_CommandBuffers.size() ||
         m_CommandBuffers[m_ActiveFrame] == nullptr)
     {
@@ -695,7 +709,8 @@ Ref<RHIGraphicsPipeline> VulkanSceneContext::CreateGraphicsPipeline(
 bool VulkanSceneContext::BindGraphicsPipeline(const Ref<RHIGraphicsPipeline>& pipeline)
 {
     VkCommandBuffer commandBuffer = GetActiveCommandBuffer();
-    if (commandBuffer == VK_NULL_HANDLE || pipeline == nullptr)
+    if (commandBuffer == VK_NULL_HANDLE || pipeline == nullptr ||
+        (m_SwapChainRenderPassActive == false && m_ActiveOffscreenRenderTarget == nullptr))
     {
         return false;
     }
@@ -977,8 +992,11 @@ bool VulkanSceneContext::DrawIndexed(const VulkanSceneBuffer& vertexBuffer,
     {
         return false;
     }
-    const uint32_t drawCount = indexCount == 0 ? indexBuffer.GetIndexCount() : indexCount;
-    if (drawCount == 0 || firstIndex > indexBuffer.GetIndexCount() ||
+    const uint32_t drawCount = usePipelineVertexStride == false && indexCount == 0 ?
+        indexBuffer.GetIndexCount() : indexCount;
+    if ((usePipelineVertexStride && IsSceneIndexRangeValid(indexBuffer.GetIndexCount(), firstIndex,
+            drawCount, m_BoundGraphicsPipeline->GetSpecification().Topology) == false) ||
+        drawCount == 0 || firstIndex > indexBuffer.GetIndexCount() ||
         drawCount > indexBuffer.GetIndexCount() - firstIndex)
     {
         return false;

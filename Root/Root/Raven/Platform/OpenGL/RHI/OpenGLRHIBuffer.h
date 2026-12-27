@@ -4,6 +4,8 @@
 
 #include "Raven/Renderer/RHI/RHIBuffer.h"
 
+struct GLFWwindow;
+
 namespace Raven
 {
 
@@ -24,10 +26,12 @@ public:
     // native handleはOpenGL Backend内部でCommandList等が利用するための値です。
     // Renderer共通層からこの型を参照しないことを前提とします。
     std::uint32_t GetRendererID() const;
+    bool CanBindInScene() const;
 
 private:
     RHIBufferSpecification m_Specification{};
     std::uint32_t m_RendererID = 0;
+    GLFWwindow* m_pCreationContext = nullptr;
 };
 
 } // namespace Raven

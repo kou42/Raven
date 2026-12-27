@@ -22,20 +22,24 @@ public:
     DX12SceneCommandList(const DX12SceneCommandList&) = delete;
     DX12SceneCommandList& operator=(const DX12SceneCommandList&) = delete;
 
-    bool SetViewport(uint32_t x, uint32_t y,
+    bool SetViewport(int32_t x, int32_t y,
         uint32_t width, uint32_t height) override
     {
-        return m_Context.SetViewport(x, y, width, height);
+        const auto target = m_Context.GetActiveRenderRect();
+        return Record(IsSceneViewportInBounds({x, y, width, height}, target.Width, target.Height) &&
+            m_Context.SetViewport(static_cast<uint32_t>(x), static_cast<uint32_t>(y), width, height));
     }
 
-    bool SetScissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override
+    bool SetScissor(int32_t x, int32_t y, uint32_t width, uint32_t height) override
     {
-        return m_Context.SetScissor(x, y, width, height);
+        return Record(m_Context.SetScissor(x, y, width, height));
     }
+
+    bool DisableScissor() override { return Record(m_Context.DisableScissor()); }
 
     bool ClearColor(const float color[4]) override
     {
-        return m_Context.ClearColorAttachment(color);
+        return Record(m_Context.ClearColorAttachment(color));
     }
 
     bool BindPipeline(const Ref<RHIGraphicsPipeline>& pipeline) override
@@ -44,19 +48,21 @@ public:
         if (native == nullptr ||
             native->IsCompatibleWith(m_Context.GetIdentity()) == false ||
             native->GetOwnerDevice() != m_Context.GetNativeDevice() ||
+            (native->GetSpecification().ColorFormat == RHIColorFormat::R32Sint) !=
+                m_Context.IsEntityPickingPassActive() ||
             native->GetNativePipeline() == nullptr ||
             native->GetNativeRootSignature() == nullptr ||
             native->GetSpecification().VertexBindings.size() != 1 ||
             native->GetSpecification().VertexBindings[0].Binding != 0)
         {
-            return false;
+            return Record(false);
         }
 
         if (m_Context.BindGraphicsPipeline(native->GetNativePipeline(),
             native->GetNativeRootSignature()) == false ||
             m_Context.RetainGraphicsPipeline(pipeline) == false)
         {
-            return false;
+            return Record(false);
         }
         // 同一FrameでPipelineを切り替えた際も次のDrawのstrideを更新します。
         m_Pipeline = native;
@@ -70,9 +76,9 @@ public:
             m_Context.IsGraphicsPipelineBound() == false ||
             m_Context.BindTexture(material.Texture) == false)
         {
-            return false;
+            return Record(false);
         }
-        return m_Context.SetMaterialTint(material.Tint);
+        return Record(m_Context.SetMaterialTint(material.Tint));
     }
 
     bool SetClipTransform(const std::array<float, 16>& transform) override
@@ -80,29 +86,29 @@ public:
         if (m_Pipeline == nullptr ||
             m_Context.IsGraphicsPipelineBound() == false)
         {
-            return false;
+            return Record(false);
         }
-        return m_Context.SetClipTransform(transform);
+        return Record(m_Context.SetClipTransform(transform));
     }
 
     bool SetEntityID(std::int32_t entityID) override
     {
-        return m_Context.SetEntityID(entityID);
+        return Record(m_Context.SetEntityID(entityID));
     }
 
     bool DrawIndexed(const Ref<RHIBuffer>& vertexBuffer,
-        const Ref<RHIBuffer>& indexBuffer, uint32_t indexCount = 0,
+        const Ref<RHIBuffer>& indexBuffer, uint32_t indexCount,
         uint32_t firstIndex = 0) override
     {
         if (m_Pipeline == nullptr ||
             m_Context.IsGraphicsPipelineBound() == false ||
             m_Pipeline->GetOwnerDevice() != m_Context.GetNativeDevice())
         {
-            return false;
+            return Record(false);
         }
-        return m_Context.DrawIndexed(vertexBuffer, indexBuffer,
+        return Record(m_Context.DrawIndexed(vertexBuffer, indexBuffer,
             m_Pipeline->GetSpecification().VertexBindings[0].Stride, indexCount,
-            firstIndex, m_Pipeline->GetSpecification().Topology);
+            firstIndex, m_Pipeline->GetSpecification().Topology));
     }
 
     bool BeginOffscreenRenderTarget(
@@ -110,14 +116,14 @@ public:
         const float clearColor[4]) override
     {
         m_Pipeline.reset();
-        return m_Context.BeginOffscreenRenderTarget(renderTarget, clearColor);
+        return Record(m_Context.BeginOffscreenRenderTarget(renderTarget, clearColor));
     }
 
     bool EndOffscreenRenderTarget(
         const Ref<RHIOffscreenRenderTarget>& renderTarget) override
     {
         m_Pipeline.reset();
-        return m_Context.EndOffscreenRenderTarget(renderTarget);
+        return Record(m_Context.EndOffscreenRenderTarget(renderTarget));
     }
 
     bool BeginEntityPickingPass(
@@ -125,7 +131,7 @@ public:
         const RHIEntityPickingRequest& request) override
     {
         m_Pipeline.reset();
-        return m_Context.BeginEntityPickingPass(renderTarget, request);
+        return Record(m_Context.BeginEntityPickingPass(renderTarget, request));
     }
 
     bool EndEntityPickingPass(
@@ -133,10 +139,19 @@ public:
         const RHIEntityPickingRequest& request) override
     {
         m_Pipeline.reset();
-        return m_Context.EndEntityPickingPass(renderTarget, request);
+        return Record(m_Context.EndEntityPickingPass(renderTarget, request));
     }
 
 private:
+    bool Record(bool success)
+    {
+        if (success == false)
+        {
+            m_Context.AbortFrame();
+        }
+        return success;
+    }
+
     DX12SceneContext& m_Context;
     Ref<DX12SceneGraphicsPipeline> m_Pipeline;
 };

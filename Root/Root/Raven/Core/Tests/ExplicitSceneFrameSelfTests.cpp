@@ -99,6 +99,9 @@ public:
     int BeginCount = 0;
     int EndCount = 0;
     int PresentCount = 0;
+    int AbortCount = 0;
+
+    void AbortFrame() override { ++AbortCount; }
 
     RHIFrameResult BeginFrame() override
     {
@@ -447,6 +450,77 @@ public:
     bool ContextSpecific = false;
 };
 
+void TestSceneCommandContract()
+{
+    assert(IsSceneViewportInBounds({0, 0, 64, 32}, 64, 32));
+    assert(IsSceneViewportInBounds({-1, 0, 1, 1}, 64, 32) == false);
+    assert(IsSceneViewportInBounds({0, 0, 64, 0}, 64, 32) == false);
+    assert(IsSceneViewportInBounds({1, 0, 64, 32}, 64, 32) == false);
+    const auto clipped = ClipSceneScissor({-4, 3, 12, 100}, 16, 12);
+    assert(clipped.X == 0 && clipped.Y == 3 && clipped.Width == 8 && clipped.Height == 9);
+    const auto empty = ClipSceneScissor({64, 0, 1, 1}, 64, 32);
+    assert(empty.Width == 0 && empty.Height == 0);
+    assert(IsSceneIndexRangeValid(6, 3, 3, PrimitiveTopology::Triangles));
+    assert(IsSceneIndexRangeValid(6, 2, 4, PrimitiveTopology::Lines));
+    assert(IsSceneIndexRangeValid(6, 0, 0, PrimitiveTopology::Triangles) == false);
+    assert(IsSceneIndexRangeValid(6, 5, 3, PrimitiveTopology::Triangles) == false);
+    assert(IsSceneIndexRangeValid(6, 0, 4, PrimitiveTopology::Triangles) == false);
+    assert(IsSceneIndexRangeValid(6, UINT32_MAX, 3, PrimitiveTopology::Triangles) == false);
+
+    struct MockCommands final : RHISceneCommandList
+    {
+        std::vector<int> Calls;
+        bool FailDraw = false;
+        bool SetViewport(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+        bool SetScissor(int32_t, int32_t, uint32_t, uint32_t) override { return true; }
+        bool ClearColor(const float[4]) override { return true; }
+        bool BindPipeline(const Ref<RHIGraphicsPipeline>&) override { Calls.push_back(1); return true; }
+        bool BindMaterial(const RHIMaterialProperties&) override { Calls.push_back(2); return true; }
+        bool SetClipTransform(const std::array<float, 16>&) override { Calls.push_back(3); return true; }
+        bool DrawIndexed(const Ref<RHIBuffer>&, const Ref<RHIBuffer>&,
+            uint32_t, uint32_t) override { Calls.push_back(4); return FailDraw == false; }
+    };
+
+    MockCommands commands;
+    MockSceneFrameLifecycle frame;
+    const auto pipeline = CreateRef<MockGraphicsPipeline>(RHIGraphicsPipelineSpecification{});
+    std::vector<RHISceneDrawItem> items(2);
+    for (auto& item : items)
+    {
+        item.VertexBuffer = CreateRef<MockDrawBuffer>(RHIBufferSpecification{});
+        item.IndexBuffer = CreateRef<MockDrawBuffer>(RHIBufferSpecification{});
+        item.IndexCount = 3;
+    }
+    items[1].Material.SurfaceType = MaterialSurfaceType::Transparent;
+    commands.FailDraw = true;
+    assert(RHISceneMeshRenderer::DrawFrame(frame, commands, pipeline, pipeline, items) == RHIFrameResult::FatalError);
+    assert((commands.Calls == std::vector<int>{1, 2, 3, 4}));
+    assert(frame.AbortCount == 1 && frame.EndCount == 0 && frame.PresentCount == 0);
+
+    commands.Calls.clear();
+    commands.FailDraw = false;
+    items[1].IndexCount = 0;
+    assert(RHISceneMeshRenderer::DrawFrame(frame, commands, pipeline, pipeline, items) == RHIFrameResult::FatalError);
+    assert(commands.Calls.empty() && frame.AbortCount == 2);
+    items[1].IndexCount = 3;
+    assert(RHISceneMeshRenderer::DrawFrame(frame, commands, pipeline, pipeline, items) == RHIFrameResult::Success);
+    assert((commands.Calls == std::vector<int>{1, 2, 3, 4, 1, 2, 3, 4}));
+    assert(frame.EndCount == 1 && frame.PresentCount == 1);
+
+    MockOpenGLWindow window;
+    window.ViewportAvailable = true;
+    OpenGLSceneFrameLifecycle glFrame(window);
+    int restored = 0;
+    assert(glFrame.BeginFrame() == RHIFrameResult::Success);
+    assert(glFrame.SetRecordingCleanup([&restored] { ++restored; return true; }));
+    glFrame.AbortFrame();
+    assert(restored == 1 && glFrame.Present() == RHIFrameResult::FatalError);
+    assert(glFrame.BeginFrame() == RHIFrameResult::Success);
+    assert(glFrame.SetRecordingCleanup([&restored] { ++restored; return true; }));
+    assert(glFrame.EndFrame() == RHIFrameResult::Success && restored == 2);
+    assert(glFrame.Present() == RHIFrameResult::Success && window.PresentCalls == 1);
+}
+
 void TestGraphicsPipelineContractAndCache()
 {
     const auto makeGLSL = [](const char* source)
@@ -743,6 +817,7 @@ void RunExplicitSceneFrameSelfTests()
     TestTextureAssetDecodedRGBA();
     TestMeshBufferRevisions();
     TestGraphicsPipelineContractAndCache();
+    TestSceneCommandContract();
     MockPipelineDevice colorDevice(RHIBackend::DirectX12);
     TestSubmittedMaterialColors(colorDevice);
 

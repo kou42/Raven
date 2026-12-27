@@ -15,6 +15,8 @@ namespace Raven
 class Framebuffer;
 class Pipeline;
 class RHIDevice;
+class RHISceneCommandList;
+class RHISceneFrameLifecycle;
 class Texture;
 class VertexArray;
 
@@ -63,6 +65,7 @@ public:
     // GPU Resource生成はCommandListとは責務が異なるためDeviceを経由します。
     // Legacy Renderer/Texture層がBackend実装を直接生成しないための段階移行用窓口です。
     static RHIDevice* GetDevice();
+    static Scope<RHISceneCommandList> CreateSceneCommandList(RHISceneFrameLifecycle& frame);
 
 private:
     static Scope<RHIDevice> s_Device;

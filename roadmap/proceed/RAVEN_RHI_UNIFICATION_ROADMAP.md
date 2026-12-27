@@ -131,7 +131,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU03 | Texture / Texture Asset | P1 | RU01, RU02 | 実装済み・検証待ち |
 | RU04 | Buffer / Mesh / Revision | P1 | RU01 | 実装済み・検証待ち |
 | RU05 | Shader / Graphics Pipeline | P1 | RU01, RU03, RU04 | 実装済み・検証待ち |
-| RU06 | Graphics CommandList | P1 | RU05 | 未着手 |
+| RU06 | Graphics CommandList | P1 | RU05 | 実装済み・検証待ち |
 | RU07 | Material Snapshot / Shader Binding | P1 | RU02, RU03, RU05, RU06 | 未着手 |
 | RU08 | RenderTarget / Render Pass | P1 | RU01, RU03, RU06 | 未着手 |
 | RU09 | Scene Renderer / Queue | P1 | RU04, RU06, RU07, RU08 | 未着手 |
@@ -433,19 +433,33 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU06-01: 現行両CommandListの命令対応表を作成。BindPipeline/Buffer/Material、DrawIndexed、Viewport/Scissor、Transform/Entity ID、Clear、Pass、結果を共通契約へ整理。既存RHISceneCommandListを拡張してもよいが、別の同義インターフェースを作らない。
-- [ ] RU06-02: OpenGL共通Graphics commandを実装。RHI BufferからVAOをBackend/Context内で解決。OpenGL固有のstate query/capture/restoreはBackend Adapterに限定。Legacy Buffer/Texture/Uniformも段階移行のためAdapter越しに維持。
-- [ ] RU06-03: DrawIndexedのIndex Count/firstIndex（要素単位）、Index型、Buffer範囲、0件（旧APIの全件規則と新APIの意味を明示）、非Indexed Drawの必要範囲、Topologyを契約化。無効命令はnative drawを発行しない。
-- [ ] RU06-04: 共通Viewport/Scissorを左上原点実Pixelとして、OpenGLへの変換、負原点、0サイズ、Clipの交差、Scissor disableを定義。既存UIの左右/上下とState復元を維持。
-- [ ] RU06-05: Frame外Record、Pass外Draw、未Bind、別Device Resource、非対応Bindingを検出。既存bool/FrameResultで呼び出し側へ伝える。OpenGL即時発行済み命令を巻き戻せるとは仮定せず、失敗結果を正常Frameとして公開しない。
-- [ ] RU06-06: Default Targetの最小PassでOpenGL/Explicit共通のPipeline/Indexed Drawを成立させる。汎用Offscreen Attachment/TransitionはRU08、汎用複数Texture/Material BindingはRU07。
-- [ ] RU06-07: RenderCommandを移行用forwarderとし、Legacy State保存復元の利用者を追跡してRU10/RU13で整理する。GPU使用期間はRU01の契約に従う。
+- [x] RU06-01: 現行両CommandListの命令対応表を作成。BindPipeline/Buffer/Material、DrawIndexed、Viewport/Scissor、Transform/Entity ID、Clear、Pass、結果を共通契約へ整理。既存RHISceneCommandListを拡張してもよいが、別の同義インターフェースを作らない。
+- [x] RU06-02: OpenGL共通Graphics commandを実装。RHI BufferからVAOをBackend/Context内で解決。OpenGL固有のstate query/capture/restoreはBackend Adapterに限定。Legacy Buffer/Texture/Uniformも段階移行のためAdapter越しに維持。
+- [x] RU06-03: DrawIndexedのIndex Count/firstIndex（要素単位）、Index型、Buffer範囲、0件（旧APIの全件規則と新APIの意味を明示）、非Indexed Drawの必要範囲、Topologyを契約化。無効命令はnative drawを発行しない。
+- [x] RU06-04: 共通Viewport/Scissorを左上原点実Pixelとして、OpenGLへの変換、負原点、0サイズ、Clipの交差、Scissor disableを定義。既存UIの左右/上下とState復元を維持。
+- [x] RU06-05: Frame外Record、Pass外Draw、未Bind、別Device Resource、非対応Bindingを検出。既存bool/FrameResultで呼び出し側へ伝える。OpenGL即時発行済み命令を巻き戻せるとは仮定せず、失敗結果を正常Frameとして公開しない。
+- [x] RU06-06: Default Targetの最小PassでOpenGL/Explicit共通のPipeline/Indexed Drawを成立させる。汎用Offscreen Attachment/TransitionはRU08、汎用複数Texture/Material BindingはRU07。
+- [x] RU06-07: RenderCommandを移行用forwarderとし、Legacy State保存復元の利用者を追跡してRU10/RU13で整理する。GPU使用期間はRU01の契約に従う。
 
 **検証:** B1/B2、C1。MockでBind/Draw順序、zero/firstIndex/out-of-range、負Viewport/Scissor、未対応命令、失敗後Draw抑止。G2/G4: 共通三角形/Indexed test、UI Clip、GL state漏れ、DX12/Vulkan Validation。
 
 **完了条件:** 最小Scene drawを3 Backendで同一の共通Command契約から発行でき、失敗・Resource互換・範囲・座標系が明確。旧CommandListは移行専用であることが台帳に示される。
 
 **注意:** Shader固有の名前付きUniformを無条件に新RHIへ漏らさずBinding Layoutへマップする。Frame Lifecycleの変更はRU11の対象。
+
+#### RU06 実装契約・検証記録
+
+| 項目 | Legacy OpenGL | 共通 `RHISceneCommandList` |
+| --- | --- | --- |
+| Pipeline / Buffer | Legacy Pipeline と VertexArray を Bind | RHI Graphics Pipeline と Vertex/Index Buffer を Bind。OpenGL Adapter が現在の Context 上で VAO を準備する。 |
+| Material / Transform / Entity ID | Shader Uniform を個別に更新 | Material Snapshot、Draw Transform、Picking の Entity ID を個別命令で渡す。OpenGL Default の標準 Unlit では Tint・Alpha・Transform を反映する。 |
+| Draw | 旧 API の全件指定を維持 | UInt32 Index の明示件数と要素単位の `firstIndex` を使用する。件数 0、範囲外、不完全な Triangle/Line を拒否する。非 Indexed Draw は RU12。 |
+| Viewport / Scissor | OpenGL の左下原点 | 左上原点の実 Pixel を使用する。Viewport は正サイズかつ対象内に限定し、Scissor は対象との交差を取る。空の Scissor は描画範囲なし、`DisableScissor` は全域。 |
+| Clear / Pass / 結果 | 既存 Context と void 命令 | Frame 内の対象 Graphics Pass で記録。Color Clear は Scissor に関わらず対象全体を消去する。無効命令は失敗を返し、失敗した Frame は Present しない。 |
+
+- `RenderCommand::CreateSceneCommandList` から OpenGL Default Pass を取得できる。Adapter は Frame 終了時と失敗時に GL 状態を復元する。既存の Legacy State 経路の利用元は OpenGL UI、Sandbox、デバッグ描画などで、RU10/RU13 の移行対象とする。
+- OpenGL の汎用 Material/Texture Binding は RU07、Offscreen Pass は RU08。Index 値が頂点を参照できることは Mesh 作成側の検証範囲とする。
+- CPU 回帰と Mesa llvmpipe（Linux、OpenGL Core 4.5、EGL）で、要素単位の `firstIndex`、左上 Scissor と画素の読み戻し、GL 状態復元、無効命令後の Draw と Present の抑止を確認した。Windows B1/B2、C1 全体と OpenGL/DX12/Vulkan の実機 G2/G4 は検証待ち。
 
 ### RU07 — Material Snapshot / Shader Binding
 

@@ -21,26 +21,29 @@ public:
     VulkanSceneCommandList(const VulkanSceneCommandList&) = delete;
     VulkanSceneCommandList& operator=(const VulkanSceneCommandList&) = delete;
 
-    bool SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override
+    bool SetViewport(int32_t x, int32_t y, uint32_t width, uint32_t height) override
     {
-        return m_Context.SetViewport(x, y, width, height);
+        return Record(x >= 0 && y >= 0 &&
+            m_Context.SetViewport(static_cast<uint32_t>(x), static_cast<uint32_t>(y), width, height));
     }
 
-    bool SetScissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height) override
+    bool SetScissor(int32_t x, int32_t y, uint32_t width, uint32_t height) override
     {
-        return m_Context.SetScissor(x, y, width, height);
+        return Record(m_Context.SetScissor(x, y, width, height));
     }
+
+    bool DisableScissor() override { return Record(m_Context.DisableScissor()); }
 
     // OpenGLのRenderCommand::Clearに対応するScene描画途中のClearです。
     // BeginFrameのLoadOp Clearとは異なり、呼び出した位置でGPU命令を記録します。
     bool ClearColor(const float color[4]) override
     {
-        return m_Context.ClearColorAttachment(color);
+        return Record(m_Context.ClearColorAttachment(color));
     }
 
     bool BindPipeline(const Ref<RHIGraphicsPipeline>& pipeline) override
     {
-        return m_Context.BindGraphicsPipeline(pipeline);
+        return Record(m_Context.BindGraphicsPipeline(pipeline));
     }
 
     // Material Snapshotを共通RHIのTextureとTintとしてBindします。
@@ -51,36 +54,36 @@ public:
             material.Texture == nullptr ||
             m_Context.BindTexture(material.Texture) == false)
         {
-            return false;
+            return Record(false);
         }
-        return m_Context.SetMaterialTint(material.Tint);
+        return Record(m_Context.SetMaterialTint(material.Tint));
     }
 
     bool SetMaterialTint(const std::array<float, 4>& tint)
     {
-        return m_Context.SetMaterialTint(tint);
+        return Record(m_Context.SetMaterialTint(tint));
     }
 
     bool SetClipTransform(const std::array<float, 16>& model) override
     {
-        return m_Context.SetClipTransform(model);
+        return Record(m_Context.SetClipTransform(model));
     }
 
     bool SetEntityID(std::int32_t entityID) override
     {
-        return m_Context.SetEntityID(entityID);
+        return Record(m_Context.SetEntityID(entityID));
     }
 
     bool BeginEntityPickingPass(const Ref<RHIOffscreenRenderTarget>& target,
         const RHIEntityPickingRequest& request) override
     {
-        return m_Context.BeginEntityPickingPass(target, request);
+        return Record(m_Context.BeginEntityPickingPass(target, request));
     }
 
     bool EndEntityPickingPass(const Ref<RHIOffscreenRenderTarget>& target,
         const RHIEntityPickingRequest& request) override
     {
-        return m_Context.EndEntityPickingPass(target, request);
+        return Record(m_Context.EndEntityPickingPass(target, request));
     }
 
     // indexCount == 0 はIndexBuffer全体を描画します。
@@ -88,20 +91,20 @@ public:
     bool DrawIndexed(const VulkanSceneBuffer& vertexBuffer,
         const VulkanSceneBuffer& indexBuffer, uint32_t indexCount = 0)
     {
-        return m_Context.DrawIndexed(vertexBuffer, indexBuffer, indexCount);
+        return Record(m_Context.DrawIndexed(vertexBuffer, indexBuffer, indexCount));
     }
 
     // 共通RHIDeviceから生成したBufferをSceneの描画へ接続します。
     // Strideは現在Bind中のPipelineのBinding 0から取得します。
     bool DrawIndexed(const Ref<RHIBuffer>& vertexBuffer,
-        const Ref<RHIBuffer>& indexBuffer, uint32_t indexCount = 0,
+        const Ref<RHIBuffer>& indexBuffer, uint32_t indexCount,
         uint32_t firstIndex = 0) override
     {
         if (vertexBuffer == nullptr || indexBuffer == nullptr ||
             vertexBuffer->GetSpecification().Usage != RHIBufferUsage::Vertex ||
             indexBuffer->GetSpecification().Usage != RHIBufferUsage::Index)
         {
-            return false;
+            return Record(false);
         }
         auto vertex = std::dynamic_pointer_cast<VulkanSceneRHIBuffer>(vertexBuffer);
         auto index = std::dynamic_pointer_cast<VulkanSceneRHIBuffer>(indexBuffer);
@@ -109,12 +112,12 @@ public:
             vertex->IsCompatibleWith(m_Context.GetIdentity()) == false ||
             index->IsCompatibleWith(m_Context.GetIdentity()) == false)
         {
-            return false;
+            return Record(false);
         }
         if (m_Context.DrawIndexed(vertex->GetSceneBuffer(),
             index->GetSceneBuffer(), indexCount, true, firstIndex) == false)
         {
-            return false;
+            return Record(false);
         }
         // 記録済みCommand BufferはSubmit後にもResourceを参照するため、
         // 呼び出し側のRefが解放されてもContextがGPU完了まで保持します。
@@ -129,6 +132,15 @@ public:
         const Ref<RHIOffscreenRenderTarget>& renderTarget) override;
 
 private:
+    bool Record(bool success)
+    {
+        if (success == false)
+        {
+            m_Context.AbortFrame();
+        }
+        return success;
+    }
+
     VulkanSceneContext& m_Context;
 };
 

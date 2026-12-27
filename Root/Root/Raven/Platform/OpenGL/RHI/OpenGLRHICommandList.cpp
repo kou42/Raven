@@ -1,8 +1,16 @@
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHICommandList.h"
 
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <limits>
 #include <type_traits>
 
 #include <glad/glad.h>
+#include <GLFW/glfw3.h>
+
+#include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLRHIBuffer.h"
 
 #include "Raven/Renderer/Buffer/IndexBuffer.h"
 #include "Raven/Renderer/Framebuffer.h"
@@ -438,6 +446,345 @@ void OpenGLRHICommandList::DrawIndexed(const Ref<VertexArray>& vertexArray, uint
         static_cast<GLsizei>(resolvedIndexCount),
         GL_UNSIGNED_INT,
         reinterpret_cast<const void*>(static_cast<std::size_t>(firstIndex) * sizeof(uint32_t)));
+}
+
+namespace
+{
+struct OpenGLSceneState
+{
+    RHIViewport Viewport;
+    RHIScissor Scissor;
+    RHIOverlayBindingState Bindings;
+    RHIOverlayRasterState Raster;
+    GLint DepthFunction = GL_LESS;
+    GLint CullMode = GL_BACK;
+    GLint FrontFace = GL_CCW;
+};
+
+GLint VertexComponentCount(ShaderDataType type)
+{
+    switch (type)
+    {
+    case ShaderDataType::Float:
+    case ShaderDataType::Int: return 1;
+    case ShaderDataType::Float2:
+    case ShaderDataType::Int2: return 2;
+    case ShaderDataType::Float3:
+    case ShaderDataType::Int3: return 3;
+    case ShaderDataType::Float4:
+    case ShaderDataType::Int4: return 4;
+    default: return 0;
+    }
+}
+} // namespace
+
+OpenGLSceneCommandList::OpenGLSceneCommandList(OpenGLSceneFrameLifecycle& frame, OpenGLRHIDevice& device)
+    : m_Frame(frame), m_Device(device)
+{
+}
+
+bool OpenGLSceneCommandList::Fail()
+{
+    if (m_Frame.GetRecordingSerial() != 0)
+    {
+        std::cerr << "[OpenGL Scene] Rejected graphics command; discarding this frame.\n";
+        m_Frame.AbortFrame();
+    }
+    m_Pipeline.reset();
+    m_Program = 0;
+    return false;
+}
+
+bool OpenGLSceneCommandList::CheckNativeResult()
+{
+    return glGetError() == GL_NO_ERROR || Fail();
+}
+
+bool OpenGLSceneCommandList::PrepareRecording()
+{
+    const uint64_t serial = m_Frame.GetRecordingSerial();
+    if (serial == 0 || glfwGetCurrentContext() == nullptr ||
+        glfwGetCurrentContext() != m_Frame.GetWindow().GetNativeWindow() ||
+        glGetIntegerv == nullptr || glGetError() != GL_NO_ERROR)
+    {
+        return Fail();
+    }
+
+    GLint framebuffer = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    if (framebuffer != 0)
+    {
+        return Fail();
+    }
+    if (m_Serial == serial)
+    {
+        return true;
+    }
+
+    OpenGLRHICommandList legacyState;
+    OpenGLSceneState saved;
+    saved.Viewport = legacyState.GetViewport();
+    saved.Scissor = legacyState.GetScissor();
+    saved.Bindings = legacyState.CaptureOverlayBindingState();
+    saved.Raster = legacyState.CaptureOverlayRasterState();
+    glGetIntegerv(GL_DEPTH_FUNC, &saved.DepthFunction);
+    glGetIntegerv(GL_CULL_FACE_MODE, &saved.CullMode);
+    glGetIntegerv(GL_FRONT_FACE, &saved.FrontFace);
+    GLuint vertexArray = 0;
+    glGenVertexArrays(1, &vertexArray);
+    if (vertexArray == 0 || glGetError() != GL_NO_ERROR ||
+        m_Frame.SetRecordingCleanup([saved, vertexArray]()
+        {
+            OpenGLRHICommandList restore;
+            restore.RestoreOverlayBindingState(saved.Bindings);
+            restore.RestoreOverlayRasterState(saved.Raster);
+            restore.SetViewport(saved.Viewport.X, saved.Viewport.Y, saved.Viewport.Width, saved.Viewport.Height);
+            glScissor(saved.Scissor.X, saved.Scissor.Y, saved.Scissor.Width, saved.Scissor.Height);
+            if (saved.Scissor.Enabled)
+            {
+                glEnable(GL_SCISSOR_TEST);
+            }
+            else
+            {
+                glDisable(GL_SCISSOR_TEST);
+            }
+            glDepthFunc(static_cast<GLenum>(saved.DepthFunction));
+            glCullFace(static_cast<GLenum>(saved.CullMode));
+            glFrontFace(static_cast<GLenum>(saved.FrontFace));
+            glDeleteVertexArrays(1, &vertexArray);
+            return glGetError() == GL_NO_ERROR;
+        }) == false)
+    {
+        if (vertexArray != 0)
+        {
+            glDeleteVertexArrays(1, &vertexArray);
+        }
+        return Fail();
+    }
+
+    m_Serial = serial;
+    m_VertexArray = vertexArray;
+    m_Program = 0;
+    m_Pipeline.reset();
+    m_EnabledLocations.clear();
+    m_MaterialReady = false;
+    m_TransformReady = false;
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+    return CheckNativeResult();
+}
+
+void OpenGLSceneCommandList::ApplyScissor(const RHIScenePixelRect& rect)
+{
+    const auto top = static_cast<uint32_t>(rect.Y);
+    const auto targetHeight = m_Frame.GetWindow().GetFramebufferHeight();
+    glScissor(rect.X, static_cast<GLint>(targetHeight - top - rect.Height),
+        static_cast<GLsizei>(rect.Width), static_cast<GLsizei>(rect.Height));
+    glEnable(GL_SCISSOR_TEST);
+}
+
+bool OpenGLSceneCommandList::SetViewport(int32_t x, int32_t y, uint32_t width, uint32_t height)
+{
+    const auto& window = m_Frame.GetWindow();
+    const RHIScenePixelRect rect{x, y, width, height};
+    if (IsSceneViewportInBounds(rect, window.GetFramebufferWidth(), window.GetFramebufferHeight()) == false ||
+        PrepareRecording() == false)
+    {
+        return Fail();
+    }
+    glViewport(x, static_cast<GLint>(window.GetFramebufferHeight() - static_cast<uint32_t>(y) - height),
+        static_cast<GLsizei>(width), static_cast<GLsizei>(height));
+    ApplyScissor(rect);
+    return CheckNativeResult();
+}
+
+bool OpenGLSceneCommandList::SetScissor(int32_t x, int32_t y, uint32_t width, uint32_t height)
+{
+    const auto& window = m_Frame.GetWindow();
+    if (IsSceneViewportInBounds({0, 0, window.GetFramebufferWidth(), window.GetFramebufferHeight()},
+            window.GetFramebufferWidth(), window.GetFramebufferHeight()) == false ||
+        PrepareRecording() == false)
+    {
+        return Fail();
+    }
+    ApplyScissor(ClipSceneScissor({x, y, width, height},
+        window.GetFramebufferWidth(), window.GetFramebufferHeight()));
+    return CheckNativeResult();
+}
+
+bool OpenGLSceneCommandList::DisableScissor()
+{
+    if (PrepareRecording() == false)
+    {
+        return false;
+    }
+    glDisable(GL_SCISSOR_TEST);
+    return CheckNativeResult();
+}
+
+bool OpenGLSceneCommandList::ClearColor(const float color[4])
+{
+    if (color == nullptr ||
+        std::all_of(color, color + 4, [](float channel) { return std::isfinite(channel); }) == false ||
+        PrepareRecording() == false)
+    {
+        return Fail();
+    }
+
+    // DX12/VulkanのClearColorと同じくViewport/Scissorとは独立してAttachment全体をclearします。
+    const bool scissor = glIsEnabled(GL_SCISSOR_TEST) == GL_TRUE;
+    glDisable(GL_SCISSOR_TEST);
+    glClearBufferfv(GL_COLOR, 0, color);
+    if (scissor)
+    {
+        glEnable(GL_SCISSOR_TEST);
+    }
+    return CheckNativeResult();
+}
+
+bool OpenGLSceneCommandList::BindPipeline(const Ref<RHIGraphicsPipeline>& pipeline)
+{
+    if (PrepareRecording() == false || m_Device.BindGraphicsPipeline(pipeline) == false)
+    {
+        return Fail();
+    }
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    if (program <= 0 || CheckNativeResult() == false)
+    {
+        return Fail();
+    }
+
+    m_Program = static_cast<uint32_t>(program);
+    m_Pipeline = pipeline;
+    m_MaterialReady = false;
+    m_TransformReady = false;
+    return true;
+}
+
+bool OpenGLSceneCommandList::HasBoundProgram() const
+{
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    return m_Pipeline != nullptr && m_Program != 0 && static_cast<uint32_t>(program) == m_Program;
+}
+
+bool OpenGLSceneCommandList::BindMaterial(const RHIMaterialProperties& material)
+{
+    if (PrepareRecording() == false || HasBoundProgram() == false ||
+        material.SurfaceType == MaterialSurfaceType::Masked ||
+        material.Texture != nullptr || material.BaseColorAsset != nullptr ||
+        std::all_of(material.Tint.begin(), material.Tint.end(),
+            [](float channel) { return std::isfinite(channel); }) == false)
+    {
+        return Fail();
+    }
+
+    // OpenGLNamedUniformsの標準UnlitではTintとAlphaだけを受け取ります。
+    const GLint tint = glGetUniformLocation(m_Program, "u_Tint");
+    const GLint alpha = glGetUniformLocation(m_Program, "u_Alpha");
+    if (tint < 0 || alpha < 0)
+    {
+        return Fail();
+    }
+    glUniform3fv(tint, 1, material.Tint.data());
+    glUniform1f(alpha, material.Tint[3]);
+    m_MaterialReady = CheckNativeResult();
+    return m_MaterialReady;
+}
+
+bool OpenGLSceneCommandList::SetClipTransform(const std::array<float, 16>& transform)
+{
+    if (PrepareRecording() == false || HasBoundProgram() == false ||
+        std::all_of(transform.begin(), transform.end(), [](float value) { return std::isfinite(value); }) == false)
+    {
+        return Fail();
+    }
+
+    const GLint model = glGetUniformLocation(m_Program, "u_Model");
+    const GLint view = glGetUniformLocation(m_Program, "u_View");
+    const GLint projection = glGetUniformLocation(m_Program, "u_Projection");
+    if (model < 0 || view < 0 || projection < 0)
+    {
+        return Fail();
+    }
+    // 共通Snapshotのcolumn-major Clip変換をModelへ渡し、標準UnlitのView/Projectionは単位行列にします。
+    constexpr std::array<float, 16> identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    glUniformMatrix4fv(model, 1, GL_FALSE, transform.data());
+    glUniformMatrix4fv(view, 1, GL_FALSE, identity.data());
+    glUniformMatrix4fv(projection, 1, GL_FALSE, identity.data());
+    m_TransformReady = CheckNativeResult();
+    return m_TransformReady;
+}
+
+bool OpenGLSceneCommandList::DrawIndexed(const Ref<RHIBuffer>& vertexBuffer,
+    const Ref<RHIBuffer>& indexBuffer, uint32_t indexCount, uint32_t firstIndex)
+{
+    if (PrepareRecording() == false || HasBoundProgram() == false ||
+        m_MaterialReady == false || m_TransformReady == false)
+    {
+        return Fail();
+    }
+    const auto vertex = std::dynamic_pointer_cast<OpenGLRHIBuffer>(vertexBuffer);
+    const auto index = std::dynamic_pointer_cast<OpenGLRHIBuffer>(indexBuffer);
+    const auto& specification = m_Pipeline->GetSpecification();
+    if (vertex == nullptr || index == nullptr || specification.VertexBindings.size() != 1 ||
+        specification.VertexBindings[0].Binding != 0 ||
+        vertex->GetSpecification().Usage != RHIBufferUsage::Vertex ||
+        index->GetSpecification().Usage != RHIBufferUsage::Index)
+    {
+        return Fail();
+    }
+    const auto stride = specification.VertexBindings[0].Stride;
+    const auto indices = index->GetSpecification().Size;
+    if (vertex->CanBindInScene() == false || index->CanBindInScene() == false)
+    {
+        return Fail();
+    }
+    const GLuint vertexID = vertex->GetRendererID();
+    const GLuint indexID = index->GetRendererID();
+    if (vertexID == 0 || indexID == 0 || stride == 0 || vertex->GetSpecification().Size < stride ||
+        vertex->GetSpecification().Size % stride != 0 || indices % sizeof(uint32_t) != 0 ||
+        indexCount > static_cast<uint32_t>((std::numeric_limits<GLsizei>::max)()) ||
+        IsSceneIndexRangeValid(indices / sizeof(uint32_t), firstIndex, indexCount, specification.Topology) == false)
+    {
+        return Fail();
+    }
+
+    // VAOはContext/Frameローカルです。Legacy VAOや共有Contextの属性/EBO関連付けを変更しません。
+    glBindVertexArray(m_VertexArray);
+    glBindBuffer(GL_ARRAY_BUFFER, vertexID);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexID);
+    for (const uint32_t location : m_EnabledLocations)
+    {
+        glDisableVertexAttribArray(location);
+    }
+    m_EnabledLocations.clear();
+    for (const auto& attribute : specification.VertexAttributes)
+    {
+        const GLint components = VertexComponentCount(attribute.Type);
+        const auto* pOffset = reinterpret_cast<const void*>(static_cast<uintptr_t>(attribute.Offset));
+        if (attribute.Type >= ShaderDataType::Int && attribute.Type <= ShaderDataType::Int4)
+        {
+            glVertexAttribIPointer(attribute.Location, components, GL_INT, static_cast<GLsizei>(stride), pOffset);
+        }
+        else
+        {
+            glVertexAttribPointer(attribute.Location, components, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(stride), pOffset);
+        }
+        glEnableVertexAttribArray(attribute.Location);
+        m_EnabledLocations.push_back(attribute.Location);
+    }
+    if (CheckNativeResult() == false)
+    {
+        return false;
+    }
+
+    const auto* pOffset = reinterpret_cast<const void*>(static_cast<uintptr_t>(firstIndex) * sizeof(uint32_t));
+    glDrawElements(ToOpenGLPrimitiveTopology(specification.Topology),
+        static_cast<GLsizei>(indexCount), GL_UNSIGNED_INT, pOffset);
+    return CheckNativeResult();
 }
 
 } // namespace Raven

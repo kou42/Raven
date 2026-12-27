@@ -36,6 +36,7 @@ public:
     bool CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const;
     bool GetGraphicsTimestampFrequency(std::uint64_t& frequency) const;
     RHIFrameResult EndFrame() override;
+    void AbortFrame() override;
     RHIFrameResult Present() override;
     bool Resize(uint32_t width, uint32_t height) override;
     void Shutdown();
@@ -43,7 +44,9 @@ public:
 
     // Scene DrawのRasterizer領域とScissorを同時に設定します。
     bool SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
-    bool SetScissor(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
+    bool SetScissor(int32_t x, int32_t y, uint32_t width, uint32_t height);
+    bool DisableScissor();
+    RHIScenePixelRect GetActiveRenderRect() const;
     void SetClearColor(const float color[4]);
     // 描画途中のClearを現在のRTVへ記録します（次FrameのClear色は変更しません）。
     bool ClearColorAttachment(const float color[4]);
@@ -70,6 +73,7 @@ public:
         ID3D12RootSignature* rootSignature);
     bool RetainGraphicsPipeline(const Ref<RHIGraphicsPipeline>& pipeline);
     bool IsGraphicsPipelineBound() const;
+    bool IsEntityPickingPassActive() const { return m_EntityPickingPassActive; }
     bool SetClipTransform(const std::array<float, 16>& transform);
     bool SetMaterialTint(const std::array<float, 4>& tint);
     bool SetEntityID(std::int32_t entityID);
@@ -133,6 +137,7 @@ private:
     bool m_VSync = true;
     bool m_FrameActive = false;
     bool m_FrameSubmitted = false;
+    bool m_EntityPickingPassActive = false;
     // FatalError後は部分的なCommand記録/同期状態を再利用せずShutdownします。
     bool m_FatalError = false;
     bool m_GraphicsPipelineBound = false;
