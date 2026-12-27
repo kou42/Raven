@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Raven/Core/Base.h"
 #include "Raven/Renderer/RHI/RHITexture.h"
 
 #include <array>

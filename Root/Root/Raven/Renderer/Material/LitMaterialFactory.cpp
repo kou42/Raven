@@ -60,7 +60,7 @@ Ref<Material> CreateLitMaterial(
     // Depthを書き込みます。Transparentだけが後段のTransparent Passへ送られます。
     material->SetSurfaceType(surfaceType);
 
-    material->SetUniform("u_BaseColorFactor", baseColorFactor);
+    material->SetBaseColor({baseColorFactor.x, baseColorFactor.y, baseColorFactor.z, baseColorFactor.w});
     material->SetUniform("u_HasBaseColorTexture", baseColorTexture != nullptr ? 1 : 0);
     if (baseColorTexture != nullptr)
     {

@@ -3,6 +3,7 @@
 #include "Raven/Renderer/RHI/RHITypes.h"
 #include "Raven/Platform/OpenGL/OpenGLShader.h"
 
+#include <filesystem>
 #include <iostream>
 
 namespace Raven
@@ -33,7 +34,20 @@ Ref<Shader> Shader::Create(const std::string& vertFilePath, const std::string& f
     switch (GetRHIBackend())
     {
     case RHIBackend::OpenGL:
-        return CreateRef<OpenGLShader>(vertFilePath, fragFilePath);
+    {
+        auto shader = CreateRef<OpenGLShader>(vertFilePath, fragFilePath);
+        // Uniform名ではなく組み込みFragment Shaderのパスで契約を識別します。
+        const auto fragment = std::filesystem::path(fragFilePath).lexically_normal().generic_string();
+        if (fragment == "Raven/Assets/Shaders/Fragment/test.frag")
+        {
+            shader->m_MaterialColorUniforms = MaterialColorUniforms::TintAndAlpha;
+        }
+        else if (fragment == "Raven/Assets/Shaders/Fragment/lit.frag")
+        {
+            shader->m_MaterialColorUniforms = MaterialColorUniforms::BaseColorFactor;
+        }
+        return shader;
+    }
 
     case RHIBackend::DirectX11:
         // return CreateRef<DirectX11Shader>(vertFilePath, fragFilePath);

@@ -142,8 +142,7 @@ void DamBreakScene::OnCreate()
     const auto createMaterial = [&](const math::Vec3& color)
     {
         auto material = CreateRef<Material>(Pipeline::Create(pipeline));
-        material->SetUniform("u_Tint", color);
-        material->SetUniform("u_Alpha", 1.0f);
+        material->SetBaseColor({color.x, color.y, color.z, 1.0f});
         return material;
     };
     // Cube Meshの頂点色は橙色です。指定した色で見えるよう、代表的な面の色で割ります。

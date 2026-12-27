@@ -5,6 +5,7 @@
 #include <unordered_map>
 
 #include "Raven/Core/Base.h"
+#include "Raven/Renderer/Shader/ShaderTypes.h"
 #include "Raven/Math/Math.h"
 #include "Raven/Math/MathVector.h"
 #include "Raven/Math/MathMatrix.h"
@@ -30,8 +31,16 @@ public:
     virtual void SetVec4(const std::string& name, const math::Vec4& vec4) { return; }
     virtual void SetMat4(const std::string& name, const math::Mat4& mat4) { return; }
 
+    virtual MaterialColorUniforms GetMaterialColorUniforms() const
+    {
+        return m_MaterialColorUniforms;
+    }
+
     static Ref<Shader> Create(const std::string& filepath);
     static Ref<Shader> Create(const std::string& vertFilePath, const std::string& fragFilePath);
+
+private:
+    MaterialColorUniforms m_MaterialColorUniforms = MaterialColorUniforms::Custom;
 
 };
 
