@@ -45,7 +45,7 @@ Legacy / Explicit RHI に分かれている公開API、Resource生成・更新�
 | Material Snapshot | `Renderer/RHI/RHIMaterialProperties.h` はTint / Texture / SurfaceTypeのみ。`Renderer/RHI/RHISceneMeshRenderer.h` がMaskedを拒否。 | BaseColor、AlphaCutoff、複数Binding、Unlit/Lit、Unsupported診断。RU07 |
 | Offscreen / Editor | `Platform/DirectX12/DX12SceneRuntime.cpp`, `Platform/Vulkan/VulkanSceneRuntime.cpp`, `Renderer/RHI/RHIOffscreenRenderTarget.h`, `Editor/EditorLayer.cpp`: Explicit Offscreen、非同期Picking、Outlineあり。 | OpenGL Framebufferとの共通契約。RenderTarget互換、非同期Readback、Resize。RU08 |
 | Scene Queue | `Renderer/Renderer.cpp`: 共通受付とOpenGL即時Flush、Explicit Prepare。透明DepthはAABB最奥点。 `Renderer/RHI/RHISceneDrawItemBuilder.cpp` はLocal Bounds中心、RHISceneMeshRendererは別ソート。 | 同一Snapshot・ソート・統計・Draw/Pass/Queueの統一。RU09（2026-12-28に実装。現状は5章のRU09記録を参照） |
-| UI / Debug | `UI/Rendering/UIGeometryBuilder.h` を双方のUI Backendで利用。Explicit CPU DrawData/Buffer/Texture経路、RendererのDebug Line Queueあり。 | OpenGLのTexture/State経路との収束、World/Overlay Depth、DPI、Frame単位Resource。RU10 |
+| UI / Debug | `UI/Rendering/UIGeometryBuilder.h` を双方のUI Backendで利用。3 Backendとも `ExplicitUIRenderer` とRendererのDebug Line Queueで描く。 | 実機での表示、異DPIのMonitor移動、IMEの確認。RU10 |
 | Frame / 複数Window | `Core/Application.cpp`, `Renderer/RHI/IExplicitSceneRuntime.h`, `Renderer/RHI/RHISceneFrameLifecycle.h`: 共通LifecycleとExplicit Runtimeが存在。DX12/Vulkan補助Windowあり。 | Legacy / Explicit Application分岐、Window/Device/Swapchain所有、Prepare/Acquire/Submit/Presentの一本化。RU01/RU11 |
 | Compute | `Renderer/RHI/RHICompute.h`, `RHIExplicitComputeFrame.h`, 各BackendのCompute実装、`Renderer/Compute/`。 | RHI Computeを再実装せずGraphicsとの利用状態、Completion、Capabilityを守る。RU01/RU12 |
 | 水面描画 | `Physics/Fluid/Debug/FluidSurfaceRenderer.cpp`: R32F深度、R16F厚み、平滑化、合成、native GL状態退避・GPU時間。 `DamBreakScene.cpp` はExplicit時に水面生成を行わない。 | Format、Sampling/Attachment兼用、複数Texture、非Indexed Draw、Pass、Barrier、Timestamp。RU12 |
@@ -135,7 +135,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU07 | Material Snapshot / Shader Binding | P1 | RU02, RU03, RU05, RU06 | 実装済み・検証待ち |
 | RU08 | RenderTarget / Render Pass | P1 | RU01, RU03, RU06 | 実装済み・検証待ち |
 | RU09 | Scene Renderer / Queue | P1 | RU04, RU06, RU07, RU08 | 実装済み・検証待ち |
-| RU10 | UI / Debug描画 | P2 | RU08, RU09 | 未着手 |
+| RU10 | UI / Debug描画 | P2 | RU08, RU09 | 実装済み・検証待ち |
 | RU11 | Application / Frame Lifecycle | P1 | RU01, RU08, RU09, RU10 | 未着手 |
 | RU12 | Compute連携 / Multi-pass Rendering | P2 | RU01, RU06, RU08, RU11 | 未着手 |
 | RU13 | Legacy撤去 / 最終検証 | P2 | RU00〜RU12 | 未着手 |
@@ -190,9 +190,9 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | 検索対象 | 所在・実行上の役割 | 移行先 |
 |---|---|---|
 | `SetRHITint` / `SetRHITexture` / `GetRHIProperties` | 宣言とアクセサは `Renderer/Material/Material.h`。Tintの設定元は `Scene/Debug/EditorBackendComparisonScene.cpp` と `Scene/ExplicitCubeSceneDemo.h`。Texture setterは基準の製品コードに呼び出しなし。読み出しは `Renderer/Renderer.cpp` のSnapshotと `Platform/Vulkan/VulkanSceneTriangleDemo.cpp` のデモ経路。 | RU02/RU03/RU07 |
-| `HasLegacyPipeline` / `IsExplicitSceneMode` | 前者はMaterial宣言、RendererのLegacy描画判定、比較Scene・ExplicitCubeの生成、`Core/Tests/ExplicitSceneFrameSelfTests.cpp` の回帰。後者はRendererのモード判定を `SceneGame`、`SceneTitle`、比較Scene、`DestructionWallScene`、`DebugTextOverlay`、`PhysicsDebugRenderer` が参照。RU09後にSceneで残る参照は、SceneGameのSDF Compute記録とDam Breakの水面生成（どちらもRU12）だけ。Debug描画の3クラスはRU10。 | RU05/RU09/RU10/RU11 |
+| `HasLegacyPipeline` / `IsExplicitSceneMode` | 前者はMaterial宣言、RendererのLegacy描画判定、比較Scene・ExplicitCubeの生成、`Core/Tests/ExplicitSceneFrameSelfTests.cpp` の回帰。後者はRendererのモード判定を `SceneGame`、`SceneTitle`、比較Scene、`DestructionWallScene`、`DebugTextOverlay`、`PhysicsDebugRenderer` が参照。RU09後にSceneで残る参照は、SceneGameのSDF Compute記録とDam Breakの水面生成（どちらもRU12）だけ。Debug描画の3クラスは、RU10で参照をなくした。 | RU05/RU09/RU10/RU11 |
 | `LegacyMeshResourceCreation` / `BuildLegacyResources` / `SyncRHIResources` | Mesh内部でLegacy Resourceの構築を選択。PrimitiveMeshFactory、SceneGame、比較Scene、ExplicitCube、DestructionWallが生成条件を渡す。Explicit側では `Scene/Scene.cpp` とRendererがMesh Revisionを同期。Explicit FrameとDam Breakにテスト参照あり。RU09後、Sceneは生成条件を渡さない。残るのは比較Scene・ExplicitCubeの引数と、描画Resourceを作らないSelf Testの指定。 | RU04/RU09/RU12 |
-| `GetLegacyTexture` / `SetRHIRenderTargetTexture` | UITextureView、UIGeometryBuilder、UITessellator、OpenGLUIRendererでLegacy Textureを解決。EditorViewportRavenPanelはUIImageへExplicit ViewportのRHI Textureを渡す。UIからView参照を失効させる境界も追跡対象。 | RU03/RU08/RU10 |
+| `GetLegacyTexture` / `SetRHIRenderTargetTexture` | UITextureView、UIGeometryBuilder、UITessellatorでLegacy Textureを扱う。RU10後、描画時は `UITextureView::ResolveRHITexture` だけでRHI Textureへ解決する。EditorViewportRavenPanelはUIImageへExplicit ViewportのRHI Textureを渡す。UIからView参照を失効させる境界も追跡対象。 | RU03/RU08/RU10 |
 | `RenderCommand` | OpenGL Device/CommandListの入口。Application/WindowManager、Renderer、Mesh/Material/Texture、OpenGLUIRenderer、Sandbox、SceneGame・比較Scene、Physics DebugとAstro/EM/Fluid/SoftBody/Thermalデモが使用。Platform内のOpenGL Buffer/Texture adapterはnative実装境界。 | RU01/RU04/RU05/RU06/RU09/RU10/RU11/RU12/RU13 |
 | Factory | `RHILegacyBackendFactory` はOpenGL Device/CommandList、`RHIExplicitSceneRuntimeFactory` はDX12/Vulkan Runtimeを作成し、未対応の組み合わせではnullを返す。PrimitiveMeshFactoryとLitMaterialFactoryは生成callerの互換対象。PlatformのDX12FactoryおよびVulkan Device/SwapChain生成はnative所有境界。 | RU01/RU04/RU05/RU07/RU11 |
 | Platform外のnative利用 | `Physics/Fluid/Debug/FluidSurfaceRenderer.cpp` のGL texture/FBO/Pass/Draw、FluidSPHDemoLayer・RunGPUGridFluidDemoのデモ境界、`Core/Application.cpp` のGLFW Clipboard/入力/時刻/Window操作、`Renderer/RHI/ClearBackendDemo.cpp` とExplicitCubeのGLFWデモ。GLFWキー定数だけの参照、コメント、Mock変数も検索で当たる。 | 水面・ComputeはRU12、WindowはRU11、Debug/UIはRU10。専用Smoke入口はRU13で残存要否を判定 |
@@ -592,7 +592,6 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 | --- | --- | --- |
 | Scene QueueのLegacy描画（OpenGLのみ） | 独自Shaderまたは共通契約にないUniformを持つMaterial、`MeshGeometry` を持たないMesh、TrianglesとLines以外のTopology、寿命を追跡しない外部Context。理由ごとに1回診断を出す。描画順は共通Draw Itemと合わせて決める。 | RU13 |
 | OpenGLのPicking / Selection Outline | 専用ShaderのMaterialで描く。Pickingは通常描画と深度を一致させるため、同じ式のClip行列を使う。 | RU13 |
-| `PhysicsDebugRenderer`、`AnimationDebugOverlayRenderer`、`DebugTextOverlay`、`OpenGLUIRenderer` | OpenGLでは即時描画。 | RU10 |
 | `FluidSurfaceRenderer`、`FluidSPHDemoLayer` のResident粒子描画 | GLを直接呼ぶため、統計に含まれない。 | RU12 |
 | `SandboxLayer` | 即時描画の検証用Layer。`main.cpp` はHeaderを参照するだけで、生成していない。 | RU13 |
 
@@ -617,18 +616,41 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU10-01: UIGeometryBuilderを共通CPU入力とし、Vertex/Index/Batch/Clip/Texture/Logical sizeをRHI Draw Itemへ変換。OpenGL側の既存Texture解決とState保存復元の利用箇所を共通契約に移し、native stateはBackend境界に限定。
-- [ ] RU10-02: UI Shader/Pipeline、Alpha合成（SourceOver/SourceAlphaWeighted）、順序、Clip、firstIndex、DPI/Framebuffer scaling、Image UV原点を仕様化。通常SceneとUIが同一Frameで互いの状態を汚さない。Move/Resize/CloseしたWindowでstale UI参照を使用しない。
-- [ ] RU10-03: MainとAuxiliaryのUIContext、Texture/Font共有、Window固有Pipeline/Swapchain互換をRU01/RU08に従い接続。画像未設定と生成失敗を区別。
-- [ ] RU10-04: PhysicsDebugRenderer/AnimationDebugOverlayRendererのLine/Geometryを共通CPU Queueへ登録し、Legacy即時描画をAdapterへ移す。World DebugのDepth有効/無効選択とScreen OverlayのDepth無効を分離し、Viewport/Camera情報を共通に取得。
-- [ ] RU10-05: Vertex/IndexのFrame単位再利用・容量管理を観測し、正確性を維持して必要なら最小限のreuse。UI DrawList lifetimeやGPU参照中のBuffer上書きに注意。Descriptor/Texture cacheの再利用はRuntime/Device世代と整合。
-- [ ] RU10-06: 旧OpenGL UIやDebugの直接State queryを除去可能な範囲だけ移行。Dear ImGui撤去状態を維持。独立したFluid Surface等の特殊PassはRU12まで明示的例外として残す。
+- [x] RU10-01: UIGeometryBuilderを共通CPU入力とし、Vertex/Index/Batch/Clip/Texture/Logical sizeをRHI Draw Itemへ変換。OpenGL側の既存Texture解決とState保存復元の利用箇所を共通契約に移し、native stateはBackend境界に限定。
+- [x] RU10-02: UI Shader/Pipeline、Alpha合成（SourceOver/SourceAlphaWeighted）、順序、Clip、firstIndex、DPI/Framebuffer scaling、Image UV原点を仕様化。通常SceneとUIが同一Frameで互いの状態を汚さない。Move/Resize/CloseしたWindowでstale UI参照を使用しない。
+- [x] RU10-03: MainとAuxiliaryのUIContext、Texture/Font共有、Window固有Pipeline/Swapchain互換をRU01/RU08に従い接続。画像未設定と生成失敗を区別。
+- [x] RU10-04: PhysicsDebugRenderer/AnimationDebugOverlayRendererのLine/Geometryを共通CPU Queueへ登録し、Legacy即時描画をAdapterへ移す。World DebugのDepth有効/無効選択とScreen OverlayのDepth無効を分離し、Viewport/Camera情報を共通に取得。
+- [x] RU10-05: Vertex/IndexのFrame単位再利用・容量管理を観測し、正確性を維持して必要なら最小限のreuse。UI DrawList lifetimeやGPU参照中のBuffer上書きに注意。Descriptor/Texture cacheの再利用はRuntime/Device世代と整合。
+- [x] RU10-06: 旧OpenGL UIやDebugの直接State queryを除去可能な範囲だけ移行。Dear ImGui撤去状態を維持。独立したFluid Surface等の特殊PassはRU12まで明示的例外として残す。
 
 **検証:** B1/B2、UI C4/C1、C5。G4/G5: Title/HUD、Font Atlas（日本語含む）、SVG、Image、Clip、Scroll、Focus/IME、Dock/分離/復帰、異DPI、Viewport画像。Physics AABB/OBB/接触点/法線/Solver Stats、Animation骨格/Overlayを有効・無効で比較。3D stateの復元、LineがTriangle Countに含まれないことを確認。
 
 **完了条件:** 3 BackendのRaven UI/Debugが同じ描画Queue/Resource/Command契約から動作し、従来のDraw/Clip順、Depth、Alpha、DPI、複数Windowを維持する。UIのCPUデータ構造の無関係な変更なし。
 
 **注意:** 固定機能stateの復元不足は後続描画の不具合になる。GPU対応だけでWidget/Input/IMEの動作を保証しない。
+
+#### RU10 実装契約・検証記録
+
+| 項目 | 契約 |
+| --- | --- |
+| UIの描画経路 | 3 Backendとも `UIGeometryBuilder` → `ExplicitUIRenderer::Prepare/Draw` → `RHISceneCommandList` で描く。DX12/VulkanはRuntimeのFrame内、OpenGLは `UIContext::EndFrame` から `OpenGLUIRenderer` が `RenderCommand::RecordScene` で記録する。 |
+| Shader / Alpha | OpenGLのUI Shaderは `Vertex/UI.vert` と `Fragment/UI.frag`。標準ShaderのUniform名を使う。合成は従来と同じ `SourceAlphaWeighted`、描画順は登録順。 |
+| 座標 / Clip / UV | 頂点は論理座標、ClipはFramebufferの左上原点の画素。画像UVは左上原点で、下端原点のResourceは `UITextureView` が変換する。OpenGLでUIの寸法がWindowより大きい場合は、Windowの寸法で描く。 |
+| 状態の分離 | OpenGLのUIは直前の描画先によらずWindowの既定Framebufferへ描き、描画先と固定機能の状態を呼び出し前へ戻す。 |
+| 補助Window | OpenGLは `WindowManager` がWindowごとに持つFrameへ記録する。描画に失敗した補助Windowは、DX12/Vulkanと同じく閉じてTabを元へ戻す。UI Bufferと描画PipelineはWindowごとに所有する。 |
+| 画像 | 未設定の画像は描画命令を作らない。GPU Resourceを用意できない画像は、診断を1回出してその画像だけを省き、他のUIを描く。生成に失敗したAssetのUploadは繰り返さない。 |
+| Debug線 | `Renderer::SubmitDebugLines` へ登録し、登録順に描く。`DebugLineDepth::Tested` はSceneの深度と比較し（LessEqual）、`Overlay` は比較しない。どちらも深度を書き込まない。画面上の文字は常に `Overlay`。World DebugはPhysics Debugの「Hide Lines Behind Objects」で切り替え、既定は従来と同じ `Overlay`。 |
+| Debug線の記録時点 | DX12/VulkanはFrameの準備時。OpenGLは `EndScene` の最後で、`EndScene` の外から登録した線はその場で描く。 |
+| Buffer | OpenGLのUIはVertex/Index Bufferを再利用し、容量を超えた場合だけ必要量の1.5倍で作り直す。DX12は書き換えに対応せず、Vulkanは書き換え時にGPUの完了を待つため、毎Frame生成する。生成回数と容量は `GetBufferStatistics` と、計測値 `Renderer.UI.BufferCreations`、`Renderer.UI.BufferCapacityBytes`、`Renderer.DebugLine.UploadedBytes` で確認できる。 |
+| 失敗時 | OpenGLでもUIとDebug線の準備か記録に失敗すると、DX12/Vulkanと同じくFrameを中断する。Shaderや記録先のFrameがない場合は、診断を1回出して描画だけを省く。 |
+
+- **表示の変更点:** OpenGLの `SceneGame` で、Animation Debugの文字が画面右上に表示される。変更前の実行画像には表示されていなかった。Yキーで切り替えられる。
+- **残る例外:** `FluidSurfaceRenderer` はRU12まで残す。`RHICommandList` の `Capture/RestoreOverlay*State` は、OpenGLの共通Scene命令が状態を復元するために使う。
+- CPU回帰（Linux、clang 18）: Debug線の順序と深度の選択、準備失敗後に線を持ち越さないこと、画像の失敗時にその画像だけを省くこと、診断とUploadの回数、2倍FramebufferでのClip、Bufferの再利用・拡張・更新失敗を確認した。
+- 変更前との画素比較（Mesa llvmpipe、OpenGL）: 図形、日本語、SVG、画像、回転とClipを含むUIは、Main Windowと補助Windowの両方で全画素が一致した。Editorの画面は色差が1以下だった。
+- 同じ比較を8種のScene（`SceneGame`、Dam Break、Joule Heating、Thermal Contact、Astro Orbit、Charged Particle、Yee Wave、SoftBody Squeeze）でも行い、Dam Break以外は全画素が一致した。`SceneGame` はPhysics Debugの線をすべて表示し、Animation Debugを非表示にした条件で比べた。Dam Breakは処理時間を表示する文字の範囲だけに差があり、変更前同士の比較でも差が出る。
+- GPU統合テスト（Mesa llvmpipe）: OpenGLで、UI後の状態復元、画像の失敗、Frame破棄と復帰、Debug線の深度、線を三角形に数えないこと、補助Windowの切り離しと復帰を確認した。OpenGLとVulkanのUIは、論理倍率1、1.25、2で既存の一致条件を満たした。Vulkanの描画と補助Windowの既存テストは、Validation Layerのエラー0件で成功した。
+- 検証待ち: Windows B1/B2、C1/C4/C5全体、DX12の描画、実機GPUでのG4/G5、IME、異なるDPIのMonitor間の移動、性能差。
 
 ### RU11 — Application / Frame Lifecycle
 
