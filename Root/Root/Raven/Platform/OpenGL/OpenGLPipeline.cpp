@@ -86,6 +86,12 @@ OpenGLPipeline::OpenGLPipeline(const PipelineSpecification& specification)
 
 void OpenGLPipeline::Bind() const
 {
+    // 旧PipelineのglBlendFuncと同じAlpha合成です。
+    BindWithAlpha(RHIAlphaBlendMode::SourceAlphaWeighted);
+}
+
+void OpenGLPipeline::BindWithAlpha(RHIAlphaBlendMode mode) const
+{
     if (m_Specification.Shader == nullptr)
     {
         return;
@@ -109,13 +115,17 @@ void OpenGLPipeline::Bind() const
     if (m_Specification.Blend)
     {
         glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBlendEquation(GL_FUNC_ADD);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA,
+            mode == RHIAlphaBlendMode::SourceOver ? GL_ONE : GL_SRC_ALPHA,
+            GL_ONE_MINUS_SRC_ALPHA);
     }
     else
     {
         glDisable(GL_BLEND);
     }
 
+    glFrontFace(ToOpenGLFrontFace(m_Specification.FrontFaceMode));
     if (m_Specification.Cull == CullMode::None)
     {
         glDisable(GL_CULL_FACE);
@@ -124,7 +134,6 @@ void OpenGLPipeline::Bind() const
     {
         glEnable(GL_CULL_FACE);
         glCullFace(ToOpenGLCullFace(m_Specification.Cull));
-        glFrontFace(ToOpenGLFrontFace(m_Specification.FrontFaceMode));
     }
 }
 

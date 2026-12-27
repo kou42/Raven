@@ -1,4 +1,11 @@
 #include "Raven/Platform/OpenGL/OpenGLShader.h"
+#include "Raven/Platform/OpenGL/OpenGLContext.h"
+
+#include <GLFW/glfw3.h>
+#include <algorithm>
+#include <cstring>
+#include <utility>
+#include <vector>
 
 #include <fstream>
 #include <sstream>
@@ -87,14 +94,40 @@ OpenGLShader::OpenGLShader(const std::string& vertexFilePath, const std::string&
     Compile(shaderSources);
 }
 
+OpenGLShader::OpenGLShader(SourceStages sources)
+{
+    std::unordered_map<GLuint, std::string> stages;
+    stages.emplace(GL_VERTEX_SHADER, std::move(sources.Vertex));
+    stages.emplace(GL_FRAGMENT_SHADER, std::move(sources.Fragment));
+    Compile(stages);
+}
+
 OpenGLShader::~OpenGLShader()
 {
-    glDeleteProgram(m_RendererID);
+    if (m_RendererID == 0 ||
+        (HasLifetime() == false && glfwGetCurrentContext() != m_pUntrackedOwner))
+    {
+        return;
+    }
+    const OpenGLResourceReleaseContext release(*this);
+    if (release.IsUsable() == true)
+    {
+        glDeleteProgram(m_RendererID);
+    }
+}
+
+bool OpenGLShader::IsUsable() const
+{
+    return m_RendererID != 0 && OpenGLContext::CanUseResource(*this) &&
+        (HasLifetime() || glfwGetCurrentContext() == m_pUntrackedOwner);
 }
 
 void OpenGLShader::Bind() const
 {
-    glUseProgram(m_RendererID);
+    if (IsUsable() == true)
+    {
+        glUseProgram(m_RendererID);
+    }
 }
 
 void OpenGLShader::Unbind() const
@@ -136,7 +169,7 @@ std::unordered_map<GLuint, std::string> OpenGLShader::PreProcess(const std::stri
     std::string cleanSource = RemoveComments(source);
 
     const char* typeToken = "#type";
-    size_t typeTokenLength = strlen(typeToken);
+    size_t typeTokenLength = std::strlen(typeToken);
     size_t pos = cleanSource.find(typeToken, 0);
 
     while (pos != std::string::npos)
@@ -218,14 +251,36 @@ std::pair<std::string, std::string> OpenGLShader::ParseShaderFile(const std::str
 
 void OpenGLShader::Compile(const std::unordered_map<GLuint, std::string>& shaderSources)
 {
-    GLuint program = glCreateProgram();
+    const auto vertex = shaderSources.find(GL_VERTEX_SHADER);
+    const auto fragment = shaderSources.find(GL_FRAGMENT_SHADER);
+    if (glfwGetCurrentContext() == nullptr || glCreateProgram == nullptr ||
+        vertex == shaderSources.end() || fragment == shaderSources.end() ||
+        vertex->second.empty() || fragment->second.empty())
+    {
+        std::cerr << "OpenGL graphics shader requires a current context and two non-empty stages.\n";
+        return;
+    }
+    const GLuint program = glCreateProgram();
+    if (program == 0)
+    {
+        return;
+    }
 
     std::vector<GLuint> shaderIDs;
     shaderIDs.reserve(shaderSources.size());
 
     for (const auto& [type, source] : shaderSources)
     {
-        GLuint shader = glCreateShader(type);
+        const GLuint shader = glCreateShader(type);
+        if (shader == 0)
+        {
+            glDeleteProgram(program);
+            for (GLuint id : shaderIDs)
+            {
+                glDeleteShader(id);
+            }
+            return;
+        }
         const GLchar* sourceCStr = source.c_str();
         glShaderSource(shader, 1, &sourceCStr, nullptr);
         glCompileShader(shader);
@@ -237,10 +292,14 @@ void OpenGLShader::Compile(const std::unordered_map<GLuint, std::string>& shader
             GLint maxLength = 0;
             glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &maxLength);
 
-            std::vector<GLchar> infoLog(maxLength);
+            std::vector<GLchar> infoLog(static_cast<std::size_t>(std::max(maxLength, 1)), '\0');
             glGetShaderInfoLog(shader, maxLength, &maxLength, infoLog.data());
             glDeleteShader(shader);
             glDeleteProgram(program);
+            for (GLuint id : shaderIDs)
+            {
+                glDeleteShader(id);
+            }
 
             std::cerr << "Shader compilation failed:\n" << infoLog.data() << std::endl;
             return;
@@ -259,7 +318,7 @@ void OpenGLShader::Compile(const std::unordered_map<GLuint, std::string>& shader
         GLint maxLength = 0;
         glGetProgramiv(program, GL_INFO_LOG_LENGTH, &maxLength);
 
-        std::vector<GLchar> infoLog(maxLength);
+        std::vector<GLchar> infoLog(static_cast<std::size_t>(std::max(maxLength, 1)), '\0');
         glGetProgramInfoLog(program, maxLength, &maxLength, infoLog.data());
         glDeleteProgram(program);
 
@@ -279,6 +338,8 @@ void OpenGLShader::Compile(const std::unordered_map<GLuint, std::string>& shader
     }
 
     m_RendererID = program;
+    m_pUntrackedOwner = glfwGetCurrentContext();
+    SetLifetime(OpenGLContext::GetCurrentIdentity());
 }
 
 unsigned int OpenGLShader::CompileShader(unsigned int type, const std::string& source)

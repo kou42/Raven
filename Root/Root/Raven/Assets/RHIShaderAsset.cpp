@@ -2,6 +2,7 @@
 
 #include "Raven/Assets/RHIShaderAssetImporter.h"
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <utility>
@@ -10,21 +11,7 @@ namespace Raven
 {
 namespace
 {
-RHIShaderBinaryFormat GetRequiredFormat(RHIBackend backend)
-{
-    switch (backend)
-    {
-    case RHIBackend::Vulkan:
-        return RHIShaderBinaryFormat::SPIRV;
-    case RHIBackend::DirectX12:
-        return RHIShaderBinaryFormat::DXIL;
-    case RHIBackend::OpenGL:
-    case RHIBackend::DirectX11:
-    case RHIBackend::None:
-    default:
-        return RHIShaderBinaryFormat::None;
-    }
-}
+std::atomic<uint64_t> s_NextShaderRevision{1};
 
 const std::string* ResolveSourcePath(
     const RHIShaderAssetSpecification& specification,
@@ -37,6 +24,7 @@ const std::string* ResolveSourcePath(
     case RHIBackend::DirectX12:
         return &specification.DirectX12Path;
     case RHIBackend::OpenGL:
+        return &specification.OpenGLPath;
     case RHIBackend::DirectX11:
     case RHIBackend::None:
     default:
@@ -53,6 +41,8 @@ RHIShaderAsset::RHIShaderAsset(
       m_Backend(backend),
       m_Binary(std::move(binary))
 {
+    m_Binary.AssetPath = m_SourcePath;
+    m_Binary.Revision = s_NextShaderRevision.fetch_add(1, std::memory_order_relaxed);
 }
 
 const std::string& RHIShaderAsset::GetSourcePath() const
@@ -73,9 +63,7 @@ const RHIShaderBinary& RHIShaderAsset::GetBinary() const
 bool RHIShaderAsset::IsValid() const
 {
     return m_SourcePath.empty() == false &&
-        m_Binary.Format == GetRequiredFormat(m_Backend) &&
-        m_Binary.Code.empty() == false &&
-        m_Binary.EntryPoint.empty() == false;
+        m_Binary.IsValidFor(m_Backend);
 }
 
 Ref<RHIShaderAsset> RHIShaderAssetManager::Load(
@@ -110,6 +98,13 @@ Ref<RHIShaderAsset> RHIShaderAssetManager::Load(
         return existing->second;
     }
 
+    return Reload(key.SourcePath, key.Backend, key.EntryPoint);
+}
+
+Ref<RHIShaderAsset> RHIShaderAssetManager::Reload(const std::string& sourcePath,
+    RHIBackend backend, const std::string& entryPoint)
+{
+    const CacheKey key = BuildCacheKey(sourcePath, backend, entryPoint);
     Ref<RHIShaderAsset> asset = RHIShaderAssetImporter::Import(
         key.SourcePath,
         key.Backend,
@@ -119,7 +114,7 @@ Ref<RHIShaderAsset> RHIShaderAssetManager::Load(
         return nullptr;
     }
 
-    m_Assets.emplace(key, asset);
+    m_Assets.insert_or_assign(key, asset);
     return asset;
 }
 

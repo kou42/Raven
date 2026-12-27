@@ -223,6 +223,7 @@
     <ClInclude Include="Raven\Renderer\RHI\RHISceneFrameLifecycle.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\RHI\RHISceneMeshRenderer.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHISceneMeshRenderer.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
+    <ClCompile Include="Raven\Renderer\RHI\RHIGraphicsPipeline.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClCompile Include="Raven\Renderer\RHI\RHIShaderBinaryLoader.cpp"><Filter>Raven\Renderer\RHI</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\RHI\RHIShaderBinaryLoader.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>
     <ClInclude Include="Raven\Renderer\RHI\RHITexture.h"><Filter>Raven\Renderer\RHI</Filter></ClInclude>

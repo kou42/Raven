@@ -89,6 +89,7 @@
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIResource.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHISceneDrawItemBuilder.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHISceneMeshRenderer.cpp" />
+    <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIGraphicsPipeline.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\RHI\RHIShaderBinaryLoader.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Shader\Shader.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Texture\Texture.cpp" />

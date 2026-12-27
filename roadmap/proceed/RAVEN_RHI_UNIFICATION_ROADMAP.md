@@ -130,7 +130,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU02 | Material Color / Draw Item | P0 | RU00, RU01 | 実装済み・検証待ち |
 | RU03 | Texture / Texture Asset | P1 | RU01, RU02 | 実装済み・検証待ち |
 | RU04 | Buffer / Mesh / Revision | P1 | RU01 | 実装済み・検証待ち |
-| RU05 | Shader / Graphics Pipeline | P1 | RU01, RU03, RU04 | 未着手 |
+| RU05 | Shader / Graphics Pipeline | P1 | RU01, RU03, RU04 | 実装済み・検証待ち |
 | RU06 | Graphics CommandList | P1 | RU05 | 未着手 |
 | RU07 | Material Snapshot / Shader Binding | P1 | RU02, RU03, RU05, RU06 | 未着手 |
 | RU08 | RenderTarget / Render Pass | P1 | RU01, RU03, RU06 | 未着手 |
@@ -402,18 +402,25 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU05-01: Shader Asset identity/Revision、Backend成果物（GLSL sourceまたは既存OpenGL Shader、DXIL、SPIR-V、Entry Point）、Vertex Input、Binding Layoutを分離。BinaryFormat列挙・IsValidForBackendをOpenGLに合わせ拡張し、DX12/Vulkanの検証を弱めない。
-- [ ] RU05-02: OpenGLRHIDevice::CreateGraphicsPipeline / GetGraphicsPipelineTargetを実装。既存OpenGLPipeline/Shaderを優先再利用。Target format/depth/sample、Vertex Input、Cull/FrontFace/DepthTest/DepthWrite/Blend/AlphaBlendMode/Topologyを共通仕様で検証。
-- [ ] RU05-03: Rendererの固定Vertex Layoutと実Shaderのlocation/semanticを照合（既存DXILのNORMAL入力とVulkan Shader差を考慮）。Draw用LayoutからBackend側変換を行い、UI/Debug/Picking用の異なる入力契約を混同しない。
-- [ ] RU05-04: Pipeline CacheのキーをShader identity+Revision、Layout、Binding Layout、固定機能state、RenderTarget互換情報、Device/Generationで定義。VulkanのRenderPass互換、OpenGL Context制約を加味。Shader再読込・Resize時の必要なInvalidation、旧PipelineのGPU寿命を保証。
-- [ ] RU05-05: Opaque/Transparent Pipeline、Debug、UI、Picking/Outlineの生成契約を既存Renderer関数から共通Cacheへ接続する準備。MaterialのSetPipeline/GetPipeline/ResolveSurfacePipelineは移行まで互換。RU07/RU09で責務を移す。
-- [ ] RU05-06: Shader compile/link/binary欠損、Layout不一致、非対応Targetを明示失敗。最初の垂直SliceはOpenGLの既存標準Unlit Shaderで共通Pipelineを生成・bindできること（描画命令接続はRU06）。
+- [x] RU05-01: Shader Asset identity/Revision、Backend成果物（GLSL sourceまたは既存OpenGL Shader、DXIL、SPIR-V、Entry Point）、Vertex Input、Binding Layoutを分離。BinaryFormat列挙・IsValidForBackendをOpenGLに合わせ拡張し、DX12/Vulkanの検証を弱めない。
+- [x] RU05-02: OpenGLRHIDevice::CreateGraphicsPipeline / GetGraphicsPipelineTargetを実装。既存OpenGLPipeline/Shaderを優先再利用。Target format/depth/sample、Vertex Input、Cull/FrontFace/DepthTest/DepthWrite/Blend/AlphaBlendMode/Topologyを共通仕様で検証。
+- [x] RU05-03: Rendererの固定Vertex Layoutと実Shaderのlocation/semanticを照合（既存DXILのNORMAL入力とVulkan Shader差を考慮）。Draw用LayoutからBackend側変換を行い、UI/Debug/Picking用の異なる入力契約を混同しない。
+- [x] RU05-04: Pipeline CacheのキーをShader identity+Revision、Layout、Binding Layout、固定機能state、RenderTarget互換情報、Device/Generationで定義。VulkanのRenderPass互換、OpenGL Context制約を加味。Shader再読込・Resize時の必要なInvalidation、旧PipelineのGPU寿命を保証。
+- [x] RU05-05: Opaque/Transparent Pipeline、Debug、UI、Picking/Outlineの生成契約を既存Renderer関数から共通Cacheへ接続する準備。MaterialのSetPipeline/GetPipeline/ResolveSurfacePipelineは移行まで互換。RU07/RU09で責務を移す。
+- [x] RU05-06: Shader compile/link/binary欠損、Layout不一致、非対応Targetを明示失敗。最初の垂直SliceはOpenGLの既存標準Unlit Shaderで共通Pipelineを生成・bindできること（描画命令接続はRU06）。
 
 **検証:** B1/B2、C1。CPU/Mockで仕様検証、Cache key同一/相違、Shader revision、Target Format/Sample/Depth不一致、Generation変更、Creation failure。G2/G3/G4/G5: 既存DX12/Vulkan PSO、OpenGL shader compile/link、Mesh/UI/Debug/Picking Layoutの互換を確認。
 
 **完了条件:** 3 Backendが共通仕様から対応Pipelineを生成し、非対応仕様を明示拒否できる。OpenGLの共通Graphics Pipeline生成が成立し、既存DX12/Vulkanの回帰がない。
 
 **注意:** すべてのShaderを1種類のソース言語に統合することは本RUの成功条件ではない。既存Shaderを廃棄したり全マテリアルを同一Shaderに強制しない。
+
+#### RU05 実装契約・検証記録
+
+- Shader AssetはBackendごとにGLSL Stage Source、DXIL、SPIR-Vを選択し、Path・再読込世代・Entry Pointを成果物へ保持する。GLSLのEntry Pointは `main`。再読込でファイルを取得できなかった場合は既存Assetを保持し、GLSLの構文とlink可否はDeviceのPipeline生成時に判定する。
+- OpenGLは既存Shaderのcompile/linkとPipelineの固定機能stateを再利用する。リンク後の有効な頂点入力を型・locationで照合し、Shaderが使わないMesh属性は保持できる。最初の対象はDefault Framebufferの1 sample、1頂点Binding、名前付きUniformを使う標準Unlit。任意のFBO、MSAA、複数Binding、整数Picking Targetへの生成はここでは明示拒否する。
+- CacheはShader Asset Path/Revision/byte列・Entry Point、頂点/Shader Binding Layout、固定機能state、Target、共有DeviceとContext世代を比較する。名前ラベルは互換性に影響しない。弱参照Cacheのため従来どおりFrame SlotまたはBackendがGPU使用中のPipelineを保持する。VulkanのResizeはGPU完了後に、RenderPass再生成前にCacheと旧Pipelineを破棄する。DX12は同じTarget仕様のResizeでPSOを再利用できる。
+- Mesa llvmpipe（Linux、OpenGL Core 4.5、EGLのソフトウェア描画）で既存Unlit GLSLのcompile/link、Opaque/Transparent Pipelineの生成・Bind、Cache同一性、Layout/GLSL/Targetの不一致の拒否を確認した。CPU回帰でShader再読込とCacheキー差分、旧世代とClear後の不一致を確認した。Windows B1/B2、C1全体、3 BackendでのG2/G3/G4/G5実機回帰は検証待ち。共通Draw命令への接続はRU06。
 
 ### RU06 — Graphics CommandList
 

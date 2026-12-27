@@ -65,12 +65,18 @@ public:
         {
             return nullptr;
         }
+        const auto identity = GetIdentity();
+        if (auto cached = m_GraphicsPipelineCache.Find(identity, specification); cached != nullptr)
+        {
+            return cached;
+        }
         auto pipeline = CreateRef<DX12SceneGraphicsPipeline>();
         if (pipeline->Init(m_Context.GetNativeDevice(), specification) == false)
         {
             return nullptr;
         }
-        pipeline->SetLifetime(GetIdentity());
+        pipeline->SetLifetime(identity);
+        m_GraphicsPipelineCache.Remember(identity, pipeline);
         return pipeline;
     }
 
@@ -169,6 +175,7 @@ public:
 private:
     DX12SceneContext& m_Context;
     RHIContextIdentity m_Identity;
+    RHIGraphicsPipelineCache m_GraphicsPipelineCache;
 };
 
 } // namespace Raven

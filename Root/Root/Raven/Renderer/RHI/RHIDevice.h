@@ -39,9 +39,8 @@ public:
         const RHIBufferSpecification& specification,
         const void* initialData = nullptr) = 0;
 
-    // Explicit API用Graphics Pipeline生成口。既存OpenGLRHIDeviceはLegacy Pipelineを
-    // 使用するため、対応Backendの実装が揃うまでは明示的に未対応を返します。
-    // Vulkan/DX12ではScene Contextと同じnative Device/RenderTargetから生成してください。
+    // Graphics Pipeline生成時には現在のnative Device/RenderTargetと互換性を確認します。
+    // 未対応のBackend/描画契約はnullptrで失敗を返します。
     virtual Ref<RHIGraphicsPipeline> CreateGraphicsPipeline(
         const RHIGraphicsPipelineSpecification& specification)
     {

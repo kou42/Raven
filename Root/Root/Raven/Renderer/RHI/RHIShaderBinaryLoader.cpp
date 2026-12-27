@@ -10,22 +10,6 @@ namespace Raven
 {
 namespace
 {
-RHIShaderBinaryFormat GetRequiredFormat(RHIBackend backend)
-{
-    switch (backend)
-    {
-    case RHIBackend::Vulkan:
-        return RHIShaderBinaryFormat::SPIRV;
-    case RHIBackend::DirectX12:
-        return RHIShaderBinaryFormat::DXIL;
-    case RHIBackend::OpenGL:
-    case RHIBackend::DirectX11:
-    case RHIBackend::None:
-    default:
-        return RHIShaderBinaryFormat::None;
-    }
-}
-
 bool IsValidCode(
     RHIShaderBinaryFormat format,
     const std::vector<uint8_t>& code)
@@ -49,7 +33,7 @@ bool IsValidCode(
 
     // DXILにはContainerとraw bitcodeの両形式があるため、
     // 共通層では非空のみ確認し、詳細検証はDirectX12 Backendへ委譲します。
-    return format == RHIShaderBinaryFormat::DXIL;
+    return format == RHIShaderBinaryFormat::DXIL || format == RHIShaderBinaryFormat::GLSL;
 }
 } // namespace
 
@@ -61,7 +45,8 @@ bool RHIShaderBinaryLoader::LoadFromFile(
 {
     if (path.empty() == true ||
         format == RHIShaderBinaryFormat::None ||
-        entryPoint.empty() == true)
+        entryPoint.empty() == true ||
+        (format == RHIShaderBinaryFormat::GLSL && entryPoint != "main"))
     {
         return false;
     }
@@ -100,6 +85,11 @@ bool RHIShaderBinaryLoader::LoadFromFile(
     shader.Code = std::move(code);
     shader.EntryPoint = entryPoint;
 
+    if (format == RHIShaderBinaryFormat::GLSL && shader.IsValidFor(RHIBackend::OpenGL) == false)
+    {
+        return false;
+    }
+
     // 完全に読み込み・検証できた場合だけ出力を更新します。
     outShader = std::move(shader);
     return true;
@@ -111,7 +101,7 @@ bool RHIShaderBinaryLoader::LoadForBackend(
     RHIShaderBinary& outShader,
     const std::string& entryPoint)
 {
-    const RHIShaderBinaryFormat format = GetRequiredFormat(backend);
+    const RHIShaderBinaryFormat format = GetRHIShaderFormat(backend);
     if (format == RHIShaderBinaryFormat::None)
     {
         return false;

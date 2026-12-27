@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Raven/Renderer/Pipeline/Pipeline.h"
+#include "Raven/Renderer/RHI/RHIGraphicsPipelineSpecification.h"
 
 namespace Raven
 {
@@ -15,6 +16,7 @@ public:
     );
 
     void Bind() const override;
+    void BindWithAlpha(RHIAlphaBlendMode mode) const;
     void Unbind() const override;
 
     const PipelineSpecification&

@@ -14,7 +14,10 @@ Ref<Shader> Shader::Create(const std::string& filepath)
     switch (GetRHIBackend())
     {
     case RHIBackend::OpenGL:
-        return CreateRef<OpenGLShader>(filepath);
+    {
+        auto shader = CreateRef<OpenGLShader>(filepath);
+        return shader->IsUsable() ? shader : nullptr;
+    }
 
     case RHIBackend::DirectX11:
         // return CreateRef<DirectX11Shader>(filepath);
@@ -36,6 +39,10 @@ Ref<Shader> Shader::Create(const std::string& vertFilePath, const std::string& f
     case RHIBackend::OpenGL:
     {
         auto shader = CreateRef<OpenGLShader>(vertFilePath, fragFilePath);
+        if (shader->IsUsable() == false)
+        {
+            return nullptr;
+        }
         // Uniform名ではなく組み込みFragment Shaderのパスで契約を識別します。
         const auto fragment = std::filesystem::path(fragFilePath).lexically_normal().generic_string();
         if (fragment == "Raven/Assets/Shaders/Fragment/test.frag")

@@ -11,6 +11,8 @@
 #include "Raven/Renderer/RHI/RHIShaderBinaryLoader.h"
 #include "Raven/Scene/SceneManager.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHITexture.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
+#include "Raven/Renderer/Renderer.h"
 #include "Raven/UI/Text/UIFontAtlasBuilder.h"
 #include "Raven/UI/Core/UIContext.h"
 #include "Raven/UI/Docking/UIDockSpace.h"
@@ -153,6 +155,47 @@ bool TestUpload()
     {
     }
     return true;
+}
+
+bool TestOpenGLCommonGraphicsPipeline()
+{
+    Raven::RHIShaderAssetManager assets;
+    const auto vertex = assets.Load("Raven/Assets/Shaders/Vertex/test.vert", Raven::RHIBackend::OpenGL);
+    const auto fragment = assets.Load("Raven/Assets/Shaders/Fragment/test.frag", Raven::RHIBackend::OpenGL);
+    if (Check(vertex != nullptr && fragment != nullptr, "load built-in Unlit GLSL") == false)
+    {
+        return false;
+    }
+
+    Raven::OpenGLRHIDevice device;
+    Raven::PipelineSpecification source;
+    Raven::Ref<Raven::RHIGraphicsPipeline> opaque;
+    Raven::Ref<Raven::RHIGraphicsPipeline> transparent;
+    if (Check(Raven::Renderer::CreateRHIScenePipelines(
+        device, source, vertex->GetBinary(), fragment->GetBinary(), opaque, transparent),
+        "create RHI Unlit pipelines") == false ||
+        Check(device.BindGraphicsPipeline(opaque), "bind opaque RHI pipeline") == false ||
+        Check(glIsEnabled(GL_BLEND) == GL_FALSE, "opaque disables blend") == false ||
+        Check(device.BindGraphicsPipeline(transparent), "bind transparent RHI pipeline") == false)
+    {
+        return false;
+    }
+
+    GLint alphaSource = 0;
+    GLint program = 0;
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &alphaSource);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    const bool bound = Check(alphaSource == GL_ONE && program != 0, "transparent RHI state and program");
+    auto invalid = opaque->GetSpecification();
+    invalid.VertexAttributes[1].Type = Raven::ShaderDataType::Float2;
+    const bool layoutRejected = Check(device.CreateGraphicsPipeline(invalid) == nullptr,
+        "reject mismatched linked vertex layout");
+    invalid = opaque->GetSpecification();
+    invalid.SampleCount = 4;
+    const bool targetRejected = Check(device.CreateGraphicsPipeline(invalid) == nullptr,
+        "reject mismatched default framebuffer sample count");
+    glUseProgram(0);
+    return bound && layoutRejected && targetRejected;
 }
 
 bool TestFontAtlas()
@@ -1735,7 +1778,8 @@ int main(int argc, char** argv)
         return EXIT_FAILURE;
     }
     const bool initialized = Raven::RenderCommand::TryInit(Raven::RHIBackend::OpenGL);
-    const bool success = initialized == true && TestUpload() && TestFontAtlas() && TestDetachedUIRendering(window, false) && TestDetachedUIRendering(window, true);
+    const bool success = initialized == true && TestUpload() && TestOpenGLCommonGraphicsPipeline() &&
+        TestFontAtlas() && TestDetachedUIRendering(window, false) && TestDetachedUIRendering(window, true);
     // GPU ResourceはContextが生きている間に解放します。
     glfwDestroyWindow(window);
     glfwTerminate();

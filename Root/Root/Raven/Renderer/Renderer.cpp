@@ -451,6 +451,7 @@ bool Renderer::CreateRHIDebugLinePipeline(
     }
 
     RHIGraphicsPipelineSpecification specification{};
+    specification.BindingLayout = GetRHIGraphicsBindingLayout(device.GetBackend());
     specification.VertexShader = vertexShader;
     specification.FragmentShader = fragmentShader;
     specification.VertexBindings = { { 0u, static_cast<uint32_t>(sizeof(DebugLineVertex)) } };
@@ -687,6 +688,7 @@ bool Renderer::CreateRHIScenePipelines(
     }
 
     RHIGraphicsPipelineSpecification specification{};
+    specification.BindingLayout = GetRHIGraphicsBindingLayout(device.GetBackend());
     specification.VertexShader = vertexShader;
     specification.FragmentShader = fragmentShader;
 
@@ -829,6 +831,7 @@ bool Renderer::CreateRHIEntityPickingPipeline(
     }
 
     RHIGraphicsPipelineSpecification specification{};
+    specification.BindingLayout = GetRHIGraphicsBindingLayout(device.GetBackend());
     specification.VertexShader = vertexShader;
     specification.FragmentShader = fragmentShader;
     specification.VertexBindings = {{ 0, MeshVertex::UploadStride }};

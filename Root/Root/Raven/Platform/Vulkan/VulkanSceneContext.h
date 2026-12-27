@@ -130,6 +130,7 @@ private:
     // Submit後もGPUが参照するため、Fence完了までPipelineを強参照で保持します。
     // Resize/ShutdownではWaitIdle後にnative handleを破棄します。
     std::vector<Ref<VulkanGraphicsPipeline>> m_GraphicsPipelines;
+    RHIGraphicsPipelineCache m_GraphicsPipelineCache;
     // 外部RefがDeviceより長生きしてもnative Bufferを安全に無効化するため追跡します。
     std::vector<std::weak_ptr<VulkanSceneRHIBuffer>> m_Buffers;
     // 外部RHITextureのRefがContextより長生きしてもDevice破棄前に無効化します。
