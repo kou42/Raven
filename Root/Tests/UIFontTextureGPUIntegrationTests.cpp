@@ -11,6 +11,7 @@
 #include "Raven/Renderer/RHI/RHIShaderBinaryLoader.h"
 #include "Raven/Scene/SceneManager.h"
 #include "Raven/Platform/OpenGL/OpenGLContext.h"
+#include "Raven/Platform/OpenGL/OpenGLSceneRuntime.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHITexture.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHICommandList.h"
@@ -186,10 +187,21 @@ public:
         glViewport(0, 0, m_Width, m_Height);
         return m_Width > 0 && m_Height > 0;
     }
+    bool BindDefaultFramebuffer() override
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return true;
+    }
+    bool ClearDefaultFramebuffer(float red, float green, float blue, float alpha) override
+    {
+        glClearColor(red, green, blue, alpha);
+        glClear(GL_COLOR_BUFFER_BIT);
+        return CanClear;
+    }
     unsigned int GetWidth() const override { return static_cast<unsigned int>(m_Width); }
     unsigned int GetHeight() const override { return static_cast<unsigned int>(m_Height); }
     Raven::RHIBackend GetBackend() const override { return Raven::RHIBackend::OpenGL; }
-    Raven::WindowState GetState() const override { return Raven::WindowState::Normal; }
+    Raven::WindowState GetState() const override { return State; }
     void SetTitle(const std::string&) override {}
     void SetSize(unsigned int, unsigned int) override {}
     void SetPosition(int, int) override {}
@@ -206,6 +218,8 @@ public:
     void SetVSync(bool) override {}
     bool IsVSync() const override { return false; }
     int Presents = 0;
+    Raven::WindowState State = Raven::WindowState::Normal;
+    bool CanClear = true;
 
 private:
     GLFWwindow* m_pWindow = nullptr;
@@ -1510,6 +1524,126 @@ bool TestDetachedUIRendering(GLFWwindow* mainWindow, bool enableCache)
     std::cout << "[PASS] GPU detached UI shared-context rendering (3 Close/restore cycles)\n";
     std::cout << "[PASS] GPU subtree cache enabled=" << enableCache << '\n';
     return true;
+}
+
+// 通常Applicationが使うOpenGL Runtimeの、Frame回数・補助Window・失敗後の拒否・再初期化を確認します。
+bool TestOpenGLSceneRuntime(GLFWwindow* pMainWindow)
+{
+    using RHIFrameResult = Raven::RHIFrameResult;
+    GLFWwindow* pAuxiliaryWindow = glfwCreateWindow(64, 64, "Raven Runtime Auxiliary Test", nullptr, pMainWindow);
+    if (Check(pAuxiliaryWindow != nullptr, "OpenGL Runtime auxiliary Window") == false)
+    {
+        return false;
+    }
+    bool passed = true;
+    {
+        glfwMakeContextCurrent(pAuxiliaryWindow);
+        Raven::OpenGLContext auxiliaryContext(pAuxiliaryWindow, pMainWindow);
+        auxiliaryContext.Init();
+        glfwMakeContextCurrent(pMainWindow);
+        Raven::OpenGLContext mainContext(pMainWindow);
+        mainContext.Init();
+        CommandTestWindow main(pMainWindow);
+        CommandTestWindow auxiliary(pAuxiliaryWindow);
+        Raven::UIDrawList list;
+        list.AddRect({ 0.0f, 0.0f }, { static_cast<float>(auxiliary.GetWidth()),
+            static_cast<float>(auxiliary.GetHeight()) }, { 0.0f, 1.0f, 0.0f, 1.0f });
+
+        Raven::OpenGLSceneRuntime runtime;
+        const auto initialize = [&runtime, &main]()
+        {
+            return runtime.Init(main, {}, {}, {}) && runtime.IsInitialized() &&
+                Raven::RenderCommand::GetDevice() != nullptr;
+        };
+        const auto runFrame = [&runtime]()
+        {
+            return runtime.BeginUpdate() == RHIFrameResult::Success && runtime.PrepareFrame() &&
+                runtime.DrawPreparedFrame() == RHIFrameResult::Success;
+        };
+        const auto drawAuxiliary = [&runtime, &auxiliary, &list, pMainWindow]()
+        {
+            const RHIFrameResult result = runtime.RenderAuxiliaryUIWindow(auxiliary, list);
+            return glfwGetCurrentContext() == pMainWindow ? result : RHIFrameResult::FatalError;
+        };
+
+        passed = Check(runtime.BeginUpdate() == RHIFrameResult::FatalError && runtime.PrepareFrame() == false,
+            "OpenGL Runtime rejects frames before Init");
+        runtime.Shutdown();
+        // 終了後はDeviceを残さず、同じRuntimeを初期化し直せます。
+        for (int cycle = 0; cycle < 2 && passed == true; ++cycle)
+        {
+            const int mainPresents = main.Presents;
+            const int auxiliaryPresents = auxiliary.Presents;
+            passed = Check(initialize() && runtime.RecordsDuringUpdate() && runFrame() && runFrame() &&
+                main.Presents == mainPresents + 2, "OpenGL Runtime presents each frame once") &&
+                Check(runtime.CreateAuxiliaryUIWindow(main) == false && runtime.CreateAuxiliaryUIWindow(auxiliary) &&
+                    runtime.CreateAuxiliaryUIWindow(auxiliary) == false && glfwGetCurrentContext() == pMainWindow,
+                    "OpenGL Runtime registers an auxiliary Window once");
+            if (passed == false)
+            {
+                break;
+            }
+
+            Raven::Renderer::BeginFrame();
+            passed = Check(drawAuxiliary() == RHIFrameResult::Success &&
+                auxiliary.Presents == auxiliaryPresents + 1 && main.Presents == mainPresents + 2 &&
+                Raven::Renderer::GetStatistics().AuxiliaryWindow.DrawCalls == 1u &&
+                Raven::Renderer::GetStatistics().Main.DrawCalls == 0u,
+                "OpenGL Runtime completes one auxiliary frame");
+            glfwMakeContextCurrent(pAuxiliaryWindow);
+            std::array<std::uint8_t, 4> pixel{};
+            glReadPixels(32, 32, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
+            glfwMakeContextCurrent(pMainWindow);
+            passed = passed && Check(pixel[0] == 0u && pixel[1] == 255u && pixel[2] == 0u,
+                "OpenGL Runtime draws UI to the auxiliary Window");
+
+            // 最小化は失敗にせず、復帰後に描画を続けます。
+            auxiliary.State = Raven::WindowState::Minimized;
+            passed = passed && Check(drawAuxiliary() == RHIFrameResult::ResizeRequired &&
+                auxiliary.Presents == auxiliaryPresents + 1, "OpenGL Runtime waits for a minimized Window");
+            auxiliary.State = Raven::WindowState::Normal;
+            passed = passed && Check(drawAuxiliary() == RHIFrameResult::Success, "OpenGL Runtime resumes the Window");
+
+            // Mainの記録中は切り替えません。補助Windowの失敗はMainへ影響しません。
+            passed = passed && Check(runtime.BeginUpdate() == RHIFrameResult::Success &&
+                drawAuxiliary() == RHIFrameResult::FatalError && runtime.PrepareFrame() &&
+                runtime.DrawPreparedFrame() == RHIFrameResult::Success, "OpenGL Runtime separates Window frames");
+            const int completedPresents = auxiliary.Presents;
+            auxiliary.CanClear = false;
+            const bool failed = drawAuxiliary() == RHIFrameResult::FatalError;
+            auxiliary.CanClear = true;
+            passed = passed && Check(failed && drawAuxiliary() == RHIFrameResult::FatalError &&
+                auxiliary.Presents == completedPresents && runFrame(),
+                "OpenGL Runtime rejects a failed auxiliary Window only");
+            runtime.DestroyAuxiliaryUIWindow(auxiliary);
+            runtime.DestroyAuxiliaryUIWindow(auxiliary);
+            passed = passed && Check(drawAuxiliary() == RHIFrameResult::FatalError &&
+                runtime.CreateAuxiliaryUIWindow(auxiliary) && drawAuxiliary() == RHIFrameResult::Success,
+                "OpenGL Runtime reopens an auxiliary Window");
+
+            // 記録に失敗したFrameはPresentせず、再初期化まで次のFrameを拒否します。
+            const int presents = main.Presents;
+            passed = passed && Check(runtime.BeginUpdate() == RHIFrameResult::Success, "begin a frame to abort");
+            Raven::RenderCommand::AbortSceneFrame();
+            passed = passed && Check(runtime.DrawPreparedFrame() == RHIFrameResult::FatalError &&
+                main.Presents == presents && runtime.BeginUpdate() == RHIFrameResult::FatalError &&
+                runtime.GetFrameLifecycle() == nullptr && drawAuxiliary() == RHIFrameResult::FatalError &&
+                runtime.Resize(64u, 64u) == false, "OpenGL Runtime rejects reuse after a fatal error");
+            // 補助Windowが残っていても、所属Contextで解放してからDeviceを終えます。
+            runtime.Shutdown();
+            runtime.Shutdown();
+            passed = passed && Check(runtime.IsInitialized() == false && Raven::RenderCommand::GetDevice() == nullptr &&
+                glfwGetCurrentContext() == pMainWindow && glGetError() == GL_NO_ERROR,
+                "OpenGL Runtime Shutdown is idempotent");
+        }
+        glfwMakeContextCurrent(pMainWindow);
+    }
+    glfwDestroyWindow(pAuxiliaryWindow);
+    if (passed == true)
+    {
+        std::cout << "[PASS] OpenGL Scene Runtime frame, auxiliary Window, failure and re-Init\n";
+    }
+    return passed;
 }
 } // namespace
 
@@ -2970,7 +3104,8 @@ int main(int argc, char** argv)
     }
     const bool initialized = Raven::RenderCommand::TryInit(Raven::RHIBackend::OpenGL);
     const bool success = initialized == true && TestUpload() && TestOpenGLCommonGraphicsPipeline(window) &&
-        TestFontAtlas() && TestDetachedUIRendering(window, false) && TestDetachedUIRendering(window, true);
+        TestFontAtlas() && TestDetachedUIRendering(window, false) && TestDetachedUIRendering(window, true) &&
+        TestOpenGLSceneRuntime(window);
     // GPU ResourceはContextが生きている間に解放します。
     glfwDestroyWindow(window);
     glfwTerminate();
