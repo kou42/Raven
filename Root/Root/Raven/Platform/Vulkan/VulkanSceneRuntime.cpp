@@ -330,7 +330,7 @@ bool VulkanSceneRuntime::PrepareFrame()
     m_PreparedUI = {};
     if (m_Initialized == false || m_Device == nullptr ||
         m_OpaquePipeline == nullptr || m_TransparentPipeline == nullptr ||
-        m_DebugLinePipeline == nullptr || m_UIPipeline == nullptr ||
+        m_DebugLinePipelines.IsValid() == false || m_UIPipeline == nullptr ||
         m_PickingPipeline == nullptr ||
         m_DefaultTexture == nullptr ||
         m_Context.GetActiveCommandBuffer() != VK_NULL_HANDLE)
@@ -423,7 +423,7 @@ bool VulkanSceneRuntime::Resize(uint32_t width, uint32_t height)
     // 外部Refも破棄し、新しいRender Target情報から両Pipelineを再生成します。
     m_OpaquePipeline.reset();
     m_TransparentPipeline.reset();
-    m_DebugLinePipeline.reset();
+    m_DebugLinePipelines = {};
     m_PickingPipeline.reset();
     m_OutlinePipeline.reset();
     m_MaterialPipelines = {};
@@ -456,7 +456,7 @@ void VulkanSceneRuntime::Shutdown()
     // Context自身も外部Refが残ったResourceをDevice破棄前に無効化します。
     m_OpaquePipeline.reset();
     m_TransparentPipeline.reset();
-    m_DebugLinePipeline.reset();
+    m_DebugLinePipelines = {};
     m_PickingPipeline.reset();
     m_OutlinePipeline.reset();
     m_MaterialPipelines = {};
@@ -526,13 +526,13 @@ bool VulkanSceneRuntime::PrepareCurrentSceneFrame(
         return false;
     }
     if (Renderer::PrepareRHIDebugLines(*m_Device, m_DefaultTexture,
-        m_DebugLinePipeline, RHISceneDrawItemBuilder::VulkanClipCorrection(),
+        m_DebugLinePipelines, RHISceneDrawItemBuilder::VulkanClipCorrection(),
         outFrame.DebugLineItems) == false)
     {
         std::cerr << "Vulkan Debug Line preparation failed.\n";
         return false;
     }
-    outFrame.DebugLinePipeline = m_DebugLinePipeline;
+    outFrame.DebugLinePipeline = m_DebugLinePipelines.Overlay;
     return true;
 }
 
@@ -614,8 +614,8 @@ bool VulkanSceneRuntime::CreatePipelines()
         return false;
     }
 
-    Ref<RHIGraphicsPipeline> debugLine;
-    if (Renderer::CreateRHIDebugLinePipeline(
+    RHIDebugLinePipelines debugLine;
+    if (Renderer::CreateRHIDebugLinePipelines(
         *m_Device, m_VertexShader->GetBinary(),
         m_FragmentShader->GetBinary(), debugLine) == false)
     {
@@ -680,7 +680,7 @@ bool VulkanSceneRuntime::CreatePipelines()
     m_OutlinePipeline = std::move(outline);
     m_OpaquePipeline = std::move(opaque);
     m_TransparentPipeline = std::move(transparent);
-    m_DebugLinePipeline = std::move(debugLine);
+    m_DebugLinePipelines = std::move(debugLine);
     m_UIPipeline = std::move(uiPipeline);
     m_PickingPipeline = std::move(pickingPipeline);
     return true;

@@ -56,13 +56,19 @@ struct DebugLineBatch
     std::vector<uint32_t> Indices;
     math::Mat4 View = math::Mat4::Identity();
     math::Mat4 Projection = math::Mat4::Identity();
+    DebugLineDepth Depth = DebugLineDepth::Overlay;
 };
 std::vector<DebugLineBatch> s_DebugLineQueue;
+// OpenGLのEndSceneがDebug描画を集めている間だけtrueです。
+bool s_CollectingDebugLines = false;
 RHIViewport s_FrameViewport{};
 
 // OpenGLの通常Sceneが使う標準ShaderとPipelineです。DX12/VulkanではRuntimeが同じ種類のCacheを所有します。
 RHIScenePipelineCache s_ImmediateScenePipelines;
 bool s_ImmediateSceneShadersReady = false;
+// 描画先の形式ごとのDebug Line Pipelineです。通常Sceneと同じ標準Unlit Shaderを使います。
+std::vector<std::pair<RHIGraphicsPipelineTarget, RHIDebugLinePipelines>> s_ImmediateLinePipelines;
+RHISceneShaderStages s_ImmediateLineShaders;
 bool s_ReportedInvalidTransform = false;
 std::unordered_set<std::string> s_ReportedLegacyReasons;
 // 複数のSceneが同じ標準Unlit Shaderを共有します。使用するPipelineがなくなれば解放します。
@@ -335,6 +341,7 @@ bool LoadImmediateSceneShaders()
         return false;
     }
     shaders.UnlitMasked = shaders.Unlit;
+    s_ImmediateLineShaders = shaders.Unlit;
     s_ImmediateScenePipelines.SetShaders(std::move(shaders));
     s_ImmediateSceneShadersReady = true;
     return true;
@@ -506,6 +513,76 @@ void FlushSceneRenderQueues(const RendererCameraContext& cameraContext)
     // 失敗時はRecordSceneがFrameを破棄済みです。未描画のDraw Itemもここで解放されます。
     static_cast<void>(DrawImmediateSceneItems(frame, run));
 }
+// 現在の描画先に合うDebug Line Pipelineを返します。Deviceが寿命切れを検出した場合は作り直します。
+const RHIDebugLinePipelines* ResolveImmediateLinePipelines(RHIDevice& device)
+{
+    RHIGraphicsPipelineTarget target{};
+    if (device.GetGraphicsPipelineTarget(target) == false)
+    {
+        return nullptr;
+    }
+    auto entry = std::find_if(s_ImmediateLinePipelines.begin(), s_ImmediateLinePipelines.end(),
+        [&target](const auto& candidate) { return candidate.first == target; });
+    if (entry == s_ImmediateLinePipelines.end())
+    {
+        entry = s_ImmediateLinePipelines.insert(entry, { target, {} });
+    }
+    RHIDebugLinePipelines& pipelines = entry->second;
+    const RHIContextIdentity identity = device.GetIdentity();
+    if (pipelines.IsValid() == false || pipelines.Overlay->IsCompatibleWith(identity) == false ||
+        pipelines.DepthTested->IsCompatibleWith(identity) == false)
+    {
+        pipelines = {};
+        if (Renderer::CreateRHIDebugLinePipelines(device, s_ImmediateLineShaders.Vertex,
+            s_ImmediateLineShaders.Fragment, pipelines) == false)
+        {
+            return nullptr;
+        }
+    }
+    return &pipelines;
+}
+
+void FlushImmediateDebugLines()
+{
+    if (s_DebugLineQueue.empty() == true)
+    {
+        return;
+    }
+    const char* pUnavailable = PrepareImmediateScenePass();
+    if (pUnavailable != nullptr)
+    {
+        // 登録済みの線を次のFrameやSceneへ持ち越しません。
+        s_DebugLineQueue.clear();
+        if (s_ReportedLegacyReasons.insert(std::string("debug lines: ") + pUnavailable).second == true)
+        {
+            std::cerr << "[Renderer] Debug lines are not drawn: " << pUnavailable << ".\n";
+        }
+        return;
+    }
+
+    RHIDevice& device = *RenderCommand::GetDevice();
+    const RHIDebugLinePipelines* pPipelines = ResolveImmediateLinePipelines(device);
+    Renderer::PreparedRHISceneFrame frame;
+    if (Renderer::PrepareRHIDebugLines(device, nullptr,
+        pPipelines != nullptr ? *pPipelines : RHIDebugLinePipelines{},
+        math::Mat4::Identity(), frame.DebugLineItems) == false)
+    {
+        std::cerr << "[Renderer] Debug line preparation failed; discarding this frame.\n";
+        RenderCommand::AbortSceneFrame();
+        return;
+    }
+    frame.OpaquePipeline = pPipelines->Overlay;
+    frame.TransparentPipeline = pPipelines->Overlay;
+    // 失敗時はRecordSceneがFrameを破棄済みです。
+    static_cast<void>(DrawImmediateSceneItems(frame, frame.DebugLineItems));
+}
+
+void ClearImmediatePipelines()
+{
+    s_ImmediateScenePipelines.Clear();
+    s_ImmediateLinePipelines.clear();
+    s_ImmediateSceneShadersReady = false;
+}
 } // namespace
 
 RendererStatistics Renderer::s_Statistics{};
@@ -525,8 +602,7 @@ bool Renderer::TryInit(RHIBackend backend)
     // Graphics Backendの生成と初期state設定はRenderCommand/RHI側へ集約します。
     // Windowと同じBackendを明示的に渡し、Legacy未対応Backendでは失敗を上位へ返します。
     // 旧Deviceが生成したPipelineは、Deviceを作り直す前に解放します。
-    s_ImmediateScenePipelines.Clear();
-    s_ImmediateSceneShadersReady = false;
+    ClearImmediatePipelines();
     s_ReportedLegacyReasons.clear();
     const bool initialized = RenderCommand::TryInit(backend);
     if (initialized == false)
@@ -641,11 +717,14 @@ void Renderer::EndScene(const std::function<void()>& drawDebugOverlay)
         // Debug Overlay Pass
         // ====================================================================
         // 通常のOpaque/Transparent描画が完了した後にPhysics / Animation表示を重ねます。
-        // Debug Rendererは独自Pipeline stateを持つためScene Surface Passへ分類しません。
+        // Debug Rendererは線をQueueへ登録し、ここで登録順にまとめて描きます。
         if (drawDebugOverlay != nullptr)
         {
+            s_CollectingDebugLines = true;
             drawDebugOverlay();
+            s_CollectingDebugLines = false;
         }
+        FlushImmediateDebugLines();
     }
 }
 
@@ -657,8 +736,8 @@ void Renderer::SetSceneFrame(RHISceneFrameLifecycle* pFrame)
         s_SceneQueueActive = false;
         s_OpaqueQueue.clear();
         s_TransparentQueue.clear();
-        s_ImmediateScenePipelines.Clear();
-        s_ImmediateSceneShadersReady = false;
+        s_DebugLineQueue.clear();
+        ClearImmediatePipelines();
     }
     RenderCommand::SetSceneFrame(pFrame);
 }
@@ -722,13 +801,19 @@ RHIViewport Renderer::GetFrameViewport()
     return s_FrameViewport;
 }
 
+RHIViewport Renderer::GetSceneViewport()
+{
+    return s_ExplicitSceneMode == true ? s_FrameViewport : RenderCommand::GetViewport();
+}
+
 void Renderer::SubmitDebugLines(
     const std::vector<DebugLineVertex>& vertices,
     const std::vector<uint32_t>& indices,
     const math::Mat4& view,
-    const math::Mat4& projection)
+    const math::Mat4& projection,
+    DebugLineDepth depth)
 {
-    if (s_ExplicitSceneMode == false || vertices.empty() == true || indices.empty() == true)
+    if (vertices.empty() == true || indices.empty() == true)
     {
         return;
     }
@@ -738,16 +823,21 @@ void Renderer::SubmitDebugLines(
     batch.Indices = indices;
     batch.View = view;
     batch.Projection = projection;
+    batch.Depth = depth;
     s_DebugLineQueue.push_back(std::move(batch));
+    if (s_ExplicitSceneMode == false && s_CollectingDebugLines == false)
+    {
+        FlushImmediateDebugLines();
+    }
 }
 
-bool Renderer::CreateRHIDebugLinePipeline(
+bool Renderer::CreateRHIDebugLinePipelines(
     RHIDevice& device,
     const RHIShaderBinary& vertexShader,
     const RHIShaderBinary& fragmentShader,
-    Ref<RHIGraphicsPipeline>& outPipeline)
+    RHIDebugLinePipelines& outPipelines)
 {
-    outPipeline.reset();
+    outPipelines = {};
 
     RHIGraphicsPipelineTarget target{};
     if (device.GetGraphicsPipelineTarget(target) == false)
@@ -782,16 +872,25 @@ bool Renderer::CreateRHIDebugLinePipeline(
     specification.ColorFormat = target.ColorFormat;
     specification.DepthFormat = target.DepthFormat;
     specification.SampleCount = target.SampleCount;
-    specification.DebugName = "Explicit Debug Line Pipeline";
+    specification.DebugName = "Debug Line Overlay Pipeline";
 
-    outPipeline = device.CreateGraphicsPipeline(specification);
-    return outPipeline != nullptr;
+    RHIDebugLinePipelines pipelines;
+    pipelines.Overlay = device.CreateGraphicsPipeline(specification);
+    specification.DepthTest = true;
+    specification.DebugName = "Debug Line Depth Pipeline";
+    pipelines.DepthTested = device.CreateGraphicsPipeline(specification);
+    if (pipelines.IsValid() == false)
+    {
+        return false;
+    }
+    outPipelines = std::move(pipelines);
+    return true;
 }
 
 bool Renderer::PrepareRHIDebugLines(
     RHIDevice& device,
     const Ref<RHITexture>& defaultTexture,
-    const Ref<RHIGraphicsPipeline>& pipeline,
+    const RHIDebugLinePipelines& pipelines,
     const math::Mat4& clipCorrection,
     std::vector<RHISceneDrawItem>& outItems)
 {
@@ -800,7 +899,8 @@ bool Renderer::PrepareRHIDebugLines(
     {
         return true;
     }
-    if (defaultTexture == nullptr || pipeline == nullptr)
+    if (pipelines.IsValid() == false ||
+        (defaultTexture == nullptr && device.GetBackend() != RHIBackend::OpenGL))
     {
         s_DebugLineQueue.clear();
         return false;
@@ -808,19 +908,20 @@ bool Renderer::PrepareRHIDebugLines(
 
     std::vector<RHISceneDrawItem> items;
     items.reserve(s_DebugLineQueue.size());
+    std::size_t uploadedBytes = 0u;
     for (const DebugLineBatch& batch : s_DebugLineQueue)
     {
         RHIBufferSpecification vertexSpec{};
         vertexSpec.Size = batch.Vertices.size() * sizeof(DebugLineVertex);
         vertexSpec.Usage = RHIBufferUsage::Vertex;
         vertexSpec.MemoryUsage = RHIMemoryUsage::Static;
-        vertexSpec.DebugName = "Explicit Debug Line Vertex Buffer";
+        vertexSpec.DebugName = "Debug Line Vertex Buffer";
 
         RHIBufferSpecification indexSpec{};
         indexSpec.Size = batch.Indices.size() * sizeof(uint32_t);
         indexSpec.Usage = RHIBufferUsage::Index;
         indexSpec.MemoryUsage = RHIMemoryUsage::Static;
-        indexSpec.DebugName = "Explicit Debug Line Index Buffer";
+        indexSpec.DebugName = "Debug Line Index Buffer";
 
         Ref<RHIBuffer> vertexBuffer = device.CreateBuffer(vertexSpec, batch.Vertices.data());
         Ref<RHIBuffer> indexBuffer = device.CreateBuffer(indexSpec, batch.Indices.data());
@@ -834,20 +935,24 @@ bool Renderer::PrepareRHIDebugLines(
         item.VertexBuffer = vertexBuffer;
         item.IndexBuffer = indexBuffer;
         item.IndexCount = static_cast<uint32_t>(batch.Indices.size());
+        item.Pipeline = batch.Depth == DebugLineDepth::Tested ? pipelines.DepthTested : pipelines.Overlay;
         item.Material.Texture = defaultTexture;
         item.Material.Tint = { 1.0f, 1.0f, 1.0f, 1.0f };
         item.Material.SurfaceType = MaterialSurfaceType::Transparent;
         item.ClipTransform = RHISceneDrawItemBuilder::ToColumnMajor(
             clipCorrection * batch.Projection * batch.View);
         items.push_back(std::move(item));
+        uploadedBytes += vertexSpec.Size + indexSpec.Size;
     }
 
-    const std::vector<Ref<RHITexture>> textures{ defaultTexture };
-    if (device.PrepareSceneTextures(textures, pipeline) == false)
+    if (defaultTexture != nullptr &&
+        device.PrepareSceneTextures({ defaultTexture }, pipelines.Overlay) == false)
     {
         s_DebugLineQueue.clear();
         return false;
     }
+    Diagnostics::RecordCounter("Renderer.DebugLine.UploadedBytes", static_cast<double>(uploadedBytes),
+        Diagnostics::DiagnosticCategory::Renderer);
 
     s_DebugLineQueue.clear();
     outItems = std::move(items);
@@ -865,8 +970,7 @@ void Renderer::Shutdown()
     s_TransparentQueue.clear();
     s_SceneQueueActive = false;
     s_DebugLineQueue.clear();
-    s_ImmediateScenePipelines.Clear();
-    s_ImmediateSceneShadersReady = false;
+    ClearImmediatePipelines();
 }
 
 const RendererStatistics& Renderer::GetStatistics()
@@ -911,6 +1015,11 @@ void Renderer::RecordDraws(RHIDrawScope scope, const RHIDrawStatistics& draws)
 RHIDrawScope Renderer::SetStatisticsScope(RHIDrawScope scope)
 {
     return std::exchange(s_StatisticsScope, scope);
+}
+
+RHIDrawScope Renderer::GetStatisticsScope()
+{
+    return s_StatisticsScope;
 }
 
 void Renderer::DrawIndexed(const Ref<VertexArray>& vertexArray)

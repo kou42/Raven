@@ -13,6 +13,7 @@
 namespace Raven
 {
 class Scene;
+enum class DebugLineDepth;
 namespace ph
 {
 class PhysicsWorld;
@@ -82,8 +83,6 @@ private:
     // 所有権はRegistryへ移さず、各Rendererのconstructor/destructorで登録・解除します。
     static std::vector<PhysicsDebugRenderer*>& Registry();
 
-    // 初回描画時にPipeline/Materialを遅延生成します。
-    void EnsureInitialized();
     // キー入力の立ち上がりのみで表示フラグを反転します。
     void UpdateToggleKeys();
     // 有効なDebug表示だけを判定し、3D World Debugと2D Overlayへ振り分けます。
@@ -99,10 +98,10 @@ private:
     // 2D OverlayにSolver統計と表示設定を描画します。
     void RenderOverlay();
 
-    // CPU側で収集したDebug Lineを一時Vertex/Index Bufferへ変換して描画します。
+    // CPU側で収集したDebug Lineを、全Backend共通のQueueへ登録します。
     // 3D DebugではCamera ContextのView/Projection、OverlayではIdentityを渡します。
     void SubmitLines(std::vector<DebugVertex>& vertices, std::vector<uint32_t>& indices,
-        const math::Mat4& view, const math::Mat4& projection);
+        const math::Mat4& view, const math::Mat4& projection, DebugLineDepth depth);
 
     // 以下はDebug表示用の線分データをCPU側で構築するHelper群です。
     static void AddLine(std::vector<DebugVertex>& vertices, std::vector<uint32_t>& indices,
@@ -127,9 +126,6 @@ private:
     const DenseSDFSource* m_DenseUnsignedSDF = nullptr;
     Ref<const SparseSDFSnapshot> m_SparseSDF;
 
-    // Debug Line描画用Materialと表示設定です。
-    // MaterialはEnsureInitialized()で必要になった時点に遅延生成します。
-    Ref<Material> m_Material;
     PhysicsDebugSettings m_Settings{};
 
     // 各キーの前frame状態を保持し、押しっぱなしで毎frameトグルされることを防ぎます。
