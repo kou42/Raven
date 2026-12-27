@@ -453,6 +453,315 @@ bool TestOpenGLMaterials(GLFWwindow* pWindow, Raven::OpenGLRHIDevice& device,
         frame.Present() == Raven::RHIFrameResult::FatalError, "reject mismatched Material and program");
 }
 
+// 共通off-screen Targetへの描画、左上原点の座標、Picking、失敗時の復元を実際の画素で確認します。
+class OpenGLOffscreenFixture final
+{
+public:
+    static constexpr std::uint32_t Width = 24u;
+    static constexpr std::uint32_t Height = 16u;
+
+    bool Init(Raven::OpenGLRHIDevice& device, const Raven::Ref<Raven::RHIGraphicsPipeline>& colorPipeline)
+    {
+        ColorPipeline = colorPipeline;
+        Raven::RHIShaderAssetManager assets;
+        const auto vertex = assets.Load(
+            "Raven/Assets/Shaders/Vertex/test.vert", Raven::RHIBackend::OpenGL);
+        // 製品のPicking Shaderと同じ出力location=1へ書き込みます。
+        const std::string fragment =
+            "#version 330 core\n"
+            "layout(location = 1) out int o_EntityID;\n"
+            "uniform int u_EntityID;\n"
+            "void main() { o_EntityID = u_EntityID; }\n";
+        Raven::RHIShaderBinary fragmentBinary;
+        fragmentBinary.Format = Raven::RHIShaderBinaryFormat::GLSL;
+        fragmentBinary.Code.assign(fragment.begin(), fragment.end());
+        if (Check(vertex != nullptr && Raven::Renderer::CreateRHIEntityPickingPipeline(
+            device, {}, vertex->GetBinary(), fragmentBinary, PickingPipeline),
+            "create OpenGL picking pipeline outside a pass") == false)
+        {
+            return false;
+        }
+
+        const float vertices[]{
+            -1, -1, 0, 1, 1, 1, 0, 0, 0, 0, 0,
+             3, -1, 0, 1, 1, 1, 0, 0, 0, 0, 0,
+            -1,  3, 0, 1, 1, 1, 0, 0, 0, 0, 0
+        };
+        const uint32_t indices[]{0, 1, 2};
+        Raven::RHIBufferSpecification vertexSpecification{};
+        vertexSpecification.Size = sizeof(vertices);
+        vertexSpecification.Usage = Raven::RHIBufferUsage::Vertex;
+        Raven::RHIBufferSpecification indexSpecification{};
+        indexSpecification.Size = sizeof(indices);
+        indexSpecification.Usage = Raven::RHIBufferUsage::Index;
+        Vertices = device.CreateBuffer(vertexSpecification, vertices);
+        Indices = device.CreateBuffer(indexSpecification, indices);
+
+        Specification.Width = Width;
+        Specification.Height = Height;
+        Specification.EnableEntityPicking = true;
+        Specification.ClearColor = {0.0f, 0.0f, 1.0f, 1.0f};
+        Target = device.CreateOffscreenRenderTarget(Specification);
+        return Check(Vertices != nullptr && Indices != nullptr && Target != nullptr &&
+            Target->GetColorOrigin() == Raven::RHIRenderTargetOrigin::BottomLeft &&
+            Target->SupportsEntityPicking(), "create OpenGL offscreen target");
+    }
+
+    // 画像の上側4分の1だけを赤で塗ります。上下を取り違えると別の行が赤になります。
+    bool DrawColor(Raven::RHISceneCommandList& commands)
+    {
+        Raven::RHIMaterialProperties material;
+        material.Tint = {1.0f, 0.0f, 0.0f, 1.0f};
+        return commands.SetScissor(0, 0, Width, Height / 4u) &&
+            commands.BindPipeline(ColorPipeline) && commands.BindMaterial(material) &&
+            commands.SetClipTransform(Identity) && commands.DrawIndexed(Vertices, Indices, 3u);
+    }
+
+    // Entity IDは左上の1/4だけに書き込みます。
+    bool DrawEntity(Raven::RHISceneCommandList& commands, std::int32_t entityID)
+    {
+        return commands.SetViewport(0, 0, Width / 2u, Height / 2u) &&
+            commands.BindPipeline(PickingPipeline) && commands.SetClipTransform(Identity) &&
+            commands.SetEntityID(entityID) && commands.DrawIndexed(Vertices, Indices, 3u);
+    }
+
+    bool PickAt(Raven::OpenGLSceneFrameLifecycle& frame, Raven::RHISceneCommandList& commands,
+        std::uint32_t x, std::uint32_t y, std::int32_t entityID, std::int32_t expected)
+    {
+        std::uint64_t sequence = 0u;
+        std::uint64_t completed = 0u;
+        std::int32_t result = 0;
+        Raven::RHIEntityPickingRequest request{};
+        return Target->RequestEntityPicking(x, y, sequence) &&
+            Target->TakePendingEntityPickingRequest(request) &&
+            frame.BeginFrame() == Raven::RHIFrameResult::Success &&
+            commands.BeginOffscreenRenderTarget(Target, Specification.ClearColor.data()) &&
+            commands.BeginEntityPickingPass(Target, request) && DrawEntity(commands, entityID) &&
+            commands.EndEntityPickingPass(Target, request) &&
+            commands.EndOffscreenRenderTarget(Target) &&
+            frame.EndFrame() == Raven::RHIFrameResult::Success &&
+            frame.Present() == Raven::RHIFrameResult::Success &&
+            Target->ConsumeEntityPickingResult(completed, result) &&
+            completed == sequence && result == expected;
+    }
+
+    // imageYは左上原点です。
+    static bool CheckTexel(const Raven::Ref<Raven::RHITexture>& texture,
+        std::uint32_t x, std::uint32_t imageY, const std::array<std::uint8_t, 3>& expected)
+    {
+        const auto native = std::dynamic_pointer_cast<Raven::OpenGLRHITexture>(texture);
+        if (native == nullptr || native->GetRendererID() == 0u)
+        {
+            return false;
+        }
+        const auto& specification = native->GetSpecification();
+        std::vector<std::uint8_t> pixels(
+            static_cast<std::size_t>(specification.Width) * specification.Height * 4u);
+        glBindTexture(GL_TEXTURE_2D, native->GetRendererID());
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        const std::size_t row = specification.Height - 1u - imageY;
+        const auto* pPixel = pixels.data() + (row * specification.Width + x) * 4u;
+        return glGetError() == GL_NO_ERROR && std::equal(expected.begin(), expected.end(), pPixel);
+    }
+
+    static constexpr std::array<float, 16> Identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    Raven::RHIOffscreenRenderTargetSpecification Specification{};
+    Raven::Ref<Raven::RHIOffscreenRenderTarget> Target;
+    Raven::Ref<Raven::RHIGraphicsPipeline> ColorPipeline;
+    Raven::Ref<Raven::RHIGraphicsPipeline> PickingPipeline;
+    Raven::Ref<Raven::RHIBuffer> Vertices;
+    Raven::Ref<Raven::RHIBuffer> Indices;
+};
+
+// 直前に緑で塗ったWindowが、off-screen処理の後も変わっていないことを確認します。
+bool IsDefaultFramebufferGreen()
+{
+    GLint framebuffer = -1;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    std::uint8_t pixel[4]{};
+    glReadPixels(1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+    return framebuffer == 0 && glGetError() == GL_NO_ERROR &&
+        pixel[0] == 0u && pixel[1] == 255u && pixel[2] == 0u;
+}
+
+bool TestOpenGLOffscreenFailures(Raven::OpenGLSceneFrameLifecycle& frame,
+    Raven::OpenGLSceneCommandList& commands, OpenGLOffscreenFixture& fixture)
+{
+    using RHIFrameResult = Raven::RHIFrameResult;
+    const float* pClear = fixture.Specification.ClearColor.data();
+    const auto begin = [&]()
+    {
+        return frame.BeginFrame() == RHIFrameResult::Success &&
+            commands.BeginOffscreenRenderTarget(fixture.Target, pClear);
+    };
+    const auto discarded = [&]()
+    {
+        return frame.EndFrame() == RHIFrameResult::FatalError &&
+            frame.Present() == RHIFrameResult::FatalError && IsDefaultFramebufferGreen();
+    };
+
+    if (Check(begin() && commands.BeginOffscreenRenderTarget(fixture.Target, pClear) == false &&
+            fixture.DrawColor(commands) == false && discarded(),
+            "reject nested offscreen pass without drawing to the window") == false ||
+        Check(frame.BeginFrame() == RHIFrameResult::Success &&
+            commands.EndOffscreenRenderTarget(fixture.Target) == false && discarded(),
+            "reject offscreen end without begin") == false ||
+        Check(frame.BeginFrame() == RHIFrameResult::Success &&
+            commands.BeginOffscreenRenderTarget(nullptr, pClear) == false && discarded(),
+            "reject missing offscreen target") == false ||
+        Check(begin() && discarded(), "discard frame with an open offscreen pass") == false ||
+        Check(begin() && commands.BindPipeline(fixture.PickingPipeline) == false && discarded(),
+            "reject integer pipeline in the color pass") == false)
+    {
+        return false;
+    }
+
+    Raven::RHIMaterialProperties feedback;
+    feedback.Texture = fixture.Target->GetColorAttachment();
+    if (Check(begin() && commands.BindPipeline(fixture.ColorPipeline) &&
+        commands.BindMaterial(feedback) == false && discarded(),
+        "reject sampling the active color attachment") == false)
+    {
+        return false;
+    }
+
+    std::uint64_t sequence = 0u;
+    Raven::RHIEntityPickingRequest request{};
+    return Check(fixture.Target->RequestEntityPicking(0u, 0u, sequence) &&
+            fixture.Target->TakePendingEntityPickingRequest(request) && begin() &&
+            commands.BeginEntityPickingPass(fixture.Target, request) &&
+            commands.BindPipeline(fixture.ColorPipeline) == false && discarded(),
+            "reject color pipeline in the integer pass") &&
+        Check(fixture.PickAt(frame, commands, 0u, 0u, 5, 5) && IsDefaultFramebufferGreen(),
+            "recover after discarded offscreen frames");
+}
+
+// EditorのLegacy Queueが使用するCommandListでも、同じ契約と復元を確認します。
+bool TestOpenGLLegacyOffscreenPass(OpenGLOffscreenFixture& fixture)
+{
+    Raven::OpenGLRHICommandList commands;
+    const float* pClear = fixture.Specification.ClearColor.data();
+    commands.SetViewport(1, 2, 30u, 20u);
+    glScissor(3, 4, 5, 6);
+    glEnable(GL_SCISSOR_TEST);
+    glDepthMask(GL_FALSE);
+    std::uint64_t sequence = 0u;
+    std::uint64_t completed = 0u;
+    std::int32_t entityID = 0;
+    Raven::RHIEntityPickingRequest request{};
+    const bool passed = commands.BeginOffscreenRenderTarget(fixture.Target, pClear) &&
+        commands.BeginOffscreenRenderTarget(fixture.Target, pClear) == false &&
+        fixture.Target->RequestEntityPicking(2u, 3u, sequence) &&
+        fixture.Target->TakePendingEntityPickingRequest(request) &&
+        commands.BeginEntityPickingPass(fixture.Target, request) &&
+        commands.EndEntityPickingPass(fixture.Target, request) &&
+        commands.EndOffscreenRenderTarget(fixture.Target) &&
+        fixture.Target->ConsumeEntityPickingResult(completed, entityID) &&
+        completed == sequence && entityID == -1;
+    const auto viewport = commands.GetViewport();
+    const auto scissor = commands.GetScissor();
+    GLboolean depthWrite = GL_TRUE;
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &depthWrite);
+    const bool restored = viewport.X == 1 && viewport.Y == 2 &&
+        viewport.Width == 30u && viewport.Height == 20u && scissor.Enabled == true &&
+        scissor.X == 3 && scissor.Y == 4 && scissor.Width == 5u && scissor.Height == 6u &&
+        depthWrite == GL_FALSE;
+    glDisable(GL_SCISSOR_TEST);
+    glDepthMask(GL_TRUE);
+    if (Check(passed && restored && IsDefaultFramebufferGreen(),
+        "legacy offscreen pass restores window state") == false)
+    {
+        return false;
+    }
+
+    // Pickingを閉じないままEndした場合も、描画先はWindowへ戻します。
+    return Check(fixture.Target->RequestEntityPicking(2u, 3u, sequence) &&
+        fixture.Target->TakePendingEntityPickingRequest(request) &&
+        commands.BeginOffscreenRenderTarget(fixture.Target, pClear) &&
+        commands.BeginEntityPickingPass(fixture.Target, request) &&
+        commands.EndOffscreenRenderTarget(fixture.Target) == false && IsDefaultFramebufferGreen() &&
+        fixture.Target->ConsumeEntityPickingResult(completed, entityID) == false,
+        "legacy unbalanced pass returns to the window");
+}
+
+bool TestOpenGLOffscreenTargets(GLFWwindow* pWindow, Raven::OpenGLRHIDevice& device,
+    const Raven::Ref<Raven::RHIGraphicsPipeline>& pipeline)
+{
+    OpenGLOffscreenFixture fixture;
+    if (fixture.Init(device, pipeline) == false)
+    {
+        return false;
+    }
+    CommandTestWindow window(pWindow);
+    Raven::OpenGLSceneFrameLifecycle frame(window);
+    Raven::OpenGLSceneCommandList commands(frame, device);
+    glClearColor(0.0f, 1.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    // 前のTargetのColorは、Target交換後も参照が残る間は内容を維持します。
+    const auto color = fixture.Target->GetColorAttachment();
+    if (Check(frame.BeginFrame() == Raven::RHIFrameResult::Success &&
+            commands.BeginOffscreenRenderTarget(
+                fixture.Target, fixture.Specification.ClearColor.data()) &&
+            fixture.DrawColor(commands) && commands.EndOffscreenRenderTarget(fixture.Target) &&
+            frame.EndFrame() == Raven::RHIFrameResult::Success &&
+            frame.Present() == Raven::RHIFrameResult::Success, "draw OpenGL offscreen target") == false ||
+        Check(OpenGLOffscreenFixture::CheckTexel(color, 1u, 0u, {255u, 0u, 0u}) &&
+            OpenGLOffscreenFixture::CheckTexel(color, 1u, 3u, {255u, 0u, 0u}) &&
+            OpenGLOffscreenFixture::CheckTexel(color, 1u, 4u, {0u, 0u, 255u}) &&
+            OpenGLOffscreenFixture::CheckTexel(color, 1u, 15u, {0u, 0u, 255u}),
+            "offscreen color uses top-left coordinates") == false ||
+        Check(IsDefaultFramebufferGreen(), "offscreen drawing keeps the window unchanged") == false)
+    {
+        return false;
+    }
+
+    if (Check(fixture.PickAt(frame, commands, 0u, 0u, 7, 7) &&
+            fixture.PickAt(frame, commands, 11u, 7u, 2147483647, 2147483647),
+            "pick Entity ID by top-left pixel") == false ||
+        Check(fixture.PickAt(frame, commands, 0u, 8u, 7, -1) &&
+            fixture.PickAt(frame, commands, 12u, 0u, 7, -1), "empty picking result is -1") == false ||
+        TestOpenGLOffscreenFailures(frame, commands, fixture) == false ||
+        TestOpenGLLegacyOffscreenPass(fixture) == false)
+    {
+        return false;
+    }
+
+    auto invalid = fixture.Specification;
+    invalid.SampleCount = 4u;
+    const bool rejectsSamples = device.CreateOffscreenRenderTarget(invalid) == nullptr;
+    invalid = fixture.Specification;
+    invalid.Width = 0u;
+    const bool rejectsZero = device.CreateOffscreenRenderTarget(invalid) == nullptr;
+    GLint maximumSize = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maximumSize);
+    invalid.Width = static_cast<std::uint32_t>(maximumSize) + 1u;
+    const bool rejectsOversize = device.CreateOffscreenRenderTarget(invalid) == nullptr;
+    if (Check(rejectsSamples && rejectsZero && rejectsOversize && fixture.Target->IsValid() &&
+        IsDefaultFramebufferGreen(), "failed target creation keeps the current target") == false)
+    {
+        return false;
+    }
+
+    auto resized = fixture.Specification;
+    resized.Width = 40u;
+    resized.EnableEntityPicking = false;
+    const auto replacement = device.CreateOffscreenRenderTarget(resized);
+    if (Check(frame.BeginFrame() == Raven::RHIFrameResult::Success &&
+        commands.BeginOffscreenRenderTarget(fixture.Target, fixture.Specification.ClearColor.data()) &&
+        fixture.DrawColor(commands) && commands.EndOffscreenRenderTarget(fixture.Target) &&
+        frame.EndFrame() == Raven::RHIFrameResult::Success &&
+        frame.Present() == Raven::RHIFrameResult::Success, "redraw before target replacement") == false)
+    {
+        return false;
+    }
+    fixture.Target = replacement;
+    return Check(replacement != nullptr && replacement->SupportsEntityPicking() == false &&
+        replacement->GetColorAttachment()->GetSpecification().Width == 40u &&
+        OpenGLOffscreenFixture::CheckTexel(color, 1u, 0u, {255u, 0u, 0u}),
+        "replaced target keeps the referenced color texture alive");
+}
+
 bool TestOpenGLCommonGraphicsPipeline(GLFWwindow* pWindow)
 {
     Raven::RHIShaderAssetManager assets;
@@ -494,6 +803,7 @@ bool TestOpenGLCommonGraphicsPipeline(GLFWwindow* pWindow)
         "reject mismatched default framebuffer sample count");
     glUseProgram(0);
     return bound && layoutRejected && targetRejected && TestOpenGLIndexedCommands(pWindow, device, opaque) &&
+        TestOpenGLOffscreenTargets(pWindow, device, opaque) &&
         TestOpenGLMaterials(pWindow, device, vertex->GetBinary(), fragment->GetBinary());
 }
 

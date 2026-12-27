@@ -133,7 +133,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU05 | Shader / Graphics Pipeline | P1 | RU01, RU03, RU04 | 実装済み・検証待ち |
 | RU06 | Graphics CommandList | P1 | RU05 | 実装済み・検証待ち |
 | RU07 | Material Snapshot / Shader Binding | P1 | RU02, RU03, RU05, RU06 | 実装済み・検証待ち |
-| RU08 | RenderTarget / Render Pass | P1 | RU01, RU03, RU06 | 未着手 |
+| RU08 | RenderTarget / Render Pass | P1 | RU01, RU03, RU06 | 実装済み・検証待ち |
 | RU09 | Scene Renderer / Queue | P1 | RU04, RU06, RU07, RU08 | 未着手 |
 | RU10 | UI / Debug描画 | P2 | RU08, RU09 | 未着手 |
 | RU11 | Application / Frame Lifecycle | P1 | RU01, RU08, RU09, RU10 | 未着手 |
@@ -515,19 +515,41 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU08-01: Swapchain TargetとOffscreen Targetの共通仕様（Color/Depth、整数Picking、Sample Count、Clear/Load/Store、Format/usage、Size、利用状態）を整理。まず現在のColor+Depth+Pickingを対象とし、General MRT/MSAAはCapabilityと必要範囲を確定してから実装する。
-- [ ] RU08-02: OpenGLRHIDevice::CreateOffscreenRenderTargetにFramebuffer/native TextureをBackend内部で利用する共通実装を追加。Framebuffer外部利用はAdapterで維持し、RenderTargetのSampled Texture参照を共通化する。Legacy APIのReadPixelは当面互換。
-- [ ] RU08-03: Begin/End RenderTarget、Clear、Viewport、Load/Store、Attachment read/write・Sample可能状態への遷移をGraphics Commandへ接続。Pass nesting/同一Subresource read/writeの制約を明示。例外時・失敗時に誤ってSwapchainへ描画しない。
-- [ ] RU08-04: Target寸法不変/Resize新規作成・成功後交換の現行Explicit契約をOpenGLも含めて維持。旧Target/TextureをDrawList・Frame/Fenceが保持、Pipeline CacheのTarget互換とGenerationを確認。0サイズ/最小化では再生成しない。
-- [ ] RU08-05: PickingのRequest/Sequence/Publish/Consumeを再利用。座標原点、R32I符号、Scene・Entityの世代、空Hit、連続Click/Resize/Scene切替時の古いreadback破棄を統一。OpenGLの同期readbackが残る場合も同じ要求/結果契約で返し、非同期であると偽らない。GPU性能差は記録する。
-- [ ] RU08-06: EditorLayerのScene/Game Viewへの共通Targetを最小範囲で接続。Selection Outline、Gizmo、Raven UI表示、補助WindowのSamplingを維持。Editorの旧分岐を段階的に撤去し、UI rendererの全面移行はRU10。
-- [ ] RU08-07: Multi-passに必要なSampledとAttachmentの兼用、Resource Transition/Visibilityの契約をRU12へ引き継ぐ。汎用Render Graphは導入しない。
+- [x] RU08-01: Swapchain TargetとOffscreen Targetの共通仕様（Color/Depth、整数Picking、Sample Count、Clear/Load/Store、Format/usage、Size、利用状態）を整理。まず現在のColor+Depth+Pickingを対象とし、General MRT/MSAAはCapabilityと必要範囲を確定してから実装する。
+- [x] RU08-02: OpenGLRHIDevice::CreateOffscreenRenderTargetにFramebuffer/native TextureをBackend内部で利用する共通実装を追加。Framebuffer外部利用はAdapterで維持し、RenderTargetのSampled Texture参照を共通化する。Legacy APIのReadPixelは当面互換。
+- [x] RU08-03: Begin/End RenderTarget、Clear、Viewport、Load/Store、Attachment read/write・Sample可能状態への遷移をGraphics Commandへ接続。Pass nesting/同一Subresource read/writeの制約を明示。例外時・失敗時に誤ってSwapchainへ描画しない。
+- [x] RU08-04: Target寸法不変/Resize新規作成・成功後交換の現行Explicit契約をOpenGLも含めて維持。旧Target/TextureをDrawList・Frame/Fenceが保持、Pipeline CacheのTarget互換とGenerationを確認。0サイズ/最小化では再生成しない。
+- [x] RU08-05: PickingのRequest/Sequence/Publish/Consumeを再利用。座標原点、R32I符号、Scene・Entityの世代、空Hit、連続Click/Resize/Scene切替時の古いreadback破棄を統一。OpenGLの同期readbackが残る場合も同じ要求/結果契約で返し、非同期であると偽らない。GPU性能差は記録する。
+- [x] RU08-06: EditorLayerのScene/Game Viewへの共通Targetを最小範囲で接続。Selection Outline、Gizmo、Raven UI表示、補助WindowのSamplingを維持。Editorの旧分岐を段階的に撤去し、UI rendererの全面移行はRU10。
+- [x] RU08-07: Multi-passに必要なSampledとAttachmentの兼用、Resource Transition/Visibilityの契約をRU12へ引き継ぐ。汎用Render Graphは導入しない。
 
 **検証:** B1/B2、C1/C3/C4。CPU: invalid Size/Format、0寸法、Resizeの交換失敗、readback sequence、Entity世代、UI pixel mapping。G5: Scene/Game View、Picking/Outline、Resize/Minimize/Restore、Dock分離/復帰、上下非対称Texture、異DPI。Editor picking/OutlineのGPU Readbackが可能なテストは同一参照値と比較。
 
 **完了条件:** 3 Backendが共通Target契約でScene/Game Viewを描画し、Picking、Outline、Resize、UI Samplingが成立。旧Targetの寿命と誤Pick防止が保証され、未対応MSAA/MRT等は仕様表に明記。
 
 **注意:** R32I Picking Shaderと通常RGBA ShaderのPipeline互換を混同しない。同期readbackを全Frame実行してCPU/GPUを不必要に待たせない。
+
+#### RU08 実装契約・検証記録
+
+| 項目 | 契約 |
+| --- | --- |
+| Target構成 | `RHIOffscreenRenderTarget` はColor（RGBA8、必須）1枚、Depth（任意）、整数Picking（R32I、任意）で固定する。寸法は生成後に変えない。Swapchain Targetは従来どおりFrame Lifecycleが所有し、この型では表さない。 |
+| Load / Store | ColorはPass開始時にClear、終了時にStoreする。Depthは開始時に1.0でClearし、同じPass内のPickingへ引き継ぐ。終了後のDepthは保証しない。PickingはPicking Pass開始時に-1でClearし、要求された1 Pixelだけを読み戻す。 |
+| 未対応 | 複数Color Attachment（MRT）は設定項目を持たない。Multisample（MSAA）は `SampleCount` が1以外の生成要求を拒否する。RGBA8以外のColor、0寸法、Deviceの上限を超える寸法、非有限のClear色も拒否する。 |
+| Pass | `BeginOffscreenRenderTarget` から `EndOffscreenRenderTarget` まで。入れ子は拒否する。Colorを参照できるのはEndの成功後で、書き込み中のColorを同じPassのTextureとして使う描画は3 Backendとも拒否する。 |
+| 失敗時 | OpenGLは終了・中断のどちらでもDefault Framebufferへ戻し、Viewport、Scissor、Write Maskを復元する。共通Scene命令ではPassを閉じずにFrameを終えると失敗になる。Legacy Queueでは、Passを開始できない場合にSceneを描画しない。 |
+| 座標 | Viewport、Scissor、Pickingは3 Backendとも左上原点。`GetColorOrigin` がTexture上端の向き（OpenGLは下端が先頭、DX12/Vulkanは上端が先頭）を返し、UIだけがこれを使う。 |
+| Resize | 新しい寸法のTargetを生成し、成功後にRefを交換する。失敗時は旧Targetを保持する。UIの0寸法と最小化は新しい寸法要求にならない。 |
+| Picking | 要求、Sequence、結果を3 Backendで共通化した。OpenGLは同期Readbackで、要求があったFrameだけGPUの完了を待つ。DX12/Vulkanは従来の非同期Readback。結果はどのBackendも後のUpdateで選択へ適用する。 |
+| 世代 | 要求時と描画時にEntityのGenerationを記録し、結果適用時に一致した生存Entityだけを選択する。ResizeとScene切り替えでは記録と未処理の要求を破棄する。 |
+
+- `Framebuffer` の公開APIと `ReadPixel` は、Editor以外の利用のため維持する。`OpenGLOffscreenRenderTarget` がこれを内部で使用する。
+- 通常のOpenGL SceneはLegacy Queueのまま、共通Targetへ描画する。Queueの統合はRU09。
+- **RU12への引き継ぎ:** 同じTextureをAttachmentとSampledに使えるのは、別々のPassに分けた場合だけである。OpenGLはPassの分離、DX12は `RENDER_TARGET` と `PIXEL_SHADER_RESOURCE` の遷移、VulkanはImage LayoutとRender Passで可視性を保証する。Depthの参照、複数Color、部分Subresource、Load（既存内容の維持）、Computeとの受け渡しは契約に含まれない。`FluidSurfaceRenderer` は独自のFramebufferを直接切り替え、終了前に開始時の描画先へ戻す。共通Passへの移行はRU12で扱う。
+- CPU回帰（Linux、clang 18）: Target設定の拒否条件、Readback Sequence、Scene切り替え、Generationの再利用、UI座標変換を確認した。
+- ソフトウェアGPU（Mesa llvmpipe）: OpenGLで、上下非対称の描画、Picking、Resize、GL状態の復元、失敗時にWindowへ描画しないことを画素で確認した。VulkanはMaterial描画とPickingの既存テストを、同期検証を含むValidation Layerのエラー0件で通過した。
+- 一時的な検証用Windowを使い、`EditorBackendComparisonScene` をEditorLayer込みでOpenGLとVulkanの両方で実行した。同じ20点のPickingがすべて同じEntityを返し、クリック選択、Outline、Gizmo、Window Resizeも動作した。Deviceの上限を超えるResizeでは生成に失敗し、旧Targetが残ることも確認した。この検証用コードはリポジトリに含めていない。
+- 検証待ち: Windows B1/B2、C1/C3/C4全体、DX12の描画、実機GPUでのG5（Dock分離と復帰、最小化と復元、異DPI、補助Window）、GPU性能差。
 
 ### RU09 — Scene Renderer / Queue
 

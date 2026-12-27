@@ -170,6 +170,11 @@ int main()
     Check(target.Init(device, colorPass, VK_FORMAT_R8G8B8A8_UNORM, specification, pickingPass, 2u),
         "create Scene View target");
     Check(target.RequestEntityPicking(8u, 0u, sequence) == false, "reject out of bounds pixel");
+    auto oversized = specification;
+    oversized.Width = physicalDevices.FindFirstGraphicsDevice()->Properties.limits.maxImageDimension2D + 1u;
+    Raven::VulkanOffscreenRenderTarget oversizedTarget;
+    Check(oversizedTarget.Init(device, colorPass, VK_FORMAT_R8G8B8A8_UNORM, oversized, pickingPass, 2u) == false,
+        "reject a target larger than the device limit");
 
     Raven::RHIGraphicsPipelineSpecification pipelineInfo;
     pipelineInfo.VertexShader = LoadShader("Raven/Assets/Shaders/Vulkan/SceneTriangle.vert.spv");
