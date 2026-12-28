@@ -1,0 +1,51 @@
+name: JG06 Linux sanitizers
+on:
+  push:
+    branches: [test/jg06-linux-sanitizers]
+    paths: [.github/workflows/jg06-linux-sanitizers.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: TSan
+            sanitizer: thread
+          - mode: ASan-UBSan
+            sanitizer: address,undefined
+    name: ${{ matrix.mode }}
+    env:
+      SANITIZER: ${{ matrix.sanitizer }}
+      TSAN_OPTIONS: halt_on_error=1:exitcode=66
+      ASAN_OPTIONS: halt_on_error=1:detect_leaks=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 21fccb612456f5b526144599633433cbe3f57160
+          persist-credentials: false
+      - name: Build standalone suites
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 21fccb612456f5b526144599633433cbe3f57160
+          git rev-parse HEAD
+          uname -sr
+          CXX=clang++-19
+          if ! command -v "$CXX" >/dev/null; then CXX=clang++-18; fi
+          "$CXX" --version
+          flags=(-std=c++23 -pthread -O1 -g -DNDEBUG -fno-omit-frame-pointer -fno-sanitize-recover=all "-fsanitize=$SANITIZER" -IRoot/Root)
+          src=Root/Root/Raven
+          common=("$src/Core/Jobs/JobSystem.cpp" "$src/Core/Jobs/Graph/CompiledJobGraph.cpp" "$src/Core/Jobs/Graph/JobGraphExecution.cpp" "$src/Core/Jobs/Graph/JobGraphExecutor.cpp" "$src/Graph/Core/AdjacencySnapshot.cpp" "$src/Graph/Core/GraphResult.cpp")
+          "$CXX" "${flags[@]}" -DRAVEN_JOB_SYSTEM_TESTS Root/Tests/JobSystemTests.cpp "$src/Core/Jobs/JobGroup.cpp" "${common[@]}" -o jobs
+          "$CXX" "${flags[@]}" -DRAVEN_JOB_GRAPH_TESTS Root/Tests/JobGraphTests.cpp "$src/Core/Jobs/Graph/JobGraphBuilder.cpp" "${common[@]}" -o graph
+      - name: JS01-JS08
+        run: timeout 300s ./jobs
+      - name: DG01-DG08
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: timeout 300s ./graph
