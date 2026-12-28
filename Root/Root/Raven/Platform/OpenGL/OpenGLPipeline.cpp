@@ -1,6 +1,7 @@
 #include "Raven/Platform/OpenGL/OpenGLPipeline.h"
 
 #include <cassert>
+#include <utility>
 
 #include <glad/glad.h>
 
@@ -78,26 +79,20 @@ GLenum ToOpenGLCullFace(CullMode cullMode)
 
 } // end namespace
 
-OpenGLPipeline::OpenGLPipeline(const PipelineSpecification& specification)
+OpenGLPipeline::OpenGLPipeline(const PipelineSpecification& specification, Ref<Shader> shader)
+    : m_Specification(specification), m_Shader(std::move(shader))
 {
-    m_Specification = specification;
-    assert(m_Specification.Shader != nullptr && "Pipeline requires a shader");
-}
-
-void OpenGLPipeline::Bind() const
-{
-    // 旧PipelineのglBlendFuncと同じAlpha合成です。
-    BindWithAlpha(RHIAlphaBlendMode::SourceAlphaWeighted);
+    assert(m_Shader != nullptr && "Pipeline requires a shader");
 }
 
 void OpenGLPipeline::BindWithAlpha(RHIAlphaBlendMode mode) const
 {
-    if (m_Specification.Shader == nullptr)
+    if (m_Shader == nullptr)
     {
         return;
     }
 
-    m_Specification.Shader->Bind();
+    m_Shader->Bind();
 
     // Depth / Blend / CullingはGraphics API固有stateなので、このPlatform実装だけで適用します。
     if (m_Specification.DepthTest)
@@ -134,14 +129,6 @@ void OpenGLPipeline::BindWithAlpha(RHIAlphaBlendMode mode) const
     {
         glEnable(GL_CULL_FACE);
         glCullFace(ToOpenGLCullFace(m_Specification.Cull));
-    }
-}
-
-void OpenGLPipeline::Unbind() const
-{
-    if (m_Specification.Shader != nullptr)
-    {
-        m_Specification.Shader->Unbind();
     }
 }
 

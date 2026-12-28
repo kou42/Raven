@@ -15,7 +15,6 @@
 #include "Raven/Scene/SceneStreamingController.h"
 #include "Raven/Renderer/RHI/ISceneRuntime.h"
 #include "Raven/Renderer/RHI/RHIExplicitSceneSpecification.h"
-#include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/Renderer/Layer/Layer.h"
 #include "Raven/Core/Event.h"
@@ -354,13 +353,15 @@ public:
     Ref<RHIComputeCommandEncoder> CreateSceneComputeEncoder();
 
     // EditorLayerはRuntime本体を借用せず、Backend非依存のViewport操作だけをApplicationへ依頼します。
-    // Targetの生成は全Backend共通です。Capture系は更新後に描画を記録するBackendだけが対応し、
-    // 未対応Backendではfalse/nullptrを返して別の経路へ暗黙fallbackしません。
-    bool SupportsExplicitEditorViewportRendering() const;
+    // Main SceneをCaptureした後、ViewごとにBegin、Sceneの描画、Captureの順で呼びます。
+    // 途中で中断したViewはDiscardします。初期化前のRuntimeではfalse/nullptrを返します。
+    bool SupportsEditorViewportRendering() const;
     Ref<RHIOffscreenRenderTarget> CreateEditorViewportRenderTarget(
         const RHIOffscreenRenderTargetSpecification& specification);
-    bool CaptureExplicitMainSceneFrame();
-    bool CaptureExplicitEditorViewportFrame(
+    bool CaptureMainSceneFrame();
+    bool BeginEditorViewportFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget);
+    void DiscardEditorViewportFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget);
+    bool CaptureEditorViewportFrame(
         const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID = 0u);
 
     WindowManager& GetWindowManager() { return m_WindowManager; }

@@ -4,9 +4,7 @@
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
-#include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Renderer.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Scene/SceneCameraSystem.h"
 
 #include <array>
@@ -15,11 +13,6 @@
 
 namespace Raven
 {
-
-EditorBackendComparisonScene::EditorBackendComparisonScene(LegacyMeshResourceCreation legacyCreation)
-    : m_LegacyCreation(legacyCreation)
-{
-}
 
 PipelineSpecification EditorBackendComparisonScene::GetPipelineSpecification()
 {
@@ -41,36 +34,20 @@ void EditorBackendComparisonScene::OnCreate()
     {
         return;
     }
-    // Geometryは全Backendで同じFactoryから生成し、GPU Resourceの生成時期だけを分けます。
-    const Ref<Mesh> cube = PrimitiveMeshFactory::CreateCube(m_LegacyCreation);
-    const Ref<Mesh> floor = CreateRef<Mesh>(PrimitiveMeshFactory::CreateFloorGeometry(), m_LegacyCreation);
+    // Geometryは全Backendで同じFactoryから生成します。
+    const Ref<Mesh> cube = PrimitiveMeshFactory::CreateCube();
+    const Ref<Mesh> floor = CreateRef<Mesh>(PrimitiveMeshFactory::CreateFloorGeometry());
     if (cube == nullptr || floor == nullptr || cube->GetGeometry() == nullptr || floor->GetGeometry() == nullptr)
     {
         return;
     }
-    Ref<Material> material;
-    if (m_LegacyCreation == LegacyMeshResourceCreation::Immediate)
+    const Ref<Pipeline> pipeline = Renderer::CreateUnlitScenePipeline(GetPipelineSpecification());
+    if (pipeline == nullptr)
     {
-        ShaderLibrary shaders;
-        const Ref<Shader> shader = shaders.Load("EditorBackendComparison",
-            "Raven/Assets/Shaders/Vertex/test.vert", "Raven/Assets/Shaders/Fragment/test.frag");
-        if (shader == nullptr || cube->GetVertexArray() == nullptr || floor->GetVertexArray() == nullptr)
-        {
-            return;
-        }
-        PipelineSpecification pipeline = GetPipelineSpecification();
-        pipeline.Shader = shader;
-        material = CreateRef<Material>(Pipeline::Create(pipeline));
-        if (material->HasLegacyPipeline() == false)
-        {
-            return;
-        }
+        return;
     }
-    else
-    {
-        material = CreateRef<Material>();
-    }
-    // 同じ正規色を両経路で使用します。Explicit側のTextureは白fallbackを利用します。
+    const auto material = CreateRef<Material>(pipeline);
+    // 同じ正規色を全Backendで使用します。Textureは指定しません。
     material->SetBaseColor({1.0f, 1.0f, 1.0f, 1.0f});
     material->SetSurfaceType(MaterialSurfaceType::Opaque);
 
@@ -175,7 +152,7 @@ void EditorBackendComparisonScene::WriteManifest(std::ostream& stream)
         {
             ++meshes;
             const auto& renderer = entity.GetComponent<MeshRendererComponent>();
-            const auto& tint = renderer.Material->GetRHITint();
+            const auto& tint = renderer.Material->GetBaseColor();
             manifest << " vertices=" << renderer.Mesh->GetGeometry()->GetVertices().size()
                 << " indices=" << renderer.Mesh->GetIndexCount() << " tint=" << tint[0] << ',' << tint[1]
                 << ',' << tint[2] << ',' << tint[3];

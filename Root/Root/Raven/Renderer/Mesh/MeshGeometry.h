@@ -62,13 +62,13 @@ enum class TopologyUsage
 // ============================================================================
 // MeshGeometry
 // ============================================================================
-// Meshの「形状データ」をGPUリソース(VertexArray)から分離して保持します。
+// Meshの「形状データ」をGPUリソースから分離して保持します。
 //
 // MeshGeometry : CPU側の論理的な頂点・Indexデータ
 // Mesh         : MeshGeometryを描画可能なGPUリソースへ変換・所有するオブジェクト
 //
 // Dynamic Geometryでは、Skeletal / SoftBody / MorphなどのDeformerがSetVertices()を使って
-// CPU側頂点を更新し、Mesh::SyncGeometry()でGPUへ反映する流れを想定しています。
+// CPU側頂点を更新し、描画準備のMesh::PrepareResources()でGPUへ反映する流れを想定しています。
 class MeshGeometry
 {
 public:

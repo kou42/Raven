@@ -12,12 +12,11 @@ namespace Raven
 namespace
 {
 // PrimitiveMeshFactoryは「形状を作る」責務だけを担当します。
-// VertexArray / VertexBuffer / IndexBufferなどRenderer固有のGPUリソース生成はMeshへ移し、
+// GPUリソースの生成はMeshへ移し、
 // Factoryと描画バックエンドの依存を切り離します。
 Ref<Mesh> CreateIndexedMesh(
     std::vector<MeshVertex> vertices,
-    std::vector<uint32_t> indices,
-    LegacyMeshResourceCreation legacyResourceCreation)
+    std::vector<uint32_t> indices)
 {
     auto geometry = CreateRef<MeshGeometry>(
         std::move(vertices),
@@ -25,13 +24,12 @@ Ref<Mesh> CreateIndexedMesh(
         GeometryUsage::Static,
         TopologyUsage::Fixed);
 
-    return CreateRef<Mesh>(std::move(geometry), legacyResourceCreation);
+    return CreateRef<Mesh>(std::move(geometry));
 }
 
 Ref<Mesh> CreateDynamicIndexedMesh(
     std::vector<MeshVertex> vertices,
-    std::vector<uint32_t> indices,
-    LegacyMeshResourceCreation legacyResourceCreation)
+    std::vector<uint32_t> indices)
 {
     auto geometry = CreateRef<MeshGeometry>(
         std::move(vertices),
@@ -39,7 +37,7 @@ Ref<Mesh> CreateDynamicIndexedMesh(
         GeometryUsage::Dynamic,
         TopologyUsage::Fixed);
 
-    return CreateRef<Mesh>(std::move(geometry), legacyResourceCreation);
+    return CreateRef<Mesh>(std::move(geometry));
 }
 } // namespace
 
@@ -94,10 +92,9 @@ Ref<MeshGeometry> PrimitiveMeshFactory::CreateCubeGeometry()
         vertices, std::move(indices), GeometryUsage::Static, TopologyUsage::Fixed);
 }
 
-Ref<Mesh> PrimitiveMeshFactory::CreateCube(
-    LegacyMeshResourceCreation legacyResourceCreation)
+Ref<Mesh> PrimitiveMeshFactory::CreateCube()
 {
-    return CreateRef<Mesh>(CreateCubeGeometry(), legacyResourceCreation);
+    return CreateRef<Mesh>(CreateCubeGeometry());
 }
 
 Ref<MeshGeometry> PrimitiveMeshFactory::CreateSphereGeometry(
@@ -167,13 +164,9 @@ Ref<MeshGeometry> PrimitiveMeshFactory::CreateSphereGeometry(
         std::move(vertices), std::move(indices), GeometryUsage::Static, TopologyUsage::Fixed);
 }
 
-Ref<Mesh> PrimitiveMeshFactory::CreateSphere(
-    int stacks,
-    int slices,
-    LegacyMeshResourceCreation legacyResourceCreation)
+Ref<Mesh> PrimitiveMeshFactory::CreateSphere(int stacks, int slices)
 {
-    return CreateRef<Mesh>(
-        CreateSphereGeometry(stacks, slices), legacyResourceCreation);
+    return CreateRef<Mesh>(CreateSphereGeometry(stacks, slices));
 }
 
 Ref<MeshGeometry> PrimitiveMeshFactory::CreateFloorGeometry()
@@ -246,13 +239,9 @@ Ref<MeshGeometry> PrimitiveMeshFactory::CreateDynamicGridGeometry(
         GeometryUsage::Dynamic, TopologyUsage::Fixed);
 }
 
-Ref<Mesh> PrimitiveMeshFactory::CreateDynamicGrid(
-    int rows,
-    int columns,
-    LegacyMeshResourceCreation legacyResourceCreation)
+Ref<Mesh> PrimitiveMeshFactory::CreateDynamicGrid(int rows, int columns)
 {
-    return CreateRef<Mesh>(
-        CreateDynamicGridGeometry(rows, columns), legacyResourceCreation);
+    return CreateRef<Mesh>(CreateDynamicGridGeometry(rows, columns));
 }
 
 } // namespace Raven

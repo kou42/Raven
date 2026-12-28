@@ -12,16 +12,7 @@ namespace Raven
 // ============================================================================
 // UniformValue
 // ============================================================================
-// Material / Shader間で受け渡すUniform値の共通表現です。
-// RendererAPI固有の型ではないためShader共通型として定義し、RHICommandListが
-// Legacy RendererAPI.hへ依存せずUniformを受け取れるようにします。
-enum class MaterialColorUniforms
-{
-    Custom,
-    TintAndAlpha,
-    BaseColorFactor
-};
-
+// Material::SetUniformが受け取る値の共通表現です。
 using UniformValue = std::variant<
     int,
     float,

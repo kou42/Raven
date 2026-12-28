@@ -48,15 +48,20 @@ public:
     virtual RHISceneFrameLifecycle* GetFrameLifecycle() = 0;
     virtual bool PrepareScene(Scene& scene) = 0;
 
-    // Scene Queueを描画先別のSnapshotとして保持し、Frame開始後に描けるかを返します。
-    // 更新中にoff-screenへ直接描くBackendではfalseです。Targetの生成可否とは別に判断します。
+    // Main SceneとEditor Viewを、描画先別に分けて描けるかを返します。
     virtual bool SupportsSceneFrameCapture() const;
     // 未対応Backendはnullptrを返し、SwapChain描画や別Backendへ暗黙fallbackしません。
     virtual Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(
         const RHIOffscreenRenderTargetSpecification& specification);
     // Applicationが積んだMain Scene QueueをEditor Layerが上書きする前にSnapshot化します。
+    // 更新中に描くBackendはEndSceneで描き終えているため、何もせず成功を返します。
     virtual bool CaptureMainSceneFrame();
+    // Editor Viewの描画を始めます。成功後は、CaptureかDiscardのどちらか一方で必ず閉じます。
+    // 更新中に描くBackendはここで描画先を切り替え、それ以外は何もせず成功を返します。
+    virtual bool BeginOffscreenSceneFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget);
+    virtual void DiscardOffscreenSceneFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget);
     // 直前のScene描画Queueを指定Target用SnapshotとしてFrame終了まで保持します。
+    // 更新中に描くBackendは、選択OutlineとEntity Pickingを描いて描画先を戻します。
     // selectedEntityID=0では選択Outlineを描かず、Game Viewはこの既定値を使います。
     virtual bool CaptureOffscreenSceneFrame(
         const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID = 0u);

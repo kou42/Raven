@@ -14,10 +14,7 @@ namespace Raven
 class EditorBackendComparisonScene final : public Scene, public SceneViewportRenderer
 {
 public:
-    // DeferredはExplicit BackendとCPU検証用。GPU生成は既存PrepareRHIMeshesへ委譲します。
-    explicit EditorBackendComparisonScene(LegacyMeshResourceCreation legacyCreation);
-
-    // Legacy MaterialとExplicit起動設定が同じRaster/Depth/Blend条件を使うための比較Profileです。
+    // 起動設定とMaterialが、全Backendで同じRaster/Depth/Blend条件を使うための比較Profileです。
     static PipelineSpecification GetPipelineSpecification();
 
     void OnCreate() override;
@@ -34,7 +31,6 @@ protected:
     bool ShouldUpdateSimulation() const override;
 
 private:
-    LegacyMeshResourceCreation m_LegacyCreation;
     bool m_Ready = false;
     float m_ViewportWidth = 1920.0f;
     float m_ViewportHeight = 1080.0f;

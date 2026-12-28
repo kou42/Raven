@@ -79,6 +79,22 @@ Ref<RHIOffscreenRenderTarget> OpenGLSceneRuntime::CreateOffscreenRenderTarget(
     return pDevice != nullptr ? pDevice->CreateOffscreenRenderTarget(specification) : nullptr;
 }
 
+bool OpenGLSceneRuntime::BeginOffscreenSceneFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    return m_Initialized == true && Renderer::BeginImmediateSceneView(renderTarget);
+}
+
+void OpenGLSceneRuntime::DiscardOffscreenSceneFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    Renderer::CancelImmediateSceneView(renderTarget);
+}
+
+bool OpenGLSceneRuntime::CaptureOffscreenSceneFrame(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID)
+{
+    return m_Initialized == true && Renderer::EndImmediateSceneView(renderTarget, selectedEntityID);
+}
+
 Ref<RHIComputeCommandEncoder> OpenGLSceneRuntime::CreateComputeCommandEncoder()
 {
     RHIDevice* pDevice = m_Initialized == true ? RenderCommand::GetDevice() : nullptr;

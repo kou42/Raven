@@ -7,7 +7,7 @@ namespace Raven
 {
 
 // Scene用のGPU Graphics Pipelineを表すBackend非依存のResource。
-// 既存PipelineはOpenGLのShader/StateをBindするLegacy経路として残す。
+// PipelineはMaterialが選ぶ描画Stateの値だけを持ち、GPU Resourceを持たない。
 // Explicit APIではCommandListがnative pipelineをBindするため、
 // このResource自身にはBind/Unbindを設けない。
 class RHIGraphicsPipeline : public RHIResource

@@ -27,12 +27,9 @@
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLContext.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLFramebuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLOffscreenRenderTarget.cpp" />
-    <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLIndexBuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLPipeline.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLShader.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLTexture.cpp" />
-    <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLVertexArray.cpp" />
-    <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLVertexBuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\RHI\OpenGLCompute.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\RHI\OpenGLRHIBuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\RHI\OpenGLRHICommandList.cpp" />
@@ -61,9 +58,6 @@
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanTimestampQueries.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Windows\WindowsInput.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Windows\WindowsWindow.cpp" />
-    <RavenGraphicsSource Include="Raven\Renderer\Buffer\IndexBuffer.cpp" />
-    <RavenGraphicsSource Include="Raven\Renderer\Buffer\VertexArray.cpp" />
-    <RavenGraphicsSource Include="Raven\Renderer\Buffer\VertexBuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Framebuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\GraphicsContext.cpp" />
     <RavenGraphicsSource Include="Raven\Renderer\Material\LitMaterialFactory.cpp" />
@@ -133,12 +127,9 @@
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLContext.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLFramebuffer.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLOffscreenRenderTarget.h" />
-    <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLIndexBuffer.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLPipeline.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLShader.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLTexture.h" />
-    <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLVertexArray.h" />
-    <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLVertexBuffer.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\RHI\OpenGLCompute.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\RHI\OpenGLRHIBuffer.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\RHI\OpenGLRHICommandList.h" />
@@ -169,9 +160,6 @@
     <RavenGraphicsHeader Include="Raven\Platform\Windows\WindowsInput.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Windows\WindowsWindow.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Buffer\BufferLayout.h" />
-    <RavenGraphicsHeader Include="Raven\Renderer\Buffer\IndexBuffer.h" />
-    <RavenGraphicsHeader Include="Raven\Renderer\Buffer\VertexArray.h" />
-    <RavenGraphicsHeader Include="Raven\Renderer\Buffer\VertexBuffer.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Camera\Camera.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\Framebuffer.h" />
     <RavenGraphicsHeader Include="Raven\Renderer\GraphicsContext.h" />

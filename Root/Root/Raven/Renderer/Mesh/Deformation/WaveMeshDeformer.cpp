@@ -69,14 +69,8 @@ void WaveMeshDeformer::Update(Mesh& mesh, float deltaTime)
         deformedVertices[i].Position.y += std::sin(phase) * m_Amplitude;
     }
 
-    if (!geometry->SetVertices(std::move(deformedVertices)))
-    {
-        return;
-    }
-
-    // CPU側Revisionが更新されたので、既存VBOへ変更分を同期します。
-    // Mesh::SyncGeometry()はRevisionが同じ場合にUploadを省略します。
-    mesh.SyncGeometry();
+    // 失敗時は直前の形状を保ちます。GPUへの転送は、Revisionの違いから描画準備が行います。
+    static_cast<void>(geometry->SetVertices(std::move(deformedVertices)));
 }
 
 } // namespace Raven

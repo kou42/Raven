@@ -72,7 +72,7 @@ inline bool IsSceneIndexRangeValid(std::size_t available, uint32_t firstIndex,
 
 // API非依存のScene描画命令です。Frameの開始・終了はLifecycleが管理し、
 // CommandListはそのFrame内でだけ描画命令を発行します。
-// Legacy RHICommandListのOpenGL VertexArray/Shader APIとは独立させます。
+// OpenGLの描画先とContext状態を扱うRHICommandListとは独立させます。
 class RHISceneCommandList
 {
 public:
@@ -236,7 +236,7 @@ public:
     }
 
     // 共通Scene命令の記録だけを終え、記録前の状態へ戻します。Frameは継続するため、
-    // 同じFrameでLegacy描画や次のSceneの記録を続けられます。復元に失敗したFrameは破棄します。
+    // 同じFrameで次のSceneやUIの記録を続けられます。復元に失敗したFrameは破棄します。
     bool FinishRecording()
     {
         if (GetRecordingSerial() == 0)

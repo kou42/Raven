@@ -32,8 +32,14 @@ public:
     RHISceneFrameLifecycle* GetFrameLifecycle() override;
     // OpenGLのMesh Bufferは最初の描画時に生成します。
     bool PrepareScene(Scene& scene) override;
+    bool SupportsSceneFrameCapture() const override { return m_Initialized; }
     Ref<RHIOffscreenRenderTarget> CreateOffscreenRenderTarget(
         const RHIOffscreenRenderTargetSpecification& specification) override;
+    bool CaptureMainSceneFrame() override { return m_Initialized; }
+    bool BeginOffscreenSceneFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget) override;
+    void DiscardOffscreenSceneFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget) override;
+    bool CaptureOffscreenSceneFrame(
+        const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID = 0u) override;
     Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() override;
 
     bool CreateAuxiliaryUIWindow(Window& window) override;

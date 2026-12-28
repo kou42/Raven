@@ -21,10 +21,9 @@ public:
     bool Init(const char* entityPrefix, uint32_t width, uint32_t height)
     {
         m_Scene = CreateScope<Scene>();
-        m_Mesh = PrimitiveMeshFactory::CreateCube(LegacyMeshResourceCreation::Deferred);
+        m_Mesh = PrimitiveMeshFactory::CreateCube();
         m_Material = CreateRef<Material>();
-        if (m_Mesh == nullptr || m_Mesh->GetVertexArray() != nullptr ||
-            m_Material == nullptr || m_Material->HasLegacyPipeline() == true)
+        if (m_Mesh == nullptr || m_Material == nullptr)
         {
             Shutdown();
             return false;

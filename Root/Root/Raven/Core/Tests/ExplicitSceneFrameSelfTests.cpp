@@ -253,26 +253,11 @@ RHIShaderBinary MakeShaderBinary(RHIShaderBinaryFormat format)
     binary.Code = { 1u };
     return binary;
 }
-class MockColorShader final : public Shader
-{
-public:
-    explicit MockColorShader(MaterialColorUniforms uniforms) : m_Uniforms(uniforms) {}
-    MaterialColorUniforms GetMaterialColorUniforms() const override { return m_Uniforms; }
-    void Bind() const override {}
-    void Unbind() const override {}
-    void SetInt(const std::string&, int) override {}
-    void SetFloat(const std::string&, float) override {}
-    void SetFloat3(const std::string&, float, float, float) override {}
-    void SetFloat4(const std::string&, float, float, float, float) override {}
-
-private:
-    MaterialColorUniforms m_Uniforms;
-};
 
 void TestMaterialColorContract()
 {
     const std::array<float, 4> white{1.0f, 1.0f, 1.0f, 1.0f};
-    Material material(CreateRef<MockColorShader>(MaterialColorUniforms::TintAndAlpha));
+    Material material;
     assert(material.GetBaseColor() == white);
     assert(material.GetSurfaceType() == MaterialSurfaceType::Opaque);
 
@@ -283,18 +268,20 @@ void TestMaterialColorContract()
     material.SetUniform("u_Alpha", 1);
     material.SetAlpha(std::numeric_limits<float>::infinity());
     assert(material.GetAlpha() == 0.25f);
-    material.SetRHITint({0.0f, 0.0f, 1.0f, 2.0f});
+    material.SetBaseColor({0.0f, 0.0f, 1.0f, 2.0f});
     assert((material.GetRHIProperties().Tint == std::array<float, 4>{0.0f, 0.0f, 1.0f, 1.0f}));
     material.SetSurfaceType(MaterialSurfaceType::Masked);
     material.SetAlpha(-0.5f);
     assert(material.GetAlpha() == 0.0f && material.GetSurfaceType() == MaterialSurfaceType::Masked);
 
-    Material lit(CreateRef<MockColorShader>(MaterialColorUniforms::BaseColorFactor));
+    Material lit;
+    lit.SetShadingModel(MaterialShadingModel::DirectionalLit);
     lit.SetUniform("u_BaseColorFactor", math::Vec4{0.1f, 0.2f, 0.3f, 0.4f});
     assert((lit.GetRHIProperties().Tint == std::array<float, 4>{0.1f, 0.2f, 0.3f, 0.4f}));
     assert(lit.GetSurfaceType() == MaterialSurfaceType::Transparent);
 
-    Material custom(CreateRef<MockColorShader>(MaterialColorUniforms::Custom));
+    Material custom;
+    custom.SetShadingModel(MaterialShadingModel::Custom);
     custom.SetUniform("u_Tint", math::Vec3{0.0f, 0.0f, 0.0f});
     custom.SetUniform("u_Alpha", 0.0f);
     custom.SetUniform("u_BaseColorFactor", math::Vec4{0.0f, 0.0f, 0.0f, 0.0f});
@@ -651,20 +638,19 @@ void TestMeshBufferRevisions()
 
     const std::vector<MeshVertex> triangle(3);
     const std::vector<uint32_t> indices{0u, 1u, 2u};
-    Mesh empty(CreateRef<MeshGeometry>(), LegacyMeshResourceCreation::Deferred);
-    Mesh invalid(CreateRef<MeshGeometry>(triangle, std::vector<uint32_t>{0u, 1u, 3u}),
-        LegacyMeshResourceCreation::Deferred);
+    Mesh empty(CreateRef<MeshGeometry>());
+    Mesh invalid(CreateRef<MeshGeometry>(triangle, std::vector<uint32_t>{0u, 1u, 3u}));
     assert(empty.PrepareResources(primary) == false);
     assert(invalid.PrepareResources(primary) == false && primary.VertexCreations == 0);
     const auto staticGeometry = CreateRef<MeshGeometry>(triangle, indices);
-    Mesh staticMesh(staticGeometry, LegacyMeshResourceCreation::Deferred);
+    Mesh staticMesh(staticGeometry);
     assert(staticGeometry->SetVertices(triangle) == false);
     assert(staticMesh.PrepareResources(primary) && staticMesh.PrepareResources(primary));
     assert(primary.VertexCreations == 1 && primary.IndexCreations == 1);
 
     const auto geometry = CreateRef<MeshGeometry>(
         triangle, indices, GeometryUsage::Dynamic, TopologyUsage::Fixed);
-    Mesh mesh(geometry, LegacyMeshResourceCreation::Deferred);
+    Mesh mesh(geometry);
     assert(geometry->SetTopology(triangle, indices) == false);
     assert(geometry->SetVertices(std::vector<MeshVertex>(4)) == false);
     assert(mesh.PrepareResources(primary));
@@ -711,7 +697,7 @@ void TestMeshBufferRevisions()
     immutable.InPlaceUpdate = false;
     const auto topology = CreateRef<MeshGeometry>(
         triangle, indices, GeometryUsage::Dynamic, TopologyUsage::Dynamic);
-    Mesh dynamicMesh(topology, LegacyMeshResourceCreation::Deferred);
+    Mesh dynamicMesh(topology);
     assert(dynamicMesh.PrepareResources(immutable));
     const auto immutableVertex = dynamicMesh.GetRHIVertexBuffer();
     const auto immutableIndex = dynamicMesh.GetRHIIndexBuffer();
@@ -746,7 +732,7 @@ void TestSubmittedMaterialColors(MockPipelineDevice& device)
         math::Mat4 Transform = math::Mat4::Identity();
     };
 
-    const auto mesh = PrimitiveMeshFactory::CreateCube(LegacyMeshResourceCreation::Deferred);
+    const auto mesh = PrimitiveMeshFactory::CreateCube();
     const auto material = CreateRef<Material>();
     const auto texture = CreateRef<MockDrawTexture>();
     assert(mesh != nullptr && mesh->BuildRHIResources(device) == true);
@@ -794,10 +780,12 @@ void TestSubmittedMaterialColors(MockPipelineDevice& device)
     Renderer::BeginScene();
 }
 
-// Legacy Textureの有無だけを確認するため、GPU資源を持たないTextureです。
-class MockLegacyTexture final : public Texture
+// 共通RHI Textureの有無と所有Deviceだけを確認するため、画像を持たないTextureです。
+class MockTexture final : public Texture
 {
 public:
+    explicit MockTexture(Ref<RHITexture> texture = nullptr) : m_Texture(std::move(texture)) {}
+    Ref<RHITexture> GetRHITexture() const override { return m_Texture; }
     void Bind(unsigned int) const override {}
     void Unbind() const override {}
     void SetData(const void*, std::size_t) override {}
@@ -808,12 +796,14 @@ public:
 
 private:
     TextureSpecification m_Specification;
+    Ref<RHITexture> m_Texture;
 };
 
 void TestMaterialParameterContract()
 {
     // Cutoffは0と1超を許可し、非有限・負値・型違いでは直前の有効値を維持します。
-    Material material(CreateRef<MockColorShader>(MaterialColorUniforms::BaseColorFactor));
+    Material material;
+    material.SetShadingModel(MaterialShadingModel::DirectionalLit);
     assert(material.GetAlphaCutoff() == 0.5f);
     material.SetAlphaCutoff(0.0f);
     assert(material.GetAlphaCutoff() == 0.0f);
@@ -837,7 +827,7 @@ void TestMaterialParameterContract()
     assert(material.GetShadingModel() == MaterialShadingModel::DirectionalLit);
 
     // slotの重複・負値は既存Bindingを変更せず拒否します。
-    const auto texture = CreateRef<MockLegacyTexture>();
+    const auto texture = CreateRef<MockTexture>();
     assert(material.SetTexture("u_BaseColorTexture", texture, -1) == false);
     assert(material.GetBaseColorTexture() == nullptr);
     assert(material.GetRHIProperties().HasBaseColorTexture == false);
@@ -848,7 +838,7 @@ void TestMaterialParameterContract()
     assert(material.GetShadingModel() == MaterialShadingModel::DirectionalLit);
 
     // 標準Shaderが受け取らないParameterを持つMaterialは、標準Materialとして扱いません。
-    Material customParameter(CreateRef<MockColorShader>(MaterialColorUniforms::TintAndAlpha));
+    Material customParameter;
     customParameter.SetUniform("u_Model", math::Mat4::Identity());
     assert(customParameter.GetShadingModel() == MaterialShadingModel::Unlit);
     customParameter.SetUniform("u_Time", 1.0f);
@@ -1036,7 +1026,7 @@ void TestSubmittedMaterialSnapshot()
     };
     const auto domain = CreateRHILifetimeToken();
     MockTextureAssetDevice device(domain);
-    const auto mesh = PrimitiveMeshFactory::CreateCube(LegacyMeshResourceCreation::Deferred);
+    const auto mesh = PrimitiveMeshFactory::CreateCube();
     const auto white = CreateRef<MockDrawTexture>();
     const IdentityCamera camera;
     std::vector<RHISceneDrawItem> items;
@@ -1092,7 +1082,7 @@ void TestSubmittedMaterialSnapshot()
     Renderer::BeginScene(camera);
     Renderer::Draw(mesh, textured, camera.Transform, 1u);
     assert(build() && items[0].Material.Texture == white);
-    assert(textured->SetTexture("u_BaseColorTexture", CreateRef<MockLegacyTexture>(), 0));
+    assert(textured->SetTexture("u_BaseColorTexture", CreateRef<MockTexture>(), 0));
     Renderer::BeginScene(camera);
     Renderer::Draw(mesh, textured, camera.Transform, 1u);
     assert(build() == false);
@@ -1101,7 +1091,8 @@ void TestSubmittedMaterialSnapshot()
     const auto otherDomain = CreateRHILifetimeToken();
     MockTextureAssetDevice otherDevice(otherDomain);
     const auto foreign = CreateRef<Material>();
-    foreign->SetRHITexture(otherDevice.CreateTexture({}, nullptr, 0u));
+    assert(foreign->SetTexture("u_BaseColorTexture",
+        CreateRef<MockTexture>(otherDevice.CreateTexture({}, nullptr, 0u)), 0));
     Renderer::BeginScene(camera);
     Renderer::Draw(mesh, foreign, camera.Transform, 1u);
     assert(build() == false);
@@ -1335,7 +1326,9 @@ void TestDrawStatistics()
     assert(auxiliary.BindPipeline(triangles) && auxiliary.DrawIndexed(item.VertexBuffer, item.IndexBuffer, 3u, 0u));
     Renderer::RecordDraws(auxiliary);
     assert(Renderer::SetStatisticsScope(RHIDrawScope::AuxiliaryWindow) == RHIDrawScope::Main);
-    Renderer::RecordIndexedDraw(6u, PrimitiveTopology::Triangles);
+    RHIDrawStatistics windowDraws;
+    windowDraws.Record(6u, PrimitiveTopology::Triangles);
+    Renderer::RecordDraws(Renderer::GetStatisticsScope(), windowDraws);
     assert(Renderer::SetStatisticsScope(RHIDrawScope::Main) == RHIDrawScope::AuxiliaryWindow);
     assert(Renderer::GetStatistics().AuxiliaryWindow.DrawCalls == 2u);
     assert(Renderer::GetStatistics().AuxiliaryWindow.TriangleCount == 3u);
@@ -1360,7 +1353,6 @@ void TestDebugLineQueue()
     const math::Mat4 identity = math::Mat4::Identity();
 
     // 深度の指定によらず登録順を保ち、線ごとに対応するPipelineを選びます。
-    Renderer::SetExplicitSceneMode(true);
     Renderer::SubmitDebugLines(vertices, two, identity, identity, DebugLineDepth::Tested);
     Renderer::SubmitDebugLines(vertices, four, identity, identity);
     Renderer::SubmitDebugLines(vertices, three, identity, identity, DebugLineDepth::Tested);
@@ -1379,7 +1371,6 @@ void TestDebugLineQueue()
     assert(Renderer::PrepareRHIDebugLines(device, texture, {}, identity, items) == false);
     assert(Renderer::PrepareRHIDebugLines(device, texture, pipelines, identity, items) == true);
     assert(items.empty() == true);
-    Renderer::SetExplicitSceneMode(false);
 }
 
 // 画面単位の処理だけが使う形式・契約・描画命令を、通常Scene用の契約と取り違えないことを確認します。
@@ -1530,7 +1521,6 @@ void TestSceneEffects()
     effect->Frame = CreateRef<MockEffectFrame>();
     const auto skipped = CreateRef<MockEffect>();
 
-    Renderer::SetExplicitSceneMode(true);
     Renderer::BeginScene();
     assert(Renderer::SubmitSceneEffect(effect) == false);
     Renderer::BeginScene(camera);
@@ -1547,7 +1537,6 @@ void TestSceneEffects()
     Renderer::BeginScene(camera);
     assert(Renderer::PrepareRHISceneEffects(device).empty());
     Renderer::BeginScene();
-    Renderer::SetExplicitSceneMode(false);
 
     prepared.OpaquePipeline = CreateRef<MockGraphicsPipeline>(RHIGraphicsPipelineSpecification{});
     prepared.TransparentPipeline = prepared.OpaquePipeline;
@@ -1688,18 +1677,6 @@ void TestScenePipelineSelection()
         const math::Mat4& GetProjectionMatrix() const override { return Transform; }
         math::Mat4 Transform = math::Mat4::Identity();
     };
-    class StatePipeline final : public Pipeline
-    {
-    public:
-        explicit StatePipeline(const PipelineSpecification& specification) : m_Specification(specification) {}
-        void Bind() const override {}
-        void Unbind() const override {}
-        const PipelineSpecification& GetSpecification() const override { return m_Specification; }
-        Ref<Shader> GetShader() const override { return nullptr; }
-
-    private:
-        PipelineSpecification m_Specification;
-    };
 
     MockPipelineDevice device(RHIBackend::Vulkan);
     const RHIShaderBinary spirv = MakeShaderBinary(RHIShaderBinaryFormat::SPIRV);
@@ -1710,7 +1687,7 @@ void TestScenePipelineSelection()
     cache.SetShaders(shaders);
     const auto fallback = CreateRef<MockGraphicsPipeline>(RHIGraphicsPipelineSpecification{});
     const auto white = CreateRef<MockDrawTexture>();
-    const auto mesh = PrimitiveMeshFactory::CreateCube(LegacyMeshResourceCreation::Deferred);
+    const auto mesh = PrimitiveMeshFactory::CreateCube();
     const IdentityCamera camera;
     Renderer::PreparedRHISceneFrame frame;
     const auto prepare = [&]()
@@ -1723,12 +1700,12 @@ void TestScenePipelineSelection()
     source.Cull = CullMode::Front;
     source.DepthCompare = DepthCompareOperator::LessEqual;
     source.DepthWrite = false;
-    const auto material = CreateRef<Material>(CreateRef<StatePipeline>(source));
+    const auto material = CreateRef<Material>(CreateRef<SpecificationPipeline>(source));
     // Stateが1項目だけ異なる場合も、別のPipelineとして扱います。
     source.Cull = CullMode::None;
-    const auto otherMaterial = CreateRef<Material>(CreateRef<StatePipeline>(source));
+    const auto otherMaterial = CreateRef<Material>(CreateRef<SpecificationPipeline>(source));
     source.DepthTest = false;
-    const auto depthMaterial = CreateRef<Material>(CreateRef<StatePipeline>(source));
+    const auto depthMaterial = CreateRef<Material>(CreateRef<SpecificationPipeline>(source));
 
     // DrawごとにMaterialの描画Stateを使います。同じStateのDrawは同じPipelineを共有します。
     Renderer::BeginScene(camera);
@@ -1770,7 +1747,7 @@ void TestScenePipelineSelection()
     // 非有限の変換と、Indexを持たないMeshは登録しません。同じSceneの他のDrawは残します。
     math::Mat4 broken = camera.Transform;
     broken.m[0][0] = std::numeric_limits<float>::quiet_NaN();
-    const auto empty = CreateRef<Mesh>(CreateRef<MeshGeometry>(), LegacyMeshResourceCreation::Deferred);
+    const auto empty = CreateRef<Mesh>(CreateRef<MeshGeometry>());
     Renderer::BeginScene(camera);
     Renderer::Draw(mesh, otherMaterial, broken, 10u);
     Renderer::Draw(empty, otherMaterial, camera.Transform, 11u);
@@ -1940,6 +1917,7 @@ void TestSceneRuntimeFrame()
     assert(immediate.CreateAuxiliaryUIWindow(window) == false);
     assert(immediate.RenderAuxiliaryUIWindow(window, UIDrawList{}) == RHIFrameResult::FatalError);
     assert(immediate.SupportsSceneFrameCapture() == false && immediate.CaptureMainSceneFrame() == false);
+    assert(immediate.BeginOffscreenSceneFrame(nullptr) == false);
     assert(immediate.CreateComputeCommandEncoder() == nullptr);
 
     // 初期化前に失敗した場合も、Sceneの参照をRuntimeより先に解放します。
@@ -1986,8 +1964,8 @@ void RunExplicitSceneFrameSelfTests()
     assert(comparisonPipeline.FrontFaceMode == FrontFace::CounterClockwise);
     assert(comparisonPipeline.DepthTest == true && comparisonPipeline.DepthWrite == true);
     assert(comparisonPipeline.DepthCompare == DepthCompareOperator::LessEqual);
-    assert(comparisonPipeline.Blend == false && comparisonPipeline.Shader == nullptr);
-    EditorBackendComparisonScene comparison(LegacyMeshResourceCreation::Deferred);
+    assert(comparisonPipeline.Blend == false);
+    EditorBackendComparisonScene comparison;
     comparison.OnCreate();
     assert(comparison.IsReady() == true);
     std::size_t entityCount = 0u;
@@ -2003,11 +1981,9 @@ void RunExplicitSceneFrameSelfTests()
             ++meshCount;
             const auto& renderer = entity.GetComponent<MeshRendererComponent>();
             assert(renderer.Mesh != nullptr && renderer.Material != nullptr);
-            assert(renderer.Mesh->GetVertexArray() == nullptr);
-            assert(renderer.Material->HasLegacyPipeline() == false);
             assert(renderer.Material->GetSurfaceType() == MaterialSurfaceType::Opaque);
-            assert(renderer.Material->GetRHITexture() == nullptr);
-            assert(renderer.Material->GetRHITint() == (std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f}));
+            assert(renderer.Material->GetRHIProperties().Texture == nullptr);
+            assert(renderer.Material->GetBaseColor() == (std::array<float, 4>{1.0f, 1.0f, 1.0f, 1.0f}));
             comparisonMesh = renderer.Mesh;
             comparisonMaterial = renderer.Material;
         }
@@ -2142,7 +2118,7 @@ void RunExplicitSceneFrameSelfTests()
         nullptr, clipCorrection, uiOnlyFrame) == false);
     assert(uiOnlyFrame.OpaquePipeline == nullptr);
 
-    // Explicit BackendのFont AtlasはLegacy Textureを作らず、Pixel Assetを描画準備時にUploadします。
+    // Explicit BackendのFont AtlasはTextureを作らず、Pixel Assetを描画準備時にUploadします。
     TextureAssetPixelData atlasPixels{};
     atlasPixels.Width = 2u;
     atlasPixels.Height = 2u;
@@ -2479,8 +2455,10 @@ void RunExplicitSceneFrameSelfTests()
         Renderer::BeginFrame();
         {
             RendererFrameDiagnostics frameStatistics;
-            Renderer::RecordIndexedDraw(6, PrimitiveTopology::Triangles);
-            Renderer::RecordIndexedDraw(2, PrimitiveTopology::Lines);
+            RHIDrawStatistics draws;
+            draws.Record(6u, PrimitiveTopology::Triangles);
+            draws.Record(2u, PrimitiveTopology::Lines);
+            Renderer::RecordDraws(RHIDrawScope::Main, draws);
         }
         Diagnostics::FlushDiagnostics();
         assert(Renderer::GetStatistics().DrawCalls == 2 && Renderer::GetStatistics().TriangleCount == 2);

@@ -1,6 +1,5 @@
 ﻿#pragma once
 #include "Raven/Core/Window.h"
-#include "Raven/Renderer/Buffer/VertexArray.h"
 
 #include <cstddef>
 #include <functional>
@@ -91,84 +90,6 @@ public:
     {
         const auto it = m_Windows.find(id);
         return it == m_Windows.end() ? nullptr : it->second.Handle;
-    }
-
-    // 補助Windowへ独自に描画する利用側は、このAPIからWindow専用VAOを取得します。
-    // Frameの開始・終了・PresentはISceneRuntimeが管理し、WindowManagerは行いません。
-    // 外部に保持するVAO参照はWindowの破棄前に解放してください。
-    // WindowごとのVAOをキャッシュします。初回だけ共有Bufferから対象Context用に再構築します。
-    // 呼び出し前後のCurrent Contextを維持するため、復元先Windowを明示します。
-    // 元VAOのLayout/IndexBufferを変更した場合はInvalidateWindowVertexArraysで再生成してください。
-    Ref<VertexArray> GetOrCreateWindowVertexArray(WindowID id, WindowID restoreWindowID,
-        const Ref<VertexArray>& source)
-    {
-        const auto it = m_Windows.find(id);
-        const auto restoreIt = m_Windows.find(restoreWindowID);
-        if (it == m_Windows.end() || restoreIt == m_Windows.end() ||
-            source == nullptr || id == restoreWindowID ||
-            it->second.CloseRequested == true ||
-            it->second.Handle->GetBackend() != RHIBackend::OpenGL ||
-            restoreIt->second.Handle->GetBackend() != RHIBackend::OpenGL)
-        {
-            return nullptr;
-        }
-
-        const auto cached = it->second.VertexArrays.find(source.get());
-        if (cached != it->second.VertexArrays.end())
-        {
-            return cached->second.second;
-        }
-
-        if (it->second.Handle->MakeContextCurrent() == false)
-        {
-            restoreIt->second.Handle->MakeContextCurrent();
-            return nullptr;
-        }
-
-        Ref<VertexArray> clone = source->CloneForCurrentContext();
-        // Contextを切り替えたままにせず、呼び出し側の描画先へ戻します。
-        if (restoreIt->second.Handle->MakeContextCurrent() == false)
-        {
-            // VAO破棄は生成元Contextで行います。
-            it->second.Handle->MakeContextCurrent();
-            clone.reset();
-            restoreIt->second.Handle->MakeContextCurrent();
-            return nullptr;
-        }
-        if (clone != nullptr)
-        {
-            it->second.VertexArrays.emplace(source.get(), std::make_pair(source, clone));
-        }
-        return clone;
-    }
-
-    // VAOは生成先ContextがCurrentの間に破棄します。Window破棄前に必ず呼びます。
-    bool InvalidateWindowVertexArrays(WindowID id, WindowID restoreWindowID)
-    {
-        const auto it = m_Windows.find(id);
-        const auto restoreIt = m_Windows.find(restoreWindowID);
-        if (it == m_Windows.end() || restoreIt == m_Windows.end() ||
-            id == restoreWindowID || it->second.Handle->GetBackend() != RHIBackend::OpenGL ||
-            restoreIt->second.Handle->GetBackend() != RHIBackend::OpenGL)
-        {
-            return false;
-        }
-        if (it->second.Handle->MakeContextCurrent() == false)
-        {
-            restoreIt->second.Handle->MakeContextCurrent();
-            return false;
-        }
-        // 外部参照が残る場合はContext破棄後のglDeleteVertexArraysを避けるため拒否します。
-        for (const auto& item : it->second.VertexArrays)
-        {
-            if (item.second.second.use_count() != 1)
-            {
-                restoreIt->second.Handle->MakeContextCurrent();
-                return false;
-            }
-        }
-        it->second.VertexArrays.clear();
-        return restoreIt->second.Handle->MakeContextCurrent();
     }
 
     // Close通知時点でRendererが保持する補助Context専用VAO/FBO等を解放する入口です。
@@ -329,24 +250,6 @@ private:
             RestoreSurvivingContext();
             return false;
         }
-        if (window.GetBackend() == RHIBackend::OpenGL &&
-            it->second.VertexArrays.empty() == false)
-        {
-            if (window.MakeContextCurrent() == false)
-            {
-                RestoreSurvivingContext();
-                return false;
-            }
-            for (const auto& item : it->second.VertexArrays)
-            {
-                if (item.second.second.use_count() != 1)
-                {
-                    RestoreSurvivingContext();
-                    return false;
-                }
-            }
-            it->second.VertexArrays.clear();
-        }
 
         // 復元先を破棄対象以外から探します。最後のWindowならGLFW側の破棄に任せます。
         WindowID oldestID = 0;
@@ -402,8 +305,6 @@ private:
         std::function<void(Window&)> CloseCleanup;
         bool CloseRequested = false;
         bool CloseCleanupDone = false;
-        // sourceのAddressをKeyに使うため、source自体も保持してAddressの再利用を防ぎます。
-        std::unordered_map<const VertexArray*, std::pair<Ref<VertexArray>, Ref<VertexArray>>> VertexArrays;
     };
 
     WindowID m_NextID = 1;

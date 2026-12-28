@@ -678,9 +678,9 @@ void FluidSPHDemoLayer::SynchronizeRenderEntities()
     }
 
     const Ref<MeshGeometry>& batchGeometry = m_ParticleBatchMesh->GetGeometry();
-    if (batchGeometry != nullptr && batchGeometry->SwapVertices(m_ParticleBatchVertices))
+    if (batchGeometry != nullptr)
     {
-        m_ParticleBatchMesh->SyncGeometry();
+        static_cast<void>(batchGeometry->SwapVertices(m_ParticleBatchVertices));
     }
 }
 

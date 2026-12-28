@@ -9,14 +9,13 @@
 #include "Raven/Diagnostics/DiagnosticAPI.h"
 #include "Raven/Diagnostics/DiagnosticMeasurement.h"
 #include "Raven/Renderer/Camera/Camera.h"
-#include "Raven/Renderer/Buffer/VertexArray.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
+#include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 #include "Raven/Renderer/RHI/RHISceneDrawItemBuilder.h"
 #include "Raven/Renderer/RHI/RHISceneEffect.h"
 #include "Raven/Renderer/RHI/RHIScenePipelineCache.h"
-#include "Raven/Renderer/Shader/Shader.h"
 
 #include <algorithm>
 #include <array>
@@ -24,8 +23,6 @@
 #include <cmath>
 #include <cstddef>
 #include <iostream>
-#include <iterator>
-#include <memory>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -49,7 +46,6 @@ struct SceneRenderItem
 std::vector<SceneRenderItem> s_OpaqueQueue;
 std::vector<SceneRenderItem> s_TransparentQueue;
 bool s_SceneQueueActive = false;
-bool s_ExplicitSceneMode = false;
 
 struct DebugLineBatch
 {
@@ -72,9 +68,20 @@ bool s_ImmediateSceneShadersReady = false;
 std::vector<std::pair<RHIGraphicsPipelineTarget, RHIDebugLinePipelines>> s_ImmediateLinePipelines;
 RHISceneShaderStages s_ImmediateLineShaders;
 bool s_ReportedInvalidTransform = false;
-std::unordered_set<std::string> s_ReportedLegacyReasons;
-// 複数のSceneが同じ標準Unlit Shaderを共有します。使用するPipelineがなくなれば解放します。
-std::weak_ptr<Shader> s_UnlitSceneShader;
+std::unordered_set<std::string> s_ReportedUnavailablePasses;
+
+// Editor Viewの選択OutlineとEntity Pickingに使うPipelineです。
+struct ImmediateViewPipelines
+{
+    Ref<RHIGraphicsPipeline> Outline;
+    Ref<RHIGraphicsPipeline> Picking;
+    // Masked/Litの切り抜き条件が、続くUnlitの描画へ残らないようPipelineを分けます。
+    Ref<RHIGraphicsPipeline> MaterialPicking;
+};
+ImmediateViewPipelines s_ImmediateViewPipelines;
+// 開いているEditor Viewへ描いた物体です。OutlineとPickingは同じDraw Itemを再利用します。
+std::vector<RHISceneDrawItem> s_ImmediateViewItems;
+bool s_ImmediateViewActive = false;
 
 bool IsFinite(const math::Mat4& matrix)
 {
@@ -115,15 +122,15 @@ bool BuildRHISceneMeshSnapshot(
     const auto* pBuffers = item.Mesh != nullptr ? item.Mesh->GetSynchronizedBuffers(pDevice) : nullptr;
     if (pBuffers == nullptr || item.Material == nullptr || pBuffers->IndexCount == 0)
     {
-        std::cerr << "[Renderer] Explicit Scene snapshot rejected an invalid or unsynchronized Mesh.\n";
+        std::cerr << "[Renderer] Scene snapshot rejected an invalid or unsynchronized Mesh.\n";
         return false;
     }
 
     RHIMaterialProperties material = item.MaterialProperties;
     if (material.ShadingModel == MaterialShadingModel::Custom)
     {
-        // 任意ShaderのParameterは共通Binding契約へ写せません。標準Shaderへ置換して表示しません。
-        std::cerr << "[Renderer] Explicit Scene does not support custom Material shaders or parameters.\n";
+        // 標準Shaderにない値は共通Binding契約へ写せません。標準Shaderへ置換して表示しません。
+        std::cerr << "[Renderer] Scene does not support custom Material shaders or parameters.\n";
         return false;
     }
     if (material.Texture == nullptr && material.BaseColorAsset != nullptr)
@@ -140,7 +147,7 @@ bool BuildRHISceneMeshSnapshot(
     }
     if (material.Texture == nullptr && material.HasBaseColorTexture == true)
     {
-        // Legacy TextureだけのMaterialです。未設定とは区別し、白Textureへ置換しません。
+        // RHI Textureを持たないTextureです。未設定とは区別し、白Textureへ置換しません。
         std::cerr << "[Renderer] Base Color texture has no RHI resource.\n";
         return false;
     }
@@ -156,7 +163,7 @@ bool BuildRHISceneMeshSnapshot(
     }
     if (material.Texture == nullptr && (pDevice == nullptr || pDevice->GetBackend() != RHIBackend::OpenGL))
     {
-        std::cerr << "[Renderer] Explicit Scene has no fallback Texture.\n";
+        std::cerr << "[Renderer] Scene has no fallback Texture.\n";
         return false;
     }
 
@@ -255,65 +262,16 @@ bool PrepareQueuedMeshResources(
         prepareQueue(transparentQueue) == true;
 }
 
-void DrawSceneItem(const SceneRenderItem& item, const RendererCameraContext& cameraContext)
+bool LoadImmediateShader(const char* path, RHIShaderBinary& outBinary)
 {
-    if (item.Mesh == nullptr || item.Material == nullptr ||
-        item.Material->HasLegacyPipeline() == false)
+    RHIShaderAssetManager assets;
+    const Ref<RHIShaderAsset> asset = assets.Load(path, RHIBackend::OpenGL);
+    if (asset == nullptr || asset->IsValid() == false)
     {
-        // RHI専用MaterialをLegacy Passへ誤って流しても、直前にBindされたPipelineで描画しません。
-        return;
+        return false;
     }
-
-    // Scene PassではSubmit時点のSurface分類から解決したPipelineを使います。
-    // Debug Overlay等の即時描画はMaterial::Bind()のままなので、特殊なDepth/Blend stateを壊しません。
-    item.Mesh->SyncGeometry();
-    item.Material->BindForSurface(item.MaterialProperties);
-    RenderCommand::UploadUniform("u_View", cameraContext.View);
-    RenderCommand::UploadUniform("u_Projection", cameraContext.Projection);
-    RenderCommand::UploadUniform("u_Model", item.Transform);
-    item.Mesh->Draw();
-}
-
-// 共通Draw Itemで描けない理由を返します。描ける場合はnullptrです。
-const char* FindLegacyReason(const SceneRenderItem& item)
-{
-    const RHIMaterialProperties& material = item.MaterialProperties;
-    if (material.ShadingModel == MaterialShadingModel::Custom)
-    {
-        return "Material uses a custom shader or parameters";
-    }
-    const Ref<Shader> shader = item.SourcePipeline != nullptr ? item.SourcePipeline->GetShader() : nullptr;
-    if (shader != nullptr && shader->IsStandardMaterialShader() == false)
-    {
-        // Fragmentが標準でも、独自の頂点Shaderを標準Shaderへ置き換えません。
-        return "Material uses a custom vertex shader";
-    }
-    if (item.Mesh->GetGeometry() == nullptr)
-    {
-        return "Mesh has no MeshGeometry";
-    }
-    if (material.HasBaseColorTexture == true && material.Texture == nullptr && material.BaseColorAsset == nullptr)
-    {
-        return "Base Color texture has no RHI resource";
-    }
-    if (item.SourcePipeline != nullptr)
-    {
-        const PrimitiveTopology topology = item.SourcePipeline->GetSpecification().Topology;
-        if (topology != PrimitiveTopology::Triangles && topology != PrimitiveTopology::Lines)
-        {
-            return "Pipeline topology is not Triangles or Lines";
-        }
-    }
-    return nullptr;
-}
-
-void ReportLegacyReason(const std::string& reason)
-{
-    // 毎Frame・毎Drawの重複を避け、理由ごとに1回だけ報告します。
-    if (s_ReportedLegacyReasons.insert(reason).second == true)
-    {
-        std::cerr << "[Renderer] Scene drawing uses the legacy OpenGL path: " << reason << ".\n";
-    }
+    outBinary = asset->GetBinary();
+    return true;
 }
 
 bool LoadImmediateSceneShaders()
@@ -322,23 +280,12 @@ bool LoadImmediateSceneShaders()
     {
         return true;
     }
-    const auto load = [](const char* path, RHIShaderBinary& outBinary)
-    {
-        RHIShaderAssetManager assets;
-        const Ref<RHIShaderAsset> asset = assets.Load(path, RHIBackend::OpenGL);
-        if (asset == nullptr || asset->IsValid() == false)
-        {
-            return false;
-        }
-        outBinary = asset->GetBinary();
-        return true;
-    };
-    // 標準Materialが使うLegacy Shaderと同じSourceです。MaskedはUnlitと同じShaderのUniformで切り替えます。
+    // MaskedはUnlitと同じShaderのUniformで切り替えます。
     RHISceneShaderSet shaders;
-    if (load("Raven/Assets/Shaders/Vertex/test.vert", shaders.Unlit.Vertex) == false ||
-        load("Raven/Assets/Shaders/Fragment/test.frag", shaders.Unlit.Fragment) == false ||
-        load("Raven/Assets/Shaders/Vertex/lit.vert", shaders.DirectionalLit.Vertex) == false ||
-        load("Raven/Assets/Shaders/Fragment/lit.frag", shaders.DirectionalLit.Fragment) == false)
+    if (LoadImmediateShader("Raven/Assets/Shaders/Vertex/test.vert", shaders.Unlit.Vertex) == false ||
+        LoadImmediateShader("Raven/Assets/Shaders/Fragment/test.frag", shaders.Unlit.Fragment) == false ||
+        LoadImmediateShader("Raven/Assets/Shaders/Vertex/lit.vert", shaders.DirectionalLit.Vertex) == false ||
+        LoadImmediateShader("Raven/Assets/Shaders/Fragment/lit.frag", shaders.DirectionalLit.Fragment) == false)
     {
         return false;
     }
@@ -432,9 +379,17 @@ bool DrawImmediateSceneItems(const Renderer::PreparedRHISceneFrame& frame,
     return recorded;
 }
 
-// OpenGLはEndSceneで描画を完了します。共通Draw Itemで描けないMaterialがある場合も、
-// 描画順は全Draw Itemを並べてから決め、連続する共通描画の間へLegacy描画を挟みます。
-void FlushSceneRenderQueues(const RendererCameraContext& cameraContext)
+// 描けない理由ごとに1回だけ報告します。通常Scene、線、Viewの追加描画で使います。
+void ReportUnavailablePass(const char* pName, const char* pReason)
+{
+    if (s_ReportedUnavailablePasses.insert(std::string(pName) + ": " + pReason).second == true)
+    {
+        std::cerr << "[Renderer] " << pName << " not drawn: " << pReason << ".\n";
+    }
+}
+
+// OpenGLはEndSceneで描画を完了します。準備に失敗したSceneは、一部だけを描かずFrameごと破棄します。
+void FlushSceneRenderQueues()
 {
     if (s_OpaqueQueue.empty() == true && s_TransparentQueue.empty() == true)
     {
@@ -444,77 +399,27 @@ void FlushSceneRenderQueues(const RendererCameraContext& cameraContext)
     const char* pUnavailable = PrepareImmediateScenePass();
     if (pUnavailable != nullptr)
     {
-        ReportLegacyReason(pUnavailable);
-    }
-
-    // Queueには共通Draw Itemで描くものだけを戻し、PrepareRHISceneFrameへ渡します。
-    std::vector<SceneRenderItem> submitted = std::move(s_OpaqueQueue);
-    submitted.insert(submitted.end(), std::make_move_iterator(s_TransparentQueue.begin()),
-        std::make_move_iterator(s_TransparentQueue.end()));
-    s_OpaqueQueue.clear();
-    s_TransparentQueue.clear();
-    std::vector<bool> usesLegacy(submitted.size(), true);
-    for (std::size_t index = 0; index < submitted.size(); ++index)
-    {
-        const SceneRenderItem& item = submitted[index];
-        const char* pReason = pUnavailable != nullptr ? pUnavailable : FindLegacyReason(item);
-        if (pReason != nullptr)
-        {
-            ReportLegacyReason(pReason);
-            continue;
-        }
-        usesLegacy[index] = false;
-        (item.MaterialProperties.SurfaceType == MaterialSurfaceType::Transparent ?
-            s_TransparentQueue : s_OpaqueQueue).push_back(item);
-    }
-
-    Renderer::PreparedRHISceneFrame frame;
-    if (pUnavailable == nullptr && PrepareImmediateSceneFrame(frame) == false)
-    {
-        // DX12/Vulkanと同じく、準備に失敗したSceneを一部だけ描いたFrameは表示しません。
-        std::cerr << "[Renderer] Scene frame preparation failed; discarding this frame.\n";
+        ReportUnavailablePass("Scene", pUnavailable);
+        s_OpaqueQueue.clear();
+        s_TransparentQueue.clear();
         RenderCommand::AbortSceneFrame();
         return;
     }
 
-    std::vector<RHISceneDrawItem> items(submitted.size());
-    std::size_t preparedIndex = 0;
-    for (std::size_t index = 0; index < submitted.size(); ++index)
+    Renderer::PreparedRHISceneFrame frame;
+    if (PrepareImmediateSceneFrame(frame) == false)
     {
-        if (usesLegacy[index] == false)
-        {
-            items[index] = std::move(frame.Items[preparedIndex]);
-            ++preparedIndex;
-            continue;
-        }
-        // Legacy描画は順序を決めるための分類と深さだけを設定します。
-        std::array<float, 3> minimum{};
-        std::array<float, 3> maximum{};
-        GetLocalBounds(submitted[index].Mesh, minimum, maximum);
-        items[index].Material.SurfaceType = submitted[index].MaterialProperties.SurfaceType;
-        items[index].SortDepth = RHISceneDrawItemBuilder::ComputeSortDepth(
-            cameraContext.View * submitted[index].Transform, minimum, maximum);
+        std::cerr << "[Renderer] Scene frame preparation failed; discarding this frame.\n";
+        RenderCommand::AbortSceneFrame();
+        return;
     }
-
-    std::vector<RHISceneDrawItem> run;
-    run.reserve(preparedIndex);
-    for (const std::size_t index : RHISceneMeshRenderer::BuildDrawOrder(items))
+    // 失敗時はRecordSceneがFrameを破棄済みです。
+    if (DrawImmediateSceneItems(frame, frame.Items) == true && s_ImmediateViewActive == true)
     {
-        if (usesLegacy[index] == false)
-        {
-            run.push_back(std::move(items[index]));
-            continue;
-        }
-        if (DrawImmediateSceneItems(frame, run) == false)
-        {
-            return;
-        }
-        run.clear();
-        DrawSceneItem(submitted[index], cameraContext);
+        s_ImmediateViewItems.insert(s_ImmediateViewItems.end(), frame.Items.begin(), frame.Items.end());
     }
-    // 失敗時はRecordSceneがFrameを破棄済みです。未描画のDraw Itemもここで解放されます。
-    static_cast<void>(DrawImmediateSceneItems(frame, run));
 }
+
 // 現在の描画先に合うDebug Line Pipelineを返します。Deviceが寿命切れを検出した場合は作り直します。
 const RHIDebugLinePipelines* ResolveImmediateLinePipelines(RHIDevice& device)
 {
@@ -555,10 +460,7 @@ void FlushImmediateDebugLines()
     {
         // 登録済みの線を次のFrameやSceneへ持ち越しません。
         s_DebugLineQueue.clear();
-        if (s_ReportedLegacyReasons.insert(std::string("debug lines: ") + pUnavailable).second == true)
-        {
-            std::cerr << "[Renderer] Debug lines are not drawn: " << pUnavailable << ".\n";
-        }
+        ReportUnavailablePass("Debug lines", pUnavailable);
         return;
     }
 
@@ -625,8 +527,112 @@ void FlushImmediateSceneEffects()
     }
 }
 
+// 現在のViewに合うPipelineを返します。Deviceが寿命切れを検出した場合は作り直します。
+const ImmediateViewPipelines* ResolveImmediateViewPipelines(RHIDevice& device)
+{
+    const RHIContextIdentity identity = device.GetIdentity();
+    const auto isUsable = [&identity](const Ref<RHIGraphicsPipeline>& pipeline)
+    {
+        return pipeline != nullptr && pipeline->IsCompatibleWith(identity) == true;
+    };
+    if (isUsable(s_ImmediateViewPipelines.Outline) == true &&
+        isUsable(s_ImmediateViewPipelines.Picking) == true &&
+        isUsable(s_ImmediateViewPipelines.MaterialPicking) == true)
+    {
+        return &s_ImmediateViewPipelines;
+    }
+
+    RHIShaderBinary outline;
+    RHIShaderBinary picking;
+    const Ref<RHIGraphicsPipeline> opaque = s_ImmediateScenePipelines.Resolve(device, {}, {});
+    ImmediateViewPipelines pipelines;
+    // 頂点Shaderは通常描画と同じです。Pickingは、通常描画が書いた深度と比較します。
+    if (opaque == nullptr ||
+        LoadImmediateShader("Raven/Assets/Shaders/Fragment/SelectionOutline.frag", outline) == false ||
+        LoadImmediateShader("Raven/Assets/Shaders/Fragment/EntityPicking.frag", picking) == false ||
+        Renderer::CreateRHISelectionOutlinePipeline(device, *opaque, outline, pipelines.Outline) == false ||
+        Renderer::CreateRHIEntityPickingPipeline(device, {}, s_ImmediateLineShaders.Vertex,
+            picking, pipelines.Picking) == false ||
+        Renderer::CreateRHIEntityPickingPipeline(device, {}, s_ImmediateLineShaders.Vertex,
+            picking, pipelines.MaterialPicking) == false)
+    {
+        return nullptr;
+    }
+    s_ImmediateViewPipelines = std::move(pipelines);
+    return &s_ImmediateViewPipelines;
+}
+
+bool RecordImmediateEntityPicking(RHISceneCommandList& commands,
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, const ImmediateViewPipelines& pipelines)
+{
+    // 要求は、Passを記録できる状態になってから取り出します。
+    RHIEntityPickingRequest request{};
+    if (renderTarget->TakePendingEntityPickingRequest(request) == false)
+    {
+        return true;
+    }
+    if (commands.BeginEntityPickingPass(renderTarget, request) == false)
+    {
+        return false;
+    }
+    const bool drawn = RHISceneMeshRenderer::DrawEntityPicking(
+        commands, pipelines.Picking, s_ImmediateViewItems, pipelines.MaterialPicking);
+    // 描画に失敗しても、Color Passへ戻すためEndを必ず試みます。
+    return commands.EndEntityPickingPass(renderTarget, request) == true && drawn == true;
+}
+
+bool DrawImmediateViewOverlays(const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID)
+{
+    // 要求がないFrameでは、描画もGPU完了待ちも行いません。
+    if (selectedEntityID == 0u && renderTarget->HasPendingEntityPickingRequest() == false)
+    {
+        return true;
+    }
+    const char* pUnavailable = PrepareImmediateScenePass();
+    const ImmediateViewPipelines* pPipelines = pUnavailable == nullptr ?
+        ResolveImmediateViewPipelines(*RenderCommand::GetDevice()) : nullptr;
+    if (pPipelines == nullptr)
+    {
+        ReportUnavailablePass("Selection outline and entity picking",
+            pUnavailable != nullptr ? pUnavailable : "editor shaders are unavailable");
+        RenderCommand::AbortSceneFrame();
+        return false;
+    }
+
+    // Outlineは種別によらず単色です。標準Unlitの値だけを受け取る1つのPipelineで描きます。
+    std::vector<RHISceneDrawItem> outlineItems;
+    for (const RHISceneDrawItem& item : s_ImmediateViewItems)
+    {
+        if (selectedEntityID != 0u && item.EntityID == selectedEntityID)
+        {
+            outlineItems.push_back(item);
+            outlineItems.back().Material.ShadingModel = MaterialShadingModel::Unlit;
+        }
+    }
+    RHIDrawStatistics draws;
+    const bool recorded = RenderCommand::RecordScene([&](RHISceneCommandList& target)
+        {
+            RHIStatisticsCommandList commands(target, RHIDrawScope::Offscreen);
+            // Picking PassはDepthを更新するため、通常描画のDepthを使うOutlineを先に描きます。
+            if (Renderer::DrawRHISelectionOutline(commands, pPipelines->Outline,
+                    outlineItems, selectedEntityID, pPipelines->Outline) == false ||
+                RecordImmediateEntityPicking(commands, renderTarget, *pPipelines) == false)
+            {
+                return false;
+            }
+            draws = commands.GetStatistics(RHIDrawScope::Offscreen);
+            return true;
+        });
+    if (recorded == true)
+    {
+        Renderer::RecordDraws(RHIDrawScope::Offscreen, draws);
+    }
+    return recorded;
+}
+
 void ClearImmediatePipelines()
 {
+    s_ImmediateViewPipelines = {};
     s_ImmediateScenePipelines.Clear();
     s_ImmediateLinePipelines.clear();
     s_ImmediateSceneShadersReady = false;
@@ -638,20 +644,13 @@ RendererStatistics Renderer::s_CompletedStatistics{};
 RHIDrawScope Renderer::s_StatisticsScope = RHIDrawScope::Main;
 RendererCameraContext Renderer::s_CameraContext{};
 
-// 呼び出し元はApplication::Application()
-void Renderer::Init()
-{
-    const bool initialized = TryInit(GetRHIBackend());
-    assert(initialized == true);
-}
-
 bool Renderer::TryInit(RHIBackend backend)
 {
     // Graphics Backendの生成と初期state設定はRenderCommand/RHI側へ集約します。
-    // Windowと同じBackendを明示的に渡し、Legacy未対応Backendでは失敗を上位へ返します。
+    // Windowと同じBackendを明示的に渡し、未対応Backendでは失敗を上位へ返します。
     // 旧Deviceが生成したPipelineは、Deviceを作り直す前に解放します。
     ClearImmediatePipelines();
-    s_ReportedLegacyReasons.clear();
+    s_ReportedUnavailablePasses.clear();
     const bool initialized = RenderCommand::TryInit(backend);
     if (initialized == false)
     {
@@ -719,8 +718,7 @@ void Renderer::BeginScene(const Camera& camera)
     s_CameraContext.Projection = camera.GetProjectionMatrix();
     s_CameraContext.Valid = true;
 
-    // Camera付き3D SceneだけをQueue描画へ切り替えます。
-    // Cameraなしの旧Sandbox経路やEndScene後のLayer描画は従来どおり即時描画です。
+    // 前のSceneの描画を取り消し、EndSceneまでDrawの登録を受け付けます。
     s_OpaqueQueue.clear();
     s_TransparentQueue.clear();
     s_SceneEffectQueue.clear();
@@ -729,7 +727,6 @@ void Renderer::BeginScene(const Camera& camera)
 
 void Renderer::BeginScene()
 {
-    // Cameraを持たないSandbox等の旧描画経路ではContextを明示的に無効化します。
     // 前回SceneのCameraが残ったままDebug Passへ誤利用されることを防ぎます。
     s_CameraContext.Valid = false;
     s_SceneQueueActive = false;
@@ -740,10 +737,10 @@ void Renderer::BeginScene()
 
 void Renderer::EndScene(const std::function<void()>& drawDebugOverlay)
 {
-    if (s_ExplicitSceneMode == true)
+    if (RenderCommand::HasSceneFrame() == false)
     {
         // Surface QueueはRuntimeのPrepareFrame()まで保持します。
-        // Debug RendererはLegacy Drawを行わず、同じPrepareFrameでRHI Buffer化するCPU Line Queueへ登録します。
+        // Debug描画も、同じPrepareFrameでRHI Buffer化するCPU Line Queueへ登録します。
         if (drawDebugOverlay != nullptr)
         {
             drawDebugOverlay();
@@ -751,13 +748,13 @@ void Renderer::EndScene(const std::function<void()>& drawDebugOverlay)
         return;
     }
 
-    // Flush中のDrawが再びQueueへ入らないよう、先に受付を閉じます。
+    // Debug描画の間のDrawがQueueへ入らないよう、先に受付を閉じます。
     s_SceneQueueActive = false;
 
     if (s_CameraContext.Valid)
     {
         RAVEN_PROFILE_SCOPE("Renderer::ScenePasses");
-        FlushSceneRenderQueues(s_CameraContext);
+        FlushSceneRenderQueues();
         FlushImmediateSceneEffects();
     }
 
@@ -789,6 +786,8 @@ void Renderer::SetSceneFrame(RHISceneFrameLifecycle* pFrame)
         s_TransparentQueue.clear();
         s_DebugLineQueue.clear();
         s_SceneEffectQueue.clear();
+        s_ImmediateViewItems.clear();
+        s_ImmediateViewActive = false;
         ClearImmediatePipelines();
     }
     RenderCommand::SetSceneFrame(pFrame);
@@ -796,7 +795,7 @@ void Renderer::SetSceneFrame(RHISceneFrameLifecycle* pFrame)
 
 void Renderer::ClearSceneTarget(float red, float green, float blue, float alpha)
 {
-    if (s_ExplicitSceneMode == true)
+    if (RenderCommand::HasSceneFrame() == false)
     {
         return;
     }
@@ -806,7 +805,7 @@ void Renderer::ClearSceneTarget(float red, float green, float blue, float alpha)
 
 void Renderer::ResizeSceneViewport(uint32_t width, uint32_t height)
 {
-    if (s_ExplicitSceneMode == false)
+    if (RenderCommand::HasSceneFrame() == true)
     {
         RenderCommand::SetViewport(0, 0, width, height);
     }
@@ -814,33 +813,7 @@ void Renderer::ResizeSceneViewport(uint32_t width, uint32_t height)
 
 Ref<Pipeline> Renderer::CreateUnlitScenePipeline(const PipelineSpecification& source)
 {
-    PipelineSpecification specification = source;
-    specification.Shader.reset();
-    if (GetRHIBackend() == RHIBackend::OpenGL)
-    {
-        specification.Shader = s_UnlitSceneShader.lock();
-        if (specification.Shader == nullptr)
-        {
-            specification.Shader = Shader::Create(
-                "Raven/Assets/Shaders/Vertex/test.vert", "Raven/Assets/Shaders/Fragment/test.frag");
-            s_UnlitSceneShader = specification.Shader;
-        }
-        if (specification.Shader == nullptr)
-        {
-            return nullptr;
-        }
-    }
-    return Pipeline::Create(specification);
-}
-
-void Renderer::SetExplicitSceneMode(bool enabled)
-{
-    s_ExplicitSceneMode = enabled;
-}
-
-bool Renderer::IsExplicitSceneMode()
-{
-    return s_ExplicitSceneMode;
+    return Pipeline::Create(source);
 }
 
 void Renderer::SetFrameViewport(uint32_t width, uint32_t height)
@@ -855,7 +828,7 @@ RHIViewport Renderer::GetFrameViewport()
 
 RHIViewport Renderer::GetSceneViewport()
 {
-    return s_ExplicitSceneMode == true ? s_FrameViewport : RenderCommand::GetViewport();
+    return RenderCommand::HasSceneFrame() == true ? RenderCommand::GetViewport() : s_FrameViewport;
 }
 
 void Renderer::SubmitDebugLines(
@@ -877,7 +850,7 @@ void Renderer::SubmitDebugLines(
     batch.Projection = projection;
     batch.Depth = depth;
     s_DebugLineQueue.push_back(std::move(batch));
-    if (s_ExplicitSceneMode == false && s_CollectingDebugLines == false)
+    if (RenderCommand::HasSceneFrame() == true && s_CollectingDebugLines == false)
     {
         FlushImmediateDebugLines();
     }
@@ -904,6 +877,42 @@ std::vector<Ref<RHISceneEffectFrame>> Renderer::PrepareRHISceneEffects(RHIDevice
         }
     }
     return frames;
+}
+
+bool Renderer::BeginImmediateSceneView(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    if (renderTarget == nullptr || RenderCommand::HasSceneFrame() == false || s_ImmediateViewActive == true ||
+        RenderCommand::BeginOffscreenRenderTarget(
+            renderTarget, renderTarget->GetSpecification().ClearColor.data()) == false)
+    {
+        return false;
+    }
+    s_ImmediateViewItems.clear();
+    s_ImmediateViewActive = true;
+    return true;
+}
+
+bool Renderer::EndImmediateSceneView(
+    const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID)
+{
+    if (renderTarget == nullptr || s_ImmediateViewActive == false)
+    {
+        return false;
+    }
+    const bool drawn = DrawImmediateViewOverlays(renderTarget, selectedEntityID);
+    s_ImmediateViewItems.clear();
+    s_ImmediateViewActive = false;
+    return RenderCommand::EndOffscreenRenderTarget(renderTarget) == true && drawn == true;
+}
+
+void Renderer::CancelImmediateSceneView(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    if (s_ImmediateViewActive == true)
+    {
+        s_ImmediateViewItems.clear();
+        s_ImmediateViewActive = false;
+        static_cast<void>(RenderCommand::EndOffscreenRenderTarget(renderTarget));
+    }
 }
 
 bool Renderer::RecordRHISceneEffectPasses(
@@ -1070,6 +1079,8 @@ void Renderer::Shutdown()
     s_SceneQueueActive = false;
     s_DebugLineQueue.clear();
     s_SceneEffectQueue.clear();
+    s_ImmediateViewItems.clear();
+    s_ImmediateViewActive = false;
     ClearImmediatePipelines();
 }
 
@@ -1089,14 +1100,6 @@ void RendererStatistics::Add(RHIDrawScope scope, const RHIDrawStatistics& draws)
         scope == RHIDrawScope::AuxiliaryWindow ? AuxiliaryWindow : Main;
     target.Add(draws);
     RHIDrawStatistics::Add(draws);
-}
-
-void Renderer::RecordIndexedDraw(uint32_t indexCount, PrimitiveTopology topology)
-{
-    RHIDrawStatistics draw;
-    draw.Record(indexCount, topology);
-    s_Statistics.Add(RenderCommand::IsOffscreenRenderTargetActive() == true ?
-        RHIDrawScope::Offscreen : s_StatisticsScope, draw);
 }
 
 void Renderer::RecordDraws(const RHIStatisticsCommandList& commands)
@@ -1120,11 +1123,6 @@ RHIDrawScope Renderer::SetStatisticsScope(RHIDrawScope scope)
 RHIDrawScope Renderer::GetStatisticsScope()
 {
     return s_StatisticsScope;
-}
-
-void Renderer::DrawIndexed(const Ref<VertexArray>& vertexArray)
-{
-    RenderCommand::DrawIndexed(vertexArray);
 }
 
 bool Renderer::BuildRHISceneMeshes(
@@ -1250,7 +1248,7 @@ bool Renderer::CreateRHIMaterialPipelines(
     const RHIShaderBinary& litFragmentShader,
     RHIMaterialPipelines& outPipelines)
 {
-    // Litの表裏はLitMaterialFactoryのLegacy Pipelineと同じ契約です。
+    // Litの表裏はLitMaterialFactoryが指定するStateと同じ契約です。
     PipelineSpecification litSource = source;
     litSource.Cull = CullMode::Back;
     litSource.FrontFaceMode = FrontFace::CounterClockwise;
@@ -1627,61 +1625,33 @@ void Renderer::Draw(const Ref<Mesh>& mesh, const Ref<Material>& material,
         return;
     }
 
-    auto properties = material->GetRHIProperties(parameters.BaseColor);
-    if (s_SceneQueueActive && s_CameraContext.Valid)
+    // Sceneの外の描画要求は登録しません。
+    if (s_SceneQueueActive == false || s_CameraContext.Valid == false)
     {
-        // 非有限の変換は頂点位置が定まらず、CommandListもFrame全体を失敗として扱います。
-        // 1つのEntityの異常で画面全体を失わないよう、そのDrawだけを全Backendで除外します。
-        if (IsFinite(s_CameraContext.Projection * s_CameraContext.View * transform) == false)
+        return;
+    }
+    // 非有限の変換は頂点位置が定まらず、CommandListもFrame全体を失敗として扱います。
+    // 1つのEntityの異常で画面全体を失わないよう、そのDrawだけを全Backendで除外します。
+    if (IsFinite(s_CameraContext.Projection * s_CameraContext.View * transform) == false)
+    {
+        if (s_ReportedInvalidTransform == false)
         {
-            if (s_ReportedInvalidTransform == false)
-            {
-                s_ReportedInvalidTransform = true;
-                std::cerr << "[Renderer] Skipped scene draws with a non-finite transform. Entity: "
-                    << entityID << '\n';
-            }
-            return;
-        }
-
-        SceneRenderItem item{};
-        item.Mesh = mesh;
-        item.Material = material;
-        item.MaterialProperties = std::move(properties);
-        item.Transform = transform;
-        item.EntityID = entityID;
-        item.SourcePipeline = material->GetPipeline();
-
-        if (item.MaterialProperties.SurfaceType == MaterialSurfaceType::Transparent)
-        {
-            s_TransparentQueue.push_back(std::move(item));
-        }
-        else
-        {
-            s_OpaqueQueue.push_back(std::move(item));
+            s_ReportedInvalidTransform = true;
+            std::cerr << "[Renderer] Skipped scene draws with a non-finite transform. Entity: "
+                << entityID << '\n';
         }
         return;
     }
 
-    if (material->HasLegacyPipeline() == false)
-    {
-        // Queue外の即時描画はLegacy Pipelineが必須です。RHI専用MaterialはExplicit Sceneだけで扱います。
-        return;
-    }
-
-    // ========================================================================
-    // Immediate Draw compatibility path
-    // ========================================================================
-    // CameraなしSandbox、Debug/Layer等は既存どおりMaterial自身のPipelineを尊重して即時描画します。
-    mesh->SyncGeometry();
-    material->Bind(properties);
-    if (s_CameraContext.Valid)
-    {
-        RenderCommand::UploadUniform("u_View", s_CameraContext.View);
-        RenderCommand::UploadUniform("u_Projection", s_CameraContext.Projection);
-    }
-
-    RenderCommand::UploadUniform("u_Model", transform);
-    mesh->Draw();
+    SceneRenderItem item{};
+    item.Mesh = mesh;
+    item.Material = material;
+    item.MaterialProperties = material->GetRHIProperties(parameters.BaseColor);
+    item.Transform = transform;
+    item.EntityID = entityID;
+    item.SourcePipeline = material->GetPipeline();
+    const bool transparent = item.MaterialProperties.SurfaceType == MaterialSurfaceType::Transparent;
+    (transparent == true ? s_TransparentQueue : s_OpaqueQueue).push_back(std::move(item));
 }
 
 }

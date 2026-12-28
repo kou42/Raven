@@ -29,7 +29,7 @@ namespace Raven
 //   2. Surface Particle PositionをMesh Vertexへコピー
 //   3. Surface Triangleから面積加重Vertex Normalを再計算
 //   4. MeshGeometry::SetVertices()
-//   5. Mesh::SyncGeometry()
+//   GPUへの転送は、描画準備のMesh::PrepareResources()が行います。
 //
 // 現在は上記責務をSimulate()とSynchronizeMesh()へ分離しています。
 // これによりSimulationだけをPhysics Fixed Stepへ移管しても、Renderer側の頂点同期処理を

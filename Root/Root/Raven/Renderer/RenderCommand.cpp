@@ -1,10 +1,6 @@
 #include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Renderer/RHI/RHITypes.h"
-#include "Raven/Renderer/Buffer/VertexArray.h"
-#include "Raven/Renderer/Buffer/IndexBuffer.h"
-#include "Raven/Renderer/Pipeline/Pipeline.h"
-#include "Raven/Renderer/Renderer.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHICommandList.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
 
@@ -12,29 +8,16 @@ namespace Raven
 {
 
 // GPU Resource生成はDevice、描画命令はCommandListへ責務を分離します。
-// Legacy RendererAPI objectはRHI移行完了に伴い削除済みで、RenderCommandはこの2つを
-// Renderer上位層から利用するための共通窓口として保持します。
 Scope<RHIDevice> RenderCommand::s_Device = nullptr;
 Scope<RHICommandList> RenderCommand::s_CommandList = nullptr;
 RHISceneFrameLifecycle* RenderCommand::s_pSceneFrame = nullptr;
-
-// Draw統計では実際にBindされているPipelineのPrimitiveTopologyが必要です。
-// CommandListへBindしたPipelineをRenderCommand側でも追跡し、Line / Point描画を
-// Triangleとして誤計上しないために利用します。
-Ref<Pipeline> RenderCommand::s_CurrentPipeline = nullptr;
-
-void RenderCommand::Init()
-{
-    const bool initialized = TryInit(GetRHIBackend());
-    assert(initialized == true);
-}
 
 bool RenderCommand::TryInit(RHIBackend backend)
 {
     // 再初期化時は旧Backendの参照を先に破棄し、異なるAPIのResourceを混在させません。
     Shutdown();
 
-    // DX12/VulkanはLegacy RHICommandListを使わず、Scene RuntimeがContextとDeviceを
+    // DX12/VulkanはRHICommandListを使わず、Scene RuntimeがContextとDeviceを
     // 同じ所有境界で管理します。ここで別のDeviceを生成すると二重になるため、未対応とします。
     if (backend != RHIBackend::OpenGL)
     {
@@ -45,27 +28,14 @@ bool RenderCommand::TryInit(RHIBackend backend)
 
     // Graphics ContextはApplication/Platform層で既に生成済みです。
     // CommandList::Init()ではBackend固有の初期描画stateだけを設定します。
-    // 旧RendererAPI::Init()が担当していた初期stateも、このRHI Backend境界へ移行しています。
     s_CommandList->Init();
     return true;
 }
 
 void RenderCommand::Shutdown()
 {
-    s_CurrentPipeline.reset();
     s_CommandList.reset();
     s_Device.reset();
-}
-
-void RenderCommand::BindRenderTarget(const Framebuffer& framebuffer)
-{
-    if (s_CommandList == nullptr)
-    {
-        assert(s_CommandList);
-        return;
-    }
-
-    s_CommandList->BindRenderTarget(framebuffer);
 }
 
 bool RenderCommand::BeginOffscreenRenderTarget(
@@ -78,20 +48,6 @@ bool RenderCommand::BeginOffscreenRenderTarget(
 bool RenderCommand::EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>& renderTarget)
 {
     return s_CommandList != nullptr && s_CommandList->EndOffscreenRenderTarget(renderTarget);
-}
-
-bool RenderCommand::BeginEntityPickingPass(
-    const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
-{
-    return s_CommandList != nullptr &&
-        s_CommandList->BeginEntityPickingPass(renderTarget, request);
-}
-
-bool RenderCommand::EndEntityPickingPass(
-    const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
-{
-    return s_CommandList != nullptr &&
-        s_CommandList->EndEntityPickingPass(renderTarget, request);
 }
 
 bool RenderCommand::IsOffscreenRenderTargetActive()
@@ -177,109 +133,8 @@ void RenderCommand::Clear()
     s_CommandList->Clear();
 }
 
-void RenderCommand::BindPipeline(const Ref<Pipeline>& pipeline)
-{
-    if (s_CommandList == nullptr || pipeline == nullptr)
-    {
-        assert(s_CommandList);
-        return;
-    }
-
-    // PipelineのBackend適用自体はCommandListへ任せます。
-    // RenderCommand側ではDraw統計に必要なTopology参照のため、最後にBindしたPipelineだけ保持します。
-    s_CommandList->BindPipeline(pipeline);
-    s_CurrentPipeline = pipeline;
-}
-
-void RenderCommand::BindTexture(const std::string& name, const Ref<Texture>& texture, uint32_t slot)
-{
-    if (s_CommandList == nullptr || texture == nullptr)
-    {
-        assert(s_CommandList);
-        return;
-    }
-
-    // Shader uniform名とTexture slotの関連付けを含むBackend処理はCommandListへ閉じ込めます。
-    s_CommandList->BindTexture(name, texture, slot);
-}
-
-void RenderCommand::UploadUniform(const std::string& name, const UniformValue& value)
-{
-    if (s_CommandList == nullptr)
-    {
-        assert(s_CommandList);
-        return;
-    }
-
-    s_CommandList->UploadUniform(name, value);
-}
-
-void RenderCommand::DrawIndexed(const Ref<VertexArray>& vertexArray, uint32_t indexCount, uint32_t firstIndex)
-{
-    if (s_CommandList == nullptr || vertexArray == nullptr)
-    {
-        assert(s_CommandList);
-        return;
-    }
-    // 別Contextで生成された等で使用できないVertexArrayは、CommandListがDrawを発行しません。
-    if (vertexArray->IsUsable() == false)
-    {
-        return;
-    }
-
-    // indexCount == 0 は「VAOのIndexBuffer全体を描画する」意味です。
-    // 実際に発行されるIndex数へ解決してから統計へ記録することで、呼び出し経路によらず
-    // StatisticsPanelの値を実Draw Callと一致させます。
-    const Ref<IndexBuffer>& indexBuffer = vertexArray->GetIndexBuffer();
-    if (indexBuffer == nullptr || firstIndex > indexBuffer->GetCount())
-    {
-        return;
-    }
-
-    // 減算で残り要素数を求め、offset + countの整数overflowを避けます。
-    const uint32_t remainingCount = indexBuffer->GetCount() - firstIndex;
-    const uint32_t resolvedIndexCount = indexCount == 0 ? remainingCount : indexCount;
-    if (resolvedIndexCount == 0 || resolvedIndexCount > remainingCount)
-    {
-        return;
-    }
-
-    // 明示Index数がBuffer容量を超える場合はGPUへ不正なDrawを送らず、統計も増やしません。
-    const Ref<IndexBuffer>& boundIndexBuffer = vertexArray->GetIndexBuffer();
-    if (boundIndexBuffer == nullptr || resolvedIndexCount > boundIndexBuffer->GetCount())
-    {
-        return;
-    }
-
-    // Pipeline未指定の旧描画経路は従来どおりTriangle Listとして扱います。
-    // Material / Physics Debug等のPipeline経路では実Topologyを使うため、Lines/Pointsを
-    // TriangleCountへ誤計上せずDrawCallsとIndexCountだけへ反映できます。
-    PrimitiveTopology topology = PrimitiveTopology::Triangles;
-    if (s_CurrentPipeline != nullptr)
-    {
-        topology = s_CurrentPipeline->GetSpecification().Topology;
-    }
-
-    // None topologyではBackendがDrawを発行しないため、統計も記録しません。
-    if (topology == PrimitiveTopology::None)
-    {
-        return;
-    }
-
-    // Renderer側にはAPI非依存の統計だけを記録し、実際のDraw命令とTopology変換は
-    // RHICommandList -> Graphics Backendへ委譲します。
-    if (topology == PrimitiveTopology::None)
-    {
-        return;
-    }
-
-    Renderer::RecordIndexedDraw(resolvedIndexCount, topology);
-    s_CommandList->DrawIndexed(vertexArray, resolvedIndexCount, firstIndex);
-}
-
 RHIDevice* RenderCommand::GetDevice()
 {
-    // Legacy Resource BridgeがGPU Resource生成をRHIDeviceへ委譲するための参照です。
     // 所有権はRenderCommandが保持し、呼び出し側へは非所有pointerだけを公開します。
     return s_Device.get();
 }
@@ -288,17 +143,22 @@ Scope<RHISceneCommandList> RenderCommand::CreateSceneCommandList(RHISceneFrameLi
 {
     auto* pFrame = dynamic_cast<OpenGLSceneFrameLifecycle*>(&frame);
     auto* pDevice = dynamic_cast<OpenGLRHIDevice*>(GetDevice());
-    auto* pLegacy = dynamic_cast<OpenGLRHICommandList*>(s_CommandList.get());
-    if (pFrame == nullptr || pDevice == nullptr || pLegacy == nullptr)
+    auto* pState = dynamic_cast<OpenGLRHICommandList*>(s_CommandList.get());
+    if (pFrame == nullptr || pDevice == nullptr || pState == nullptr)
     {
         return nullptr;
     }
-    return CreateScope<OpenGLSceneCommandList>(*pFrame, *pDevice, pLegacy->GetOffscreenPass());
+    return CreateScope<OpenGLSceneCommandList>(*pFrame, *pDevice, pState->GetOffscreenPass());
 }
 
 RHISceneFrameLifecycle* RenderCommand::SetSceneFrame(RHISceneFrameLifecycle* pFrame)
 {
     return std::exchange(s_pSceneFrame, pFrame);
+}
+
+bool RenderCommand::HasSceneFrame()
+{
+    return s_pSceneFrame != nullptr;
 }
 
 RHIViewport RenderCommand::GetSceneFrameViewport()

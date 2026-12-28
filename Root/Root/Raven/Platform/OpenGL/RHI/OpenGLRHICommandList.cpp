@@ -4,7 +4,6 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
-#include <type_traits>
 #include <utility>
 
 #include <glad/glad.h>
@@ -14,13 +13,6 @@
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIBuffer.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHITexture.h"
-
-#include "Raven/Renderer/Buffer/IndexBuffer.h"
-#include "Raven/Renderer/Framebuffer.h"
-#include "Raven/Renderer/Buffer/VertexArray.h"
-#include "Raven/Renderer/Pipeline/Pipeline.h"
-#include "Raven/Renderer/Shader/Shader.h"
-#include "Raven/Renderer/Texture/Texture.h"
 
 namespace Raven
 {
@@ -47,22 +39,13 @@ GLenum ToOpenGLPrimitiveTopology(PrimitiveTopology topology)
 
 void OpenGLRHICommandList::Init()
 {
-    // 旧OpenGLRendererAPI::Init()が担当していた既定stateです。
-    // Backend固有stateをRHI側へ集約し、Renderer上位層がLegacy RendererAPI objectを
-    // 初期化のためだけに保持しなくても同じ描画条件から開始できるようにします。
+    // Context生成直後の既定stateです。
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
     glClearDepth(1.0);
 
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-}
-
-void OpenGLRHICommandList::BindRenderTarget(const Framebuffer& framebuffer)
-{
-    // 既存Framebuffer::BindがFBO選択とAttachmentサイズへのViewport同期を担当します。
-    // RHI側でnative IDを再取得せず、既存のMRT/Picking構成をそのまま利用します。
-    framebuffer.Bind();
 }
 
 bool OpenGLRHICommandList::BeginOffscreenRenderTarget(
@@ -74,18 +57,6 @@ bool OpenGLRHICommandList::BeginOffscreenRenderTarget(
 bool OpenGLRHICommandList::EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>& renderTarget)
 {
     return m_OffscreenPass->End(renderTarget);
-}
-
-bool OpenGLRHICommandList::BeginEntityPickingPass(
-    const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
-{
-    return m_OffscreenPass->BeginEntityPicking(renderTarget, request);
-}
-
-bool OpenGLRHICommandList::EndEntityPickingPass(
-    const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
-{
-    return m_OffscreenPass->EndEntityPicking(renderTarget, request);
 }
 
 bool OpenGLRHICommandList::IsOffscreenRenderTargetActive() const
@@ -323,141 +294,9 @@ void OpenGLRHICommandList::SetClearColor(float r, float g, float b, float a)
 void OpenGLRHICommandList::Clear()
 {
     // 直前のTransparent pass等でDepth Writeが無効化されている可能性があります。
-    // Depth Bufferを確実にclearするため、既存OpenGLRendererAPIと同じく明示的に有効化します。
+    // Depth Bufferを確実にclearするため、明示的に有効化します。
     glDepthMask(GL_TRUE);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-}
-
-void OpenGLRHICommandList::BindPipeline(const Ref<Pipeline>& pipeline)
-{
-    if (pipeline == nullptr)
-    {
-        return;
-    }
-
-    // 現段階ではLegacy PipelineがOpenGL stateとShader bindingを適用します。
-    // CommandList側で現在Pipelineを保持することで、DrawIndexed / Texture / Uniformは
-    // RendererAPIへ戻らず同じPipeline stateを基準に処理できます。
-    pipeline->Bind();
-    m_CurrentPipeline = pipeline;
-}
-
-void OpenGLRHICommandList::BindTexture(const std::string& name, const Ref<Texture>& texture, uint32_t slot)
-{
-    if (texture == nullptr || m_CurrentPipeline == nullptr)
-    {
-        return;
-    }
-
-    const Ref<Shader> shader = m_CurrentPipeline->GetShader();
-    if (shader == nullptr)
-    {
-        return;
-    }
-
-    // Texture objectのnative bindingは現行Texture abstractionへ委譲します。
-    // Sampler / DescriptorをRHI化する段階で、このLegacy Texture依存をRHI Resourceへ置き換えます。
-    texture->Bind(slot);
-    shader->SetInt(name, static_cast<int>(slot));
-}
-
-void OpenGLRHICommandList::UploadUniform(const std::string& name, const UniformValue& value)
-{
-    if (m_CurrentPipeline == nullptr)
-    {
-        return;
-    }
-
-    const Ref<Shader> shader = m_CurrentPipeline->GetShader();
-    if (shader == nullptr)
-    {
-        return;
-    }
-
-    // 現行UniformValueをOpenGL Shader setterへ変換する互換Bridgeです。
-    // 将来Constant/Uniform BufferとDescriptor bindingを導入した後は、Material parameterを
-    // BufferへpackしてCommandListからResource bindingする経路へ置き換えます。
-    std::visit([&](const auto& uniform)
-    {
-        using T = std::decay_t<decltype(uniform)>;
-
-        if constexpr (std::is_same_v<T, int>)
-        {
-            shader->SetInt(name, uniform);
-        }
-        else if constexpr (std::is_same_v<T, float>)
-        {
-            shader->SetFloat(name, uniform);
-        }
-        else if constexpr (std::is_same_v<T, math::Vec2>)
-        {
-            shader->SetVec2(name, uniform);
-        }
-        else if constexpr (std::is_same_v<T, math::Vec3>)
-        {
-            shader->SetVec3(name, uniform);
-        }
-        else if constexpr (std::is_same_v<T, math::Vec4>)
-        {
-            shader->SetVec4(name, uniform);
-        }
-        else if constexpr (std::is_same_v<T, math::Mat4>)
-        {
-            shader->SetMat4(name, uniform);
-        }
-    }, value);
-}
-
-void OpenGLRHICommandList::DrawIndexed(const Ref<VertexArray>& vertexArray, uint32_t indexCount, uint32_t firstIndex)
-{
-    if (vertexArray == nullptr || vertexArray->IsUsable() == false)
-    {
-        return;
-    }
-
-    const Ref<IndexBuffer>& indexBuffer = vertexArray->GetIndexBuffer();
-    if (indexBuffer == nullptr)
-    {
-        return;
-    }
-
-    // UIのCommand別描画に備え、IndexBufferの部分範囲を安全に扱います。
-    if (firstIndex > indexBuffer->GetCount())
-    {
-        return;
-    }
-
-    const uint32_t remainingCount = indexBuffer->GetCount() - firstIndex;
-    const uint32_t resolvedIndexCount = indexCount == 0 ? remainingCount : indexCount;
-    if (resolvedIndexCount == 0 || resolvedIndexCount > remainingCount)
-    {
-        return;
-    }
-
-    // 明示Index数がBuffer容量を超えるDrawはOpenGLへ送らないようにします。
-    if (resolvedIndexCount > indexBuffer->GetCount())
-    {
-        return;
-    }
-
-    PrimitiveTopology topology = PrimitiveTopology::Triangles;
-    if (m_CurrentPipeline != nullptr)
-    {
-        topology = m_CurrentPipeline->GetSpecification().Topology;
-    }
-
-    const GLenum primitive = ToOpenGLPrimitiveTopology(topology);
-    if (primitive == GL_NONE)
-    {
-        return;
-    }
-
-    vertexArray->Bind();
-    glDrawElements(
-        primitive,
-        static_cast<GLsizei>(resolvedIndexCount),
-        GL_UNSIGNED_INT,
-        reinterpret_cast<const void*>(static_cast<std::size_t>(firstIndex) * sizeof(uint32_t)));
 }
 
 namespace
@@ -600,12 +439,12 @@ bool OpenGLSceneCommandList::PrepareRecording()
         return true;
     }
 
-    OpenGLRHICommandList legacyState;
+    OpenGLRHICommandList contextState;
     OpenGLSceneState saved;
-    saved.Viewport = legacyState.GetViewport();
-    saved.Scissor = legacyState.GetScissor();
-    saved.Bindings = legacyState.CaptureOverlayBindingState();
-    saved.Raster = legacyState.CaptureOverlayRasterState();
+    saved.Viewport = contextState.GetViewport();
+    saved.Scissor = contextState.GetScissor();
+    saved.Bindings = contextState.CaptureOverlayBindingState();
+    saved.Raster = contextState.CaptureOverlayRasterState();
     glGetIntegerv(GL_DEPTH_FUNC, &saved.DepthFunction);
     glGetIntegerv(GL_CULL_FACE_MODE, &saved.CullMode);
     glGetIntegerv(GL_FRONT_FACE, &saved.FrontFace);
@@ -870,7 +709,6 @@ bool OpenGLSceneCommandList::SetNormalTransform(
         transform[8], transform[9], transform[10]
     };
     glUniformMatrix3fv(GetUniformLocation("u_NormalMatrix"), 1, GL_TRUE, rows.data());
-    glUniform1i(GetUniformLocation("u_UseNormalMatrix"), 1);
     m_NormalReady = CheckNativeResult();
     return m_NormalReady;
 }
@@ -1051,7 +889,7 @@ bool OpenGLSceneCommandList::DrawIndexed(const Ref<RHIBuffer>& vertexBuffer,
         return Fail();
     }
 
-    // VAOはContext/Frameローカルです。Legacy VAOや共有Contextの属性/EBO関連付けを変更しません。
+    // VAOはContext/Frameローカルです。他の描画のVAOや共有Contextの属性/EBO関連付けを変更しません。
     glBindVertexArray(m_VertexArray);
     glBindBuffer(GL_ARRAY_BUFFER, vertexID);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexID);

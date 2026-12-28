@@ -17,14 +17,9 @@ public:
 
     void Init() override;
     void BindDefaultRenderTarget() override;
-    void BindRenderTarget(const Framebuffer& framebuffer) override;
     bool BeginOffscreenRenderTarget(
         const Ref<RHIOffscreenRenderTarget>& renderTarget, const float clearColor[4]) override;
     bool EndOffscreenRenderTarget(const Ref<RHIOffscreenRenderTarget>& renderTarget) override;
-    bool BeginEntityPickingPass(const Ref<RHIOffscreenRenderTarget>& renderTarget,
-        const RHIEntityPickingRequest& request) override;
-    bool EndEntityPickingPass(const Ref<RHIOffscreenRenderTarget>& renderTarget,
-        const RHIEntityPickingRequest& request) override;
     RHIRenderTargetState CaptureRenderTargetState() const override;
     void RestoreRenderTargetState(const RHIRenderTargetState& state) override;
     void SetViewport(int32_t x, int32_t y, uint32_t width, uint32_t height) override;
@@ -38,37 +33,29 @@ public:
     void SetClearColor(float r, float g, float b, float a) override;
     void Clear() override;
 
-    void BindPipeline(const Ref<Pipeline>& pipeline) override;
-    void BindTexture(const std::string& name, const Ref<Texture>& texture, uint32_t slot) override;
-    void UploadUniform(const std::string& name, const UniformValue& value) override;
-    void DrawIndexed(const Ref<VertexArray>& vertexArray, uint32_t indexCount = 0, uint32_t firstIndex = 0) override;
-
     bool IsOffscreenRenderTargetActive() const override;
     // 共通Scene命令も同じ描画先へ記録できるよう、Passの状態を共有します。
     const Ref<OpenGLOffscreenPass>& GetOffscreenPass() const { return m_OffscreenPass; }
 
 private:
-    // DrawIndexedのPrimitiveTopologyとTexture / UniformのShader解決に使用します。
-    // OpenGLはImmediate APIですが、Explicit APIのCommandListと同様に現在の描画stateを保持します。
-    Ref<Pipeline> m_CurrentPipeline;
     Ref<OpenGLOffscreenPass> m_OffscreenPass = CreateRef<OpenGLOffscreenPass>();
 };
 
 class OpenGLRHIDevice;
 
 // Default Targetと共通off-screen Targetへの共通Scene命令。
-// Legacy CommandListとは、描画先を表すoff-screen Pass以外の状態追跡を共有しません。
+// OpenGLRHICommandListとは、描画先を表すoff-screen Pass以外の状態追跡を共有しません。
 class OpenGLSceneCommandList final : public RHISceneCommandList
 {
 public:
-    // offscreenPassを渡すと、Legacy CommandListが開始したPassの内側へ記録できます。
+    // offscreenPassを渡すと、OpenGLRHICommandListが開始したPassの内側へ記録できます。
     OpenGLSceneCommandList(OpenGLSceneFrameLifecycle& frame, OpenGLRHIDevice& device,
         Ref<OpenGLOffscreenPass> offscreenPass = nullptr);
     OpenGLSceneCommandList(const OpenGLSceneCommandList&) = delete;
     OpenGLSceneCommandList& operator=(const OpenGLSceneCommandList&) = delete;
 
     // 現在のContextと描画先へ記録を開始できるかを調べます。Frameは破棄しません。
-    // Legacy描画が残したGLエラーは、このCommandListの失敗と混同しないよう報告して取り除きます。
+    // 他の描画が残したGLエラーは、このCommandListの失敗と混同しないよう報告して取り除きます。
     bool CanBeginRecording() const;
 
     bool SetViewport(int32_t x, int32_t y, uint32_t width, uint32_t height) override;

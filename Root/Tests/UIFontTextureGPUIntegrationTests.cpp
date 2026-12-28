@@ -21,6 +21,7 @@
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
+#include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
 #include "Raven/Physics/Fluid/Debug/FluidSurfaceRenderer.h"
 #include "Raven/Physics/Fluid/FluidParticle.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
@@ -531,17 +532,10 @@ public:
         Raven::RHIShaderAssetManager assets;
         const auto vertex = assets.Load(
             "Raven/Assets/Shaders/Vertex/test.vert", Raven::RHIBackend::OpenGL);
-        // 製品のPicking Shaderと同じ出力location=1へ書き込みます。
-        const std::string fragment =
-            "#version 330 core\n"
-            "layout(location = 1) out int o_EntityID;\n"
-            "uniform int u_EntityID;\n"
-            "void main() { o_EntityID = u_EntityID; }\n";
-        Raven::RHIShaderBinary fragmentBinary;
-        fragmentBinary.Format = Raven::RHIShaderBinaryFormat::GLSL;
-        fragmentBinary.Code.assign(fragment.begin(), fragment.end());
-        if (Check(vertex != nullptr && Raven::Renderer::CreateRHIEntityPickingPipeline(
-            device, {}, vertex->GetBinary(), fragmentBinary, PickingPipeline),
+        const auto fragment = assets.Load(
+            "Raven/Assets/Shaders/Fragment/EntityPicking.frag", Raven::RHIBackend::OpenGL);
+        if (Check(vertex != nullptr && fragment != nullptr && Raven::Renderer::CreateRHIEntityPickingPipeline(
+            device, {}, vertex->GetBinary(), fragment->GetBinary(), PickingPipeline),
             "create OpenGL picking pipeline outside a pass") == false)
         {
             return false;
@@ -701,8 +695,8 @@ bool TestOpenGLOffscreenFailures(Raven::OpenGLSceneFrameLifecycle& frame,
             "recover after discarded offscreen frames");
 }
 
-// EditorのLegacy Queueが使用するCommandListでも、同じ契約と復元を確認します。
-bool TestOpenGLLegacyOffscreenPass(OpenGLOffscreenFixture& fixture)
+// RenderCommandがViewの描画先を開く処理でも、Windowの状態を戻すことを確認します。
+bool TestOpenGLViewTargetSwitch(OpenGLOffscreenFixture& fixture)
 {
     Raven::OpenGLRHICommandList commands;
     const float* pClear = fixture.Specification.ClearColor.data();
@@ -710,19 +704,10 @@ bool TestOpenGLLegacyOffscreenPass(OpenGLOffscreenFixture& fixture)
     glScissor(3, 4, 5, 6);
     glEnable(GL_SCISSOR_TEST);
     glDepthMask(GL_FALSE);
-    std::uint64_t sequence = 0u;
-    std::uint64_t completed = 0u;
-    std::int32_t entityID = 0;
-    Raven::RHIEntityPickingRequest request{};
     const bool passed = commands.BeginOffscreenRenderTarget(fixture.Target, pClear) &&
         commands.BeginOffscreenRenderTarget(fixture.Target, pClear) == false &&
-        fixture.Target->RequestEntityPicking(2u, 3u, sequence) &&
-        fixture.Target->TakePendingEntityPickingRequest(request) &&
-        commands.BeginEntityPickingPass(fixture.Target, request) &&
-        commands.EndEntityPickingPass(fixture.Target, request) &&
         commands.EndOffscreenRenderTarget(fixture.Target) &&
-        fixture.Target->ConsumeEntityPickingResult(completed, entityID) &&
-        completed == sequence && entityID == -1;
+        commands.EndOffscreenRenderTarget(fixture.Target) == false;
     const auto viewport = commands.GetViewport();
     const auto scissor = commands.GetScissor();
     GLboolean depthWrite = GL_TRUE;
@@ -733,20 +718,8 @@ bool TestOpenGLLegacyOffscreenPass(OpenGLOffscreenFixture& fixture)
         depthWrite == GL_FALSE;
     glDisable(GL_SCISSOR_TEST);
     glDepthMask(GL_TRUE);
-    if (Check(passed && restored && IsDefaultFramebufferGreen(),
-        "legacy offscreen pass restores window state") == false)
-    {
-        return false;
-    }
-
-    // Pickingを閉じないままEndした場合も、描画先はWindowへ戻します。
-    return Check(fixture.Target->RequestEntityPicking(2u, 3u, sequence) &&
-        fixture.Target->TakePendingEntityPickingRequest(request) &&
-        commands.BeginOffscreenRenderTarget(fixture.Target, pClear) &&
-        commands.BeginEntityPickingPass(fixture.Target, request) &&
-        commands.EndOffscreenRenderTarget(fixture.Target) == false && IsDefaultFramebufferGreen() &&
-        fixture.Target->ConsumeEntityPickingResult(completed, entityID) == false,
-        "legacy unbalanced pass returns to the window");
+    return Check(passed && restored && IsDefaultFramebufferGreen(),
+        "view target switch restores window state");
 }
 
 bool TestOpenGLOffscreenTargets(GLFWwindow* pWindow, Raven::OpenGLRHIDevice& device,
@@ -787,7 +760,7 @@ bool TestOpenGLOffscreenTargets(GLFWwindow* pWindow, Raven::OpenGLRHIDevice& dev
         Check(fixture.PickAt(frame, commands, 0u, 8u, 7, -1) &&
             fixture.PickAt(frame, commands, 12u, 0u, 7, -1), "empty picking result is -1") == false ||
         TestOpenGLOffscreenFailures(frame, commands, fixture) == false ||
-        TestOpenGLLegacyOffscreenPass(fixture) == false)
+        TestOpenGLViewTargetSwitch(fixture) == false)
     {
         return false;
     }
@@ -827,7 +800,7 @@ bool TestOpenGLOffscreenTargets(GLFWwindow* pWindow, Raven::OpenGLRHIDevice& dev
         "replaced target keeps the referenced color texture alive");
 }
 
-// OpenGLの通常Sceneを共通Draw Itemで描いた結果を、従来のMaterial経路と画素で比較します。
+// OpenGLの通常Sceneを共通Draw Itemで描いた結果を、合成後の色の計算値と比較します。
 class OpenGLSceneFixture final
 {
 public:
@@ -866,20 +839,18 @@ public:
         Culled = CreateMaterial(source, { 1.0f, 1.0f, 1.0f, 1.0f });
         source.Cull = Raven::CullMode::None;
         NearBlue = CreateMaterial(source, { 0.0f, 0.0f, 1.0f, 0.5f });
-        MiddleCustom = CreateMaterial(source, { 1.0f, 1.0f, 0.0f, 0.5f });
+        MiddleYellow = CreateMaterial(source, { 1.0f, 1.0f, 0.0f, 0.5f });
         FarWhite = CreateMaterial(source, { 1.0f, 1.0f, 1.0f, 0.5f });
         Lit = Raven::LitMaterialFactory::CreateDirectionalLit({});
         if (Floor == nullptr || Shadow == nullptr || Culled == nullptr || NearBlue == nullptr ||
-            MiddleCustom == nullptr || FarWhite == nullptr || Lit == nullptr)
+            MiddleYellow == nullptr || FarWhite == nullptr || Lit == nullptr)
         {
             return Check(false, "create scene Materials");
         }
-        for (const auto& material : { NearBlue, MiddleCustom, FarWhite })
+        for (const auto& material : { NearBlue, MiddleYellow, FarWhite })
         {
             material->SetSurfaceType(Raven::MaterialSurfaceType::Transparent);
         }
-        // 共通契約にないUniformを持つMaterialはDraw Itemへ変換できず、Legacy経路で描きます。
-        MiddleCustom->SetUniform("u_CustomParameter", 1.0f);
         return true;
     }
 
@@ -895,10 +866,10 @@ public:
         Raven::Renderer::Draw(Quad, Culled, Mat4::Translation({ 0.0f, 0.0f, -0.1f }), 3u);
         Raven::Renderer::Draw(Quad, Lit,
             Mat4::Translation({ 0.75f, -0.75f, -0.3f }) * Mat4::Scaling({ 0.25f, 0.25f, 1.0f }), 4u);
-        // 近い順に登録します。描画は遠い順で、中央だけがLegacy経路です。
+        // 近い順に登録します。描画は遠い順です。
         const Mat4 upperHalf = Mat4::Scaling({ 1.0f, 0.5f, 1.0f });
         Raven::Renderer::Draw(Quad, NearBlue, Mat4::Translation({ 0.0f, 0.5f, -0.2f }) * upperHalf, 5u);
-        Raven::Renderer::Draw(Quad, MiddleCustom, Mat4::Translation({ 0.0f, 0.5f, -0.4f }) * upperHalf, 6u);
+        Raven::Renderer::Draw(Quad, MiddleYellow, Mat4::Translation({ 0.0f, 0.5f, -0.4f }) * upperHalf, 6u);
         Raven::Renderer::Draw(Quad, FarWhite, Mat4::Translation({ 0.0f, 0.5f, -0.6f }) * upperHalf, 7u);
         Raven::Renderer::EndScene();
     }
@@ -944,7 +915,7 @@ public:
     Raven::Ref<Raven::Material> Culled;
     Raven::Ref<Raven::Material> Lit;
     Raven::Ref<Raven::Material> NearBlue;
-    Raven::Ref<Raven::Material> MiddleCustom;
+    Raven::Ref<Raven::Material> MiddleYellow;
     Raven::Ref<Raven::Material> FarWhite;
 
 private:
@@ -961,6 +932,119 @@ private:
         return material;
     }
 };
+
+Raven::Ref<Raven::Material> CreateTexturedLit(const Raven::Ref<Raven::RHITexture>& texture)
+{
+    auto material = Raven::LitMaterialFactory::CreateDirectionalLit({});
+    const auto baseColor = Raven::Texture::FromRHITexture(texture);
+    if (material == nullptr || baseColor == nullptr ||
+        material->SetTexture("u_BaseColorTexture", baseColor, 0) == false)
+    {
+        return nullptr;
+    }
+    return material;
+}
+
+// Editor Viewの選択OutlineとPickingを、通常描画と同じDraw Itemから描くことを確認します。
+bool TestOpenGLEditorView(CommandTestWindow& window, Raven::OpenGLSceneFrameLifecycle& frame,
+    const OpenGLSceneFixture& fixture)
+{
+    using Mat4 = Raven::math::Mat4;
+    Raven::RHIOffscreenRenderTargetSpecification specification{};
+    specification.Width = 200u;
+    specification.Height = 200u;
+    specification.EnableEntityPicking = true;
+    const auto target = Raven::RenderCommand::GetDevice()->CreateOffscreenRenderTarget(specification);
+    if (Check(target != nullptr, "create the editor view target") == false)
+    {
+        return false;
+    }
+    std::vector<std::uint8_t> pixels;
+    std::uint64_t sequence = 0u;
+    // Outlineは拡大した物体の裏面で描くため、厚みのある1辺100画素の立方体を使います。
+    const auto cube = Raven::PrimitiveMeshFactory::CreateCube();
+    auto material = fixture.Floor;
+    const auto drawView = [&](std::uint32_t selectedEntityID, bool pick, std::uint32_t x, std::uint32_t y)
+    {
+        if (pick == true && target->RequestEntityPicking(x, y, sequence) == false)
+        {
+            return false;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glClearColor(0.0f, 1.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        Raven::Renderer::BeginFrame();
+        if (frame.BeginFrame() != Raven::RHIFrameResult::Success)
+        {
+            return false;
+        }
+        bool drawn = Raven::Renderer::BeginImmediateSceneView(target) &&
+            Raven::Renderer::BeginImmediateSceneView(target) == false;
+        Raven::Renderer::BeginScene(fixture.Camera);
+        Raven::Renderer::Draw(cube, material,
+            Mat4::Translation({ 0.0f, 0.0f, -0.5f }) * Mat4::Scaling({ 1.0f, 1.0f, 0.5f }), 9u);
+        Raven::Renderer::EndScene();
+        drawn = Raven::Renderer::EndImmediateSceneView(target, selectedEntityID) && drawn;
+        const auto native = std::dynamic_pointer_cast<Raven::OpenGLRHITexture>(target->GetColorAttachment());
+        pixels.resize(static_cast<std::size_t>(specification.Width) * specification.Height * 4u);
+        glBindTexture(GL_TEXTURE_2D, native->GetRendererID());
+        glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+        const bool restored = Raven::RenderCommand::IsOffscreenRenderTargetActive() == false &&
+            IsDefaultFramebufferGreen();
+        const bool ended = frame.EndFrame() == Raven::RHIFrameResult::Success;
+        return frame.Present() == Raven::RHIFrameResult::Success && ended && drawn && restored;
+    };
+    const auto matches = [&](float x, float y, const std::array<int, 3>& color)
+    {
+        return OpenGLSceneFixture::Matches(pixels, specification.Width, specification.Height, x, y, color);
+    };
+    const auto picked = [&](std::int32_t expected)
+    {
+        std::uint64_t completed = 0u;
+        std::int32_t entityID = 0;
+        return target->ConsumeEntityPickingResult(completed, entityID) &&
+            completed == sequence && entityID == expected;
+    };
+
+    // 立方体の左端は50画素目です。Outlineは1.035倍で48.25画素目から始まるため、49画素目だけを調べます。
+    const float outlineX = 49.5f / 200.0f;
+    // 立方体の頂点色0.85とMaterialの赤を掛けた色です。
+    const std::array<int, 3> surface{ 217, 0, 0 };
+    const std::array<int, 3> clear{
+        static_cast<int>(specification.ClearColor[0] * 255.0f + 0.5f),
+        static_cast<int>(specification.ClearColor[1] * 255.0f + 0.5f),
+        static_cast<int>(specification.ClearColor[2] * 255.0f + 0.5f) };
+    bool passed = Check(drawView(0u, false, 0u, 0u) && matches(0.5f, 0.5f, surface) &&
+            matches(outlineX, 0.5f, clear) &&
+            Raven::Renderer::GetStatistics().Offscreen.DrawCalls == 1u, "draw an unselected view") &&
+        Check(drawView(9u, false, 0u, 0u) && matches(0.5f, 0.5f, surface) &&
+            matches(outlineX, 0.5f, { 255, 140, 13 }) && matches(0.1f, 0.5f, clear) &&
+            Raven::Renderer::GetStatistics().Offscreen.DrawCalls == 2u,
+            "outline the selected Entity behind its surface") &&
+        Check(drawView(0u, true, 100u, 100u) && picked(9), "pick the drawn Entity") &&
+        Check(drawView(9u, true, 5u, 5u) && picked(-1), "pick the empty area of a selected view");
+
+    // 全体が切り抜かれるMaskedの物体は、Outlineも描かず、選択もできません。
+    material = Raven::CreateRef<Raven::Material>(fixture.Floor->GetPipeline());
+    material->SetBaseColor({ 1.0f, 0.0f, 0.0f, 0.4f });
+    material->SetSurfaceType(Raven::MaterialSurfaceType::Masked);
+    passed = passed && Check(drawView(9u, true, 100u, 100u) && picked(-1) &&
+        matches(0.5f, 0.5f, clear) && matches(outlineX, 0.5f, clear),
+        "skip the outline and picking of cut-out texels");
+    material = fixture.Floor;
+
+    // 途中で中断したViewも、描画先をWindowへ戻し、次のFrameから描けます。
+    const int presents = window.Presents;
+    const bool cancelled = frame.BeginFrame() == Raven::RHIFrameResult::Success &&
+        Raven::Renderer::BeginImmediateSceneView(target);
+    Raven::Renderer::CancelImmediateSceneView(target);
+    const bool returned = Raven::RenderCommand::IsOffscreenRenderTargetActive() == false &&
+        Raven::Renderer::EndImmediateSceneView(target, 0u) == false;
+    const bool ended = frame.EndFrame() == Raven::RHIFrameResult::Success &&
+        frame.Present() == Raven::RHIFrameResult::Success;
+    return passed && Check(cancelled && returned && ended && window.Presents == presents + 1 &&
+        drawView(0u, false, 0u, 0u), "cancel the view and recover");
+}
 
 bool TestOpenGLCommonScene(GLFWwindow* pWindow)
 {
@@ -993,40 +1077,21 @@ bool TestOpenGLCommonScene(GLFWwindow* pWindow)
             statistics.TriangleCount == OpenGLSceneFixture::DrawCount * 2u && statistics.Offscreen.DrawCalls == 0u;
     };
 
-    // Frameを登録しない間は、全Materialを従来の経路で描きます。
-    Raven::Renderer::SetSceneFrame(nullptr);
-    if (Check(drawToWindow() && countsMain(), "draw the legacy scene") == false)
-    {
-        return false;
-    }
-    const auto legacy = OpenGLSceneFixture::ReadPixels(width, height);
-
     Raven::Renderer::SetSceneFrame(&frame);
     const bool drawn = drawToWindow() && countsMain();
-    const auto common = OpenGLSceneFixture::ReadPixels(width, height);
-    int difference = 0;
-    for (std::size_t index = 0; index < common.size(); ++index)
-    {
-        // Alphaの合成式は経路で異なるため、表示する色だけを比較します。
-        if (index % 4u != 3u)
-        {
-            difference = std::max(difference, std::abs(static_cast<int>(common[index]) - legacy[index]));
-        }
-    }
-    bool passed = Check(drawn && glGetError() == GL_NO_ERROR &&
-            OpenGLSceneFixture::MatchesScene(legacy, width, height) &&
-            OpenGLSceneFixture::MatchesScene(common, width, height), "draw the common scene") &&
-        Check(difference <= 1, "common scene matches the legacy pixels");
+    bool passed = Check(drawn && glGetError() == GL_NO_ERROR && OpenGLSceneFixture::MatchesScene(
+        OpenGLSceneFixture::ReadPixels(width, height), width, height), "draw the common scene");
 
     // 白Textureを設定したMaterialは、Textureなしと同じ色で描けます。
     Raven::RHITextureSpecification sampledSpecification{};
     sampledSpecification.GenerateMips = false;
     const std::uint8_t opaqueWhite[]{ 255u, 255u, 255u, 255u };
-    fixture.Lit->SetRHITexture(Raven::RenderCommand::GetDevice()->CreateTexture(
+    const auto untexturedLit = fixture.Lit;
+    fixture.Lit = CreateTexturedLit(Raven::RenderCommand::GetDevice()->CreateTexture(
         sampledSpecification, opaqueWhite, sizeof(opaqueWhite)));
-    const bool textured = drawToWindow() && countsMain() &&
+    const bool textured = fixture.Lit != nullptr && drawToWindow() && countsMain() &&
         OpenGLSceneFixture::MatchesScene(OpenGLSceneFixture::ReadPixels(width, height), width, height);
-    fixture.Lit->SetRHITexture(nullptr);
+    fixture.Lit = untexturedLit;
     passed = passed && Check(textured, "draw a textured material in the common scene");
 
     // Editor Viewと同じく、RenderCommandが開いたoff-screen Passの中でもSceneを描きます。
@@ -1068,14 +1133,26 @@ bool TestOpenGLCommonScene(GLFWwindow* pWindow)
     {
         return false;
     }
+    // Materialへ設定した後に、所有Deviceが変わった状態を再現します。
+    fixture.Lit = CreateTexturedLit(foreign);
     foreign->SetLifetime({ foreignDevice, foreignDevice });
-    fixture.Lit->SetRHITexture(foreign);
-    const bool discarded = drawToWindow() == false && window.Presents == presents &&
+    const bool discarded = fixture.Lit != nullptr && drawToWindow() == false && window.Presents == presents &&
         Raven::Renderer::GetStatistics().DrawCalls == 0u;
-    fixture.Lit->SetRHITexture(nullptr);
+    fixture.Lit = untexturedLit;
     passed = passed && Check(discarded, "discard the frame when scene preparation fails") &&
         Check(drawToWindow() && countsMain() && OpenGLSceneFixture::MatchesScene(
             OpenGLSceneFixture::ReadPixels(width, height), width, height), "recover after a discarded scene");
+
+    // 共通契約にないUniformを持つMaterialは、別のShaderへ置き換えずにFrameを破棄します。
+    const auto standardMaterial = fixture.MiddleYellow;
+    fixture.MiddleYellow = Raven::CreateRef<Raven::Material>(standardMaterial->GetPipeline());
+    fixture.MiddleYellow->SetUniform("u_CustomParameter", 1.0f);
+    const bool customDiscarded = drawToWindow() == false && window.Presents == presents + 1 &&
+        Raven::Renderer::GetStatistics().DrawCalls == 0u;
+    fixture.MiddleYellow = standardMaterial;
+    passed = passed && Check(customDiscarded, "discard the frame for a custom shader Material") &&
+        Check(drawToWindow() && countsMain(), "recover after a custom shader Material") &&
+        TestOpenGLEditorView(window, frame, fixture);
     Raven::Renderer::SetSceneFrame(nullptr);
     return passed;
 }
@@ -3168,9 +3245,7 @@ ParityDrawing MakeSurfaceDrawing(uint32_t width, uint32_t height)
                 }
             }
         }
-        const bool wasExplicit = Raven::Renderer::IsExplicitSceneMode();
         const Raven::RHIViewport previous = Raven::Renderer::GetFrameViewport();
-        Raven::Renderer::SetExplicitSceneMode(true);
         Raven::Renderer::SetFrameViewport(width, height);
         Raven::Renderer::BeginScene(camera);
         state->Surface.Submit(particles, camera.View, camera.Projection);
@@ -3178,7 +3253,6 @@ ParityDrawing MakeSurfaceDrawing(uint32_t width, uint32_t height)
         state->Effects = Raven::Renderer::PrepareRHISceneEffects(device);
         Raven::Renderer::BeginScene();
         Raven::Renderer::SetFrameViewport(previous.Width, previous.Height);
-        Raven::Renderer::SetExplicitSceneMode(wasExplicit);
         return Check(state->Effects.size() == 1u && state->Surface.GetState() == Raven::ph::FluidSurfaceState::Ready,
             "water surface resources");
     };

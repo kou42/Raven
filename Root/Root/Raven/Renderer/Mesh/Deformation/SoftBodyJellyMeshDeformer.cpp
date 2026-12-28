@@ -99,12 +99,8 @@ void SoftBodyJellyMeshDeformer::SynchronizeMesh(Mesh& mesh)
 
     RecalculateNormals(vertices, indices);
 
-    if (geometry->SetVertices(std::move(vertices)) == false)
-    {
-        return;
-    }
-
-    mesh.SyncGeometry();
+    // 失敗時は直前の形状を保ちます。GPUへの転送は、Revisionの違いから描画準備が行います。
+    static_cast<void>(geometry->SetVertices(std::move(vertices)));
 }
 
 Ref<MeshGeometry> SoftBodyJellyMeshDeformer::CreateGeometry() const
