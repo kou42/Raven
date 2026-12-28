@@ -255,7 +255,7 @@ scripts/
 | JG00 | 設計・契約確定 | P0 | 1,2,5設計 | なし | PR #639 の契約を承認済み |
 | JG01 | Worker Pool安定化・測定基盤 | P0 | 1 | JG00 | レビュー待ち |
 | JG02 | JobGroup / Counter | P1 | 2 | JG01 | レビュー待ち |
-| JG03 | ParallelFor | P1 | 3 | JG02 | 未着手 |
+| JG03 | ParallelFor | P1 | 3 | JG02 | レビュー待ち |
 | JG04 | JobGraph静的構築・検証 | P1 | 5前半 | JG02、原則JG03完了 | 未着手 |
 | JG05 | DAG Executor・受付・終端 | P1 | 5後半 | JG04 | 未着手 |
 | JG06 | 並行・異常・Shutdown検証 | P0 | 1,5 | JG05 | 未着手 |
@@ -367,18 +367,26 @@ MSVC x64 Debug / ReleaseでFoundationビルドとscripts/test-windows-jobs.ps1�
 **対象:** JobSystem.h/.inl、必要ならJobRange等の名前付き型、Root/Tests/JobSystemTests.cpp、必要ならテスト用小規模ベンチマーク。SPH/データ本体の全面移行はしない。
 
 **実装指示**
-- [ ] 半開区間 [begin,end) をgrainSize単位で分割する同期API。end<begin、grainSize==0、overflowを処理する。
-- [ ] 0要素は何もしない、1 Workerまたは小規模区間は直列実行を許容する。閾値は設定/測定結果に基づく。
-- [ ] 同一Pool Workerからの呼出しは直列fallback（外部スレッドと同等の処理結果）を明記。一般Graph Waitは禁止。
-- [ ] 受付前に可能な作業領域を確保し、部分受付失敗では既受付Jobを全drain後に明示エラーを返す。黙って全範囲を再実行しない。既存SPHの未投入範囲fallbackは移行時に別契約として維持。
-- [ ] 全範囲の排他的書き込み、Callableの並行呼出し安全性、例外後の結果未確定を文書化。成功時だけ「全Index一度」を保証。失敗時の副作用rollbackはしない。
-- [ ] まず共通ParallelForと独立テストで確認し、caller参加、重み付き分割は実利用に基づいて別途追加。
+- [x] 半開区間 [begin,end) をgrainSize単位で分割する同期API。end<begin、grainSize==0、overflowを処理する。
+- [x] 0要素は何もしない、1 Workerまたは小規模区間は直列実行を許容する。閾値は設定/測定結果に基づく。
+- [x] 同一Pool Workerからの呼出しは直列fallback（外部スレッドと同等の処理結果）を明記。一般Graph Waitは禁止。
+- [x] 受付前に可能な作業領域を確保し、部分受付失敗では既受付Jobを全drain後に明示エラーを返す。黙って全範囲を再実行しない。既存SPHの未投入範囲fallbackは移行時に別契約として維持。
+- [x] 全範囲の排他的書き込み、Callableの並行呼出し安全性、例外後の結果未確定を文書化。成功時だけ「全Index一度」を保証。失敗時の副作用rollbackはしない。
+- [x] まず共通ParallelForと独立テストで確認し、caller参加、重み付き分割は実利用に基づいて別途追加。
 
 **テスト:** JS07 空、1要素、端数、grain=0、不正範囲、上限境界、1/2/4 Worker、全Index訪問回数。JS08 例外・停止・部分受付・ネスト、直列結果との比較。
 
 **完了条件:** 成功した全Indexがexactly-once。失敗後に借用中のJobが残らない。計測による直列fast pathの確認。
 
 **リスク:** 範囲加算overflow、Callableの可変状態を共有する競合、既存利用側の分割・精度・fallback破壊。
+
+### JG03 実装・検証記録
+
+JobSystem::ParallelFor(begin, end, grainSize, function) は各Indexを渡す同期API。空区間は処理なし。逆順・粒度ゼロはinvalid_argument、停止による拒否はruntime_error。1区画、1 Worker、同一Pool内の呼び出しは直列実行する。直列の閾値は指定粒度に基づく。
+
+並列経路では区画数に比例する作業領域を受付前に確保する。受付失敗時もJobGroupをSealして全受付分の終了を待ち、受付例外を優先して再送出する。受付成功時は最初に記録された実行例外を再送出する。成功時は各Indexを一度だけ処理する。共有Callableの並行呼び出しと書き込み先の分離は利用側が保証し、失敗時の副作用は残る。
+
+MSVC x64 Debug / ReleaseでFoundationビルドとJS01–08が成功。上限境界、過大な区画数、途中の確保失敗、停止済みPool、例外、ネストを確認。Releaseで2 Worker、8要素の加算を1,000回実行した参考値は、粒度8で投入0件・46 µs、粒度4で投入2,000件・2,424 µs。実利用先の負荷と閾値はJG07で検証する。
 
 ## 12. JG04 — JobGraph静的構築・検証
 
