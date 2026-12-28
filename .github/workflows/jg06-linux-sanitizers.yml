@@ -36,8 +36,8 @@ jobs:
           test "$(git rev-parse HEAD)" = 21fccb612456f5b526144599633433cbe3f57160
           git rev-parse HEAD
           uname -sr
-          CXX=clang++-19
-          if ! command -v "$CXX" >/dev/null; then CXX=clang++-18; fi
+          CXX=clang++-18
+          if [[ "$SANITIZER" == thread ]]; then CXX=g++-14; fi
           "$CXX" --version
           flags=(-std=c++23 -pthread -O1 -g -DNDEBUG -fno-omit-frame-pointer -fno-sanitize-recover=all "-fsanitize=$SANITIZER" -IRoot/Root)
           src=Root/Root/Raven
