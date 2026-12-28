@@ -4,6 +4,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <barrier>
+#include <latch>
+#include <numeric>
+#include <thread>
 #include <cstdlib>
 #include <future>
 #include <new>
@@ -528,6 +532,344 @@ void TestFairnessAndAllocation()
     Check(g_Allocations == 0, "allocation on successor path");
 }
 
+void CheckPoolDrained(const Raven::JobSystem& jobs, std::size_t expected)
+{
+    const auto stats = jobs.GetStatistics();
+    Check(stats.m_Accepted == expected && stats.m_Started == expected && stats.m_Finished == expected &&
+        stats.m_Active == 0 && stats.m_Pending == 0, "pool totals after join");
+}
+
+void CheckPoolSnapshot(const Raven::JobSystem& jobs)
+{
+    const auto stats = jobs.GetStatistics();
+    Check(stats.m_Accepted == stats.m_Started + stats.m_Pending &&
+        stats.m_Started == stats.m_Finished + stats.m_Active &&
+        stats.m_Active <= jobs.GetWorkerCount(), "pool counters while running");
+}
+
+void TestConcurrentRuns()
+{
+    constexpr std::size_t producers = 8;
+    constexpr std::size_t rounds = 32;
+    Raven::JobSystem jobs(4);
+    Executor executor(jobs);
+    std::barrier start(producers);
+    std::atomic<std::size_t> invoked = 0;
+    std::atomic<std::size_t> ordinary = 0;
+    std::vector<std::future<void>> submissions;
+    for (std::size_t producer = 0; producer < producers; ++producer)
+    {
+        submissions.push_back(std::async(std::launch::async, [&, producer]
+        {
+            start.arrive_and_wait();
+            std::vector<Run> runs;
+            std::vector<std::future<void>> futures;
+            for (std::size_t index = 0; index < rounds; ++index)
+            {
+                Builder builder;
+                const bool shouldFail = (producer + index) % 2 == 0;
+                const auto a = builder.AddJob("a", [&, shouldFail]
+                {
+                    ++invoked;
+                    if (shouldFail)
+                    {
+                        throw std::runtime_error("injected");
+                    }
+                }).GetValue();
+                const auto b = builder.AddJob("b", [&] { ++invoked; }).GetValue();
+                const auto join = builder.AddJob("join", [&] { ++invoked; }).GetValue();
+                Check(builder.AddDependency(a, join).HasValue() && builder.AddDependency(b, join).HasValue(),
+                    "mixed dependencies");
+                runs.push_back(Execute(executor, builder));
+                futures.push_back(jobs.Submit([&] { ++ordinary; }));
+                CheckPoolSnapshot(jobs);
+            }
+            for (std::size_t index = 0; index < rounds; ++index)
+            {
+                futures[index].get();
+                if ((producer + index) % 2 == 0)
+                {
+                    CheckSummary(runs[index], 1, 1, 1);
+                }
+                else
+                {
+                    CheckSummary(runs[index], 3, 0, 0);
+                }
+            }
+        }));
+    }
+    for (auto& submission : submissions)
+    {
+        submission.get();
+    }
+    Check(jobs.Stop(), "mixed stop");
+    constexpr auto count = producers * rounds;
+    Check(invoked == count * 5 / 2 && ordinary == count, "mixed execution counts");
+    CheckPoolDrained(jobs, count * 7 / 2);
+}
+
+void TestShutdownRace()
+{
+    constexpr std::size_t producers = 8;
+    constexpr std::size_t attempts = 16;
+    Raven::JobSystem jobs(4);
+    Executor executor(jobs);
+    std::latch started(1);
+    std::latch release(1);
+    std::atomic<std::size_t> completed = 0;
+    Builder blocked;
+    auto root = blocked.AddJob("blocked", [&]
+    {
+        started.count_down();
+        release.wait();
+    }).GetValue();
+    auto child = blocked.AddJob("successor", [&] { ++completed; }).GetValue();
+    Check(blocked.AddDependency(root, child).HasValue(), "blocked dependency");
+    auto run = Execute(executor, blocked);
+    started.wait();
+    const auto blockedStats = jobs.GetStatistics();
+    Check(blockedStats.m_Active == 1 && blockedStats.m_Pending == 0 && blockedStats.m_Finished == 0,
+        "blocked root and unpublished successor");
+
+    // 同じrunを複数の外部スレッドから観測する。完了前は集計を取得できない。
+    std::latch observing(4);
+    std::vector<std::future<void>> waiters;
+    for (int index = 0; index < 4; ++index)
+    {
+        waiters.push_back(std::async(std::launch::async, [&, run]
+        {
+            const bool isWaiting = !run.IsReady() && !run.GetSummary().HasValue();
+            observing.count_down();
+            Check(isWaiting, "premature completion");
+            CheckSummary(run, 2, 0, 0);
+        }));
+    }
+    observing.wait();
+
+    std::barrier start(producers + 1);
+    std::atomic<std::size_t> accepted = 0;
+    std::atomic<std::size_t> rejected = 0;
+    std::atomic<std::size_t> destroyed = 0;
+    std::vector<std::future<void>> submissions;
+    for (std::size_t index = 0; index < producers; ++index)
+    {
+        submissions.push_back(std::async(std::launch::async, [&]
+        {
+            for (std::size_t attempt = 0; attempt < attempts; ++attempt)
+            {
+                Builder builder;
+                auto owned = std::shared_ptr<int>(new int(1), [&](int* pValue)
+                {
+                    delete pValue;
+                    ++destroyed;
+                });
+                auto first = builder.AddJob("owned", [&, owned] { completed += *owned; }).GetValue();
+                auto next = builder.AddJob("continued", [&] { ++completed; }).GetValue();
+                Check(builder.AddDependency(first, next).HasValue(), "race edge");
+                auto graph = std::move(builder).Compile().GetValue();
+                if (attempt == 1)
+                {
+                    start.arrive_and_wait();
+                }
+                if (attempt + 1 == attempts)
+                {
+                    while (!jobs.IsStopping())
+                    {
+                        std::this_thread::yield();
+                    }
+                }
+                auto result = executor.Execute(std::move(graph));
+                if (result.HasValue())
+                {
+                    ++accepted;
+                }
+                else
+                {
+                    CheckError(result, Error::RejectedStopping);
+                    ++rejected;
+                }
+                // 受付直後にhandleを破棄し、runが所有するデータの寿命を検証する。
+            }
+        }));
+    }
+    start.arrive_and_wait();
+    std::jthread unblock([&]
+    {
+        while (!jobs.IsStopping())
+        {
+            std::this_thread::yield();
+        }
+        release.count_down();
+    });
+    Check(jobs.Stop(), "shutdown race");
+    for (auto& submission : submissions)
+    {
+        submission.get();
+    }
+    for (auto& waiter : waiters)
+    {
+        waiter.get();
+    }
+    Check(accepted >= producers && rejected >= producers && accepted + rejected == producers * attempts,
+        "admission counts");
+    Check(completed == 1 + accepted * 2 && destroyed == producers * attempts, "lifetime counts");
+    CheckPoolDrained(jobs, 2 + accepted * 2);
+}
+
+void TestReadyAllocationPressure()
+{
+    constexpr std::size_t width = 4096;
+    Raven::JobSystem jobs(1);
+    Executor executor(jobs);
+    Builder builder;
+    const auto root = builder.AddJob("root", [] { g_MeasureAllocations = true; }).GetValue();
+    const auto join = builder.AddJob("join", [] { g_MeasureAllocations = false; }).GetValue();
+    for (std::size_t index = 0; index < width; ++index)
+    {
+        const auto branch = builder.AddJob("branch", [] {}).GetValue();
+        Check(builder.AddDependency(root, branch).HasValue() &&
+            builder.AddDependency(branch, join).HasValue(), "allocation pressure edges");
+    }
+    g_Allocations = 0;
+    CheckSummary(Execute(executor, builder), width + 2, 0, 0);
+    Check(g_Allocations == 0, "allocation during fan-out and fan-in");
+    Check(jobs.Stop(), "allocation pressure stop");
+    CheckPoolDrained(jobs, width + 2);
+}
+
+void TestDeepExecution()
+{
+    constexpr std::size_t count = 100000;
+    Raven::JobSystem jobs(4);
+    Executor executor(jobs);
+    std::vector<std::size_t> values(count);
+    for (bool shouldFail : { false, true })
+    {
+        Builder builder;
+        auto previous = builder.AddJob("root", [&]
+        {
+            if (shouldFail)
+            {
+                throw std::runtime_error("deep failure");
+            }
+            values[0] = 1;
+        }).GetValue();
+        for (std::size_t index = 1; index < count; ++index)
+        {
+            auto next = builder.AddJob("next", [&, index] { values[index] = values[index - 1] + 1; }).GetValue();
+            Check(builder.AddDependency(previous, next).HasValue(), "deep edge");
+            previous = next;
+        }
+        auto run = Execute(executor, builder);
+        if (shouldFail)
+        {
+            CheckSummary(run, 0, 1, count - 1);
+        }
+        else
+        {
+            CheckSummary(run, count, 0, 0);
+            Check(values.back() == count, "deep visibility");
+            std::fill(values.begin(), values.end(), 0);
+        }
+    }
+    Check(std::ranges::all_of(values, [](auto value) { return value == 0; }), "skipped chain ran");
+    Check(jobs.Stop(), "deep stop");
+    CheckPoolDrained(jobs, count + 1);
+}
+
+void VerifyScheduledDag(Executor& executor, const std::vector<std::size_t>& referenceOrder,
+    const std::vector<Edge>& edges)
+{
+    const auto count = referenceOrder.size();
+    std::vector<std::vector<std::size_t>> parents(count);
+    for (const auto& edge : edges)
+    {
+        parents[edge.m_To].push_back(edge.m_From);
+    }
+    // 生成時の独立した順序で期待値を算出する。実行側のTopo順序やカウンタは使わない。
+    std::vector<std::uint64_t> expected(count);
+    for (const auto index : referenceOrder)
+    {
+        expected[index] = index + 1;
+        for (const auto parent : parents[index])
+        {
+            expected[index] += expected[parent];
+        }
+    }
+
+    Builder builder;
+    std::vector<Handle> handles;
+    std::vector<std::uint64_t> values(count);
+    std::vector<std::atomic<int>> visits(count);
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        handles.push_back(builder.AddJob("vertex", [&, index]
+        {
+            if (++visits[index] != 1)
+            {
+                throw std::runtime_error("duplicate visit");
+            }
+            std::uint64_t value = index + 1;
+            for (const auto parent : parents[index])
+            {
+                // 各頂点の出力は非atomic。先行完了による可視性だけに依存する。
+                value += values[parent];
+            }
+            values[index] = value;
+        }).GetValue());
+    }
+    for (const auto& edge : edges)
+    {
+        Check(builder.AddDependency(handles[edge.m_From], handles[edge.m_To]).HasValue(), "scheduled edge");
+    }
+    CheckSummary(Execute(executor, builder), count, 0, 0);
+    Check(values == expected, "reference result");
+    for (const auto& visit : visits)
+    {
+        Check(visit == 1, "scheduled visit count");
+    }
+}
+
+void TestScheduledDags()
+{
+    constexpr std::size_t width = 4096;
+    std::vector<std::size_t> order(width + 2);
+    std::iota(order.begin(), order.end(), 0);
+    std::vector<Edge> edges;
+    for (std::size_t index = 1; index <= width; ++index)
+    {
+        edges.push_back({ 0, index });
+        edges.push_back({ index, width + 1 });
+    }
+    for (auto workers : { 1u, 2u, 4u })
+    {
+        Raven::JobSystem jobs(workers);
+        Executor executor(jobs);
+        VerifyScheduledDag(executor, order, edges);
+        std::mt19937 random(20261229);
+        std::vector<std::size_t> permutation(512);
+        std::iota(permutation.begin(), permutation.end(), 0);
+        for (int trial = 0; trial < 16; ++trial)
+        {
+            std::shuffle(permutation.begin(), permutation.end(), random);
+            std::vector<Edge> sparse;
+            for (std::size_t from = 0; from < permutation.size(); ++from)
+            {
+                for (std::size_t to = from + 1; to < permutation.size(); ++to)
+                {
+                    if (random() % 128 == 0)
+                    {
+                        sparse.push_back({ permutation[from], permutation[to] });
+                    }
+                }
+            }
+            VerifyScheduledDag(executor, permutation, sparse);
+        }
+        Check(jobs.Stop(), "scheduled stop");
+        CheckPoolDrained(jobs, width + 2 + 16 * permutation.size());
+    }
+}
+
 }
 
 int main()
@@ -544,7 +886,14 @@ int main()
         TestAdmission();
         TestStopAndLifetime();
         TestFairnessAndAllocation();
-        std::cout << "DG01-DG06 passed\n";
+        std::cout << "DG01-DG06 passed" << std::endl;
+        TestConcurrentRuns();
+        TestShutdownRace();
+        std::cout << "DG07 passed" << std::endl;
+        TestReadyAllocationPressure();
+        TestDeepExecution();
+        TestScheduledDags();
+        std::cout << "DG08 passed" << std::endl;
     }
     catch (const std::exception& error)
     {

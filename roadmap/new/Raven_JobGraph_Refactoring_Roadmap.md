@@ -258,7 +258,7 @@ scripts/
 | JG03 | ParallelFor | P1 | 3 | JG02 | レビュー待ち |
 | JG04 | JobGraph静的構築・検証 | P1 | 5前半 | JG02、原則JG03完了 | レビュー待ち |
 | JG05 | DAG Executor・受付・終端 | P1 | 5後半 | JG04 | レビュー待ち |
-| JG06 | 並行・異常・Shutdown検証 | P0 | 1,5 | JG05 | 未着手 |
+| JG06 | 並行・異常・Shutdown検証 | P0 | 1,5 | JG05 | レビュー待ち |
 | JG07 | 既存処理へ段階導入 | P1 | 4 | JG03, JG06 | 未着手 |
 | JG08 | 再利用・Profiler | P2 | 5,7,8 | JG07 | 未着手 |
 | JG09 | 条件付き最適化 | P3 | 6,7,8 | JG08の測定 | 未着手 |
@@ -455,19 +455,31 @@ MSVC x64 Debug / ReleaseでFoundationビルド、JS01–08、DG01–06が成功�
 **対象:** JobSystem/JobGroup/JobGraphExecutor/Execution（本フェーズで判明した不具合のみ）、JobSystemTests.cpp、JobGraphTests.cpp、test-windows-jobs.ps1、必要ならCIへの独立テスト組み込み（承認対象）。
 
 **実装指示**
-- [ ] ready公開・pop・例外・完了の同期点をリスト化。偽通知、停止競合、複数実行者の状態遷移を監査。
-- [ ] latch/barrier等で先行Jobを意図的に止め、停止開始後に解放。待機中Graphの後続が必ず実行/終端となることを検証。
-- [ ] 受付前のallocation failureとWorker生成失敗を注入し、受付済みrunは途中の割当なしで終端へ進めることを検証。
-- [ ] 早期RunHandle破棄、複数Graph、多数Producer、通常Submit混在、所有データ破棄の競合を検証。禁止された寿命/再入をテストで明確に区別。
-- [ ] 依存不変条件の観測・検査（pending、remaining、終端数、active、queue、registry）。assertのみでなくRelease判定を追加。
-- [ ] 固定seedランダムDAGで独立のトポロジカル参照と照合し、任意のWorkerスケジュールで全先行完了条件を検査。
-- [ ] Linux環境が利用可能ならTSan、ASan/UBSanを別々に実行。Windows MSVC Debug/Releaseを実行。未使用のsanitizerや未検証環境は記録。
+- [x] ready公開・pop・例外・完了の同期点をリスト化。偽通知、停止競合、複数実行者の状態遷移を監査。
+- [x] latch/barrier等で先行Jobを意図的に止め、停止開始後に解放。待機中Graphの後続が必ず実行/終端となることを検証。
+- [x] 受付前のallocation failureとWorker生成失敗を注入し、受付済みrunは途中の割当なしで終端へ進めることを検証。
+- [x] 早期RunHandle破棄、複数Graph、多数Producer、通常Submit混在、所有データ破棄の競合を検証。禁止された寿命/再入をテストで明確に区別。
+- [x] 依存不変条件の観測・検査（pending、remaining、終端数、active、queue、registry）。assertのみでなくRelease判定を追加。
+- [x] 固定seedランダムDAGで独立のトポロジカル参照と照合し、任意のWorkerスケジュールで全先行完了条件を検査。
+- [x] Linux環境が利用可能ならTSan、ASan/UBSanを別々に実行。Windows MSVC Debug/Releaseを実行。未使用のsanitizerや未検証環境は記録。
 
 **テスト:** DG07 多数producer/graphの混在、shutdown競合、依存失敗、Join、完了/IsReady/Wait競合。DG08 100,000程度の鎖（資源に合わせ調整、深さへの非再帰性）、幅広いfan-out、疎ランダムDAG、重いfan-in、各Jobの非atomicな専用結果を後続が読む可視性検査。失敗注入とwatchdog。既存5 Graphテスト/auditとFoundationビルド。
 
 **完了条件:** 全テスト通過・タイムアウトなし。データ競合/寿命違反の診断がない（実行した環境に限る）。未検証であればその理由・必要なWindows実機試験を残し、本番移行判断を別途承認。安全性リスクが残った場合JG07へ進まない。
 
 **リスク:** 時間依存テストの不安定さ、TSan環境制約、テスト成功と証明の混同。sleepだけで順序を作らず、同期プリミティブ・外部watchdogで再現性を確保。
+
+### JG06 検証記録
+
+基準はmaster 5ced083a。製品コード変更なし。JobSystemの受付・Ready公開・取り出し・終端・run登録解除は同じmutexで同期する。Workerは条件変数の通知後に両キューと終了条件を再評価する。Callableはロック外で実行し、先行の書き込みは終端処理と後続の取り出しを介して可視になる。最後のWorkerがrunを保持し、capture破棄後にreleaseで完了を公開する。Wait・IsReadyはacquireで観測する。
+
+DG07は8 producerが各32 runと通常Jobを登録し、成功・失敗・Skippedを照合する。停止競合では先行Jobをlatchで保持し、停止開始後に解放する。4待機者、8 producerの各16回の受付競合、早期handle破棄、所有データの破棄件数を確認した。実行中の受付数＝開始数＋pending、開始数＝終端数＋activeを検査した。停止後に全件の終端と空のキューを集計で確認した。run内pending・remainingとregistryの整合は依存順、終端数、joinおよびコードの確認による間接検証。
+
+DG08は10万頂点の成功・失敗連鎖、4,096分岐と合流、固定seed 20261229の512頂点の疎DAGを1/2/4 Workerで各16例検証した。非atomicの頂点別出力は生成順に独立計算した参照値と一致。単一Workerで4,096分岐のroot終了から合流開始までに観測した通常のnewは0件。Worker生成失敗は4 Workerの各生成位置に注入し、Graphの受付前確保と登録の失敗も再検証した。
+
+Windows MSVC x64 Debug / ReleaseでFoundationビルド、JS01–08、DG01–08、既存Graph独立テスト5本とGraphBenchmarksが成功。ReleaseのJobGraphTestsは追加10回も成功。依存監査とClangによるヘッダー単独コンパイル13本が成功。scripts/test-windows-jobs.ps1のAsan構成（/O1 /MD /DNDEBUG /fsanitize=address）でもJS01–08とDG01–08が成功し、診断出力は空。外部監視は各実行ファイル180秒でタイムアウトなし。
+
+LinuxはWSL未導入で利用できず、TSanとLinux版ASan/UBSanは未実施。Windows ASanはデータ競合の検出を保証しない。Linuxの診断を実施できる環境で別々に再検証し、本番利用の判断は別途承認を得る。
 
 ## 15. JG07 — 既存処理へ段階的導入
 
