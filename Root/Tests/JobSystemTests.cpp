@@ -13,13 +13,13 @@
 
 namespace Raven::tests
 {
-bool g_FailCreation = false;
+std::size_t g_FailCreationAt = std::numeric_limits<std::size_t>::max();
 bool g_FailEnqueue = false;
 std::size_t g_EnqueuesBeforeFailure = 0;
 
 void BeforeWorkerCreation(std::size_t index)
 {
-    if (g_FailCreation && index == 1)
+    if (index == g_FailCreationAt)
     {
         throw std::runtime_error("worker creation");
     }
@@ -106,17 +106,20 @@ void TestProducers(std::size_t workers)
 
 void TestFailures()
 {
-    Raven::tests::g_FailCreation = true;
-    try
+    for (std::size_t index = 0; index < 4; ++index)
     {
-        JobSystem jobs(2);
-        Check(false, "missing creation failure");
+        Raven::tests::g_FailCreationAt = index;
+        try
+        {
+            JobSystem jobs(4);
+            Check(false, "missing creation failure");
+        }
+        catch (const std::runtime_error& error)
+        {
+            Check(std::string_view(error.what()) == "worker creation", "creation failure");
+        }
     }
-    catch (const std::runtime_error& error)
-    {
-        Check(std::string_view(error.what()) == "worker creation", "creation failure");
-    }
-    Raven::tests::g_FailCreation = false;
+    Raven::tests::g_FailCreationAt = std::numeric_limits<std::size_t>::max();
     JobSystem jobs(1);
     Raven::tests::g_FailEnqueue = true;
     try
