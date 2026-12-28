@@ -7,6 +7,7 @@
 #include <barrier>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string_view>
 
@@ -14,6 +15,7 @@ namespace Raven::tests
 {
 bool g_FailCreation = false;
 bool g_FailEnqueue = false;
+std::size_t g_EnqueuesBeforeFailure = 0;
 
 void BeforeWorkerCreation(std::size_t index)
 {
@@ -27,7 +29,11 @@ void BeforeEnqueue()
 {
     if (g_FailEnqueue)
     {
-        throw std::bad_alloc();
+        if (g_EnqueuesBeforeFailure == 0)
+        {
+            throw std::bad_alloc();
+        }
+        --g_EnqueuesBeforeFailure;
     }
 }
 }
@@ -372,7 +378,176 @@ void TestGroupStop()
     Check(group.Wait() == JobGroup::WaitResult::Completed, "wait after stop");
 }
 
-void TestGroups()
+void TestParallelRanges()
+{
+    constexpr auto limit = std::numeric_limits<std::size_t>::max();
+    for (const auto workers : { 1u, 2u, 4u })
+    {
+        JobSystem jobs(workers);
+        std::vector<std::atomic<int>> visits(37);
+        std::vector<std::size_t> output(visits.size());
+        const auto visit = [&](std::size_t index)
+        {
+            ++visits.at(index - 5);
+            output.at(index - 5) = index * index;
+        };
+        jobs.ParallelFor(5, 5, 1, visit);
+        jobs.ParallelFor(5, 42, 8, visit);
+        for (std::size_t index = 0; index < visits.size(); ++index)
+        {
+            Check(visits[index] == 1 && output[index] == (index + 5) * (index + 5), "range result");
+        }
+        Check(jobs.GetStatistics().m_Accepted == (workers == 1 ? 0 : 5), "range count");
+
+        std::vector<std::atomic<int>> edge(7);
+        jobs.ParallelFor(limit - 7, limit, 4, [&](std::size_t index)
+        {
+            ++edge.at(index - (limit - 7));
+        });
+        for (const auto& count : edge)
+        {
+            Check(count == 1, "upper boundary");
+        }
+        const auto before = jobs.GetStatistics().m_Accepted;
+        std::size_t calls = 0;
+        jobs.ParallelFor(limit - 1, limit, limit, [&](std::size_t index)
+        {
+            Check(index == limit - 1, "single index");
+            ++calls;
+        });
+        Check(calls == 1 && jobs.GetStatistics().m_Accepted == before, "single range");
+        if (workers > 1)
+        {
+            // 区画数がvectorの上限を超える場合、投入前に失敗する。
+            try
+            {
+                jobs.ParallelFor(0, limit, 1, [&](std::size_t) { ++calls; });
+                Check(false, "oversized task list");
+            }
+            catch (const std::length_error&)
+            {
+                Check(calls == 1 && jobs.GetStatistics().m_Accepted == before, "oversized range admission");
+            }
+        }
+        for (const auto grain : { 0u, 1u })
+        {
+            try
+            {
+                jobs.ParallelFor(1, grain == 0 ? 2 : 0, grain, [](std::size_t) {});
+                Check(false, "invalid range accepted");
+            }
+            catch (const std::invalid_argument&)
+            {
+            }
+        }
+    }
+}
+
+void TestParallelFailures()
+{
+    JobSystem jobs(2);
+    std::atomic<int> visited = 0;
+    try
+    {
+        jobs.ParallelFor(0, 8, 1, [&](std::size_t index)
+        {
+            if (index == 0)
+            {
+                throw std::logic_error("range failure");
+            }
+            ++visited;
+        });
+        Check(false, "missing range failure");
+    }
+    catch (const std::logic_error& error)
+    {
+        Check(std::string_view(error.what()) == "range failure" && visited == 7, "exception drain");
+    }
+
+    std::promise<void> started;
+    std::promise<void> release;
+    auto gate = release.get_future();
+    std::atomic<int> completed = 0;
+    Raven::tests::g_EnqueuesBeforeFailure = 1;
+    Raven::tests::g_FailEnqueue = true;
+    auto partial = std::async(std::launch::async, [&]
+    {
+        jobs.ParallelFor(0, 8, 2, [&](std::size_t index)
+        {
+            if (index == 0)
+            {
+                started.set_value();
+                gate.wait();
+            }
+            ++completed;
+        });
+    });
+    started.get_future().wait();
+    const bool isBlocked = partial.wait_for(std::chrono::milliseconds(10)) == std::future_status::timeout;
+    release.set_value();
+    try
+    {
+        partial.get();
+        Check(false, "missing partial failure");
+    }
+    catch (const std::bad_alloc&)
+    {
+        Raven::tests::g_FailEnqueue = false;
+        Check(isBlocked && completed == 2 && jobs.GetStatistics().m_Accepted == 9, "partial drain");
+    }
+
+    auto nested = jobs.Submit([&]
+    {
+        const auto caller = std::this_thread::get_id();
+        int count = 0;
+        jobs.ParallelFor(0, 10, 1, [&](std::size_t)
+        {
+            Check(std::this_thread::get_id() == caller, "nested thread");
+            ++count;
+        });
+        return count;
+    });
+    Check(nested.get() == 10 && jobs.GetStatistics().m_Accepted == 10, "nested fallback");
+    jobs.Stop();
+    for (auto grain : { 1u, 8u })
+    {
+        bool rejected = false;
+        try
+        {
+            jobs.ParallelFor(0, 8, grain, [&](std::size_t) { ++completed; });
+        }
+        catch (const std::runtime_error&)
+        {
+            rejected = true;
+        }
+        Check(rejected && completed == 2, "stopped pool");
+    }
+}
+
+void MeasureParallelFor()
+{
+    using Clock = std::chrono::steady_clock;
+    JobSystem jobs(2);
+    constexpr std::size_t iterations = 1000;
+    constexpr std::size_t count = 8;
+    for (const auto grain : { 8u, 4u })
+    {
+        const auto before = jobs.GetStatistics().m_Accepted;
+        std::atomic<std::size_t> total = 0;
+        const auto start = Clock::now();
+        for (std::size_t iteration = 0; iteration < iterations; ++iteration)
+        {
+            jobs.ParallelFor(0, count, grain, [&](std::size_t index) { total += index; });
+        }
+        const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start);
+        const auto submitted = jobs.GetStatistics().m_Accepted - before;
+        Check(total == iterations * 28 && submitted == (grain == count ? 0 : 2 * iterations), "fast path");
+        std::cout << "ParallelFor grain=" << grain << " accepted=" << submitted
+            << " elapsed_us=" << elapsed.count() << '\n';
+    }
+}
+
+void TestGroupsAndParallelFor()
 {
     // 永久待機時はテストプロセスを失敗終了させ、CIで停止箇所を判別できるようにする。
     std::promise<void> done;
@@ -381,7 +556,7 @@ void TestGroups()
     {
         if (completion.wait_for(std::chrono::seconds(30)) == std::future_status::timeout)
         {
-            std::cerr << "JS05-JS06 timeout\n";
+            std::cerr << "JS05-JS08 timeout\n";
             std::abort();
         }
     });
@@ -390,6 +565,9 @@ void TestGroups()
         TestGroupRegistration();
         TestGroupCompletion();
         TestGroupStop();
+        TestParallelRanges();
+        TestParallelFailures();
+        MeasureParallelFor();
     }
     catch (...)
     {
@@ -445,9 +623,9 @@ int main()
         TestStop();
         TestStopRace();
         TestCallerContracts();
-        TestGroups();
+        TestGroupsAndParallelFor();
         Benchmark();
-        std::cout << "JS01-JS06 passed\n";
+        std::cout << "JS01-JS08 passed\n";
     }
     catch (const std::exception& error)
     {

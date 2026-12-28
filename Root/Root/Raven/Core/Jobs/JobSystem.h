@@ -50,6 +50,14 @@ public:
     template<typename Function>
     auto Submit(Function&& function) -> std::future<std::invoke_result_t<Function>>;
 
+    // [begin, end) の各Indexを成功時に一度ずつ処理し、全Jobの終端を待つ。
+    // 同じCallableを並行して呼ぶため、共有状態は同期し、書き込み先はIndexごとに分離する。
+    // 失敗時は処理済みの副作用が残る。借用先は呼び出しが戻るまで生存させる。
+    // 不正範囲・粒度はinvalid_argument、停止による拒否はruntime_errorを送出する。
+    // 空区間は何も行わない。複数区画の並列実行では区画数に比例する作業領域を確保する。
+    template<typename Function>
+    void ParallelFor(std::size_t begin, std::size_t end, std::size_t grainSize, Function&& function);
+
     std::size_t GetWorkerCount() const { return m_Workers.size(); }
     bool IsStopping() const;
 
