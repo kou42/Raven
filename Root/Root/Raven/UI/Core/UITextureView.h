@@ -26,7 +26,7 @@ enum class UITextureSourceType
 {
     None = 0,
     Asset,
-    LegacyTexture,
+    Texture,
     RHITexture
 };
 
@@ -52,7 +52,7 @@ public:
     std::uint32_t GetHeight() const;
 
     const Ref<TextureAsset>& GetAsset() const;
-    const Ref<Texture>& GetLegacyTexture() const;
+    const Ref<Texture>& GetTexture() const;
     const Ref<RHITexture>& GetRHITexture() const;
 
     // GPUの解決は描画準備境界で呼びます。Assetと直接ResourceのUV規約は変更しません。
@@ -79,7 +79,7 @@ private:
     UITextureSourceType m_SourceType = UITextureSourceType::None;
     UITextureOrigin m_Origin = UITextureOrigin::TopLeft;
     Ref<TextureAsset> m_Asset;
-    Ref<Texture> m_LegacyTexture;
+    Ref<Texture> m_Texture;
     Ref<RHITexture> m_RHITexture;
 };
 

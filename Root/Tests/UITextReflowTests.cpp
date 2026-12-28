@@ -4781,7 +4781,7 @@ void TestUIImageRenderTargetContract()
     Check(drawList.GetCommandCount() == 1u,
         "render target image emits one command");
     const Raven::UIDrawCommand& command = drawList.GetCommands().front();
-    Check(command.TextureView.GetLegacyTexture() == texture,
+    Check(command.TextureView.GetTexture() == texture,
         "render target image retains texture lifetime");
     CheckNear("render target image draw top", command.Rect.Min.y, 75.0f);
     CheckNear("render target image draw bottom", command.Rect.Max.y, 225.0f);
@@ -4894,7 +4894,7 @@ std::string SerializeDrawSnapshot(const Raven::UIDrawList& list, const Raven::Te
         {
             out << "none";
         }
-        else if (fixture != nullptr && command.TextureView.GetLegacyTexture().get() == fixture)
+        else if (fixture != nullptr && command.TextureView.GetTexture().get() == fixture)
         {
             out << "fixture-atlas:" << static_cast<int>(command.TextureView.GetOrigin());
         }
@@ -5535,7 +5535,7 @@ void CheckCachedCommandsEqual(const std::vector<Raven::UIDrawCommand>& expected,
         Check(left.Clip.Enabled == right.Clip.Enabled && left.Clip.Rect.Min == right.Clip.Rect.Min &&
             left.Clip.Rect.Max == right.Clip.Rect.Max, "cache clip");
         Check(left.Texture == right.Texture && left.TextureView.GetAsset() == right.TextureView.GetAsset() &&
-            left.TextureView.GetLegacyTexture() == right.TextureView.GetLegacyTexture() &&
+            left.TextureView.GetTexture() == right.TextureView.GetTexture() &&
             left.TextureView.GetRHITexture() == right.TextureView.GetRHITexture() &&
             left.TextureView.GetOrigin() == right.TextureView.GetOrigin() &&
             left.TextureView.GetSourceType() == right.TextureView.GetSourceType(), "cache resource reference");
