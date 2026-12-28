@@ -1,0 +1,587 @@
+# Raven JobSystem / JobGraph 改修ロードマップ
+
+- 作成日: 2026-12-28 (JST)
+- バージョン: 1.0 / レビュー用設計案（未承認・未着手）
+- 基準: `kou42/Raven` / `master` / `51707867f2e81f0b418a94fcad385fa51f0a94f7`
+- 対象: `Root/Root/Raven/Core/Jobs`、`Root/Root/Raven/Graph`、既存利用箇所、テスト・登録・監査
+- 反映候補: `roadmap/new/JobSystem_Roadmap.md` の改訂（旧Stageの目的を保持する）
+- 本書はレビュー用成果物であり、リポジトリの変更・コミット・PR・マージは実施していない。
+
+## 1. 目的・対象範囲
+
+既存のCPU Worker Poolとfuture APIを維持しつつ、JobGroup、ParallelFor、DAG（有向非巡回グラフ）による依存関係駆動型実行を段階的に導入する。Graph理論基盤（GT00〜GT05）を再利用し、アルゴリズムを重複実装しない。正しさ・寿命・失敗契約を先に確立し、実利用および計測の結果を見て最適化を判断する。
+
+### 1.1 成功条件
+
+- 既存 Submit(Function) の戻り値、例外、停止時の無効future、CPU限定契約を維持する。
+- DAGの全先行Jobが正常完了して初めて後続Jobを実行する。
+- 閉路は実行開始前に拒否し、部分実行を発生させない。
+- Workerが依存Jobをブロッキング待機せず、1 Workerでも実行可能とする。
+- 例外、受付拒否、終了、メモリ確保失敗で永久待機、二重実行、寿命切れ参照が生じない。
+- Graph側の逆依存を発生させず、Foundationの既存構成を維持する。
+- 代表処理での直列・既存Jobs方式との数値的等価性と性能を検証する。速度向上は事前保証しない。
+
+### 1.2 対象外（初期版）
+
+GPU Fence / Barrier、Render Graphの実行、Main Thread専用JobのWorker実行、IO専用Pool、動的DAG編集・Graph間依存、任意のJob戻り値型をGraphで統一管理する機構、Workerからの同期ネスト実行、実行中Jobの強制停止、lock-free queue、全エンジンの一括移行。これらは必要性が判明した場合に別計画とする。
+
+## 2. 現状ベースライン（確認済み事実とリスク）
+
+### 2.1 基礎実装
+
+| 対象 | 現状 | 改修ポイント |
+|---|---|---|
+| Core/Jobs/JobSystem.h | Submit、packaged_task、shared_ptr、future、共有FIFO | include、受付契約、グループ・Graph受付、テンプレート分離 |
+| Core/Jobs/JobSystem.cpp | Worker生成、mutex/CV、Queue pop、ロック外で実行、停止・join | 生成途中失敗、終了条件、Worker識別、受付済みGraphの継続 |
+| Core/Jobs/Tests/JobSystemSelfTests.h/.cpp | 基本的戻り値、16 Job、2 Worker。assert検証 | Releaseで有効な独立テスト、異常系 |
+| Graph/Core（7ファイル） | Types、Concept、Result、AdjacencySnapshot | 原則無変更、読み取り専用の構造を再利用 |
+| Graph/Dependency（2ファイル） | TopologicalSort（Kahn法） | Compile時のDAG検証 |
+| Graph/Traversal（4ファイル） | BFS、非再帰DFS | 依存診断用。通常スケジューラで毎回探索しない |
+| Graph/Connectivity（2ファイル） | 無向ConnectedComponents | DAGへ直接適用不可、将来の弱連結診断 |
+| Raven.Foundation.Items.props | JobsとGraphを同一Foundationに登録済み | 新規実装のみ登録、別プロジェクト不要 |
+| scripts/audit-graph-includes.py | Graph依存、glTF adapter許可リスト、Runtime所属検証 | Job側の個別許可とFoundation所属の検査を追加 |
+
+Worker生成途中で例外が発生した際、生成済みjoinable threadの破棄を安全に扱う処理が見当たらない。停止時にQueueが空ならWorkerは終了するため、未解決依存Jobを管理するには終了条件の追加が必要。同一Pool内のfuture待機はWorker枯渇時にデッドロックし得る。実測・障害再現は未実施であり、これらはコードレビュー上のリスクである。
+
+### 2.2 実際の利用箇所と移行制約
+
+| 現行パス（Raven/以下） | 用途・実装 | 移行時の制約 |
+|---|---|---|
+| Core/Application.h | m_JobSystem所有、GetJobSystem、SceneTransitionControllerより後に破棄 | 所有順維持、外部借用者を先に停止 |
+| Physics/Numerical/Execution/CPU/CpuDotProduct.h/.cpp | Serial/SIMD/Jobs、部分和を投入順に縮約 | spanの寿命、固定縮約順、空・小規模直列、拒否時のdrain |
+| Data/Serialization/ParallelDeserialize.h/.inl | Chunk分割・並列変換、候補出力、キャンセル、エラー集約、成功時swap | Chunk別書き込み、決定的エラー順、既存キャンセル/結果公開契約 |
+| Physics/Fluid/SPHSolver.h/.cpp | StepでPool借用、Density/Forceの範囲実行、caller参加、future待機 | 近傍参照、全Density完了、重み付き範囲、Verlet/SoA/CFL、Profiler、直列fallback |
+| Physics/Fluid/SceneFluidSimulation.h/.cpp | m_pJobSystemをCPU Stepへ渡す | GPU経路・既存選択を変更しない |
+| Physics/Fluid/Debug/DamBreakScene.cpp、FluidSPHDemoLayer.cpp | ApplicationのPoolを供給 | デモ固有処理をFoundationに移さない |
+| Scene/SceneTransitionController.h/.cpp | 非同期CPU準備、futureを非ブロッキングで確認、Main Thread finalize | Scene/GPU/Cacheの更新はApplication Thread、破棄前に準備完了待機 |
+| Core/Jobs/Tests、Data/Tests、Physics/Tests | 既存JobSystemの利用・性能・結果テスト | API互換性の回帰対象 |
+
+追加調査: SPHSolver.cpp の ComputeForcesUsingCurrentGrid は caller側計算や future.get() が例外の場合、他の有効futureを必ずdrainする経路が見当たらない。SceneTransitionController.cpp の BeginAsyncLoading 後に Submit が無効futureを返すと Loading から遷移できない可能性がある。JG01で外側の利用契約を確認・独立再現し、修正対象の承認を得る。両者は静的リスクであり発生頻度は未計測。
+
+## 3. アーキテクチャと依存規約
+
+```mermaid
+flowchart TD
+    A[CPU利用側] --> B[JobGraphBuilder]
+    B --> C[CompiledJobGraph]
+    B --> G[Graph: Snapshot / TopologicalSort]
+    C --> E[JobGraphExecutor]
+    E --> S[JobSystem]
+    E --> R[JobGraphExecution: 実行ごとの状態]
+    S --> W[Worker Pool]
+    A --> S
+```
+
+矢印は利用・データ受け渡しを示す。実装依存は Jobs → Graph、Jobs → 標準ライブラリのみを基本とし、Graph → Jobs/Physics/Scene/Renderer は禁止。JobSystemの公開ヘッダにGraphの具体型を安易に公開せず、必要な接続はJobs内に限定する。Poolの内部スケジューラとExecutorは同じFoundation内に置き、循環includeは前方宣言やprivate実装で避ける。既存Graphの include audit の制約を削除してはならない。
+
+| 型 | 責務 | 所有権・寿命 |
+|---|---|---|
+| JobSystem | Worker、Ready Queue、受付・停止、実行状態の同期 | Application等の所有者。runを完了まで登録 |
+| JobGroup | 依存なしの複数Jobの完了・失敗契約 | shared state、登録後seal、Waitは外部専用 |
+| JobGraphBuilder | Job/辺の登録、Compile | 単一スレッドによる構築。Compile成功で消費 |
+| CompiledJobGraph | 検証済みDAG、初期入次数、roots、Callable・名前 | 初期はmove-only・一回限り。実行中は不変トポロジー |
+| JobGraphExecution | Job状態、pending、failed predecessor、残数、例外 | run単位。PoolとRunHandleで共有。完了条件まで保有 |
+| JobGraphExecutor | DAG受付・後続解放、run completion | Poolへの非所有参照。所有者より先に破棄 |
+| JobGraphNodeHandle | Builder内の頂点の外部識別 | graph token/世代/index。別Builderへ使用不可 |
+| JobGraphRunHandle | 実行の観測・待機・例外取得 | run stateを保持。デストラクタは待たない |
+
+構造を不変にし、実行状態を分離する。JG08でトポロジーと実行ごとのCallable/contextをさらに分離し、安全な再実行を許可する。初期は単発Graphなので、Callableの並行再利用・参照キャプチャの再バインドを許さない。
+
+### 3.1 既存Graph API再利用表
+
+| API | 再利用方法 | 注意 |
+|---|---|---|
+| graph::VertexIndex = size_t | 密なindexとして内部利用 | 公開Handleと区別。変換はJobs側 |
+| graph::GraphDirection::Directed | predecessor -> successor | 無向Graphは不可 |
+| graph::AdjacencyView | 必要に応じ静的concept適合テスト | viewは借用・同期解析用。実行中に借用のまま持たない |
+| graph::AdjacencySnapshot::CreateFromEdges | 所有する不変隣接構造 | 参照/検証用の既存型をMVPで再利用。製品CSR化は計測後 |
+| graph::TopologicalSort | 構築時に全頂点を検証 | m_InDegreeはソートで消費される。初期pendingを別に計算 |
+| graph::GraphResult / GraphError | Graph構築失敗の詳細 | Jobs受付・実行エラーと区別 |
+| BFS/DFS | 診断、影響範囲の探索 | hot pathの失敗伝播は反復的な辺走査で行う |
+| ConnectedComponents | 無向化した診断ビュー等（将来） | 有向DAGに直接適用しない |
+| SCC、彩色、Critical Path | 将来の汎用Graph拡張候補 | 現時点では未実装。別承認で追加 |
+
+## 4. JobGraph API・契約案（JG00で確定、コード未実装）
+
+以下は設計指示用の宣言例。C++23を前提とするが、対象の実ビルド標準・ツールチェーンをJG00で確認する。依存関係を公開ヘッダに持たせる範囲やResult型の実装方式は既存規約と照合する。
+
+```cpp
+struct JobGraphNodeHandle
+{
+    std::uint64_t m_GraphId;
+    std::uint64_t m_Generation;
+    std::size_t m_Index;
+};
+
+// JobResult<T> は名前付きの値またはJobErrorを表す提案型。
+// GraphErrorを保持する場合はJobs側の境界で変換する。
+class JobGraphBuilder
+{
+public:
+    template<typename TFunction>
+    JobResult<JobGraphNodeHandle> AddJob(
+        std::string_view name, TFunction&& function);
+
+    JobResult<void> AddDependency(
+        JobGraphNodeHandle predecessor,
+        JobGraphNodeHandle successor);
+
+    JobResult<CompiledJobGraph> Compile() &&;
+};
+
+class JobGraphExecutor
+{
+public:
+    explicit JobGraphExecutor(JobSystem& jobs);
+    JobResult<JobGraphRunHandle> Execute(CompiledJobGraph&& graph);
+};
+```
+
+- 初期Callable: void()、所有するコピー可能なcallable（std::function<void()>相当）をサポート。move-only Callableは既存Submitでは維持し、Graph側の最適化段階で別途評価する。
+- Builder: コピー禁止。Handleの所属・世代を検査する。名前はコピーして所有する。範囲・自己辺・重複辺を拒否。重複辺はGraph一般の並行辺契約と異なるJobs固有仕様である。
+- Compile: 全入力検証、Directed snapshot、TopologicalSort、入次数とrootsの生成。成功後にBuilderを消費し、旧Handleは新Builderで利用不可。失敗時にJobを実行しない。失敗後のBuilder再利用を保証しない（消費API）。
+- Execute: 受付成功時はGraph全体をPoolが所有し、失敗時はJobを一つも公開せず、明示的エラーを返す。初期は一回限り。受付失敗後の移動元再実行は保証しない。
+- RunHandle: Valid/IsReady/Wait/GetSummary/RethrowIfFailed等。WaitとRethrowIfFailedは外部スレッド専用とし、完了後に結果を読めるよう同期する。IsReadyは非ブロッキング。Handle破棄による勝手な取消・ブロックは行わない。
+- Graph空入力: 正常な0件のrun、即時完了。ただし停止時の受付拒否規約は通常runと整合する。
+- JobResult: InvalidHandle、DuplicateDependency、InvalidCallable、SelfDependency、CycleDetected（GraphError詳細付き）、RejectedStopping、ResourceFailure等を区別。失敗時の診断詳細・noexceptの可否をJG00で確定する。失敗時に値を使えない設計。
+- メモリ確保失敗: 静的構築中は既存Graphと同じく bad_alloc 等の伝播を許容。受付前の確保失敗はジョブ非公開のまま ResourceFailure または明文化された例外を返す。Worker完了経路では後述の事前確保契約を守る。
+
+## 5. Scheduler・終了・並行安全性の詳細契約
+
+### 5.1 Compileと実行
+
+1. 頂点列の全Job/名前/Callableを確定。
+2. 辺リストの検証・重複拒否。Builderでの重複判定は membership index 等を用いて期待O(1)を候補とする。最終ソートで拒否する方式を採るならO(E log E)を計測・明示する。
+3. AdjacencySnapshot::CreateFromEdges(Directed, V, edges)。
+4. TopologicalSortの成功を確認（CycleDetectedでは部分順序を成功扱いしない）。
+5. 出隣接を再走査し、初期入次数、初期rootsを生成。頂点と辺の走査はO(V+E)（重複判定等を除く）。
+6. Executeでrun状態・JobごとのReadyノード・伝播用作業領域を事前確保し、Pool受付ロックを取得。
+7. Runningのみ新規Graphを受付。受付単位で全runを登録してから初期rootsを公開。停止競合時は全体を拒否する。
+8. WorkerはReadyを取り出しRunningへ遷移、user callableをロック外で実行。
+9. 正常/例外の終端状態を公開。各後続のpendingを1回減らす。最後の依存が終端になったとき、失敗先行数0ならReady、それ以外はSkipped。
+10. Skippedも終端として子孫に失敗を伝播（明示FIFO/反復、再帰しない）。独立分岐は実行継続。
+11. 全頂点が終端、かつrunの実行中・Queue参照の処理が完了したら完了を公開、待機者へ通知。
+
+### 5.2 状態と不変条件
+
+```mermaid
+stateDiagram-v2
+    [*] --> Waiting
+    Waiting --> Ready: pending=0 / 全先行成功
+    Waiting --> Skipped: pending=0 / 失敗先行あり
+    Ready --> Running
+    Running --> Completed
+    Running --> Failed
+    Completed --> [*]
+    Failed --> [*]
+    Skipped --> [*]
+```
+
+| 値 | 契約 |
+|---|---|
+| pending[v] | 未終端の先行Job数。初期値は入次数。辺毎一回減算 |
+| failed predecessors[v] | Failed/Skipped先行数。ready判定前に更新 |
+| remaining | 未終端の頂点数（Vで初期化、各頂点一回減算） |
+| state | Waiting / Ready / Running / Completed / Failed / Skipped |
+| completion | remaining==0 かつ run固有のQueue参照/実行処理が終了。通知は一度 |
+
+ユーザー処理の副作用は自動rollbackしない。独立分岐の成功は残る。例外は std::exception_ptr 等で保持し、初期版は失敗数・スキップ数・最小indexの実Job例外を完了後に決定的に取得する（first wall-clock failureとは区別）。依存順序はセマンティックなデータ競合を自動解決しない。同時にアクセスする外部データの安全性は利用側の責務。固定順序で結果を縮約することと、Worker実行順序が決定的であることは別である。
+
+### 5.3 同期の基本案
+
+初期版は既存Poolのscheduler mutex（queue/stop/Graph状態/受付済みrun）を統一同期境界とし、複数mutexの循環ロックを避ける。ユーザーJob本体、再入可能なCallable破棄、外部コールバック、joinはmutex外で行う。Waitは同じ状態を保護するCVまたはrun専用の明確な同期機構を使用し、待機条件は終端状態をpredicateとする。mutexによるrelease/acquireとQueue取り出しの同期で先行Jobの書き込みを後続Jobから参照可能にする。
+
+Graphの後続公開は受付後のメモリ割当失敗を避けるため、JG05の基準設計ではV個のReady用ノードとV個の伝播作業領域を受付前に確保する。既存std::queueは通常Submitに残し、Graph内部には事前確保済みノードを連結するReady listをPool内に設ける。両者のReady数に基づき、両方がある場合に交互に取り出す等の公平性規約を設ける。通常Submit同士のFIFO順は維持する（Graphと通常Jobを跨ぐ全体FIFOは保証しない）。別実装を選ぶなら、後続公開時に確保失敗しても残runを安全に終端化できることをJG00/JG05で証明し、同じテストを満たす。
+
+Workerは実行するrunを強参照で保持し、終端の公開後も関係するcallback/ノードの後処理を完了するまで状態が破棄されないこと。最後のrun参照やCallableの破棄をscheduler mutex保持中に行わない。ユーザーの参照キャプチャ先はrun完了まで生存する必要がある。利用側のWaitをRAIIで保証するか、共有所有データを渡す。
+
+JG09の条件付きAtomic化では fetch_sub(1, memory_order_acq_rel) の旧値1だけがready権を獲得する。単なるrelaxedで依存完了を公開しない。全predecessorの書き込みのhappens-before、失敗フラグの順序、Queue同期、run lifetimeと終端管理を再検証する。atomic化単独でlock-free全体を保証しない。
+
+### 5.4 同一Pool内の待機・再入
+
+- WorkerLoop開始時にthread-localで所属Poolを設定、終了時に解除する。
+- Wait(Group/Graph)、同期ParallelFor、停止・joinは同一Pool Workerから禁止（ParallelForは明示直列fallbackに限定）。
+- 既存 std::future の get/wait 自体は標準APIのため横取りできない。禁止契約を文書化し、Raven提供の待機APIで実行時検査する。既存Worker内の同一Pool future待ちは呼び出し側を監査する。
+- Workerは依存未解決Jobを取り出して待ち続けない。ReadyだけをQueueへ載せる。
+- 複数Pool間の相互待機は保証対象外。Job callbackからPoolの破棄・停止・joinを行わない。
+
+### 5.5 Shutdown
+
+```mermaid
+stateDiagram-v2
+    [*] --> Running
+    Running --> Draining: 所有スレッドが停止開始
+    Draining --> Stopped: Queue空・active=0・受付済みruns=0 / join完了
+```
+
+Running: 通常受付可能。Draining: 外部Submitと新規runを拒否し、受付済みrunから発生したReady Jobだけは内部公開可能。Stopped: 全Worker join済み。Workerの終了条件は通常Queue/Graph Ready listが空、active==0、受付済みrunが0、かつDraining。Draining存在中にReadyがなくてもactive/runが残る間は待機する。状態遷移と受付判定は同一mutexで線形化する。公開APIにStop/Shutdownを加える場合、所有スレッドからの呼出しとidempotenceを定義し、破棄と外部API利用の競合は禁止する。既存IsStoppingと無効future契約を維持。停止前にrunが受付された場合は途中の依存Jobもすべて終端へ到達させる（実行不能なユーザーJobが無限にブロックする場合は保証できない）。
+
+## 6. ファイル・ビルド構成案
+
+以下の新規ファイルはマイルストーン単位で追加。不要な分割はJG00で調整する。パスはリポジトリルート相対。以降の表で Jobs/ = Root/Root/Raven/Core/Jobs/、Raven/ = Root/Root/Raven/ とする。
+
+```text
+Root/Root/Raven/Core/Jobs/
+  JobSystem.h / .cpp / .inl
+  JobTypes.h
+  JobResult.h
+  JobGroup.h / .cpp
+  Graph/
+    JobGraphBuilder.h / .cpp / .inl
+    CompiledJobGraph.h / .cpp
+    JobGraphExecutor.h / .cpp
+    JobGraphExecution.h / .cpp
+  Tests/
+    JobSystemSelfTests.h / .cpp
+Root/Tests/
+  JobSystemTests.cpp
+  JobGraphTests.cpp
+  JobGraphBenchmarks.cpp
+scripts/
+  test-windows-jobs.ps1
+  audit-graph-includes.py
+```
+
+- 製品実装: Root/Root/Raven.Foundation.Items.props、Raven.Foundation.vcxproj.filtersに登録。既存Foundation.vcxprojがpropsを取り込むため、必要がなければ個別vcxprojは変更しない。
+- Root/Testsのstandaloneテストは専用ps1で必要最小限の製品cppをリンク。Root本体内の既存SelfTestsの登録先はRaven.Root.Items.propsとRoot.vcxproj.filters。製品ソースをRootで重複コンパイルしない。
+- structure.txt は Raven/以下のファイル追加・移動・削除と同じマイルストーンで更新。
+- audit-graph-includes.py はGraph外の個別許可ファイルを所属プロジェクトごとの規約で検査。既存glTF Runtimeの登録、Graph Foundation登録、header単独コンパイル、逆依存禁止を保持。Jobs一般ディレクトリを無条件に許可しない。
+- 非テンプレートは h/cpp、テンプレートは h/inl。m_（メンバ）、p（生ポインタ）、m_p（生ポインタメンバ）、1行1宣言・処理、名前付きstruct、重要な日本語コメント。AGENTS.mdに従う。
+
+## 7. 全体マイルストーンと既存Stageの対応
+
+| ID | 目的 | 優先 | 旧Stage | 前提 | 状態 |
+|---|---|---|---|---|---|
+| JG00 | 設計・契約確定 | P0 | 1,2,5設計 | なし | 提案 |
+| JG01 | Worker Pool安定化・測定基盤 | P0 | 1 | JG00 | 未着手 |
+| JG02 | JobGroup / Counter | P1 | 2 | JG01 | 未着手 |
+| JG03 | ParallelFor | P1 | 3 | JG02 | 未着手 |
+| JG04 | JobGraph静的構築・検証 | P1 | 5前半 | JG02、原則JG03完了 | 未着手 |
+| JG05 | DAG Executor・受付・終端 | P1 | 5後半 | JG04 | 未着手 |
+| JG06 | 並行・異常・Shutdown検証 | P0 | 1,5 | JG05 | 未着手 |
+| JG07 | 既存処理へ段階導入 | P1 | 4 | JG03, JG06 | 未着手 |
+| JG08 | 再利用・Profiler | P2 | 5,7,8 | JG07 | 未着手 |
+| JG09 | 条件付き最適化 | P3 | 6,7,8 | JG08の測定 | 未着手 |
+
+旧Stage 0は実装済み。Stage 4（実利用）のうち安全なGroup/ParallelFor導入はJG03で検証用に実施可能だが、大規模移行はJG07へ分離する。
+
+```mermaid
+flowchart LR
+    A[JG00] --> B[JG01] --> C[JG02] --> D[JG03] --> E[JG04] --> F[JG05] --> G[JG06] --> H[JG07] --> I[JG08] --> J[JG09]
+```
+
+以下の全マイルストーンは個別承認制。各開始前に基準SHA、対象範囲、テスト、完了条件、リスクを提示する。変更が範囲を超える場合は停止し再承認。完了時は作業ブランチからPRを作り、差分・試験・未検証・残課題を記載して停止する。master直接変更/マージは別途明示承認。
+
+## 8. JG00 — 詳細設計と承認
+
+**目的:** 本書の提案を実装可能なAPI/責務/エラー契約へ確定する。コード製品変更なし。
+
+**対象:** roadmap/new/JobSystem_Roadmap.md、必要に応じて設計記録（承認後）。読み取り対象は基準コード、Graph GT00/GT05、AGENTS.md、既存登録、structural audit、Windows実行スクリプト。
+
+**実装指示（設計作業）**
+- [ ] 基準SHAで既存利用先とJobSystemのAPI/停止/所有順を再確認。対象外の派生設計は別項目。
+- [ ] 本書4〜5節のAPI、失敗契約、寿命、重複依存、RunHandle、Ready list、単一scheduler mutexを正式決定。
+- [ ] 既存Submitの互換表作成（void、戻り値、move-only Callable、例外、無効future）。
+- [ ] Graph auditの許可ファイル/所属先対応案、ビルド登録、独立テスト入口を明記。
+- [ ] JG01のP0修正とSPH/Sceneの利用側リスクを同一PRで扱うか別PRにするか確定。問題再現が未確認なら修正を強制しない。
+- [ ] JG01以降の変更対象を利用側まで明記。計測環境・数値精度契約を定義。
+
+**検証:** 文書レビュー、既存API・コードとの対応表、スコープ確認。製品ビルド不要。
+
+**完了条件:** ユーザーが対象範囲、実行契約、JG01の着手範囲を明示承認。未決事項に決定者と次の判断条件を付す。
+
+**リスク:** API名やエラー型を過早に固定、既存futureの破壊的変更。判断が必要な箇所は承認待ちとして残す。
+
+## 9. JG01 — JobSystem安定化・基本計測
+
+**前提:** JG00承認。Graphを実行する機能は追加しない。
+
+**対象:** Jobs/JobSystem.h/.cpp/.inl（テンプレート分離）、Jobs/Tests/JobSystemSelfTests.h/.cpp（必要時）、Root/Tests/JobSystemTests.cpp（新）、scripts/test-windows-jobs.ps1（新）、Foundation props/filters・structure.txt、計画書。利用側修正は別承認の場合はJG01aとして管理。
+
+**実装指示**
+- [ ] <memory>等の必要includeを明示。既存Submitのテンプレートをh/inlへ移す場合、宣言/定義/戻り値を一致させる。
+- [ ] Worker生成時の部分失敗をcatchし、生成済みWorkerに停止通知して全join、その後再送出。決定的に生成失敗を注入できるテスト境界を用意する（本番に恒常的な失敗設定を持ち込まない）。
+- [ ] 所属Poolのthread-local識別・テスト。Pool所有者による停止のみ、破棄との競合は禁止。
+- [ ] Queue受付、pop、active、状態をロックで整合させる。Running/Draining/Stopped（または同等の明示状態）と停止後の受付拒否を定義。
+- [ ] 既存future経由の例外伝播を維持。Failed計器を追加するならpackaged_taskが例外をfutureへ格納することを考慮（外側try/catchだけで失敗数を数えない）。
+- [ ] 受付・開始・終端・拒否、pending/active、最大Queue深度、待機・実行時間を計測可能にする。計測on/offの費用比較。
+- [ ] SPH Force・Scene async受付拒否のリスクを再現する独立試験/静的契約を作り、必要なら許可範囲内でdrain/失敗遷移修正。未承認の利用側変更は行わない。
+
+**テスト**
+- JS01: Void/値型/move-only callable、戻り値、Job例外。
+- JS02: 1/2/4/自動Worker、N件のexactly-once、並行Producer、空Queue。
+- JS03: 生成途中例外、投入割当失敗、停止と受付競合、受付済みJobの実行、停止後無効future。
+- JS04: 所有スレッドの停止、Active=0/Queue空の整合、Worker所属の検査。
+- MSVC x64 Debug/Releaseでstandaloneテスト、Foundationの関連ビルド。既存SPH/Serialization/Numerical/Scene対象テストは利用箇所に影響する場合に実行。
+
+**完了条件:** 既存API互換性を維持し、上記の異常系でもterminate/deadlock/参照寿命違反なし。計測結果の基準値と未実施環境を記録。Releaseでassertに依存しない。
+
+**リスク:** packaged_taskの例外契約破壊、停止とJob登録の競合。破棄と外部APIの競走をサポートする設計と誤解されないようにする。
+
+## 10. JG02 — JobGroup / Counter
+
+**前提:** JG01完了・マージ確認。依存辺なしの一括待機を先に確立する。
+
+**対象:** Jobs/JobGroup.h/.cpp、JobTypes.h、JobResult.h（必要に応じて追加）、JobSystem.h/.cpp/.inl、Root/Tests/JobSystemTests.cpp、登録/structure.txt。
+
+**実装指示**
+- [ ] Group shared state（pending、closed、failure count、例外、CV）。外部のgroup handleが失われても受付済みJobが所有する。
+- [ ] 複数producerで登録可能、Sealで登録終了を線形化。Seal後の受付は拒否。WaitはSeal済みのみ、空Groupは即時完了。
+- [ ] 受付とpending増加の順序を同期。Queueへの登録に失敗した場合は必ずrollbackし、受付済みJobは終端時に一回減算。
+- [ ] terminal guard（RAIIまたは同等）でユーザーJobの例外を捕捉し、Counterの減算と完了通知を保証。例外は明示的に取得する。
+- [ ] Worker内Waitを検出し拒否。既存個別future APIは維持する。
+- [ ] 初期Groupは一回限り。必要に応じ新規Groupを生成する。Wait完了前にresetしない。
+
+**テスト:** JS05 空、Seal後登録、複数producer、途中投入拒否、例外、handle破棄、Wait競合。JS06 1 Worker、同一Pool Worker内Wait拒否、途中停止。監視timeoutで永久待機を検出。
+
+**完了条件:** pendingがunderflowせず、Waitは受付成功分が全て終端となるまで復帰しない。失敗と拒否が区別できる。既存Submitの回帰なし。
+
+**リスク:** Sealと登録の競合、例外時のcountリーク。ロック順序を検証し、JobGroupをGraphのDAG状態と混同しない。
+
+## 11. JG03 — ParallelFor
+
+**前提:** JG02完了。利用側の範囲分割を共通化する。
+
+**対象:** JobSystem.h/.inl、必要ならJobRange等の名前付き型、Root/Tests/JobSystemTests.cpp、必要ならテスト用小規模ベンチマーク。SPH/データ本体の全面移行はしない。
+
+**実装指示**
+- [ ] 半開区間 [begin,end) をgrainSize単位で分割する同期API。end<begin、grainSize==0、overflowを処理する。
+- [ ] 0要素は何もしない、1 Workerまたは小規模区間は直列実行を許容する。閾値は設定/測定結果に基づく。
+- [ ] 同一Pool Workerからの呼出しは直列fallback（外部スレッドと同等の処理結果）を明記。一般Graph Waitは禁止。
+- [ ] 受付前に可能な作業領域を確保し、部分受付失敗では既受付Jobを全drain後に明示エラーを返す。黙って全範囲を再実行しない。既存SPHの未投入範囲fallbackは移行時に別契約として維持。
+- [ ] 全範囲の排他的書き込み、Callableの並行呼出し安全性、例外後の結果未確定を文書化。成功時だけ「全Index一度」を保証。失敗時の副作用rollbackはしない。
+- [ ] まず共通ParallelForと独立テストで確認し、caller参加、重み付き分割は実利用に基づいて別途追加。
+
+**テスト:** JS07 空、1要素、端数、grain=0、不正範囲、上限境界、1/2/4 Worker、全Index訪問回数。JS08 例外・停止・部分受付・ネスト、直列結果との比較。
+
+**完了条件:** 成功した全Indexがexactly-once。失敗後に借用中のJobが残らない。計測による直列fast pathの確認。
+
+**リスク:** 範囲加算overflow、Callableの可変状態を共有する競合、既存利用側の分割・精度・fallback破壊。
+
+## 12. JG04 — JobGraph静的構築・検証
+
+**前提:** JG02完了、原則JG03完了。Worker実行はまだ実装しない。
+
+**対象:** Jobs/Graph/JobGraphBuilder.h/.cpp/.inl、CompiledJobGraph.h/.cpp、JobTypes/JobResultの拡張、Root/Tests/JobGraphTests.cpp、Foundation props/filters、structure.txt、scripts/audit-graph-includes.py、test-windows-jobs.ps1。
+
+**実装指示**
+- [ ] Builder/Handle/Graphの所有権・move規約。異なるBuilderのハンドルと古い世代を拒否する。
+- [ ] AddJobで所有するJob名とvoid callableを構築。失敗時のBuilder整合性を保証。無効Callableは拒否。
+- [ ] AddDependency(predecessor, successor)の順序を統一。端点、自己辺、重複辺を拒否する。
+- [ ] Compileで graph::AdjacencySnapshot::CreateFromEdges と graph::TopologicalSort を使用。一回の構造世代内でdense indexが有効。
+- [ ] 初期入次数・rootsを別に作成。Topo workspaceの消費済み入次数は使用しない。Topo orderは全辺制約検証・診断用に保持。
+- [ ] CompiledJobGraphの構造を実行中に変更できない設計とし、借用spanを所有対象より長く保持しない。
+- [ ] Graphの既存15ファイルは原則無変更。新規Graph利用ファイルをauditに個別登録しFoundation所属を検証。glTF既存チェック維持。
+- [ ] Graphの失敗とJobsの失敗を変換し、循環時に部分順序や実行可能runを返さない。
+
+**テスト:** DG01 空、孤立、Chain、Fan-in/out、Diamond、非連結、deep chain。DG02 自己依存/複数頂点閉路/重複/不正Handle/不正Callable/メモリ確保失敗。DG03 初期入次数・root・全辺のtopological orderを独立計算と比較（固定seed）。既存Graph5本の独立テストとaudit（MSVC/利用可能Linux）。
+
+**完了条件:** 正常DAG以外は実行可能なGraphを取得できない。Graph基盤のAPI/依存/テスト維持。新規ファイル登録整合とヘッダ単独コンパイルを確認。
+
+**リスク:** 重複辺の数え方、ID取り違え、GraphResultの失敗値誤使用、auditのRuntime所属前提の修正漏れ。
+
+## 13. JG05 — JobGraphExecutor / Run State
+
+**前提:** JG04完了。最初の並列DAG実行を行う。
+
+**対象:** Jobs/Graph/JobGraphExecutor.h/.cpp、JobGraphExecution.h/.cpp、CompiledJobGraph（実行で必要な内部参照）、JobSystem.h/.cpp/.inl（内部受付/Ready list/run registry）、JobTypes/JobResult、Root/Tests/JobGraphTests.cpp、登録/structure.txt。
+
+**実装指示**
+- [ ] Executeで実行状態を事前確保し、PoolのRunning受付とpending初期化を完了させてからrootsを公開する。
+- [ ] Graphの初期・後続Readyは受付済みrun固有のノードから投入（追加確保なし）。通常Queueとの公平性を保証する。
+- [ ] Worker取り出し・状態遷移はscheduler mutex配下、Callableはロック外。例外は内部で捕捉。
+- [ ] 完了時に出隣接を走査し、pendingを一回減算。最後の先行終端でReadyまたはSkippedへ遷移。
+- [ ] Failed/Skippedの子孫を反復で伝播させる。remaining/active/registryとの整合を保つ。実行中Jobの強制停止はしない。
+- [ ] RunHandleのready/wait/summary/例外取得と寿命を確実にする。通知は状態遷移と同期させる。
+- [ ] Drainingでは外部受付拒否、内部Ready公開許可。Queue空だけでWorkerを停止しない。
+- [ ] 通常Submitへの影響を最小化し、既存の戻り値、例外、FIFO（通常同士）を回帰確認する。
+
+**テスト:** DG04 Chain/Fan-out/Fan-in/Diamond/disconnected・実行回数、1/2/4 Worker、先行書き込みが後続で可視。DG05 単一失敗/複数失敗/全root失敗/独立分岐継続/深いskip chain。DG06 空Graph、run handle破棄、受付拒否、初期確保失敗、run所有権。基本停止中の後続実行。
+
+**完了条件:** DAGはすべて終端となり、成功Jobのみ後続を解放。Ready listの追加確保なし（測定または注入試験）、Worker内部待機なし。既存JobSystemの回帰なし。
+
+**リスク:** Queue登録とrun状態の分離不整合、子孫への失敗伝播、完了通知後のUAF、停止時のWorker早期退出。JG06が完了するまで本番利用しない。
+
+## 14. JG06 — 並行安全性・終了・異常系専用検証
+
+**前提:** JG05の基本実行が動作。利用側移行なし。
+
+**対象:** JobSystem/JobGroup/JobGraphExecutor/Execution（本フェーズで判明した不具合のみ）、JobSystemTests.cpp、JobGraphTests.cpp、test-windows-jobs.ps1、必要ならCIへの独立テスト組み込み（承認対象）。
+
+**実装指示**
+- [ ] ready公開・pop・例外・完了の同期点をリスト化。偽通知、停止競合、複数実行者の状態遷移を監査。
+- [ ] latch/barrier等で先行Jobを意図的に止め、停止開始後に解放。待機中Graphの後続が必ず実行/終端となることを検証。
+- [ ] 受付前のallocation failureとWorker生成失敗を注入し、受付済みrunは途中の割当なしで終端へ進めることを検証。
+- [ ] 早期RunHandle破棄、複数Graph、多数Producer、通常Submit混在、所有データ破棄の競合を検証。禁止された寿命/再入をテストで明確に区別。
+- [ ] 依存不変条件の観測・検査（pending、remaining、終端数、active、queue、registry）。assertのみでなくRelease判定を追加。
+- [ ] 固定seedランダムDAGで独立のトポロジカル参照と照合し、任意のWorkerスケジュールで全先行完了条件を検査。
+- [ ] Linux環境が利用可能ならTSan、ASan/UBSanを別々に実行。Windows MSVC Debug/Releaseを実行。未使用のsanitizerや未検証環境は記録。
+
+**テスト:** DG07 多数producer/graphの混在、shutdown競合、依存失敗、Join、完了/IsReady/Wait競合。DG08 100,000程度の鎖（資源に合わせ調整、深さへの非再帰性）、幅広いfan-out、疎ランダムDAG、重いfan-in、各Jobの非atomicな専用結果を後続が読む可視性検査。失敗注入とwatchdog。既存5 Graphテスト/auditとFoundationビルド。
+
+**完了条件:** 全テスト通過・タイムアウトなし。データ競合/寿命違反の診断がない（実行した環境に限る）。未検証であればその理由・必要なWindows実機試験を残し、本番移行判断を別途承認。安全性リスクが残った場合JG07へ進まない。
+
+**リスク:** 時間依存テストの不安定さ、TSan環境制約、テスト成功と証明の混同。sleepだけで順序を作らず、同期プリミティブ・外部watchdogで再現性を確保。
+
+## 15. JG07 — 既存処理へ段階的導入
+
+**前提:** JG06完了。各サブマイルストーンの開始を個別承認。既存方式を残して比較する。性能悪化・数値誤差・不具合時は新方式を既定にしない。
+
+| ID | ファイル・目的 | 詳細指示と検証 | 完了条件・リスク |
+|---|---|---|---|
+| JG07A | Physics/Numerical/Execution/CPU/CpuDotProduct.h/.cpp、関連PhysicsFieldSelfTests：小規模Fan-in | 部分和を専用領域へ書き、固定投入順のReductionをJobGraphで試す。Serial/SIMD/既存Jobsを保持。空・小規模・不正サイズ・例外・drainを比較。 | 既存Jobsと同じ分割/縮約順で一致または許容誤差根拠あり。計測により採用可否を記録。小Job粒度で負荷増の可能性。 |
+| JG07B | Data/Serialization/ParallelDeserialize.h/.inl、Data/Tests/ParallelDeserializeTests.cpp、StructuredDataBenchmarks.cpp | Chunkごとの独立変換→エラー集約→候補確定。キャンセル、部分失敗、既存output不変更、最小失敗index等の契約維持。最終swapは利用側の安全な同期境界で行う。 | 既存直列/並列の出力・エラー・キャンセルの結果一致。MinElements/MinTokens維持。共有Adapterのスレッド安全性未保証に注意。 |
+| JG07C | Physics/Fluid/SPHSolver.h/.cpp、SceneFluidSimulation（必要時）、Physics/Tests/FluidSPHSelfTests.cpp | density分割→全Density/近傍確定→force分割→全Force確定→積分/境界/統計。近傍粒子の他範囲データ参照があるため同範囲だけの依存は禁止。既存weighted ranges、caller参加の性能、Verlet/cache、CFL substep、AoS/SoA、CPU/ GPU選択を維持。既存専用ProfilerがMain Thread限定なら結果を同期後に発行。 | 直列/旧Jobs/Graphで粒子密度・力・位置・速度・統計を比較。例外時drain。CFL/Verlet・重み付き範囲の回帰。異常・性能劣化時は旧方式へ。 |
+| JG07D（条件付き） | SceneTransitionController.h/.cpp、関連Sceneテスト、CPU Asset準備部分 | 現行futureを必要がない限り変更しない。複数の独立CPU preparationが確認された場合だけGraph化。Scene生成/GPU/Cache finalizeはApplication Threadへ戻す。 | 非ブロッキング更新、失敗/拒否/取消時の旧Scene維持、破棄順を検証。長時間IOのCPU Pool占有に注意。 |
+
+将来候補: Animationの独立キャラクター/Pose処理、Asset CPU解析、Collision候補の独立処理、Physics Constraint Solver。本計画で自動的に実装せず、実コードのデータ所有権・依存関係を別途調査する。
+
+**共通テスト:** 比較モード、同じ設定/入力/Worker、固定seed、Warm-up、Release計測、境界値と失敗経路。既存テスト（scripts/test-windows-structured-data.ps1、test-windows-advanced-numerical.ps1、test-windows-continuum.ps1等）とmain.cppの対象入口を実行。SPHは既存SelfTests・測定入口を確認して選択する。
+
+**完了条件:** 最低1つの実処理で数値/出力/失敗契約を維持し、代表負荷で比較可能な測定を記録。置換が有効でない対象は旧方式を維持し、保留理由を明記。
+
+## 16. JG08 — CompiledGraph再利用とProfiler
+
+**前提:** JG07の実用性・計測結果を確認。
+
+**対象:** CompiledJobGraph、JobGraphExecution、JobGraphExecutor、JobGraphBuilder（構造と実行入力分離）、Root/Tests/JobGraphTests.cpp、Root/Tests/JobGraphBenchmarks.cpp、既存Core/Diagnostics利用境界（必要時）。FoundationからDiagnosticsへの逆依存を作らず、結果のsnapshotや外部sink側で取得する。
+
+**実装指示**
+- [ ] トポロジー（依存・名前・初期入次数）とrunごとのcallable/context bindingを分離。初期再利用は直列のrun再実行に限定し、同一Graphの同時実行は別contextが明確に分離できる場合のみ承認する。
+- [ ] graph token/generationが有効な限りトポロジー固定。構造更新は新CompiledGraphを構築し、古いrunと混同しない。
+- [ ] 各runのpending、状態、例外、残数の完全初期化。実行中Graphをresetしない。
+- [ ] Graphの構築/実行/Queue待ち/依存待ち/実Job時間、run Node/Arc数、Worker稼働率、allocated bytes/countを記録。
+- [ ] Job名・実行ID・Worker番号・時刻を収集し、診断時のDAG可視化用DOT/JSON等はsnapshot出力。Hot pathで毎Jobの動的文字列生成を避ける。収集on/off費用を比較。
+- [ ] BenchmarksにChain、wide、diamond/reduction、疎DAG、微小/中/大Job粒度、既存実処理を追加。
+
+**テスト:** DG09 反復実行、例外後の新run、異なる入力context、古いhandleの誤用、計測有効/無効の結果同一性。ウォーム再実行時の割当とtime分布を記録。
+
+**完了条件:** 複数フレーム経過しても古い状態が残らない。診断値が実測状態と一致。性能差の原因を構築負荷/Queue競合/Job本体/起床/割当として切り分けられる。
+
+**リスク:** 参照キャプチャの古いデータ、Profilerの競合、計測負荷、Foundation→Diagnostics依存の逆転。
+
+## 17. JG09 — 条件付きスケジューリング最適化
+
+**前提:** JG08の測定が特定のオーバーヘッドを示す。各施策は個別承認・比較検証。性能改善がない場合は採用しない。
+
+| ID | 施策 | 着手根拠 | 詳細設計/検証 |
+|---|---|---|---|
+| JG09A | Atomic dependency counters | scheduler mutexの依存通知競合が支配的 | acq_relによる先行書き込みの可視性、旧値1による唯一のready担当、failure伝播、queue/updateの線形化、TSan・fan-in stress |
+| JG09B | Critical Path優先度 | 待ち行列の順序によるmakespan増大が支配的 | 既存topological orderの逆順で残経路長を計算。Job時間の推定値は有限・非負、overflow検査。公平性・飢餓防止。重み計測はJobs、汎用DAG最長経路だけGraph側追加を検討 |
+| JG09C | Work Stealing | 共有Ready Queueの競合・Worker間負荷偏り | Local deque + 外部Global Queue。まずロック付きdeque。steal/通知/Draining/全Queue消化/公平性を検証 |
+| JG09D | Allocation最適化 | std::functionやqueue/shared stateの確保が支配的 | move-only callable、SBO、Job Pool/Slab、既存Core/Memory適合、alignment、枯渇/破棄/寿命検証 |
+| JG09E | 追加機能 | 実利用要求 | 協調的取消、Main Thread completion queue、IO Pool、priority/affinity。別契約。Graph動的編集・GPU実行は別ロードマップ |
+
+Critical Pathの式: R(v) = w(v) + max(R(u))（uは後続頂点、終端ではmax=0）。逆トポロジカル順にO(V+E)。理論下限 T_P >= max(W/P,L) は全仕事量W、Critical Path L、P本の等価Workerでの下限であり、実際の速度予測ではない。
+
+**完了条件:** 変更前後の同一負荷・同一ハードウェア・Releaseで再現性ある改善、数値結果/安全性/公平性の維持。改善しない施策は保留または撤回。性能条件の目標値はJG08基準に基づいて設定し、固定の高速化率を保証しない。
+
+## 18. 共通テスト対応表
+
+| ID | 検証項目 | 開始段階 | 合格条件 |
+|---|---|---|---|
+| JS01〜04 | Basic/Future/Worker生成/終了 | JG01 | 既存互換、例外伝達、受付済み完了、停止後拒否 |
+| JS05〜06 | JobGroup/Counter/Wait | JG02 | Seal一貫性、全受付済み終端、Underflowなし |
+| JS07〜08 | ParallelFor | JG03 | 正常時全Index一度、失敗時drain、ネスト安全 |
+| DG01〜03 | Static DAG・エラー・入次数 | JG04 | 全辺順序、循環/自己依存等拒否、Graph回帰 |
+| DG04〜06 | 実行・結果・失敗 | JG05 | 依存順、exactly-once、skip伝播、寿命 |
+| DG07〜08 | 同時受付・停止・stress | JG06 | 安全な終端、競合の診断なし、再現性 |
+| INT01 | CpuDotProduct | JG07A | 固定縮約順、許容差、旧方式比較 |
+| INT02 | ParallelDeserialize | JG07B | エラー順・output commit・取消契約 |
+| INT03 | SPH | JG07C | 粒子/統計/近傍/cache/CFL、例外drain |
+| INT04 | Scene async | JG07D | CPU準備とMain Thread境界、ロード失敗 |
+| DG09 | 再実行・診断 | JG08 | fresh run state、正しい計器、比較計測 |
+| OPT01〜 | 個別性能施策 | JG09 | 改善・回帰・安全性 |
+
+### 18.1 実行方針・コマンド候補
+
+新規スクリプトの契約案（未作成・未実行）:
+
+```powershell
+# JG01以降: 新規提案スクリプト
+powershell -ExecutionPolicy Bypass -File scripts/test-windows-jobs.ps1 -Configuration Debug
+powershell -ExecutionPolicy Bypass -File scripts/test-windows-jobs.ps1 -Configuration Release
+
+# JG04以降: 既存Graph回帰
+powershell -ExecutionPolicy Bypass -File scripts/test-windows-graph.ps1 -Configuration Debug
+powershell -ExecutionPolicy Bypass -File scripts/test-windows-graph.ps1 -Configuration Release
+```
+
+```bash
+# 既存監査。JG04でFoundationの承認済み利用先を追加した版を使用
+python3 scripts/audit-graph-includes.py --cxx g++
+python3 scripts/audit-graph-includes.py --cxx clang++
+```
+
+standalone testは最低限の製品cppをC++23/-pthread（Linux）、MSVC /std相当でリンクする。実際のコンパイルフラグは既存scripts・Raven.Library.props等と照合。LinuxはTSanとASan/UBSanを別のexe/構成で実行し、Debug/Releaseに相当する最適化条件を記録。Windowsはx64 Debug/Releaseと /W4 等、利用可能なVS2026実機で確認する。MSBuildは対象Foundation→関係プロジェクト→必要に応じ全体。既存テストスクリプトの実引数は実行時に確認。CIへの追加は承認された範囲のみ。
+
+### 18.2 性能試験
+
+| 指標 | 取得方法 | 比較の注意 |
+|---|---|---|
+| Compile time | 辺構築・検証・Topo・初期state個別計測 | cold/warm分離 |
+| Graph execution overhead | 実Jobが極小のDAG | 同数Job/辺、受付と実行を分離 |
+| Queue wait / dependency wait | Ready登録/Worker開始/先行解決時刻 | 定義を混同しない |
+| Worker utilization | active時間/観測時間 | caller参加は別計上 |
+| allocation count / bytes | 計測用allocator/専用exeのみnew/delete計数 | 本番のグローバル置換はしない |
+| throughput / latency | 件数/秒、中央値/p95/p99 | fixed seed、warm-up、複数試行 |
+| 実処理フレーム | Numerical/Data/SPH同条件 | 旧Serial/旧Jobs/Graph、CPU/GPU混在区別 |
+
+比較条件（CPU、OS、コンパイラ、構成、Worker数、粒度、V/E、試行数、計測on/off、基準SHA）を保存。短い処理でGraph計算費用が支配的なら直列/既存Jobsを選ぶ。性能試験は達成値と未計測項目を区別する。
+
+## 19. 主要リスク、採否判断
+
+| リスク | 重要度 | 対応/判断 |
+|---|---|---|
+| 依存未解決Jobの待機 | P0 | Readyのみ投入、Worker Wait禁止、1 Worker test |
+| 例外/停止/受付途中失敗 | P0 | 事前確保、原子的受付、終端回数、drain、failure injection |
+| 外部データの寿命切れ | P0 | run owns callable/state、借用期間契約、handle破棄試験 |
+| 複数先行の可視性 | P0 | mutex同期、Atomic化は別検証 |
+| JobGraphとPhysicsの誤った依存 | P0 | 全Density barrier、固定縮約順、共有書き込み監査 |
+| Graph↔Jobs依存逆転 | P1 | 依存監査・Foundation所属検証 |
+| 不要なGraph構築費用 | P1 | Compile/Execute分離、JG08再利用、旧方式維持 |
+| メインスレッド制約違反 | P0 | Scene/GPU/Window/CacheはWorkerから直接操作しない |
+| 最適化複雑化 | P2 | JG09条件付き、施策別PR・比較 |
+| Graph一般の拡張の乱発 | P2 | SCC/彩色/CSR等は需要と別承認。初期Graph配下変更不要 |
+
+## 20. 運用・進捗記録テンプレート
+
+マイルストーンID:
+- 開始承認日時:
+- 基準SHA / 作業ブランチ:
+- 承認された目的・対象ファイル:
+- 実装内容・設計差分:
+- テストコマンド / 環境 / 終了コード:
+- 成功・失敗件数 / Warning:
+- ベンチマーク条件 / 結果:
+- 未実行・残リスク:
+- PR URL / merge状態:
+- 完了条件を満たしたか:
+- 次マイルストーンの開始承認: 未承認
+
+全マイルストーンについてユーザーの承認を得るまでは未着手として管理する。本書の作成はJG00承認やJG01実装完了を意味しない。
+
+## 21. 将来構想（初期ロードマップの外側）
+
+Graph理論の共有基盤を利用して Frame Task Graph（CPU処理の順序）、Animation Graph、Asset Dependency Graph、Physics Island/Constraintカラーリング、Render Graph、GPU Compute Graphへ発展できる。CPU JobとGPU fence/barrier、Main Thread制約を同じExecutorで無理に処理しない。JobGraphはCPU依存実行、Graphは純粋な構造解析の責務を維持する。
+
+## 22. 根拠資料
+
+基準コミット: https://github.com/kou42/Raven/tree/51707867f2e81f0b418a94fcad385fa51f0a94f7
+
+- 既存JobSystem Roadmap: https://github.com/kou42/Raven/blob/51707867f2e81f0b418a94fcad385fa51f0a94f7/roadmap/new/JobSystem_Roadmap.md
+- Graph Theory Roadmap (GT05検証記録含む): https://github.com/kou42/Raven/blob/51707867f2e81f0b418a94fcad385fa51f0a94f7/roadmap/new/computational_science/Raven_Graph_Theory_Roadmap.md
+- GT00 Baseline: https://github.com/kou42/Raven/blob/51707867f2e81f0b418a94fcad385fa51f0a94f7/roadmap/new/computational_science/Raven_Graph_Theory_GT00_Baseline.md
+- Graph実装: https://github.com/kou42/Raven/tree/51707867f2e81f0b418a94fcad385fa51f0a94f7/Root/Root/Raven/Graph
+- Jobs実装: https://github.com/kou42/Raven/tree/51707867f2e81f0b418a94fcad385fa51f0a94f7/Root/Root/Raven/Core/Jobs
+- SPHSolver: https://github.com/kou42/Raven/blob/51707867f2e81f0b418a94fcad385fa51f0a94f7/Root/Root/Raven/Physics/Fluid/SPHSolver.cpp
+- CpuDotProduct: https://github.com/kou42/Raven/blob/51707867f2e81f0b418a94fcad385fa51f0a94f7/Root/Root/Raven/Physics/Numerical/Execution/CPU/CpuDotProduct.cpp
+- ParallelDeserialize: https://github.com/kou42/Raven/blob/51707867f2e81f0b418a94fcad385fa51f0a94f7/Root/Root/Raven/Data/Serialization/ParallelDeserialize.inl
+- SceneTransitionController: https://github.com/kou42/Raven/blob/51707867f2e81f0b418a94fcad385fa51f0a94f7/Root/Root/Raven/Scene/SceneTransitionController.cpp
+- Foundation登録: https://github.com/kou42/Raven/blob/51707867f2e81f0b418a94fcad385fa51f0a94f7/Root/Root/Raven.Foundation.Items.props
+- Graph監査: https://github.com/kou42/Raven/blob/51707867f2e81f0b418a94fcad385fa51f0a94f7/scripts/audit-graph-includes.py
+- AGENTS.md: https://github.com/kou42/Raven/blob/51707867f2e81f0b418a94fcad385fa51f0a94f7/AGENTS.md
+
+前回の関連ファイル調査に基づき、本書作成時にmasterが同じSHAであることを再確認した。Notion運用ガイドとRaven開発・C++実装・技術調査スキルは同セッションで確認済み。今回のAPI/ファイル分割、テスト名、同期方式は新規提案であり、コンパイル済みではない。既存GT05の試験通過は当時のロードマップの記録であり、今回の再実行結果ではない。ローカル未コミット変更、実行時の未知の利用経路、現行性能は未確認。
+
+**次の作業:** JG00の対象・決定事項をレビューし、リポジトリへの計画反映とJG01開始を個別に承認する。
