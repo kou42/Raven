@@ -409,6 +409,8 @@ D:.
     |   |   |   |           StringSelfTests.h
     |   |   |   |
     |   |   |   +---Jobs
+    |   |   |   |   |   JobGroup.cpp
+    |   |   |   |   |   JobGroup.h
     |   |   |   |   |   JobSystem.cpp
     |   |   |   |   |   JobSystem.h
     |   |   |   |   |   JobSystem.inl

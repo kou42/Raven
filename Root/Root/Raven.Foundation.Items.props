@@ -7,6 +7,7 @@
     <RavenFoundationSource Include="Raven\Core\Containers\String.cpp" />
     <RavenFoundationSource Include="Raven\Core\Containers\StringView.cpp" />
     <RavenFoundationSource Include="Raven\Core\CPUProfiler.cpp" />
+    <RavenFoundationSource Include="Raven\Core\Jobs\JobGroup.cpp" />
     <RavenFoundationSource Include="Raven\Core\Jobs\JobSystem.cpp" />
     <RavenFoundationSource Include="Raven\Core\JsonLexicalReader.cpp" />
     <RavenFoundationSource Include="Raven\Core\JsonParser.cpp" />
@@ -79,6 +80,7 @@
     <RavenFoundationHeader Include="Raven\Core\Containers\Vector.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\WeakHandle.h" />
     <RavenFoundationHeader Include="Raven\Core\CPUProfiler.h" />
+    <RavenFoundationHeader Include="Raven\Core\Jobs\JobGroup.h" />
     <RavenFoundationHeader Include="Raven\Core\Jobs\JobSystem.h" />
     <RavenFoundationHeader Include="Raven\Core\Jobs\JobSystem.inl" />
     <RavenFoundationHeader Include="Raven\Core\JsonLexicalReader.h" />
