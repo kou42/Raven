@@ -324,7 +324,13 @@ Stop は構築スレッドのみ実行可能。破棄も同じスレッドで行
 
 MSVC x64 Debug / Release でFoundationビルドと scripts/test-windows-jobs.ps1 のJS01–04が成功。Windows NT 10.0.26300、Core i9-10900K、Visual Studio 18（Foundation v143）。2 Workerで空のJob 10,000件の投入開始から停止完了までを各条件20回交互に測定。Releaseの中央値 / p95 は時計計測なし 5.913 / 6.389 ms、あり 6.123 / 6.550 ms。単一環境の参考値。
 
-SceneのLoading完了条件は拒否時に偽となり、SPHの先行get例外時には後続の借用が残り得ることを独立モデルで確認した。実際のScene・SPHの実行頻度は未計測。利用側の変更はJG01aの承認待ち。
+SceneのLoading完了条件は拒否時に偽となり、SPHの先行get例外時には後続の借用が残り得ることを独立モデルで確認した。実際のScene・SPHの実行頻度は未計測。
+
+### JG01a 利用側の異常経路
+
+SceneTransitionController は受付拒否時に PreparationFailed を記録し、既存の失敗処理で旧Sceneを維持して暗転を解除する。SPHSolver は呼び出し元の計算または get の失敗時に、残る有効なfutureをwaitしてから元の例外を再送出する。
+
+MSVC x64 Debug / Releaseで変更対象と既存テストをコンパイルし、JS01–04と独立検証を実行。停止済みPoolでInstant・FadeのLoading終了と、SPHの呼び出し元・Workerの例外時に2 Workerの回収と元の例外を確認した。ComputeForceRange は noexcept のため、検証用コピーの呼び出し直前に例外を注入した。DebugでSceneLifecycle・FluidSPHの既存セルフテストも成功。Releaseではassert依存のセルフテストを省略した。
 
 ## 10. JG02 — JobGroup / Counter
 

@@ -1008,27 +1008,46 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
         }
     }
 
-    ForceNeighborCounts counts = ComputeForceRange(
-        particles, rangeBegin, particles.size(), cachedRanges, usesSoA);
-    uint64_t minimumRangeCandidates = counts.m_Candidates;
-    uint64_t maximumRangeCandidates = counts.m_Candidates;
+    ForceNeighborCounts counts{};
+    uint64_t minimumRangeCandidates = 0u;
+    uint64_t maximumRangeCandidates = 0u;
     double minimumJobMilliseconds = std::numeric_limits<double>::max();
     double maximumJobMilliseconds = 0.0;
-    // 積分でPositionとVelocityを書き換える前に、借用中のJobをすべて完了させます。
-    if (jobCount > 0u)
+    try
     {
-        Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.ForceJobWait",
-            Diagnostics::DiagnosticCategory::Physics);
+        counts = ComputeForceRange(
+            particles, rangeBegin, particles.size(), cachedRanges, usesSoA);
+        minimumRangeCandidates = counts.m_Candidates;
+        maximumRangeCandidates = counts.m_Candidates;
+        // 積分でPositionとVelocityを書き換える前に、借用中のJobをすべて完了させます。
+        if (jobCount > 0u)
+        {
+            Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.ForceJobWait",
+                Diagnostics::DiagnosticCategory::Physics);
+            for (std::size_t index = 0u; index < jobCount; ++index)
+            {
+                const ForceNeighborCounts jobCounts = jobs[index].get();
+                minimumRangeCandidates = std::min(minimumRangeCandidates, jobCounts.m_Candidates);
+                maximumRangeCandidates = std::max(maximumRangeCandidates, jobCounts.m_Candidates);
+                counts.m_Candidates += jobCounts.m_Candidates;
+                counts.m_Accepted += jobCounts.m_Accepted;
+                minimumJobMilliseconds = std::min(minimumJobMilliseconds, jobCounts.m_Milliseconds);
+                maximumJobMilliseconds = std::max(maximumJobMilliseconds, jobCounts.m_Milliseconds);
+            }
+        }
+    }
+    catch (...)
+    {
+        // 呼び出し元の計算やgetが失敗しても、粒子と近傍キャッシュの借用が終わるまで戻らない。
+        // 残りはwaitだけで回収し、後続の例外で最初の失敗を上書きしない。
         for (std::size_t index = 0u; index < jobCount; ++index)
         {
-            const ForceNeighborCounts jobCounts = jobs[index].get();
-            minimumRangeCandidates = std::min(minimumRangeCandidates, jobCounts.m_Candidates);
-            maximumRangeCandidates = std::max(maximumRangeCandidates, jobCounts.m_Candidates);
-            counts.m_Candidates += jobCounts.m_Candidates;
-            counts.m_Accepted += jobCounts.m_Accepted;
-            minimumJobMilliseconds = std::min(minimumJobMilliseconds, jobCounts.m_Milliseconds);
-            maximumJobMilliseconds = std::max(maximumJobMilliseconds, jobCounts.m_Milliseconds);
+            if (jobs[index].valid() == true)
+            {
+                jobs[index].wait();
+            }
         }
+        throw;
     }
 
     // Workerは計測値をfutureで返し、共有Profilerへの登録は同期後に行います。
