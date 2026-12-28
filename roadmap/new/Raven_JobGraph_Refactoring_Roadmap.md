@@ -256,7 +256,7 @@ scripts/
 | JG01 | Worker Pool安定化・測定基盤 | P0 | 1 | JG00 | レビュー待ち |
 | JG02 | JobGroup / Counter | P1 | 2 | JG01 | レビュー待ち |
 | JG03 | ParallelFor | P1 | 3 | JG02 | レビュー待ち |
-| JG04 | JobGraph静的構築・検証 | P1 | 5前半 | JG02、原則JG03完了 | 未着手 |
+| JG04 | JobGraph静的構築・検証 | P1 | 5前半 | JG02、原則JG03完了 | レビュー待ち |
 | JG05 | DAG Executor・受付・終端 | P1 | 5後半 | JG04 | 未着手 |
 | JG06 | 並行・異常・Shutdown検証 | P0 | 1,5 | JG05 | 未着手 |
 | JG07 | 既存処理へ段階導入 | P1 | 4 | JG03, JG06 | 未着手 |
@@ -395,20 +395,28 @@ MSVC x64 Debug / ReleaseでFoundationビルドとJS01–08が成功。上限境�
 **対象:** Jobs/Graph/JobGraphBuilder.h/.cpp/.inl、CompiledJobGraph.h/.cpp、JobTypes/JobResultの拡張、Root/Tests/JobGraphTests.cpp、Foundation props/filters、structure.txt、scripts/audit-graph-includes.py、test-windows-jobs.ps1。
 
 **実装指示**
-- [ ] Builder/Handle/Graphの所有権・move規約。異なるBuilderのハンドルと古い世代を拒否する。
-- [ ] AddJobで所有するJob名とvoid callableを構築。失敗時のBuilder整合性を保証。無効Callableは拒否。
-- [ ] AddDependency(predecessor, successor)の順序を統一。端点、自己辺、重複辺を拒否する。
-- [ ] Compileで graph::AdjacencySnapshot::CreateFromEdges と graph::TopologicalSort を使用。一回の構造世代内でdense indexが有効。
-- [ ] 初期入次数・rootsを別に作成。Topo workspaceの消費済み入次数は使用しない。Topo orderは全辺制約検証・診断用に保持。
-- [ ] CompiledJobGraphの構造を実行中に変更できない設計とし、借用spanを所有対象より長く保持しない。
-- [ ] Graphの既存15ファイルは原則無変更。新規Graph利用ファイルをauditに個別登録しFoundation所属を検証。glTF既存チェック維持。
-- [ ] Graphの失敗とJobsの失敗を変換し、循環時に部分順序や実行可能runを返さない。
+- [x] Builder/Handle/Graphの所有権・move規約。異なるBuilderのハンドルと古い世代を拒否する。
+- [x] AddJobで所有するJob名とvoid callableを構築。失敗時のBuilder整合性を保証。無効Callableは拒否。
+- [x] AddDependency(predecessor, successor)の順序を統一。端点、自己辺、重複辺を拒否する。
+- [x] Compileで graph::AdjacencySnapshot::CreateFromEdges と graph::TopologicalSort を使用。一回の構造世代内でdense indexが有効。
+- [x] 初期入次数・rootsを別に作成。Topo workspaceの消費済み入次数は使用しない。Topo orderは全辺制約検証・診断用に保持。
+- [x] CompiledJobGraphの構造を実行中に変更できない設計とし、借用spanを所有対象より長く保持しない。
+- [x] Graphの既存15ファイルは原則無変更。新規Graph利用ファイルをauditに個別登録しFoundation所属を検証。glTF既存チェック維持。
+- [x] Graphの失敗とJobsの失敗を変換し、循環時に部分順序や実行可能runを返さない。
 
 **テスト:** DG01 空、孤立、Chain、Fan-in/out、Diamond、非連結、deep chain。DG02 自己依存/複数頂点閉路/重複/不正Handle/不正Callable/メモリ確保失敗。DG03 初期入次数・root・全辺のtopological orderを独立計算と比較（固定seed）。既存Graph5本の独立テストとaudit（MSVC/利用可能Linux）。
 
 **完了条件:** 正常DAG以外は実行可能なGraphを取得できない。Graph基盤のAPI/依存/テスト維持。新規ファイル登録整合とヘッダ単独コンパイルを確認。
 
 **リスク:** 重複辺の数え方、ID取り違え、GraphResultの失敗値誤使用、auditのRuntime所属前提の修正漏れ。
+
+### JG04 実装・検証記録
+
+JobGraphBuilderは単一スレッドで構築し、Compile() && の成否にかかわらず消費される。HandleはBuilderの識別子・世代・添字を検査する。ジョブ名とコピー可能なvoid()を所有し、依存は先行から後続の順で登録する。重複を検出する集合と入力順の辺列を保持し、辺列の追加失敗時は集合への登録も取り消す。
+
+Directed snapshotとTopologicalSortに成功した場合のみ、元の辺から初期入次数とrootsを生成する。CompiledJobGraphは移動専用。名前と配列の借用ビューは移動・破棄まで有効で、一時オブジェクトからの取得を禁止する。循環はGraphErrorを保持するCycleDetected、確保失敗はResourceFailureとして返す。構築中はジョブを実行しない。
+
+MSVC x64 Debug / ReleaseでFoundationビルド、JS01–08、DG01–03、既存Graph独立テスト5本とGraphBenchmarksが成功。20,000頂点の連鎖と固定seed 20261229の128グラフで初期入次数、roots、全辺の順序を照合。登録・辺追加・Compileの確保失敗をテスト専用の注入点で確認した。依存監査とClangのヘッダー単独コンパイル13本が成功。検証用コピーで許可外の直接includeを拒否することも確認した。Linuxは未検証。
 
 ## 13. JG05 — JobGraphExecutor / Run State
 

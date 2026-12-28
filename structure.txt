@@ -411,9 +411,19 @@ D:.
     |   |   |   +---Jobs
     |   |   |   |   |   JobGroup.cpp
     |   |   |   |   |   JobGroup.h
+    |   |   |   |   |   JobResult.h
+    |   |   |   |   |   JobResult.inl
+    |   |   |   |   |   JobTypes.h
     |   |   |   |   |   JobSystem.cpp
     |   |   |   |   |   JobSystem.h
     |   |   |   |   |   JobSystem.inl
+    |   |   |   |   |
+    |   |   |   |   +---Graph
+    |   |   |   |   |       CompiledJobGraph.cpp
+    |   |   |   |   |       CompiledJobGraph.h
+    |   |   |   |   |       JobGraphBuilder.cpp
+    |   |   |   |   |       JobGraphBuilder.h
+    |   |   |   |   |       JobGraphBuilder.inl
     |   |   |   |   |
     |   |   |   |   \---Tests
     |   |   |   |           JobSystemSelfTests.cpp
