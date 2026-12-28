@@ -1,5 +1,8 @@
 #pragma once
 
+#include <chrono>
+#include <cstdint>
+#include <memory>
 #include <condition_variable>
 #include <cstddef>
 #include <functional>
@@ -25,30 +28,27 @@ public:
     JobSystem(const JobSystem&) = delete;
     JobSystem& operator=(const JobSystem&) = delete;
 
-    template<typename Function>
-    auto Submit(Function&& function) -> std::future<std::invoke_result_t<Function>>
+    struct Statistics
     {
-        using Result = std::invoke_result_t<Function>;
+        std::uint64_t m_Accepted = 0;
+        std::uint64_t m_Started = 0;
+        std::uint64_t m_Finished = 0;
+        std::uint64_t m_Rejected = 0;
+        std::size_t m_Pending = 0;
+        std::size_t m_Active = 0;
+        std::size_t m_MaxQueueDepth = 0;
+        std::chrono::nanoseconds m_TotalWait{};
+        std::chrono::nanoseconds m_TotalExecution{};
+    };
 
-        auto task = std::make_shared<std::packaged_task<Result()>>(std::forward<Function>(function));
-        std::future<Result> future = task->get_future();
+    JobSystem(std::size_t workerCount, bool isTimingEnabled);
+    // 所有スレッドのみ停止可能。Submitとの競合は許可し、破棄前には外部呼び出しを終了する。
+    bool Stop();
+    bool IsWorkerThread() const noexcept;
+    Statistics GetStatistics() const;
 
-        {
-            std::lock_guard<std::mutex> lock(m_Mutex);
-            if (m_Stopping == true)
-            {
-                return {};
-            }
-
-            m_Jobs.emplace([task]()
-            {
-                (*task)();
-            });
-        }
-
-        m_Condition.notify_one();
-        return future;
-    }
+    template<typename Function>
+    auto Submit(Function&& function) -> std::future<std::invoke_result_t<Function>>;
 
     std::size_t GetWorkerCount() const { return m_Workers.size(); }
     bool IsStopping() const;
@@ -56,12 +56,25 @@ public:
 private:
     void WorkerLoop();
 
-private:
+    bool Enqueue(std::function<void()> function);
+    enum class State { Running, Draining, Stopped };
+    using Clock = std::chrono::steady_clock;
+    struct Job
+    {
+        std::function<void()> m_Function;
+        Clock::time_point m_QueuedAt;
+    };
+
+    const std::thread::id m_Owner;
+    const bool m_IsTimingEnabled;
+    Statistics m_Statistics;
     std::vector<std::thread> m_Workers;
-    std::queue<std::function<void()>> m_Jobs;
+    std::queue<Job> m_Jobs;
     mutable std::mutex m_Mutex;
     std::condition_variable m_Condition;
-    bool m_Stopping = false;
+    State m_State = State::Running;
 };
 
 } // namespace Raven
+
+#include "Raven/Core/Jobs/JobSystem.inl"

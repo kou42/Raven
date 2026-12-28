@@ -80,6 +80,7 @@
     <RavenFoundationHeader Include="Raven\Core\Containers\WeakHandle.h" />
     <RavenFoundationHeader Include="Raven\Core\CPUProfiler.h" />
     <RavenFoundationHeader Include="Raven\Core\Jobs\JobSystem.h" />
+    <RavenFoundationHeader Include="Raven\Core\Jobs\JobSystem.inl" />
     <RavenFoundationHeader Include="Raven\Core\JsonLexicalReader.h" />
     <RavenFoundationHeader Include="Raven\Core\JsonParser.h" />
     <RavenFoundationHeader Include="Raven\Core\JsonValue.h" />

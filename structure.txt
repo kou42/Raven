@@ -411,6 +411,7 @@ D:.
     |   |   |   +---Jobs
     |   |   |   |   |   JobSystem.cpp
     |   |   |   |   |   JobSystem.h
+    |   |   |   |   |   JobSystem.inl
     |   |   |   |   |
     |   |   |   |   \---Tests
     |   |   |   |           JobSystemSelfTests.cpp
