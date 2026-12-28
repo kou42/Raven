@@ -19,21 +19,26 @@ $sources = '"{0}\Root\Tests\JobSystemTests.cpp" "{0}\Root\Root\Raven\Core\Jobs\J
 if ($Configuration -eq 'Debug') {
     $sources += " `"$repo\Root\Root\Raven\Core\Jobs\Tests\JobSystemSelfTests.cpp`""
 }
-$graphSources = (@(
-    'Core\Jobs\Graph\JobGraphBuilder.cpp',
+$executionSources = (@(
+    'Core\Jobs\Graph\JobGraphExecution.cpp',
+    'Core\Jobs\Graph\JobGraphExecutor.cpp',
     'Core\Jobs\Graph\CompiledJobGraph.cpp',
-    'Graph\Core\GraphResult.cpp',
-    'Graph\Core\AdjacencySnapshot.cpp'
+    'Graph\Core\AdjacencySnapshot.cpp',
+    'Graph\Core\GraphResult.cpp'
+) | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' '
+$graphSources = (@(
+    'Core\Jobs\JobSystem.cpp',
+    'Core\Jobs\Graph\JobGraphBuilder.cpp'
 ) | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' '
 $batch = @(
     '@echo off'
     "call `"$vcvars`" >nul"
     'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /DRAVEN_JOB_SYSTEM_TESTS /I`"$repo\Root\Root`" $sources /Fe:JobSystemTests.exe > build.log 2>&1"
+    "cl $flags /DRAVEN_JOB_SYSTEM_TESTS /I`"$repo\Root\Root`" $sources $executionSources /Fe:JobSystemTests.exe > build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'JobSystemTests.exe > tests.log 2>&1'
     'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /DRAVEN_JOB_GRAPH_TESTS /I`"$repo\Root\Root`" `"$repo\Root\Tests\JobGraphTests.cpp`" $graphSources /Fe:JobGraphTests.exe >> build.log 2>&1"
+    "cl $flags /DRAVEN_JOB_GRAPH_TESTS /I`"$repo\Root\Root`" `"$repo\Root\Tests\JobGraphTests.cpp`" $graphSources $executionSources /Fe:JobGraphTests.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'JobGraphTests.exe >> tests.log 2>&1'
     'exit /b %errorlevel%'

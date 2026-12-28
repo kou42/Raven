@@ -17,8 +17,8 @@ class CompiledJobGraph
 public:
     CompiledJobGraph(const CompiledJobGraph&) = delete;
     CompiledJobGraph& operator=(const CompiledJobGraph&) = delete;
-    CompiledJobGraph(CompiledJobGraph&&) noexcept = default;
-    CompiledJobGraph& operator=(CompiledJobGraph&&) noexcept = default;
+    CompiledJobGraph(CompiledJobGraph&& other) noexcept;
+    CompiledJobGraph& operator=(CompiledJobGraph&& other) noexcept;
 
     std::size_t GetJobCount() const noexcept;
     std::string_view GetName(std::size_t index) const&;
@@ -35,6 +35,8 @@ public:
 
 private:
     friend class JobGraphBuilder;
+    friend class JobGraphExecution;
+    friend class JobGraphExecutor;
 
     struct Job
     {
@@ -46,6 +48,7 @@ private:
         std::vector<std::size_t> inDegrees, std::vector<std::size_t> roots,
         std::vector<std::size_t> order);
 
+    bool m_IsValid = true;
     std::vector<Job> m_Jobs;
     graph::AdjacencySnapshot m_Adjacency;
     std::vector<std::size_t> m_InitialInDegrees;

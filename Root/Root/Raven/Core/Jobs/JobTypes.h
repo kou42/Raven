@@ -23,7 +23,10 @@ enum class JobErrorCode
     CycleDetected,
     ResourceFailure,
     InvalidGraph,
-    ConsumedBuilder
+    ConsumedBuilder,
+    RejectedStopping,
+    InvalidWorkerContext,
+    NotReady
 };
 
 } // namespace Raven
