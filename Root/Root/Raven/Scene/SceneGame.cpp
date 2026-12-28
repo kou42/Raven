@@ -15,7 +15,6 @@
 #include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
-#include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/Renderer/RHI/RHIShaderBinaryLoader.h"
 #include "Raven/Scene/SceneCameraSystem.h"
@@ -751,7 +750,7 @@ void SceneGame::OnCreate()
     if (m_PreparedResources != nullptr && m_PreparedResources->IsValid() == true)
     {
         // Sphere/Cubeの頂点・Index生成はWorker Preparationで完了済みです。
-        // Mesh化だけをMain Threadで行い、Legacy BackendのGPU Resource生成境界を守ります。
+        // Mesh化だけをMain Threadで行い、GPU Resource生成をMain Threadに限る境界を守ります。
         m_SphereMesh = CreateRef<Mesh>(
             m_PreparedResources->SphereGeometry);
         m_BoxMesh = CreateRef<Mesh>(
@@ -894,8 +893,6 @@ void SceneGame::OnDestroy()
     m_Material.reset();
     m_ShadowMesh.reset();
     m_ShadowMaterial.reset();
-    m_VertexArray.reset();
-    m_ShadowVertexArray.reset();
     m_SphereMesh.reset();
     m_BoxMesh.reset();
 }

@@ -16,7 +16,6 @@
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
 #include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
-#include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/Scene/Components.h"
 #include "Raven/Scene/SceneCameraSystem.h"

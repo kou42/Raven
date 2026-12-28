@@ -253,7 +253,6 @@
     <RavenRuntimeSource Include="Raven\Platform\Vulkan\VulkanSceneRuntime.cpp" />
     <RavenRuntimeSource Include="Raven\Platform\Vulkan\VulkanSceneTriangleDemo.cpp" />
     <RavenRuntimeSource Include="Raven\Renderer\Layer\Layer.cpp" />
-    <RavenRuntimeSource Include="Raven\Renderer\Layer\SandboxLayer.cpp" />
     <RavenRuntimeSource Include="Raven\Renderer\Mesh\Deformation\MeshDeformationSystem.cpp" />
     <RavenRuntimeSource Include="Raven\Renderer\Mesh\Deformation\SoftBodyClothDeformer.cpp" />
     <RavenRuntimeSource Include="Raven\Renderer\Mesh\Deformation\SoftBodyJellyMeshDeformer.cpp" />
@@ -590,7 +589,6 @@
     <RavenRuntimeHeader Include="Raven\Platform\Vulkan\VulkanSceneRuntime.h" />
     <RavenRuntimeHeader Include="Raven\Platform\Vulkan\VulkanSceneTriangleDemo.h" />
     <RavenRuntimeHeader Include="Raven\Renderer\Layer\Layer.h" />
-    <RavenRuntimeHeader Include="Raven\Renderer\Layer\SandboxLayer.h" />
     <RavenRuntimeHeader Include="Raven\Renderer\Mesh\Deformation\MeshDeformationInstance.h" />
     <RavenRuntimeHeader Include="Raven\Renderer\Mesh\Deformation\MeshDeformationSystem.h" />
     <RavenRuntimeHeader Include="Raven\Renderer\Mesh\Deformation\MeshDeformer.h" />

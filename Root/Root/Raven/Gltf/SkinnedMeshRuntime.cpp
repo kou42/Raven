@@ -510,7 +510,7 @@ bool SkinnedMeshRuntimeAsset::Update(float deltaTime, std::string* errorMessage)
         }
 
         // MeshDeformationInstance::Update()内でSkeletalMeshDeformer::Update()が呼ばれ、
-        // CPU Geometry変形後にMesh::SyncGeometry()まで既存の変形経路で処理されます。
+        // CPU Geometryの変形までを既存の変形経路で処理し、GPUへの転送は描画準備が行います。
         primitive.DeformationInstance->Update(deltaTime);
     }
 

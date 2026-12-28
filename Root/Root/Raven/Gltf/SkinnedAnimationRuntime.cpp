@@ -534,7 +534,7 @@ bool SkinnedAnimationRuntime::Update(
     }
 
     // Pose同期後に既存MeshDeformation経路を1回だけ通します。
-    // SkeletalMeshDeformer::Update() -> CPU Skinning -> Mesh::SyncGeometry()の責務は既存側へ残します。
+    // SkeletalMeshDeformer::Update() -> CPU Skinning -> 描画準備でのGPU転送の責務は既存側へ残します。
     return m_TargetAsset->Update(deltaTime, errorMessage);
 }
 

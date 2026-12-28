@@ -69,7 +69,7 @@ public:
 
     // Editor専用リソースやPanelの初期化入口です。
     // Scene View / Game View用のRHI off-screen Targetを、全Backend共通の契約で生成します。
-    // 未対応Explicit BackendではBackend非依存状態だけを初期化し、GPU Resourceは生成しません。
+    // Viewport未対応のRuntimeではBackend非依存状態だけを初期化し、GPU Resourceは生成しません。
     void OnAttach() override;
 
     // Editor専用リソースやPanelの終了処理入口です。
@@ -135,8 +135,8 @@ private:
         float width, float height, bool enableEntityPicking, const char* debugName);
 
     // Scene ViewをTargetへ描画し、選択Outlineと要求済みのEntity Pickingまでを処理します。
-    // Backendによる違いは、描画命令をその場で発行するか(Legacy Queue)、
-    // Snapshotとして取得しFrame終了時に描画するか(Explicit Runtime)だけです。
+    // 命令をその場で発行するか、Frame終了時にまとめて描画するかはRuntimeが決めます。
+    // どちらも選択したEntityのIDだけを渡し、Editorは描画経路を区別しません。
     bool RenderSceneView(Scene& scene);
     // Game ViewはRuntime Cameraを使用し、OutlineとPickingを持ちません。
     bool RenderGameView(Scene& scene);
@@ -148,15 +148,6 @@ private:
     // SceneがSceneViewportRendererを実装していない場合は通常OnRender()へfallbackします。
     void DrawSceneWithCamera(Scene& scene, const Camera& camera);
 
-    // Scene View専用のEntity Picking Passです。
-    // 通常Scene描画後のDepth Bufferを再利用し、Color Attachment 1(R32I)だけへEntityIndexを書き込みます。
-    // 既存Material/ShaderへPicking出力を追加しないため、ゲーム描画ShaderとEditor機能を分離できます。
-    // 未処理の要求があるFrameだけ描画します。Legacy Queueを使うOpenGLだけが呼び出します。
-    void RenderEntityPickingPass(
-        const Ref<RHIOffscreenRenderTarget>& renderTarget,
-        const Camera& camera);
-    void DrawPickableEntities(Scene& scene, const Camera& camera);
-
     // UI側で実表示矩形から変換済みの、左上原点のPixelを受け取りPickingを要求します。
     // 結果は後続のOnUpdate()で受け取り、描画時のGenerationと組み合わせて選択へ反映します。
     void PickSceneEntityAt(std::uint32_t pixelX, std::uint32_t pixelY);
@@ -166,12 +157,6 @@ private:
     // 結果が届くまでにIndexが再利用されても、別のEntityを選択しません。
     void CapturePickingGenerations(Scene& scene);
     void ResetPicking();
-
-    // Scene View専用のSelection Outline Passです。
-    // 選択EntityのMeshを少し拡大した「Inverted Hull」として再描画し、Front FaceをCullすることで
-    // 元Geometryの外側へはみ出したBack Faceだけを単色表示します。
-    // Stencilを使わないためPipeline State追加を最小限にしつつ、通常ゲーム描画とは完全に分離します。
-    void RenderSelectionOutlinePass(const Camera& camera);
 
 private:
     // ========================================================================
@@ -245,14 +230,6 @@ private:
     std::uint64_t m_PickingSequence = 0u;
     std::unordered_map<EntityIndex, EntityGeneration> m_PickingGenerations;
 
-    // Picking Pass専用Materialです。
-    // ゲーム内Materialを変更せず、EditorだけがR32I AttachmentへEntityIndexを書き込むために使用します。
-    Ref<Material> m_EntityPickingMaterial;
-
-    // Selection Outline専用Materialです。
-    // 選択Entityを通常Materialとは別Pipelineで拡大描画し、ゲーム用Material/Shaderの状態を変更しません。
-    Ref<Material> m_SelectionOutlineMaterial;
-
     // 各Viewport Panelから取得した次Frame用RenderTarget Pixel数です。
     // Viewport Panelの論理DIPへ
     // Window framebuffer倍率を適用した実Pixel数を保存します。
@@ -295,8 +272,6 @@ private:
     // Scene/Game Viewのoff-screen描画先を利用できる場合だけ有効です。
     // Editorの選択・Command履歴等はこの値と分離し、描画未対応BackendでもLayerを登録できます。
     bool m_ViewportRenderingEnabled = false;
-    // Scene描画をExplicit RuntimeのSnapshotで行う場合にtrueです。Targetの扱いは変わりません。
-    bool m_ExplicitViewportRenderingEnabled = false;
 };
 
 } // namespace Raven

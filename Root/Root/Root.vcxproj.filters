@@ -87,8 +87,8 @@
     <None Include="Raven\Assets\Images\test\sample1.png" />
     <None Include="Raven\Assets\Images\test\sample2.png" />
     <None Include="Raven\Assets\Shaders\Fragment\test.frag" />
-    <None Include="Raven\Assets\Shaders\Fragment\texture_test.frag" />
-    <None Include="Raven\Assets\Shaders\Glsl\FlatColor.glsl" />
+    <None Include="Raven\Assets\Shaders\Fragment\EntityPicking.frag" />
+    <None Include="Raven\Assets\Shaders\Fragment\SelectionOutline.frag" />
     <None Include="Raven\Assets\Shaders\ShaderToy\test.frag" />
     <None Include="Raven\Assets\Shaders\Vertex\test.vert" />
     <None Include="Raven\Assets\Shaders\Fragment\FluidSurfaceComposite.frag" />
@@ -99,7 +99,6 @@
     <None Include="Raven\Assets\Shaders\Vertex\FluidSurfaceScreen.vert" />
     <None Include="Raven\Assets\Shaders\Vertex\SceneFluidParticles.vert"><Filter>Raven\Assets\Shaders</Filter></None>
     <None Include="Raven\Assets\Shaders\Fragment\SceneFluidParticles.frag"><Filter>Raven\Assets\Shaders</Filter></None>
-    <None Include="Raven\Assets\Shaders\Vertex\texture_test.vert" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Raven\Core\Containers\Benchmarks\ContainerBenchmark.h" />

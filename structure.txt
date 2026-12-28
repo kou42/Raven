@@ -227,20 +227,16 @@ D:.
     |   |   |   |   |       UI.vs.dxil
     |   |   |   |   |
     |   |   |   |   +---Fragment
+    |   |   |   |   |       EntityPicking.frag
     |   |   |   |   |       FluidSurfaceComposite.frag
     |   |   |   |   |       FluidSurfaceDepth.frag
     |   |   |   |   |       FluidSurfaceSmooth.frag
     |   |   |   |   |       FluidSurfaceThickness.frag
     |   |   |   |   |       SceneFluidParticles.frag
+    |   |   |   |   |       SelectionOutline.frag
     |   |   |   |   |       UI.frag
     |   |   |   |   |       lit.frag
     |   |   |   |   |       test.frag
-    |   |   |   |   |       texture_test.frag
-    |   |   |   |   |
-    |   |   |   |   +---Glsl
-    |   |   |   |   |       EntityPicking.glsl
-    |   |   |   |   |       FlatColor.glsl
-    |   |   |   |   |       SelectionOutline.glsl
     |   |   |   |   |
     |   |   |   |   +---ShaderToy
     |   |   |   |   |       test.frag
@@ -252,7 +248,6 @@ D:.
     |   |   |   |   |       UI.vert
     |   |   |   |   |       lit.vert
     |   |   |   |   |       test.vert
-    |   |   |   |   |       texture_test.vert
     |   |   |   |   |
     |   |   |   |   \---Vulkan
     |   |   |   |           EntityPicking.frag
@@ -587,12 +582,10 @@ D:.
     |   |   |   |   EditorCommandHistory.h
     |   |   |   |   EditorDockLayout.cpp
     |   |   |   |   EditorDockLayout.h
-    |   |   |   |   EditorEntityPicking.cpp
     |   |   |   |   EditorGizmo.cpp
     |   |   |   |   EditorGizmo.h
     |   |   |   |   EditorLayer.cpp
     |   |   |   |   EditorLayer.h
-    |   |   |   |   EditorSelectionOutline.cpp
     |   |   |   |   EditorShortcutRouter.cpp
     |   |   |   |   EditorShortcutRouter.h
     |   |   |   |   EditorViewportGeometry.cpp
@@ -1911,8 +1904,6 @@ D:.
     |   |   |   |   |   OpenGLFramebuffer.h
     |   |   |   |   |   OpenGLOffscreenRenderTarget.cpp
     |   |   |   |   |   OpenGLOffscreenRenderTarget.h
-    |   |   |   |   |   OpenGLIndexBuffer.cpp
-    |   |   |   |   |   OpenGLIndexBuffer.h
     |   |   |   |   |   OpenGLPipeline.cpp
     |   |   |   |   |   OpenGLPipeline.h
     |   |   |   |   |   OpenGLSceneRuntime.cpp
@@ -1921,10 +1912,6 @@ D:.
     |   |   |   |   |   OpenGLShader.h
     |   |   |   |   |   OpenGLTexture.cpp
     |   |   |   |   |   OpenGLTexture.h
-    |   |   |   |   |   OpenGLVertexArray.cpp
-    |   |   |   |   |   OpenGLVertexArray.h
-    |   |   |   |   |   OpenGLVertexBuffer.cpp
-    |   |   |   |   |   OpenGLVertexBuffer.h
     |   |   |   |   |
     |   |   |   |   \---RHI
     |   |   |   |           OpenGLCompute.cpp
@@ -2010,12 +1997,6 @@ D:.
     |   |   |   |
     |   |   |   +---Buffer
     |   |   |   |       BufferLayout.h
-    |   |   |   |       IndexBuffer.cpp
-    |   |   |   |       IndexBuffer.h
-    |   |   |   |       VertexArray.cpp
-    |   |   |   |       VertexArray.h
-    |   |   |   |       VertexBuffer.cpp
-    |   |   |   |       VertexBuffer.h
     |   |   |   |
     |   |   |   +---Camera
     |   |   |   |       Camera.h
@@ -2047,8 +2028,6 @@ D:.
     |   |   |   +---Layer
     |   |   |   |       Layer.cpp
     |   |   |   |       Layer.h
-    |   |   |   |       SandboxLayer.cpp
-    |   |   |   |       SandboxLayer.h
     |   |   |   |
     |   |   |   +---Material
     |   |   |   |       LitMaterialFactory.cpp

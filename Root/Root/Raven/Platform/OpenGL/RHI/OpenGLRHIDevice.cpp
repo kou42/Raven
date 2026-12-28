@@ -25,7 +25,7 @@ public:
     OpenGLGraphicsPipeline(const RHIGraphicsPipelineSpecification& specification,
         const Ref<OpenGLShader>& shader)
         : m_Specification(specification),
-          m_LegacyState(MakeLegacySpecification(specification, shader)),
+          m_State(MakeStateSpecification(specification), shader),
           m_pOwnerWindow(glfwGetCurrentContext())
     {
     }
@@ -41,7 +41,7 @@ public:
 
     void Bind() const
     {
-        m_LegacyState.BindWithAlpha(m_Specification.AlphaBlend);
+        m_State.BindWithAlpha(m_Specification.AlphaBlend);
         if (m_Specification.Blend == true && m_Specification.BlendMode == RHIBlendMode::Additive)
         {
             glBlendFunc(GL_ONE, GL_ONE);
@@ -49,11 +49,9 @@ public:
     }
 
 private:
-    static PipelineSpecification MakeLegacySpecification(
-        const RHIGraphicsPipelineSpecification& source, const Ref<OpenGLShader>& shader)
+    static PipelineSpecification MakeStateSpecification(const RHIGraphicsPipelineSpecification& source)
     {
         PipelineSpecification specification;
-        specification.Shader = shader;
         specification.Topology = source.Topology;
         specification.Cull = source.Cull;
         specification.FrontFaceMode = source.FrontFaceMode;
@@ -65,7 +63,7 @@ private:
     }
 
     RHIGraphicsPipelineSpecification m_Specification;
-    OpenGLPipeline m_LegacyState;
+    OpenGLPipeline m_State;
     GLFWwindow* m_pOwnerWindow = nullptr;
 };
 

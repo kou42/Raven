@@ -3,8 +3,6 @@
 
 #include "Raven/Renderer/Material/Material.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
-#include "Raven/Renderer/RHI/RHITypes.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Renderer/Texture/Texture.h"
 
 namespace Raven
@@ -18,23 +16,8 @@ Ref<Material> CreateLitMaterial(
     float alphaCutoff,
     const DirectionalLightSettings& light)
 {
-    Ref<Shader> shader = Shader::Create(
-        "Raven/Assets/Shaders/Vertex/lit.vert",
-        "Raven/Assets/Shaders/Fragment/lit.frag");
-    if (shader == nullptr &&
-        GetRHIBackend() != RHIBackend::DirectX12 &&
-        GetRHIBackend() != RHIBackend::Vulkan)
-    {
-        return nullptr;
-    }
-
-    // Explicit BackendではShader binaryとnative PipelineをScene Runtimeが所有します。
-    // Material側は描画分類とPipeline stateだけを保持するため、Legacy Shaderがなくても
-    // SpecificationPipelineを生成し、OpenGL Shaderの生成失敗とは区別します。
-
     PipelineSpecification pipelineSpecification{};
     pipelineSpecification.DebugName = "Directional Lit Geometry Pipeline";
-    pipelineSpecification.Shader = shader;
     pipelineSpecification.Topology = PrimitiveTopology::Triangles;
     pipelineSpecification.Cull = CullMode::Back;
     pipelineSpecification.FrontFaceMode = FrontFace::CounterClockwise;
@@ -55,7 +38,7 @@ Ref<Material> CreateLitMaterial(
         return nullptr;
     }
 
-    // Explicit BackendではShaderがnullのため、種別を明示して光源とCutoffの対応表を選びます。
+    // 描画側はこの種別から標準のDirectional Lit Shaderを選びます。
     material->SetShadingModel(MaterialShadingModel::DirectionalLit);
 
     // SurfaceTypeはRender Queue分類の正規データです。

@@ -26,9 +26,9 @@ UITextureView UITextureView::FromTexture(
     UITextureOrigin origin)
 {
     UITextureView view;
-    view.m_SourceType = UITextureSourceType::LegacyTexture;
+    view.m_SourceType = UITextureSourceType::Texture;
     view.m_Origin = origin;
-    view.m_LegacyTexture = texture;
+    view.m_Texture = texture;
     return view;
 }
 
@@ -50,9 +50,9 @@ bool UITextureView::IsValid() const
         return m_Asset != nullptr && m_Asset->IsValid() == true &&
             GetWidth() > 0u && GetHeight() > 0u;
     }
-    if (m_SourceType == UITextureSourceType::LegacyTexture)
+    if (m_SourceType == UITextureSourceType::Texture)
     {
-        return m_LegacyTexture != nullptr && m_LegacyTexture->IsValid() == true &&
+        return m_Texture != nullptr && m_Texture->IsValid() == true &&
             GetWidth() > 0u && GetHeight() > 0u;
     }
     if (m_SourceType == UITextureSourceType::RHITexture)
@@ -85,10 +85,10 @@ std::uint32_t UITextureView::GetWidth() const
         }
         return m_Asset->HasPixelData() == true ? m_Asset->GetPixelData().Width : 0u;
     }
-    if (m_SourceType == UITextureSourceType::LegacyTexture &&
-        m_LegacyTexture != nullptr && m_LegacyTexture->GetWidth() > 0)
+    if (m_SourceType == UITextureSourceType::Texture &&
+        m_Texture != nullptr && m_Texture->GetWidth() > 0)
     {
-        return static_cast<std::uint32_t>(m_LegacyTexture->GetWidth());
+        return static_cast<std::uint32_t>(m_Texture->GetWidth());
     }
     if (m_SourceType == UITextureSourceType::RHITexture && m_RHITexture != nullptr)
     {
@@ -108,10 +108,10 @@ std::uint32_t UITextureView::GetHeight() const
         }
         return m_Asset->HasPixelData() == true ? m_Asset->GetPixelData().Height : 0u;
     }
-    if (m_SourceType == UITextureSourceType::LegacyTexture &&
-        m_LegacyTexture != nullptr && m_LegacyTexture->GetHeight() > 0)
+    if (m_SourceType == UITextureSourceType::Texture &&
+        m_Texture != nullptr && m_Texture->GetHeight() > 0)
     {
-        return static_cast<std::uint32_t>(m_LegacyTexture->GetHeight());
+        return static_cast<std::uint32_t>(m_Texture->GetHeight());
     }
     if (m_SourceType == UITextureSourceType::RHITexture && m_RHITexture != nullptr)
     {
@@ -125,9 +125,9 @@ const Ref<TextureAsset>& UITextureView::GetAsset() const
     return m_Asset;
 }
 
-const Ref<Texture>& UITextureView::GetLegacyTexture() const
+const Ref<Texture>& UITextureView::GetTexture() const
 {
-    return m_LegacyTexture;
+    return m_Texture;
 }
 
 const Ref<RHITexture>& UITextureView::GetRHITexture() const
@@ -158,9 +158,9 @@ Ref<RHITexture> UITextureView::ResolveRHITexture(RHIDevice& device) const
         }
         return m_Asset->CreateRHITexture(device);
     }
-    if (m_LegacyTexture != nullptr)
+    if (m_Texture != nullptr)
     {
-        auto texture = m_LegacyTexture->GetRHITexture();
+        auto texture = m_Texture->GetRHITexture();
         if (texture != nullptr && texture->IsCompatibleWith(device.GetIdentity()) == true)
         {
             return texture;

@@ -305,9 +305,9 @@ UITessellationMetrics UITessellator::Measure(const UIDrawList& drawList)
             {
                 texture = command.TextureView.GetAsset().get();
             }
-            else if (textureType == UITextureSourceType::LegacyTexture)
+            else if (textureType == UITextureSourceType::Texture)
             {
-                texture = command.TextureView.GetLegacyTexture().get();
+                texture = command.TextureView.GetTexture().get();
             }
             else if (textureType == UITextureSourceType::RHITexture)
             {

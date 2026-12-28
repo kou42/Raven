@@ -461,17 +461,8 @@ void SoftBodyClothDeformer::SynchronizeMesh(Mesh& mesh)
     {
         // CPU側頂点配列の差し替えとGeometry revision更新を分離計測します。
         RAVEN_PROFILE_SCOPE("SoftBody.Cloth.SetVertices");
-        if (geometry->SwapVertices(m_DeformedVertices) == false)
-        {
-            return;
-        }
-    }
-
-    // Geometry Revisionが変化した場合だけMesh側がVBOを更新します。
-    // OpenGL Driver待ちやBuffer uploadが重い場合はSolverではなくこの値が大きくなります。
-    {
-        RAVEN_PROFILE_SCOPE("SoftBody.Cloth.GPUSync");
-        mesh.SyncGeometry();
+        // 失敗時は直前の形状を保ちます。GPUへの転送は、Revisionの違いから描画準備が行います。
+        static_cast<void>(geometry->SwapVertices(m_DeformedVertices));
     }
 }
 

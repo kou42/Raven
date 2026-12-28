@@ -147,8 +147,6 @@ Application::Application(const ApplicationSpecification& specification)
         m_Running = false;
         return;
     }
-    // 更新中に描画命令を発行しないBackendでは、SceneとLayerの描画要求をCPU Queueへ保持します。
-    Renderer::SetExplicitSceneMode(m_SceneRuntime->RecordsDuringUpdate() == false);
 
     // ========================================================================
     // Raven UI renderer lifecycle
@@ -352,7 +350,6 @@ void Application::ShutdownSceneRuntime()
         m_SceneRuntime->Shutdown();
         m_SceneRuntime.reset();
     }
-    Renderer::SetExplicitSceneMode(false);
 }
 
 Application::~Application()
@@ -1193,8 +1190,8 @@ void Application::PushLayer(Scope<Layer> layer)
     if (m_Window == nullptr ||
         layer->SupportsBackend(m_Window->GetBackend()) == false)
     {
-        // Backend固有Legacy Layerを未対応BackendでAttachすると、
-        // OnAttach中にOpenGL Resourceを生成してしまうため登録前に除外します。
+        // 特定Backend専用のLayerを未対応BackendでAttachすると、
+        // OnAttach中に使えないResourceを生成してしまうため登録前に除外します。
         return;
     }
 
@@ -1258,7 +1255,7 @@ bool Application::UnloadScene(SceneInstanceID sceneID)
     return m_SceneManager.UnloadScene(sceneID);
 }
 
-bool Application::SupportsExplicitEditorViewportRendering() const
+bool Application::SupportsEditorViewportRendering() const
 {
     return m_SceneRuntime != nullptr &&
         m_SceneRuntime->SupportsSceneFrameCapture() == true;
@@ -1271,16 +1268,30 @@ Application::CreateEditorViewportRenderTarget(
     return m_SceneRuntime != nullptr ? m_SceneRuntime->CreateOffscreenRenderTarget(specification) : nullptr;
 }
 
-bool Application::CaptureExplicitMainSceneFrame()
+bool Application::CaptureMainSceneFrame()
 {
-    return SupportsExplicitEditorViewportRendering() == true &&
+    return SupportsEditorViewportRendering() == true &&
         m_SceneRuntime->CaptureMainSceneFrame() == true;
 }
 
-bool Application::CaptureExplicitEditorViewportFrame(
+bool Application::BeginEditorViewportFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    return SupportsEditorViewportRendering() == true &&
+        m_SceneRuntime->BeginOffscreenSceneFrame(renderTarget) == true;
+}
+
+void Application::DiscardEditorViewportFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    if (m_SceneRuntime != nullptr)
+    {
+        m_SceneRuntime->DiscardOffscreenSceneFrame(renderTarget);
+    }
+}
+
+bool Application::CaptureEditorViewportFrame(
     const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID)
 {
-    return SupportsExplicitEditorViewportRendering() == true &&
+    return SupportsEditorViewportRendering() == true &&
         renderTarget != nullptr &&
         m_SceneRuntime->CaptureOffscreenSceneFrame(renderTarget, selectedEntityID) == true;
 }
@@ -1506,7 +1517,7 @@ int Application::RunExplicitScene(Window& window, RHISceneFrameLifecycle& frame,
         }
     });
 
-    // OpenGL EditorのLayer/UI/Legacy CommandはExplicit Contextへ流さず、
+    // Layer/UIを含むApplicationのLoopは使わず、
     // Scene Queueと共通Frame境界だけを使用します。
     uint32_t previousWidth = 0;
     uint32_t previousHeight = 0;

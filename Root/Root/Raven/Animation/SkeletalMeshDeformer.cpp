@@ -238,14 +238,8 @@ void SkeletalMeshDeformer::Update(Mesh& mesh, float deltaTime)
 
     // Animation再生はまだ行わず、外部から設定済みのSkeletonPoseをそのままSkinningします。
     // これにより1/2 Boneの手動Pose TestをAnimationClipより先に検証できます。
-    if (Deform(m_Skeleton, m_Pose, m_SkinnedMeshData, *geometry) == false)
-    {
-        return;
-    }
-
-    // MeshGeometry::SetVertices()でRevisionが進んだため、既存のDeformation経路と同様に
-    // ここでGPU VBOへ同期します。Scene / ECS側はSkeletal固有処理を知りません。
-    mesh.SyncGeometry();
+    // MeshGeometryのRevisionが進むため、GPUへの転送は描画準備がまとめて行います。
+    static_cast<void>(Deform(m_Skeleton, m_Pose, m_SkinnedMeshData, *geometry));
 }
 
 bool SkeletalMeshDeformer::Deform(

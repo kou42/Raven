@@ -19,7 +19,6 @@
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
 #include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
 #include "Raven/Renderer/Pipeline/Pipeline.h"
-#include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/Scene/Components.h"
 #include "Raven/Scene/SceneCameraSystem.h"
@@ -240,11 +239,7 @@ void SoftBodySqueezeScene::CreateBall(const Ref<Material>& material)
             PillarRadius);
     }
 
-    // Self TestではGPU Resourceを作らず、CPU Geometryだけで同じ更新経路を通します。
-    const auto creation = material == nullptr
-        ? LegacyMeshResourceCreation::Deferred
-        : LegacyMeshResourceCreation::Immediate;
-    const auto mesh = CreateRef<Mesh>(deformer->CreateGeometry(), creation);
+    const auto mesh = CreateRef<Mesh>(deformer->CreateGeometry());
     m_BallInstance = CreateRef<MeshDeformationInstance>(mesh, std::move(deformer));
 
     m_Ball = CreateEntity("Soft Ball");

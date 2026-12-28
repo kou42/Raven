@@ -342,7 +342,7 @@ bool SkinnedMotionMatchingRuntime::Update(
         return false;
     }
 
-    // Pose配布後は既存のCPU Skinning -> Mesh::SyncGeometry()経路を再利用します。
+    // Pose配布後は既存のCPU Skinning -> 描画準備でのGPU転送の経路を再利用します。
     return m_TargetAsset->Update(deltaTime, errorMessage);
 }
 

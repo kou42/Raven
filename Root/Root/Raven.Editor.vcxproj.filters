@@ -30,12 +30,10 @@
     <ClInclude Include="Raven\Editor\EditorCommandHistory.h"><Filter>Raven\Editor</Filter></ClInclude>
     <ClCompile Include="Raven\Editor\EditorDockLayout.cpp"><Filter>Raven\Editor</Filter></ClCompile>
     <ClInclude Include="Raven\Editor\EditorDockLayout.h"><Filter>Raven\Editor</Filter></ClInclude>
-    <ClCompile Include="Raven\Editor\EditorEntityPicking.cpp"><Filter>Raven\Editor</Filter></ClCompile>
     <ClCompile Include="Raven\Editor\EditorGizmo.cpp"><Filter>Raven\Editor</Filter></ClCompile>
     <ClInclude Include="Raven\Editor\EditorGizmo.h"><Filter>Raven\Editor</Filter></ClInclude>
     <ClCompile Include="Raven\Editor\EditorLayer.cpp"><Filter>Raven\Editor</Filter></ClCompile>
     <ClInclude Include="Raven\Editor\EditorLayer.h"><Filter>Raven\Editor</Filter></ClInclude>
-    <ClCompile Include="Raven\Editor\EditorSelectionOutline.cpp"><Filter>Raven\Editor</Filter></ClCompile>
     <ClCompile Include="Raven\Editor\EditorShortcutRouter.cpp"><Filter>Raven\Editor</Filter></ClCompile>
     <ClInclude Include="Raven\Editor\EditorShortcutRouter.h"><Filter>Raven\Editor</Filter></ClInclude>
     <ClCompile Include="Raven\Editor\EditorViewportGeometry.cpp"><Filter>Raven\Editor</Filter></ClCompile>

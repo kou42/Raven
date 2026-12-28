@@ -1,6 +1,5 @@
 ﻿#include "Raven/Scene/Scene.h"
 #include "Raven/Scene/SceneViewportRenderer.h"
-#include "Raven/Renderer/Buffer/VertexArray.h"
 #include "Raven/Renderer/Texture/Texture.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
 #include "Raven/Renderer/Material/Material.h"
@@ -178,10 +177,8 @@ private:
     bool m_SettingsBackRequested = false;
     bool m_ReturnToTitleRequested = false;
 
-    Ref<VertexArray> m_VertexArray;
     Ref<Mesh> m_Mesh;
     Ref<Material> m_Material;
-    Ref<VertexArray> m_ShadowVertexArray;
     Ref<Mesh> m_ShadowMesh;
     Ref<Material> m_ShadowMaterial;
 

@@ -64,7 +64,7 @@ Legacy / Explicit RHI に分かれている公開API、Resource生成・更新�
 | 補助Window | 有 | 有 | 有 |
 | Compute Encoder | 有（Capability条件あり） | 有（Capability条件あり） | 有（Capability条件あり） |
 
-「有」は実装入口の存在のみを意味し、全Format・GPU・実機・組み合わせの対応を意味しない。Dear ImGui、旧RendererAPIなど過去に解消済みの項目を再実装しない。
+上の表は監査時点の記録である。最新の対応は5章のRU13記録を参照する。「有」は実装入口の存在のみを意味し、全Format・GPU・実機・組み合わせの対応を意味しない。Dear ImGui、旧RendererAPIなど過去に解消済みの項目を再実装しない。
 
 ### 過去計画との関係・旧Phase対応表
 
@@ -138,7 +138,7 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 | RU10 | UI / Debug描画 | P2 | RU08, RU09 | 実装済み・検証待ち |
 | RU11 | Application / Frame Lifecycle | P1 | RU01, RU08, RU09, RU10 | 実装済み・検証待ち |
 | RU12 | Compute連携 / Multi-pass Rendering | P2 | RU01, RU06, RU08, RU11 | 実装済み・検証待ち |
-| RU13 | Legacy撤去 / 最終検証 | P2 | RU00〜RU12 | 未着手 |
+| RU13 | Legacy撤去 / 最終検証 | P2 | RU00〜RU12 | 実装済み・検証待ち |
 
 原則 RU00 → RU01 → RU02 → RU03 → RU04 → RU05 → RU06 → RU07 → RU08 → RU09 → RU10 → RU11 → RU12 → RU13 の順に、承認された1つのRUのみ作業する。RU03/RU04のResource契約に不足する最小Device APIやRU05のTarget情報は承認範囲内で仮Adapterまたは共通仕様を用意する。RU01で同期・Frame契約を設計して循環参照を避け、Runtime一本化はRU11まで遅らせる。RU06時点の最小Default Passは既存Frame上で成立させ、汎用OffscreenはRU08で接続する。依存先の仕様・実装変更が承認範囲を超える場合は停止し再承認を求める。
 
@@ -189,11 +189,11 @@ Platform/OpenGL   Platform/DirectX12   Platform/Vulkan
 
 | 検索対象 | 所在・実行上の役割 | 移行先 |
 |---|---|---|
-| `SetRHITint` / `SetRHITexture` / `GetRHIProperties` | 宣言とアクセサは `Renderer/Material/Material.h`。Tintの設定元は `Scene/Debug/EditorBackendComparisonScene.cpp` と `Scene/ExplicitCubeSceneDemo.h`。Texture setterは基準の製品コードに呼び出しなし。読み出しは `Renderer/Renderer.cpp` のSnapshotと `Platform/Vulkan/VulkanSceneTriangleDemo.cpp` のデモ経路。 | RU02/RU03/RU07 |
-| `HasLegacyPipeline` / `IsExplicitSceneMode` | 前者はMaterial宣言、RendererのLegacy描画判定、比較Scene・ExplicitCubeの生成、`Core/Tests/ExplicitSceneFrameSelfTests.cpp` の回帰。後者はRendererのモード判定を `SceneGame`、`SceneTitle`、比較Scene、`DestructionWallScene`、`DebugTextOverlay`、`PhysicsDebugRenderer` が参照。RU09後にSceneで残っていたSceneGameのSDF Compute記録とDam Breakの水面生成の参照は、RU12でなくした。Debug描画の3クラスは、RU10で参照をなくした。 | RU05/RU09/RU10/RU11 |
-| `LegacyMeshResourceCreation` / `BuildLegacyResources` / `SyncRHIResources` | Mesh内部でLegacy Resourceの構築を選択。PrimitiveMeshFactory、SceneGame、比較Scene、ExplicitCube、DestructionWallが生成条件を渡す。Explicit側では `Scene/Scene.cpp` とRendererがMesh Revisionを同期。Explicit FrameとDam Breakにテスト参照あり。RU09後、Sceneは生成条件を渡さない。残るのは比較Scene・ExplicitCubeの引数と、描画Resourceを作らないSelf Testの指定。 | RU04/RU09/RU12 |
-| `GetLegacyTexture` / `SetRHIRenderTargetTexture` | UITextureView、UIGeometryBuilder、UITessellatorでLegacy Textureを扱う。RU10後、描画時は `UITextureView::ResolveRHITexture` だけでRHI Textureへ解決する。EditorViewportRavenPanelはUIImageへExplicit ViewportのRHI Textureを渡す。UIからView参照を失効させる境界も追跡対象。 | RU03/RU08/RU10 |
-| `RenderCommand` | OpenGL Device/CommandListの入口。Application/WindowManager、Renderer、Mesh/Material/Texture、OpenGLUIRenderer、Sandbox、SceneGame・比較Scene、Physics DebugとAstro/EM/Fluid/SoftBody/Thermalデモが使用。Platform内のOpenGL Buffer/Texture adapterはnative実装境界。 | RU01/RU04/RU05/RU06/RU09/RU10/RU11/RU12/RU13 |
+| `SetRHITint` / `SetRHITexture` / `GetRHIProperties` | 宣言とアクセサは `Renderer/Material/Material.h`。Tintの設定元は `Scene/Debug/EditorBackendComparisonScene.cpp` と `Scene/ExplicitCubeSceneDemo.h`。Texture setterは基準の製品コードに呼び出しなし。読み出しは `Renderer/Renderer.cpp` のSnapshotと `Platform/Vulkan/VulkanSceneTriangleDemo.cpp` のデモ経路。 RU13で `SetRHITint` と `SetRHITexture` を削除した。 | RU02/RU03/RU07 |
+| `HasLegacyPipeline` / `IsExplicitSceneMode` | 前者はMaterial宣言、RendererのLegacy描画判定、比較Scene・ExplicitCubeの生成、`Core/Tests/ExplicitSceneFrameSelfTests.cpp` の回帰。後者はRendererのモード判定を `SceneGame`、`SceneTitle`、比較Scene、`DestructionWallScene`、`DebugTextOverlay`、`PhysicsDebugRenderer` が参照。RU09後にSceneで残っていたSceneGameのSDF Compute記録とDam Breakの水面生成の参照は、RU12でなくした。Debug描画の3クラスは、RU10で参照をなくした。 RU13で両方を削除した。 | RU05/RU09/RU10/RU11 |
+| `LegacyMeshResourceCreation` / `BuildLegacyResources` / `SyncRHIResources` | Mesh内部でLegacy Resourceの構築を選択。PrimitiveMeshFactory、SceneGame、比較Scene、ExplicitCube、DestructionWallが生成条件を渡す。Explicit側では `Scene/Scene.cpp` とRendererがMesh Revisionを同期。Explicit FrameとDam Breakにテスト参照あり。RU09後、Sceneは生成条件を渡さない。残るのは比較Scene・ExplicitCubeの引数と、描画Resourceを作らないSelf Testの指定。 RU13で `SyncRHIResources` 以外を削除した。 | RU04/RU09/RU12 |
+| `GetLegacyTexture` / `SetRHIRenderTargetTexture` | UITextureView、UIGeometryBuilder、UITessellatorでLegacy Textureを扱う。RU10後、描画時は `UITextureView::ResolveRHITexture` だけでRHI Textureへ解決する。EditorViewportRavenPanelはUIImageへExplicit ViewportのRHI Textureを渡す。UIからView参照を失効させる境界も追跡対象。 RU13で `GetTexture` へ改名した。 | RU03/RU08/RU10 |
+| `RenderCommand` | OpenGL Device/CommandListの入口。Application/WindowManager、Renderer、Mesh/Material/Texture、OpenGLUIRenderer、Sandbox、SceneGame・比較Scene、Physics DebugとAstro/EM/Fluid/SoftBody/Thermalデモが使用。Platform内のOpenGL Buffer/Texture adapterはnative実装境界。 RU13後の役割は、OpenGLのDeviceと描画先の保持だけである。 | RU01/RU04/RU05/RU06/RU09/RU10/RU11/RU12/RU13 |
 | Factory | RU11後、`RHISceneRuntimeFactory` が3 BackendのRuntimeを作成し、未対応のBackendではnullを返す。OpenGLのDevice/CommandListは `RenderCommand` が1つだけ保持し、`OpenGLSceneRuntime` が生成と解放の時点を決める。PrimitiveMeshFactoryとLitMaterialFactoryは生成callerの互換対象。PlatformのDX12FactoryおよびVulkan Device/SwapChain生成はnative所有境界。 | RU01/RU04/RU05/RU07/RU11 |
 | Platform外のnative利用 | FluidSPHDemoLayer・RunGPUGridFluidDemoのデモ境界、`Core/Application.cpp` のGLFW Clipboard/入力/時刻/Window操作、`Renderer/RHI/ClearBackendDemo.cpp` とExplicitCubeのGLFWデモ。GLFWキー定数だけの参照、コメント、Mock変数も検索で当たる。 | 水面はRU12で共通RHIへ移行済み。FluidSPHDemoLayerとRunGPUGridFluidDemoはOpenGL専用のまま残る。WindowはRU11、Debug/UIはRU10。専用Smoke入口はRU13で残存要否を判定 |
 
@@ -590,10 +590,10 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 | 対象 | 条件・理由 | 移行先 |
 | --- | --- | --- |
-| Scene QueueのLegacy描画（OpenGLのみ） | 独自Shaderまたは共通契約にないUniformを持つMaterial、`MeshGeometry` を持たないMesh、TrianglesとLines以外のTopology、寿命を追跡しない外部Context。理由ごとに1回診断を出す。描画順は共通Draw Itemと合わせて決める。 | RU13 |
-| OpenGLのPicking / Selection Outline | 専用ShaderのMaterialで描く。Pickingは通常描画と深度を一致させるため、同じ式のClip行列を使う。 | RU13 |
-| `FluidSPHDemoLayer` のResident粒子描画 | GLを直接呼ぶため、統計に含まれない。計算用のGPUSPHにHLSLがなく、OpenGL専用の例外として残す。`FluidSurfaceRenderer` はRU12で共通RHIへ移行した。 | RU13 |
-| `SandboxLayer` | 即時描画の検証用Layer。`main.cpp` はHeaderを参照するだけで、生成していない。 | RU13 |
+| Scene QueueのLegacy描画（OpenGLのみ） | 独自Shaderまたは共通契約にないUniformを持つMaterial、`MeshGeometry` を持たないMesh、TrianglesとLines以外のTopology、寿命を追跡しない外部Context。理由ごとに1回診断を出す。描画順は共通Draw Itemと合わせて決める。 | RU13で削除 |
+| OpenGLのPicking / Selection Outline | 専用ShaderのMaterialで描く。Pickingは通常描画と深度を一致させるため、同じ式のClip行列を使う。 | RU13で共通Draw Itemへ移行 |
+| `FluidSPHDemoLayer` のResident粒子描画 | GLを直接呼ぶため、統計に含まれない。計算用のGPUSPHにHLSLがなく、OpenGL専用の例外として残す。`FluidSurfaceRenderer` はRU12で共通RHIへ移行した。 | RU13で残すと決定 |
+| `SandboxLayer` | 即時描画の検証用Layer。`main.cpp` はHeaderを参照するだけで、生成していない。 | RU13で削除 |
 
 - **表示の変更点:** DX12/Vulkanの透明ソートはBoundsの中心から最も奥の点へ変わり、MaterialのCullとDepthCompareが反映される。OpenGLの半透明は、描画先のAlphaへの合成式が他Backendと同じSource Overになる。RGBの式は変わらない。
 - `SceneGame` が読み込んでいた `mountain1.png` のTextureは、どのMaterialも参照していなかったため、Sceneでの保持を取りやめた。
@@ -784,10 +784,10 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 
 **実装指示**
 
-- [ ] RU13-01: RU00と同じ検索を最新master+作業ブランチで実施し、移行元が0件（または意図的Platform限定Adapterのみ）である証拠を一覧化。include・ビルド設定・シリアライズ・サンプル・テスト・コメントも確認。
-- [ ] RU13-02: `SetRHITint/GetRHITint`, `SetRHITexture/GetRHITexture` 等のMaterial互換API、`HasLegacyPipeline`, `IsExplicitSceneMode/SetExplicitSceneMode`, `LegacyMeshResourceCreation`、旧生成/同期API、旧UI参照API、不要になったFactory/Bridgeを利用元移行後に撤去。単に同名型/関数があることを理由に削除しない。
-- [ ] RU13-03: Legacy RHICommandList / RenderCommand facade / VertexArray / Pipeline / Texture / Framebufferの残存責務を判断する。共通RHIの有用なAdapterやnative Backend内部の実装は残し、上位がLegacy/Explicitを選択する責務のみ除く。必要な独立Demo境界も明文化する。
-- [ ] RU13-04: C++規約・互換性・既存コメント・構成を整合させ、ファイル追加削除移動時はstructure.txtとvcxproj.filters/ビルド設定を更新する。旧ロードマップを上書きせず完了履歴・残るCapability制約へリンク。
+- [x] RU13-01: RU00と同じ検索を最新master+作業ブランチで実施し、移行元が0件（または意図的Platform限定Adapterのみ）である証拠を一覧化。include・ビルド設定・シリアライズ・サンプル・テスト・コメントも確認。
+- [x] RU13-02: `SetRHITint/GetRHITint`, `SetRHITexture/GetRHITexture` 等のMaterial互換API、`HasLegacyPipeline`, `IsExplicitSceneMode/SetExplicitSceneMode`, `LegacyMeshResourceCreation`、旧生成/同期API、旧UI参照API、不要になったFactory/Bridgeを利用元移行後に撤去。単に同名型/関数があることを理由に削除しない。
+- [x] RU13-03: Legacy RHICommandList / RenderCommand facade / VertexArray / Pipeline / Texture / Framebufferの残存責務を判断する。共通RHIの有用なAdapterやnative Backend内部の実装は残し、上位がLegacy/Explicitを選択する責務のみ除く。必要な独立Demo境界も明文化する。
+- [x] RU13-04: C++規約・互換性・既存コメント・構成を整合させ、ファイル追加削除移動時はstructure.txtとvcxproj.filters/ビルド設定を更新する。旧ロードマップを上書きせず完了履歴・残るCapability制約へリンク。
 - [ ] RU13-05: §6全項目の回帰。Debug/Release、CPU SelfTest、3 Backend・通常/比較Scene・Editor/複数Window・UI/Font/SVG・Dynamic Mesh・Masked/透明・水面/Compute・Validation・Shutdown。必要なら同一条件の30分長時間操作と性能/メモリ採取を実施。
 - [ ] RU13-06: 最終的な対応機能表・例外/未実装範囲・実測性能・回帰結果・参照SHAを残し、レビューPRを提出。本書のマイルストーン状態を証拠と共に更新。終了後は自動で次計画へ進まない。
 
@@ -796,6 +796,77 @@ CPU SelfTestと実機の未実施理由は、ローカルがLinuxでWindows MSBu
 **完了条件:** 通常Gameplay/Scene/Editor/UI/Physicsの上位APIからLegacy/Explicit選択責務がなくなり、対象3 Backendの共通RHI実機回帰が合格。旧互換APIの呼び出し元消滅と残すBackend境界の理由が明確。未検証・未対応機能は対応表に明記し、必須検証未完了なら完了にしない。
 
 **注意:** native APIの検索結果0件が目標ではない。Platform層のnative実装は正当。独自Shader、特殊なDemo、明示Capability制約は残存Legacyと混同しない。
+
+#### RU13 実装契約・検証記録
+
+通常のSceneは3 Backendとも、同じScene、Material、Mesh、描画APIを使い、上位層は描画経路を選ばない。基準は master `d1ff85b`（RU12のマージ）。
+
+**検索結果と判断（RU13-01）**
+
+対象は `Root/Root/Raven`、`Root/Root/main.cpp`、`Root/Tests` のソース。「0件」はテストも含む。
+
+| 対象 | 結果 | 理由 |
+| --- | --- | --- |
+| `SetRHITint` / `GetRHITint`、`SetRHITexture`、`Material::GetRHITexture` | 削除。前の3つは検索0件 | 色は `SetBaseColor`、Textureは `SetTexture` と `SetBaseColorTextureAsset` に統一した。 |
+| `HasLegacyPipeline`、Materialの `Shader` とBind | 削除。0件 | Materialは値と描画Stateだけを持つ。Shaderは描画側が `ShadingModel` から選ぶ。 |
+| `SetExplicitSceneMode` / `IsExplicitSceneMode` | 削除。0件 | 更新中に描くかどうかは、記録中のFrameの有無だけで決まる。 |
+| `LegacyMeshResourceCreation`、`BuildLegacyResources`、`SyncGeometry` | 削除。0件 | GPU Bufferは `PrepareResources` がDeviceごとに作る。 |
+| `VertexArray`、`VertexBuffer`、`IndexBuffer` とOpenGL版、`WindowManager` のWindow別VAO | 削除。0件 | 呼び出し元がない。頂点配列はOpenGLのCommandListが内部で持つ。`BufferLayout.h` はPipelineの頂点契約で使うため残す。 |
+| `SandboxLayer`、`FlatColor.glsl`、`texture_test.vert` / `.frag` | 削除。0件 | 製品から生成していない。 |
+| `EntityPicking.glsl`、`SelectionOutline.glsl` | `Fragment/` の2ファイルへ置き換え | 頂点Shaderは通常描画と同じ `test.vert` を使う。 |
+| `UITextureView::GetLegacyTexture` | `GetTexture` へ改名 | Textureの抽象型を返すだけで、古い描画経路ではない。 |
+| `RenderCommand`、`RHICommandList` | 残す | OpenGLのDevice、描画先、Context状態の保持だけに絞った。描画命令は持たない。参照元はRenderer、Texture、TextureAsset、OpenGLの実装。 |
+| `Texture`、`OpenGLTexture`、`Framebuffer` | 残す | Textureは画像とFont Atlasの参照に使う。`Framebuffer` は互換APIとして残し、製品のScene描画では使わない。 |
+| `OpenGLPipeline` | 残す | OpenGL Deviceの内部で、描画Stateを設定する。上位の `Pipeline` からは派生しない。 |
+| `SetRHIRenderTargetTexture`、`GetRHIProperties`、`SyncRHIResources` | 残す | 共通経路の正規APIである。 |
+| `FluidSPHDemoLayer` のResident粒子、`RunGPUGridFluidDemo` | 残す | GPUSPHとGPUGridFluidの計算ShaderはGLSLだけのため、OpenGL専用とする。前者は `Shader::Create` を使う。 |
+| `--clear-*`、`--scene-*` の独立Demo | 残す | Backend単体の起動確認に使う。 |
+| 診断ID `LegacyRHIInitializationFailed` | 残す | 記録済みの診断との互換を保つ。 |
+
+ファイルの削除は合計21件である。計画時に承認された19件に、`Editor/EditorEntityPicking.cpp` と `Editor/EditorSelectionOutline.cpp` を加えた。この2件は旧Passの実装だけを持ち、移行後に中身がなくなるため、2026-12-28に個別の承認を得て削除した。
+
+**描画の契約（RU13-02、RU13-03）**
+
+| 項目 | 契約 |
+| --- | --- |
+| Editor View | 3 Backendとも、`BeginEditorViewportFrame`、Scene描画、`CaptureEditorViewportFrame` の順に呼ぶ。途中で抜けた場合は `DiscardEditorViewportFrame` で閉じ、描画先をWindowへ戻す。 |
+| Outline / Picking | OpenGLも、Viewへ描いたDraw Itemをそのまま使う。Outline、Pickingの順に描く。Pickingは要求があるFrameだけ描く。Maskedの切り抜きは通常描画と同じ条件にする。 |
+| 失敗時 | Shaderや記録の準備に失敗すると、理由を1回出力してFrameを破棄する。別の経路へは切り替えない。 |
+| `BeginScene(camera)` の外のDraw | 登録しない。以前のOpenGLはその場で描いていた。 |
+
+**動作の変更点**
+
+- 独自Shaderまたは共通契約にないUniformを持つMaterialは、OpenGLでも描かない。エラーを出してFrameを破棄し、DX12/Vulkanと同じ結果になる。製品のMaterialに該当するものはない。
+- OpenGLのPickingの対象は、ECSの全Entityから、そのViewへ実際に描いた物体へ変わった。
+- OpenGLのPickingとOutlineも、off-screenの描画統計に含まれる。
+
+**最終の対応表（RU13-06）**
+
+「実装」はコードがあること、「確認」はこの環境で描画結果を確認したことを示す。OpenGLとVulkanの確認はソフトウェアGPU（Mesa llvmpipe）による。
+
+| 機能 | OpenGL | DX12 | Vulkan |
+| --- | --- | --- | --- |
+| Buffer / Texture / Pipeline / Draw | 実装・確認 | 実装・未確認 | 実装・確認 |
+| Unlit / Directional Lit、Opaque / Masked / Transparent | 実装・確認 | 実装・未確認 | 実装・確認 |
+| Scene View / Game View、Picking、Outline | 実装・確認 | 実装・未確認 | 実装・確認 |
+| Raven UI、Font、SVG、Debug線 | 実装・確認 | 実装・未確認 | 実装・確認 |
+| 補助Window | 実装・確認 | 実装・未確認 | 実装・確認 |
+| Compute | 実装・確認（GL 4.3以上） | 実装・未確認 | 実装・確認 |
+| 水面のMulti-pass | 実装・確認 | 実装・未確認 | 実装・確認 |
+| Resident粒子、GPUGridFluid Demo | 実装（OpenGL専用） | 非対応 | 非対応 |
+| 独自ShaderのMaterial、MRT、MSAA | 非対応 | 非対応 | 非対応 |
+
+**検証（RU13-05、Linux、clang 18）**
+
+- CPU: Frame、描画順、統計、Material、Pipeline選択、Runtimeの失敗経路、Editor、Dam BreakのSelf Testが成功した。
+- GPUテスト: OpenGL、Vulkan、Vulkanの補助Window、UIの比較、水面の比較が成功した。Validation Layerのエラーは0件。OpenGLには、OutlineとPicking、Maskedの切り抜き、Viewの中断、独自ShaderのMaterialでのFrame破棄を確認するテストを追加した。
+- Compute: 12種をOpenGLとVulkanで実行し、24件とも成功した。
+- 変更前とのOpenGL画素比較（1280×800）: 11画面のうち9画面は全画素が一致した。Dam Breakの2画面は、処理時間を表示する数字だけが異なる。
+- Editor: 選択枠を表示したScene Viewは、FPSと処理時間の数字を除いて変更前と一致した。23回のPickingは、変更前、OpenGL、Vulkanで同じ結果だった。
+- 補助Windowの生成と破棄、描画失敗後の終了、再初期化を行い、終了後に残るGPU Resourceは0件だった。
+- DX12: C++の構文検査だけを行い、変更前と同じ結果だった。
+- `UITextReflowTests` はこの環境では失敗する。変更前のmasterでも同じ3項目が失敗し、同じ箇所で異常終了する。原因は調べていない。
+- 検証待ち: Windows B1/B2、C1〜C5、DX12の描画、実機GPUでのG1〜G8、実機の性能とメモリ、30分の長時間操作。このためRU13-05とRU13-06は未完了とする。
 
 ## 6. 共通検証マトリクス
 
@@ -889,3 +960,4 @@ GPU試験では単にウィンドウが起動した、終了コードが0だっ�
 |---|---|
 | 旧版 | Phase 0〜11によるLegacy/Explicit二重管理の解消計画。詳細はGit履歴。 |
 | 2026-12-27 | #622までのmasterを静的監査。実装済みExplicit Offscreen/Picking/Outline/Auxiliary Window、Raven UI化、Computeを再利用する方針へ更新。RU00〜RU13に再編。Device/Lifetimeを前倒しし、共有Material/Draw Snapshot、透明ソート、Compute/Multi-pass水面、テストと承認ゲートを追加。最新HEADの実機検証は未実施。 |
+| 2026-12-28 | RU13として互換APIと旧描画経路を撤去し、最終の対応表を5章のRU13記録に追加。Windows、DX12、実機の検証は未実施。 |

@@ -151,8 +151,8 @@ Ref<RHITexture> ExplicitUIRenderer::ResolveTexture(RHIDevice& device, const UITe
     case UITextureSourceType::Asset:
         source = view.GetAsset();
         break;
-    case UITextureSourceType::LegacyTexture:
-        source = view.GetLegacyTexture();
+    case UITextureSourceType::Texture:
+        source = view.GetTexture();
         break;
     case UITextureSourceType::RHITexture:
         source = view.GetRHITexture();

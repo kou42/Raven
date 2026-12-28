@@ -608,8 +608,6 @@
     <ClInclude Include="Raven\Platform\Vulkan\VulkanSceneTriangleDemo.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\Layer\Layer.cpp"><Filter>Raven\Renderer\Layer</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\Layer\Layer.h"><Filter>Raven\Renderer\Layer</Filter></ClInclude>
-    <ClCompile Include="Raven\Renderer\Layer\SandboxLayer.cpp"><Filter>Raven\Renderer\Layer</Filter></ClCompile>
-    <ClInclude Include="Raven\Renderer\Layer\SandboxLayer.h"><Filter>Raven\Renderer\Layer</Filter></ClInclude>
     <ClInclude Include="Raven\Renderer\Mesh\Deformation\MeshDeformationInstance.h"><Filter>Raven\Renderer\Mesh\Deformation</Filter></ClInclude>
     <ClCompile Include="Raven\Renderer\Mesh\Deformation\MeshDeformationSystem.cpp"><Filter>Raven\Renderer\Mesh\Deformation</Filter></ClCompile>
     <ClInclude Include="Raven\Renderer\Mesh\Deformation\MeshDeformationSystem.h"><Filter>Raven\Renderer\Mesh\Deformation</Filter></ClInclude>

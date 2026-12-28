@@ -155,7 +155,6 @@ struct SurfaceTestCamera final : Camera
 std::size_t PrepareSurface(FluidSurfaceRenderer& surface, RHIDevice& device,
     const std::vector<FluidParticle>& particles, const SurfaceTestCamera& camera = {}, std::uint32_t size = 64u)
 {
-    Renderer::SetExplicitSceneMode(true);
     const RHIViewport previous = Renderer::GetFrameViewport();
     Renderer::SetFrameViewport(size, size);
     Renderer::BeginScene(camera);
@@ -164,7 +163,6 @@ std::size_t PrepareSurface(FluidSurfaceRenderer& surface, RHIDevice& device,
     const std::size_t count = Renderer::PrepareRHISceneEffects(device).size();
     Renderer::BeginScene();
     Renderer::SetFrameViewport(previous.Width, previous.Height);
-    Renderer::SetExplicitSceneMode(false);
     return count;
 }
 }
@@ -348,8 +346,7 @@ struct DamBreakSceneTests
         DamBreakScene surface;
         Create(surface);
         surface.m_ParticleGeometry = surface.CreateParticleGeometry();
-        surface.m_ParticleMesh = CreateRef<Mesh>(
-            surface.m_ParticleGeometry, LegacyMeshResourceCreation::Deferred);
+        surface.m_ParticleMesh = CreateRef<Mesh>(surface.m_ParticleGeometry);
         surface.m_Water = surface.CreateEntity("Water Particles");
         surface.m_Water.AddComponent<MeshRendererComponent>(MeshRendererComponent{ surface.m_ParticleMesh, nullptr });
         Press(surface, Key::V);

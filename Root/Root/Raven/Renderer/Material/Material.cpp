@@ -1,10 +1,7 @@
 // Material.cpp
-#include "Raven/Renderer/RenderCommand.h"
 #include "Raven/Renderer/Material/Material.h"
-#include "Raven/Renderer/Shader/Shader.h"
 #include "Raven/Renderer/Texture/Texture.h"
 #include "Raven/Assets/TextureAsset.h"
-#include "Raven/Renderer/Pipeline/Pipeline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -28,14 +25,13 @@ bool NormalizeColor(std::array<float, 4>& color)
 }
 
 constexpr const char* BaseColorTextureName = "u_BaseColorTexture";
-constexpr int BaseColorTextureSlot = 0;
 
 bool IsFinite(const math::Vec3& value)
 {
     return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
 }
 
-// Camera/Model行列はRendererがDrawごとに設定する値で、任意ShaderのParameterではありません。
+// Camera/Model行列はRendererがDrawごとに設定する値で、標準Shaderの対応表にないParameterとは区別します。
 bool IsTransformUniform(const std::string& name)
 {
     return name == "u_Model" || name == "u_View" || name == "u_Projection";
@@ -74,12 +70,11 @@ bool Material::SetTexture(const std::string& name, Ref<Texture> texture, int slo
             }
         }
     }
-    if (GetMaterialColorUniforms() == MaterialColorUniforms::Custom || name != BaseColorTextureName)
+    if (m_ShadingModel == MaterialShadingModel::Custom || name != BaseColorTextureName)
     {
         m_HasCustomParameters = true;
     }
     m_textures[name] = TextureBinding{ std::move(texture), slot };
-    m_uniforms[name] = slot;
     return true;
 }
 
@@ -93,20 +88,9 @@ Ref<Texture> Material::GetBaseColorTexture() const
     return m_BaseColorTextureAsset != nullptr ? m_BaseColorTextureAsset->GetTexture() : nullptr;
 }
 
-void Material::SetShader(Ref<Shader> shader) 
-{
-    m_shader = std::move(shader);
-}
-
-Ref<Shader> Material::GetShader() const 
-{
-    return m_pipeline != nullptr ? m_pipeline->GetShader() : nullptr;
-}
-
 void Material::SetPipeline(Ref<Pipeline> pipeline)
 {
     m_pipeline = std::move(pipeline);
-    m_SurfacePipelines = {};
 }
 
 const Ref<Pipeline>& Material::GetPipeline() const
@@ -177,16 +161,7 @@ void Material::SetDirectionalLight(const DirectionalLightSettings& light)
 
 MaterialShadingModel Material::GetShadingModel() const
 {
-    switch (GetMaterialColorUniforms())
-    {
-    case MaterialColorUniforms::TintAndAlpha:
-        return m_HasCustomParameters == true ? MaterialShadingModel::Custom : MaterialShadingModel::Unlit;
-    case MaterialColorUniforms::BaseColorFactor:
-        return m_HasCustomParameters == true ? MaterialShadingModel::Custom : MaterialShadingModel::DirectionalLit;
-    case MaterialColorUniforms::Custom:
-    default:
-        return MaterialShadingModel::Custom;
-    }
+    return m_HasCustomParameters == true ? MaterialShadingModel::Custom : m_ShadingModel;
 }
 
 RHIMaterialProperties Material::GetRHIProperties(
@@ -199,41 +174,18 @@ RHIMaterialProperties Material::GetRHIProperties(
     }
     RHIMaterialProperties properties;
     properties.Tint = color;
-    properties.Texture = m_RHITexture;
-    if (properties.Texture == nullptr)
-    {
-        // Legacy Textureも実体はRHI Textureです。同じGPU Resourceを共通Draw Itemで使用します。
-        const Ref<Texture> texture = GetBaseColorTexture();
-        properties.Texture = texture != nullptr ? texture->GetRHITexture() : nullptr;
-    }
+    const Ref<Texture> texture = GetBaseColorTexture();
+    properties.Texture = texture != nullptr ? texture->GetRHITexture() : nullptr;
     properties.SurfaceType = ResolveSurfaceType(color[3]);
     properties.BaseColorAsset = m_BaseColorTextureAsset;
     properties.ShadingModel = GetShadingModel();
     properties.AlphaCutoff = m_AlphaCutoff;
     properties.Light = m_Light;
-    properties.HasBaseColorTexture = m_RHITexture != nullptr ||
-        m_BaseColorTextureAsset != nullptr || GetBaseColorTexture() != nullptr;
+    properties.HasBaseColorTexture = m_BaseColorTextureAsset != nullptr || texture != nullptr;
     return properties;
 }
 
-MaterialColorUniforms Material::GetMaterialColorUniforms() const
-{
-    const auto shader = m_pipeline != nullptr ? GetShader() : m_shader;
-    if (shader != nullptr)
-    {
-        return shader->GetMaterialColorUniforms();
-    }
-    // Explicit BackendではLegacy Shaderを生成しません。種別から同じ名前の対応表を選び、
-    // Backendごとに別のAPIで色を設定する必要をなくします。
-    switch (m_ShadingModel)
-    {
-    case MaterialShadingModel::Unlit: return MaterialColorUniforms::TintAndAlpha;
-    case MaterialShadingModel::DirectionalLit: return MaterialColorUniforms::BaseColorFactor;
-    default: return MaterialColorUniforms::Custom;
-    }
-}
-
-void Material::SetUniformValue(const std::string& name, UniformValue value)
+void Material::SetUniformValue(const std::string& name, const UniformValue& value)
 {
     if (TrySetStandardUniform(name, value) == true)
     {
@@ -243,18 +195,16 @@ void Material::SetUniformValue(const std::string& name, UniformValue value)
     {
         m_HasCustomParameters = true;
     }
-    m_uniforms.insert_or_assign(name, std::move(value));
 }
 
 bool Material::TrySetStandardUniform(const std::string& name, const UniformValue& value)
 {
-    const auto uniforms = GetMaterialColorUniforms();
-    if (uniforms == MaterialColorUniforms::Custom)
+    if (m_ShadingModel == MaterialShadingModel::Custom)
     {
         return false;
     }
 
-    // Texture有無とMasked有効化は正規値から導出します。別々に設定できると両経路の表示がずれます。
+    // Texture有無とMasked有効化は正規値から導出します。別々に設定できると表示がずれます。
     if (name == "u_HasBaseColorTexture" || name == "u_AlphaMaskEnabled")
     {
         std::cerr << "[Material] Derived standard uniform ignored: " << name << '\n';
@@ -270,7 +220,7 @@ bool Material::TrySetStandardUniform(const std::string& name, const UniformValue
         return true;
     }
 
-    if (uniforms == MaterialColorUniforms::TintAndAlpha)
+    if (m_ShadingModel == MaterialShadingModel::Unlit)
     {
         if (name == "u_Tint")
         {
@@ -330,142 +280,6 @@ bool Material::TrySetStandardUniform(const std::string& name, const UniformValue
         SetDirectionalLight(light);
     }
     return true;
-}
-
-void Material::SetAlphaMaskUniformsFrom(const Material& source)
-{
-    const RHIMaterialProperties properties = source.GetRHIProperties();
-    const Ref<Texture> texture = source.GetBaseColorTexture();
-    // 任意Shaderでは切り抜き条件を取得できないため、従来どおりGeometry全体を対象にします。
-    const bool masked = properties.SurfaceType == MaterialSurfaceType::Masked &&
-        properties.ShadingModel != MaterialShadingModel::Custom;
-    SetUniform("u_AlphaMaskEnabled", masked == true ? 1 : 0);
-    SetUniform("u_AlphaCutoff", properties.AlphaCutoff);
-    SetUniform("u_BaseAlpha", properties.Tint[3]);
-    SetUniform("u_HasBaseColorTexture", texture != nullptr ? 1 : 0);
-    SetTexture(BaseColorTextureName, texture, BaseColorTextureSlot);
-}
-
-Ref<Pipeline> Material::ResolveSurfacePipeline(MaterialSurfaceType surface) const
-{
-    if (m_pipeline == nullptr)
-    {
-        return nullptr;
-    }
-
-    const PipelineSpecification& sourceSpecification = m_pipeline->GetSpecification();
-
-    const bool transparent = surface == MaterialSurfaceType::Transparent;
-    const bool desiredDepthWrite = transparent == false;
-    const bool desiredBlend = transparent;
-
-    // Materialが既にPass契約どおりのPipelineを持っている場合は、そのまま利用します。
-    if (sourceSpecification.DepthWrite == desiredDepthWrite
-        && sourceSpecification.Blend == desiredBlend)
-    {
-        return m_pipeline;
-    }
-
-    auto& cached = m_SurfacePipelines[transparent ? 1 : 0];
-    if (cached != nullptr)
-    {
-        return cached;
-    }
-
-    // Surface分類はGraphics API固有stateではありません。
-    // PipelineSpecificationを複製してDepthWrite/BlendだけをPass契約へ合わせることで、
-    // OpenGLではglDepthMask/glBlend、D3D12/Vulkanでは対応PSO stateへ各Backendが変換できます。
-    PipelineSpecification surfaceSpecification = sourceSpecification;
-    surfaceSpecification.DepthWrite = desiredDepthWrite;
-    surfaceSpecification.Blend = desiredBlend;
-
-    cached = Pipeline::Create(surfaceSpecification);
-    return cached;
-}
-
-void Material::BindForSurface() const
-{
-    BindForSurface(GetRHIProperties());
-}
-
-void Material::BindForSurface(const RHIMaterialProperties& properties) const
-{
-    // DepthWrite / BlendはSubmitで確定したSurface分類から選択します。
-    BindResources(ResolveSurfacePipeline(properties.SurfaceType), properties);
-}
-
-void Material::Bind() const
-{
-    Bind(GetRHIProperties());
-}
-
-void Material::Bind(const RHIMaterialProperties& properties) const
-{
-    // 即時描画ではMaterial自身のPipeline stateを尊重します。
-    BindResources(m_pipeline, properties);
-}
-
-void Material::BindResources(const Ref<Pipeline>& pipeline,
-    const RHIMaterialProperties& properties) const
-{
-    if (pipeline == nullptr)
-    {
-        return;
-    }
-
-    RenderCommand::BindPipeline(pipeline);
-    for (const auto& [name, binding] : m_textures)
-    {
-        if (binding.texture != nullptr)
-        {
-            RenderCommand::BindTexture(name, binding.texture, binding.slot);
-        }
-    }
-
-    for (const auto& [name, value] : m_uniforms)
-    {
-        RenderCommand::UploadUniform(name, value);
-    }
-
-    UploadStandardUniforms(properties);
-}
-
-void Material::UploadStandardUniforms(const RHIMaterialProperties& properties) const
-{
-    const auto uniforms = GetMaterialColorUniforms();
-    if (uniforms == MaterialColorUniforms::Custom)
-    {
-        return;
-    }
-
-    const auto& color = properties.Tint;
-    if (uniforms == MaterialColorUniforms::TintAndAlpha)
-    {
-        RenderCommand::UploadUniform("u_Tint", math::Vec3{color[0], color[1], color[2]});
-        RenderCommand::UploadUniform("u_Alpha", color[3]);
-    }
-    else
-    {
-        RenderCommand::UploadUniform("u_BaseColorFactor",
-            math::Vec4{color[0], color[1], color[2], color[3]});
-        RenderCommand::UploadUniform("u_LightDirection", properties.Light.Direction);
-        RenderCommand::UploadUniform("u_LightColor", properties.Light.Color);
-        RenderCommand::UploadUniform("u_LightIntensity", properties.Light.Intensity);
-        RenderCommand::UploadUniform("u_AmbientIntensity", properties.Light.AmbientIntensity);
-    }
-
-    const auto bound = m_textures.find(BaseColorTextureName);
-    const bool directlyBound = bound != m_textures.end() && bound->second.texture != nullptr;
-    const Ref<Texture> texture = GetBaseColorTexture();
-    if (texture != nullptr && directlyBound == false)
-    {
-        // Assetだけを持つMaterialです。直接指定したTextureはBindResourcesでBind済みです。
-        RenderCommand::BindTexture(BaseColorTextureName, texture, BaseColorTextureSlot);
-    }
-    RenderCommand::UploadUniform("u_HasBaseColorTexture", texture != nullptr ? 1 : 0);
-    RenderCommand::UploadUniform("u_AlphaMaskEnabled",
-        properties.SurfaceType == MaterialSurfaceType::Masked ? 1 : 0);
-    RenderCommand::UploadUniform("u_AlphaCutoff", properties.AlphaCutoff);
 }
 
 }

@@ -1,24 +1,17 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
 #include <vector>
 
 #include "Raven/Core/Base.h"
 #include "Raven/Renderer/RHI/RHITypes.h"
-#include "Raven/Renderer/Shader/ShaderTypes.h"
 
 namespace Raven
 {
 
-class Framebuffer;
-class Pipeline;
 class RHIOffscreenRenderTarget;
-struct RHIEntityPickingRequest;
-class Texture;
-class VertexArray;
 
-// 現行OpenGL互換経路の描画先を一時退避する不透明なstateです。
+// 描画先を一時退避する不透明なstateです。
 // 値はBackendだけが解釈し、上位UIはnative handleやbuffer enumを参照しません。
 struct RHIRenderTargetState
 {
@@ -71,13 +64,8 @@ struct RHIOverlayBindingState
 // ============================================================================
 // RHICommandList
 // ============================================================================
-// 描画命令をGraphics API固有実装から分離するための低レベルCommand interfaceです。
-// OpenGLでは各関数を即時実行しますが、DirectX12 / Vulkanでは将来native command listへ
-// commandを記録する実装へ置き換えられるよう、Renderer上位層はこのinterfaceだけを参照します。
-//
-// Pipeline bindingとDrawIndexedはPrimitiveTopologyを共有する必要があるため同じCommandListで扱います。
-// Texture / Uniformも現在PipelineのShaderへ適用するためCommandListへ集約し、MaterialがLegacy
-// RendererAPIへ依存せず描画Resourceを設定できる境界へ段階的に移行します。
+// 描画の記録の外側で行う、描画先・Clear・Viewportの選択と、Context状態の退避・復元です。
+// 描画命令をその場で発行するOpenGLだけが実装します。描画そのものはRHISceneCommandListで記録します。
 class RHICommandList
 {
 public:
@@ -89,10 +77,7 @@ public:
 
     // Window overlayの描画先を選びます。offscreen targetの所有権やattachment構成はFramebuffer側に残します。
     virtual void BindDefaultRenderTarget() = 0;
-    // 既存Framebufferの所有権・Attachment設定を維持し、描画先の選択だけを共通命令化します。
-    virtual void BindRenderTarget(const Framebuffer& framebuffer) = 0;
-
-    // Legacy Queueの描画を共通off-screen Targetへ向けます。
+    // 以降の描画を共通off-screen Targetへ向けます。
     // 契約はRHISceneCommandListの同名命令と同じで、Endは開始前の描画先とViewportへ戻します。
     // Beginがfalseの場合は描画先を変更していないため、呼び出し側はoff-screen用の描画を行いません。
     virtual bool BeginOffscreenRenderTarget(
@@ -107,21 +92,6 @@ public:
         (void)renderTarget;
         return false;
     }
-    virtual bool BeginEntityPickingPass(
-        const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
-    {
-        (void)renderTarget;
-        (void)request;
-        return false;
-    }
-    virtual bool EndEntityPickingPass(
-        const Ref<RHIOffscreenRenderTarget>& renderTarget, const RHIEntityPickingRequest& request)
-    {
-        (void)renderTarget;
-        (void)request;
-        return false;
-    }
-
     virtual bool IsOffscreenRenderTargetActive() const { return false; }
 
     virtual RHIRenderTargetState CaptureRenderTargetState() const = 0;
@@ -150,16 +120,6 @@ public:
 
     virtual void SetClearColor(float r, float g, float b, float a) = 0;
     virtual void Clear() = 0;
-
-    virtual void BindPipeline(const Ref<Pipeline>& pipeline) = 0;
-    virtual void BindTexture(const std::string& name, const Ref<Texture>& texture, uint32_t slot) = 0;
-    virtual void UploadUniform(const std::string& name, const UniformValue& value) = 0;
-
-    // indexCount == 0 は既存RenderCommandとの互換規約として、
-    // VertexArrayに設定されたIndexBuffer全体を描画します。
-    // firstIndexはIndexBuffer内の要素単位offsetです（byte offsetではありません）。
-    // indexCount == 0 はfirstIndexから末尾までを描画します。
-    virtual void DrawIndexed(const Ref<VertexArray>& vertexArray, uint32_t indexCount = 0, uint32_t firstIndex = 0) = 0;
 };
 
 } // namespace Raven

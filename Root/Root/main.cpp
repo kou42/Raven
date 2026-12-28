@@ -18,7 +18,6 @@
 #include "Raven/Character/Debug/CharacterLocomotionDebugOverlayLayer.h"
 #include "Raven/Character/Debug/CharacterPositionDebugOverlayLayer.h"
 #include "Raven/Core/Application.h"
-#include "Raven/Renderer/Layer/SandboxLayer.h"
 #include "Raven/Core/Base.h"
 #include "Raven/Diagnostics/DiagnosticAPI.h"
 #include "Raven/Diagnostics/RemoteDiagnostics.h"
@@ -1191,9 +1190,7 @@ int main(int argc, char* argv[])
     {
         // 固定Sceneだけを生成し、通常GameのAsset読込やDemo Layerの負荷を比較へ混ぜません。
         // Application/Editor/Viewport/補助WindowのLifecycleは通常起動と同じ経路を使用します。
-        auto comparison = Raven::CreateScope<Raven::EditorBackendComparisonScene>(
-            applicationBackend == Raven::RHIBackend::OpenGL ?
-                Raven::LegacyMeshResourceCreation::Immediate : Raven::LegacyMeshResourceCreation::Deferred);
+        auto comparison = Raven::CreateScope<Raven::EditorBackendComparisonScene>();
         // SetScene後の所有者はApplicationです。初期化結果とManifestの確認中だけ借用します。
         Raven::EditorBackendComparisonScene* comparisonScene = comparison.get();
         app.SetScene(std::move(comparison));

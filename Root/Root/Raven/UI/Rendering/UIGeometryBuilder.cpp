@@ -23,7 +23,7 @@ bool SameTexture(const UIRenderBatch& previous, const UITessellatedCommand& comm
     const auto& b = command.TextureView;
     // UV原点はTessellatorが各Vertexへ適用済み。ここではBinding先の同一性だけを比較します。
     return a.GetSourceType() == b.GetSourceType() &&
-        a.GetAsset() == b.GetAsset() && a.GetLegacyTexture() == b.GetLegacyTexture() &&
+        a.GetAsset() == b.GetAsset() && a.GetTexture() == b.GetTexture() &&
         a.GetRHITexture() == b.GetRHITexture();
 }
 }
@@ -43,7 +43,7 @@ bool UIGeometryBuilder::Build(const UIDrawList& drawList, const math::Vec2& logi
     }
     UITessellatedDrawList mesh;
     UITessellator::Tessellate(drawList, mesh);
-    // Legacy Buffer APIのbyte/count上限を越えるGeometryを切り詰めて描画しません。
+    // GPU Bufferのbyte/count上限を越えるGeometryを切り詰めて描画しません。
     if (mesh.Vertices.size() > (std::numeric_limits<uint32_t>::max)() / sizeof(UIVertex) ||
         mesh.Indices.size() > (std::numeric_limits<uint32_t>::max)())
     {

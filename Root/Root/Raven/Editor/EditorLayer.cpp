@@ -16,7 +16,7 @@
 #include "Raven/Scene/Scene.h"
 #include "Raven/Scene/SceneGame.h"
 #include "Raven/Scene/SceneViewportRenderer.h"
-#include "Raven/Renderer/RenderCommand.h"
+#include "Raven/Renderer/Renderer.h"
 #include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 #include "Raven/UI/Core/UIContext.h"
 #include "Raven/UI/Core/UIElement.h"
@@ -39,62 +39,45 @@ namespace
 
 constexpr float EditorMenuBarHeight = 32.0f;
 
-// Legacy Queueの描画先をscopeで切り替えます。描画中に例外が発生しても、
-// 後続のUIがoff-screen Targetへ、Sceneの続きがWindowへ描画されることを防ぎます。
-class EditorOffscreenPass final
+// Editor Viewの描画を始め、scopeを抜けるまでにCaptureしなければ中断します。描画中に例外が
+// 発生しても、後続のUIがoff-screen Targetへ、Sceneの続きがWindowへ描画されることを防ぎます。
+class EditorViewportFrame final
 {
 public:
-    explicit EditorOffscreenPass(const Ref<RHIOffscreenRenderTarget>& renderTarget)
-        : m_RenderTarget(renderTarget),
-          m_IsActive(RenderCommand::BeginOffscreenRenderTarget(
-              renderTarget, renderTarget->GetSpecification().ClearColor.data()))
+    EditorViewportFrame(Application& application, const Ref<RHIOffscreenRenderTarget>& renderTarget)
+        : m_Application(application), m_RenderTarget(renderTarget), m_PreviousViewport(Renderer::GetFrameViewport()),
+          m_IsActive(application.BeginEditorViewportFrame(renderTarget))
     {
+        // 記録を後で行うBackendでは、Viewを組み立てる間のScene描画領域もViewの寸法にします。
+        Renderer::SetFrameViewport(renderTarget->GetSpecification().Width, renderTarget->GetSpecification().Height);
     }
-    ~EditorOffscreenPass()
+    ~EditorViewportFrame()
     {
-        static_cast<void>(End());
+        if (m_IsActive == true)
+        {
+            m_Application.DiscardEditorViewportFrame(m_RenderTarget);
+        }
+        Renderer::SetFrameViewport(m_PreviousViewport.Width, m_PreviousViewport.Height);
     }
-    EditorOffscreenPass(const EditorOffscreenPass&) = delete;
-    EditorOffscreenPass& operator=(const EditorOffscreenPass&) = delete;
+    EditorViewportFrame(const EditorViewportFrame&) = delete;
+    EditorViewportFrame& operator=(const EditorViewportFrame&) = delete;
 
     bool IsActive() const
     {
         return m_IsActive;
     }
 
-    bool End()
+    bool Capture(std::uint32_t selectedEntityID = 0u)
     {
-        if (m_IsActive == false)
-        {
-            return false;
-        }
         m_IsActive = false;
-        return RenderCommand::EndOffscreenRenderTarget(m_RenderTarget);
+        return m_Application.CaptureEditorViewportFrame(m_RenderTarget, selectedEntityID);
     }
 
 private:
+    Application& m_Application;
     Ref<RHIOffscreenRenderTarget> m_RenderTarget;
+    RHIViewport m_PreviousViewport;
     bool m_IsActive = false;
-};
-
-// 記録を後で行うBackendで、Viewを組み立てる間だけScene描画領域をViewの寸法にします。
-class EditorSceneViewport final
-{
-public:
-    explicit EditorSceneViewport(const RHIOffscreenRenderTargetSpecification& target)
-        : m_Previous(Renderer::GetFrameViewport())
-    {
-        Renderer::SetFrameViewport(target.Width, target.Height);
-    }
-    ~EditorSceneViewport()
-    {
-        Renderer::SetFrameViewport(m_Previous.Width, m_Previous.Height);
-    }
-    EditorSceneViewport(const EditorSceneViewport&) = delete;
-    EditorSceneViewport& operator=(const EditorSceneViewport&) = delete;
-
-private:
-    RHIViewport m_Previous;
 };
 
 std::uint64_t EditorTabValue(EditorDockTabId id)
@@ -587,14 +570,9 @@ void EditorLayer::UpdateRavenEditorShellGeometry()
 
 void EditorLayer::OnAttach()
 {
-    const bool openGLViewportRendering =
-        m_Application != nullptr &&
-        m_Application->GetWindow().GetBackend() == RHIBackend::OpenGL;
-    m_ExplicitViewportRenderingEnabled =
-        m_Application != nullptr &&
-        m_Application->SupportsExplicitEditorViewportRendering() == true;
     m_ViewportRenderingEnabled =
-        openGLViewportRendering || m_ExplicitViewportRenderingEnabled;
+        m_Application != nullptr &&
+        m_Application->SupportsEditorViewportRendering() == true;
 
     if (m_Application != nullptr)
     {
@@ -754,7 +732,7 @@ void EditorLayer::OnAttach()
 
     if (m_ViewportRenderingEnabled == false)
     {
-        // 未対応Explicit BackendでもMain SceneとRaven UI本体はRuntimeが描画します。
+        // Viewport未対応のRuntimeでも、Main SceneとRaven UI本体は描画します。
         // Viewport CapabilityがないBackendでは空Panelや未対応Resourceを生成しません。
         return;
     }
@@ -792,7 +770,6 @@ void EditorLayer::OnAttach()
         m_GameRHIRenderTarget.reset();
         m_SceneViewportRavenPanel.Detach();
         m_GameViewportRavenPanel.Detach();
-        m_ExplicitViewportRenderingEnabled = false;
         m_ViewportRenderingEnabled = false;
         return;
     }
@@ -827,12 +804,9 @@ void EditorLayer::OnDetach()
     // Applicationの破棄順序により、この時点ではWindow / Graphics Contextがまだ生存しています。
     // off-screen TargetはGPU Resourceを所有するため、Graphics Contextが破棄される前の
     // EditorLayer::OnDetach()で明示的に解放します。
-    m_EntityPickingMaterial.reset();
-    m_SelectionOutlineMaterial.reset();
     m_SceneRHIRenderTarget.reset();
     m_GameRHIRenderTarget.reset();
     ResetPicking();
-    m_ExplicitViewportRenderingEnabled = false;
     m_ViewportRenderingEnabled = false;
 }
 
@@ -916,8 +890,7 @@ void EditorLayer::OnRender()
     // Applicationが通常Cameraで積んだMain Scene Queueを先に確定します。
     // これより前にScene Viewを再描画するとRendererの単一Queueを上書きし、
     // SwapChainへEditor Cameraの結果が出るため順序を変えてはいけません。
-    if (m_ExplicitViewportRenderingEnabled == true &&
-        m_Application->CaptureExplicitMainSceneFrame() == false)
+    if (m_Application->CaptureMainSceneFrame() == false)
     {
         return;
     }
@@ -996,51 +969,33 @@ bool EditorLayer::RenderSceneView(Scene& scene)
         CapturePickingGenerations(scene);
     }
 
-    if (m_ExplicitViewportRenderingEnabled == true)
-    {
-        const EditorSceneViewport viewport(m_SceneRHIRenderTarget->GetSpecification());
-        DrawSceneWithCamera(scene, m_EditorCamera);
-        // SceneとGenerationを検証した時点のIDだけを渡します。
-        // GPU描画時にはSceneを参照せず、同じFrameで取得したMeshだけを強調します。
-        std::uint32_t selectedEntityID = 0u;
-        if (m_SelectedEntity.GetScene() == &scene &&
-            scene.IsEntityAlive(m_SelectedEntity) == true)
-        {
-            selectedEntityID = m_SelectedEntity.GetHandle().m_Index;
-        }
-        return m_Application->CaptureExplicitEditorViewportFrame(
-            m_SceneRHIRenderTarget, selectedEntityID);
-    }
-
-    EditorOffscreenPass pass(m_SceneRHIRenderTarget);
-    if (pass.IsActive() == false)
+    EditorViewportFrame frame(*m_Application, m_SceneRHIRenderTarget);
+    if (frame.IsActive() == false)
     {
         return false;
     }
     DrawSceneWithCamera(scene, m_EditorCamera);
-    // Picking PassはDepthを更新するため、通常描画のDepthを使うOutlineを先に描きます。
-    RenderSelectionOutlinePass(m_EditorCamera);
-    RenderEntityPickingPass(m_SceneRHIRenderTarget, m_EditorCamera);
-    return pass.End();
+    // SceneとGenerationを検証した時点のIDだけを渡します。
+    // 追加描画はSceneを参照せず、同じFrameで描いたMeshだけを強調します。
+    std::uint32_t selectedEntityID = 0u;
+    if (m_SelectedEntity.GetScene() == &scene &&
+        scene.IsEntityAlive(m_SelectedEntity) == true)
+    {
+        selectedEntityID = m_SelectedEntity.GetHandle().m_Index;
+    }
+    return frame.Capture(selectedEntityID);
 }
 
 bool EditorLayer::RenderGameView(Scene& scene)
 {
-    if (m_ExplicitViewportRenderingEnabled == true)
-    {
-        const EditorSceneViewport viewport(m_GameRHIRenderTarget->GetSpecification());
-        scene.OnRender();
-        return m_Application->CaptureExplicitEditorViewportFrame(m_GameRHIRenderTarget);
-    }
-
-    EditorOffscreenPass pass(m_GameRHIRenderTarget);
-    if (pass.IsActive() == false)
+    EditorViewportFrame frame(*m_Application, m_GameRHIRenderTarget);
+    if (frame.IsActive() == false)
     {
         return false;
     }
     // Game ViewはRuntime Cameraを変更せず、Scene本来のOnRender()をそのまま使います。
     scene.OnRender();
-    return pass.End();
+    return frame.Capture();
 }
 
 void EditorLayer::DrawSceneWithCamera(Scene& scene, const Camera& camera)

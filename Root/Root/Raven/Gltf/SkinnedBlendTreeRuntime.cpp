@@ -728,7 +728,7 @@ bool SkinnedBlendTreeRuntime::Update(
         }
     }
 
-    // Pose配布後は既存のCPU Skinning -> Mesh::SyncGeometry()経路をそのまま利用します。
+    // Pose配布後は既存のCPU Skinning -> 描画準備でのGPU転送の経路をそのまま利用します。
     return m_TargetAsset->Update(deltaTime, errorMessage);
 }
 

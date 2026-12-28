@@ -7,7 +7,7 @@
 namespace Raven
 {
 
-// Legacy RHICommandListはOpenGLのVertexArray/Shader APIを前提とするため、
+// RHICommandListはOpenGLの描画先とContext状態だけを扱うため、
 // Explicit APIのScene Drawをそこへ無理に流用しない専用CommandListです。
 // Frameとnative DeviceはVulkanSceneContextが所有し、このクラスは借用します。
 class VulkanSceneCommandList final : public RHISceneCommandList

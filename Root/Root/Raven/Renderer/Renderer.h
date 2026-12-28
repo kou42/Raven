@@ -22,6 +22,7 @@ class Material;
 class Mesh;
 class RHIDevice;
 class RHIGraphicsPipeline;
+class RHIOffscreenRenderTarget;
 class RHISceneCommandList;
 class RHISceneFrameLifecycle;
 class RHISceneEffect;
@@ -32,7 +33,6 @@ enum class RHIFrameResult;
 struct RHISceneDrawItem;
 struct RHIShaderBinary;
 struct RHISceneMesh;
-class VertexArray;
 
 // ============================================================================
 // RendererStatistics
@@ -87,7 +87,6 @@ struct RHIDebugLinePipelines
 class Renderer
 {
 public:
-    static void Init();
     static bool TryInit(RHIBackend backend);
     static void Shutdown();
 
@@ -99,27 +98,25 @@ public:
     // BeginSceneからEndSceneまで、このCameraが通常描画とDebug Passの共通Contextになります。
     static void BeginScene(const Camera& camera);
 
-    // Cameraを必要としない旧Sandbox等の簡易描画用入口です。
-    // Camera Contextは無効化されるため、Camera依存のDebug描画は実行されません。
+    // Cameraを無効にし、登録済みのScene描画を取り消します。
+    // 次のBeginScene(camera)まで、Drawは何も登録しません。
     static void BeginScene();
     // Debug描画は呼び出し元が同期的に渡し、Rendererはコールバックを保持しません。
     static void EndScene(const std::function<void()>& drawDebugOverlay = {});
 
     // OpenGLの通常Sceneが描画するFrameを借用します。所有者はFrameを破棄する前にnullptrを設定します。
+    // Frameを設定している間は、EndSceneがその場で描画します。設定がないDX12/Vulkanでは、
+    // EndScene後もQueueを保持し、RuntimeがPrepareRHISceneFrame()で取り出します。
     static void SetSceneFrame(RHISceneFrameLifecycle* pFrame);
     // 通常Sceneの描画先をClearします。DX12/VulkanではRuntimeがFrame開始時にClearするため、
     // 色の指定は使用しません。Sceneは描画Backendを判定せずに呼び出せます。
     static void ClearSceneTarget(float red, float green, float blue, float alpha);
     // Window Resizeを即時描画のViewportへ反映します。DX12/VulkanではRuntimeのResizeが担当します。
     static void ResizeSceneViewport(uint32_t width, uint32_t height);
-    // 標準Unlit Shaderを使う通常Scene用Pipelineを生成します。source.Shaderは無視します。
-    // OpenGLでShaderを読み込めない場合と、Pipelineを生成できない場合はnullptrを返します。
-    // DX12/VulkanではShaderをRuntimeが所有するため、描画Stateだけを保持します。
+    // 標準Unlit Shaderを使う通常Scene用Pipelineを生成します。
+    // 描画Stateだけを保持し、Shaderは描画側が選びます。Backendが未選択の場合はnullptrを返します。
     static Ref<Pipeline> CreateUnlitScenePipeline(const PipelineSpecification& source);
 
-    // Explicit RuntimeではEndScene時にLegacy描画せず、QueueをPrepareFrameまで保持します。
-    static void SetExplicitSceneMode(bool enabled);
-    static bool IsExplicitSceneMode();
     static void SetFrameViewport(uint32_t width, uint32_t height);
     static RHIViewport GetFrameViewport();
     // 画面上の文字を画素単位で配置するための、現在のScene描画領域です。
@@ -149,6 +146,15 @@ public:
     static bool SubmitSceneEffect(const Ref<RHISceneEffect>& effect);
     // 登録済みの処理のGPU Resourceを、Frameの記録開始前に生成します。Queueは必ず空になります。
     static std::vector<Ref<RHISceneEffectFrame>> PrepareRHISceneEffects(RHIDevice& device);
+    // 更新中に描くBackendで、Editor Viewの描画先を開きます。以降のSceneはrenderTargetへ描きます。
+    static bool BeginImmediateSceneView(const Ref<RHIOffscreenRenderTarget>& renderTarget);
+    // Viewへ描いたSceneから、選択Outlineと要求済みのEntity Pickingを描いて閉じます。
+    // 失敗したFrameは破棄しますが、描画先は必ずWindowへ戻します。
+    static bool EndImmediateSceneView(
+        const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID);
+    // OutlineとPickingを描かずに閉じます。Viewの描画を途中で中断する場合に使います。
+    static void CancelImmediateSceneView(const Ref<RHIOffscreenRenderTarget>& renderTarget);
+
     // Viewの描画先を選択している間に、off-screen Passをまとめて記録します。
     static bool RecordRHISceneEffectPasses(
         RHISceneCommandList& commands, const std::vector<Ref<RHISceneEffectFrame>>& effects);
@@ -171,7 +177,7 @@ public:
         const std::vector<RHISceneDrawItem>& items, uint32_t selectedEntityID,
         const Ref<RHIGraphicsPipeline>& materialPipeline = nullptr);
 
-    // Explicit Scene ViewのEntity Picking専用Pipelineを生成します。
+    // Scene ViewのEntity Picking専用Pipelineを生成します。
     // 通常Color PipelineとShader/Attachment形式を分離し、R32Sintだけへ書き込みます。
     // usesMaterialConstantsはDirectional Lit/Masked用Shaderを渡す場合に指定します。
     static bool CreateRHIEntityPickingPipeline(
@@ -188,21 +194,20 @@ public:
         const math::Mat4& clipCorrection,
         std::vector<RHISceneDrawItem>& outItems);
 
-    static void DrawIndexed(const Ref<VertexArray>& vertexArray);
     struct DrawParameters
     {
         // 色Overrideは描画単位の値です。共有Materialの正規色は変更しません。
         std::optional<std::array<float, 4>> BaseColor;
     };
 
-    // entityIDはExplicit BackendのPicking Snapshotへだけ伝播します。
+    // entityIDはEditorのEntity Pickingと選択Outlineへ伝播します。
     // 0はShadow等の補助描画またはScene外の描画を表します。
     static void Draw(const Ref<Mesh>& mesh, const Ref<Material>& material,
         const math::Mat4& transform, uint32_t entityID = 0u);
     static void Draw(const Ref<Mesh>& mesh, const Ref<Material>& material,
         const math::Mat4& transform, uint32_t entityID, const DrawParameters& parameters);
 
-    // 現在の通常Scene QueueをExplicit RHI用の値Snapshotへ変換します。
+    // 現在の通常Scene Queueを共通RHI用の値Snapshotへ変換します。
     // Buffer生成・更新は呼び出し前に完了させます。Device指定時はFrame開始前に
     // 遅延Texture AssetをGPU Resourceへ解決します。
     // 失敗時はoutMeshesを変更せず、半端なSnapshotを呼び出し側へ残しません。
@@ -210,13 +215,13 @@ public:
         const Ref<RHITexture>& defaultTexture,
         std::vector<RHISceneMesh>& outMeshes, RHIDevice* pDevice = nullptr);
 
-    // 通常RendererのCamera Contextを使い、Explicit RHIへ渡す最終Draw Itemまで構築します。
+    // 通常RendererのCamera Contextを使い、共通RHIへ渡す最終Draw Itemまで構築します。
     static bool BuildRHISceneDrawItems(
         const Ref<RHITexture>& defaultTexture,
         const math::Mat4& clipCorrection,
         std::vector<RHISceneDrawItem>& outItems, RHIDevice* pDevice = nullptr);
 
-    // 通常MaterialのPipeline stateと標準Mesh Layoutから、Explicit Scene用の
+    // 通常MaterialのPipeline stateと標準Mesh Layoutから、共通RHI用の
     // Opaque / Transparent Pipelineを同じRender Target向けに生成します。
     static bool CreateRHIScenePipelines(
         RHIDevice& device,
@@ -226,7 +231,7 @@ public:
         Ref<RHIGraphicsPipeline>& outOpaquePipeline,
         Ref<RHIGraphicsPipeline>& outTransparentPipeline);
 
-    // Legacy Pipeline実体を生成できないExplicit-only起動では、共通Specificationを
+    // Materialを持たない起動時の既定Pipeline等では、共通Specificationを
     // 直接受け取り、同じPipeline変換規約を利用します。
     static bool CreateRHIScenePipelines(
         RHIDevice& device,
@@ -292,8 +297,6 @@ public:
     static const RendererStatistics& GetStatistics();
     // 直前に完了したFrameの統計です。DX12/VulkanはUI構築後に描画するため、表示にはこちらを使います。
     static const RendererStatistics& GetCompletedStatistics();
-    // Legacy描画を1件記録します。描画先はoff-screen Passの有無と、現在の統計区分から決めます。
-    static void RecordIndexedDraw(uint32_t indexCount, PrimitiveTopology topology);
     // 成立したFrameの描画をまとめて反映します。
     static void RecordDraws(const RHIStatisticsCommandList& commands);
     static void RecordDraws(RHIDrawScope scope, const RHIDrawStatistics& draws);

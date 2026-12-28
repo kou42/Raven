@@ -2,6 +2,8 @@
 
 Raven の RHI 移行で残っている Legacy RendererAPI 依存と、移行完了条件を管理するためのチェックリストです。
 
+本書は当時の記録です。その後の統一と、旧APIおよび頂点配列の削除は [RHI統一ロードマップ](RAVEN_RHI_UNIFICATION_ROADMAP.md) のRU13記録を参照してください。
+
 ## 1. 残存 Legacy API 整理
 
 - [x] Scene の Material bind は `Material::Bind()` / `BindForSurface()` から `RenderCommand` → `RHICommandList` へ送る。

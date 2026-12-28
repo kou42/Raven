@@ -11,10 +11,8 @@
     <RavenEditorSource Include="Raven\Editor\EditorCamera.cpp" />
     <RavenEditorSource Include="Raven\Editor\EditorCommandHistory.cpp" />
     <RavenEditorSource Include="Raven\Editor\EditorDockLayout.cpp" />
-    <RavenEditorSource Include="Raven\Editor\EditorEntityPicking.cpp" />
     <RavenEditorSource Include="Raven\Editor\EditorGizmo.cpp" />
     <RavenEditorSource Include="Raven\Editor\EditorLayer.cpp" />
-    <RavenEditorSource Include="Raven\Editor\EditorSelectionOutline.cpp" />
     <RavenEditorSource Include="Raven\Editor\EditorShortcutRouter.cpp" />
     <RavenEditorSource Include="Raven\Editor\EditorViewportGeometry.cpp" />
     <RavenEditorSource Include="Raven\Editor\Panels\AnimationDebugActions.cpp" />

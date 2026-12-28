@@ -480,7 +480,7 @@ bool Scene::PrepareRHIMeshes(RHIDevice& device)
 
 void Scene::EndRenderScene(const Scene* renderedScene)
 {
-    // LegacyではSurface描画後に重ね、ExplicitではPrepareFrameまでのLine Queueへ登録します。
+    // OpenGLではSurface描画後に重ね、DX12/VulkanではPrepareFrameまでのLine Queueへ登録します。
     Renderer::EndScene([renderedScene]()
     {
         ph::PhysicsDebugRenderer::RenderRegistered(renderedScene);

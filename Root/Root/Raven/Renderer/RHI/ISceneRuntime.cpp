@@ -42,6 +42,16 @@ bool ISceneRuntime::CaptureMainSceneFrame()
     return false;
 }
 
+bool ISceneRuntime::BeginOffscreenSceneFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    return SupportsSceneFrameCapture() == true && renderTarget != nullptr;
+}
+
+void ISceneRuntime::DiscardOffscreenSceneFrame(const Ref<RHIOffscreenRenderTarget>& renderTarget)
+{
+    (void)renderTarget;
+}
+
 bool ISceneRuntime::CaptureOffscreenSceneFrame(
     const Ref<RHIOffscreenRenderTarget>& renderTarget, uint32_t selectedEntityID)
 {

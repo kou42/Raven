@@ -6,11 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "Raven/Renderer/Buffer/VertexArray.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
-#include "Raven/Renderer/RHI/RHITypes.h"
-#include "Raven/Renderer/RenderCommand.h"
 
 namespace Raven
 {
@@ -23,7 +20,7 @@ void BuildVertexUploadData(
     // ========================================================================
     // MeshVertex -> GPU upload data
     // ========================================================================
-    // 現在のVertexBuffer APIはfloat配列を受け取るため、MeshVertexを直接reinterpret_castせず
+    // MeshVertexを直接reinterpret_castせず
     // 明示的にfloat列へ展開します。Math型にpadding/alignmentが追加されてもGPU strideを
     // 安定させられ、初期UploadとDynamic更新で同じレイアウト規約を共有できます。
     //
@@ -48,31 +45,6 @@ void BuildVertexUploadData(
         outVertexData[outputIndex + 10u] = vertex.Normal.z;
     }
 }
-Ref<VertexArray> CreateLegacyBinding(const MeshBufferSet& buffers)
-{
-    auto vertex = VertexBuffer::FromRHIBuffer(buffers.Vertex);
-    auto index = IndexBuffer::FromRHIBuffer(buffers.Index);
-    if (vertex == nullptr || index == nullptr)
-    {
-        return nullptr;
-    }
-    auto array = VertexArray::Create();
-    if (array == nullptr || array->IsUsable() == false)
-    {
-        return nullptr;
-    }
-
-    // Attributeの並びは共通Upload Layoutと一致させます。
-    vertex->SetLayout({
-        {ShaderDataType::Float3, "a_Position"},
-        {ShaderDataType::Float3, "a_Color"},
-        {ShaderDataType::Float2, "a_Texcord"},
-        {ShaderDataType::Float3, "a_Normal"}
-    });
-    array->AddVertexBuffer(vertex);
-    array->SetIndexBuffer(index);
-    return array;
-}
 
 bool MatchesDevice(const MeshBufferSet& buffers, const RHIContextIdentity& identity)
 {
@@ -82,49 +54,14 @@ bool MatchesDevice(const MeshBufferSet& buffers, const RHIContextIdentity& ident
 }
 } // namespace
 
-Mesh::Mesh(Ref<MeshGeometry> geometry, LegacyMeshResourceCreation legacyResourceCreation)
+Mesh::Mesh(Ref<MeshGeometry> geometry)
     : m_Geometry(std::move(geometry))
 {
-    // ImmediateはCPU Geometry構築に続けて、現在のOpenGL DeviceとContextでVAOまで準備します。
-    if (legacyResourceCreation == LegacyMeshResourceCreation::Immediate &&
-        GetRHIBackend() == RHIBackend::OpenGL)
-    {
-        BuildLegacyResources();
-    }
-}
-
-Mesh::Mesh(Ref<VertexArray> vertexArray, int32_t indexCount)
-    : m_VertexArray(std::move(vertexArray)),
-      m_LowLevelIndexCount(indexCount > 0 ? static_cast<uint32_t>(indexCount) : 0u)
-{
-}
-
-bool Mesh::BuildLegacyResources()
-{
-    auto* pDevice = RenderCommand::GetDevice();
-    return pDevice != nullptr && pDevice->GetBackend() == RHIBackend::OpenGL &&
-        PrepareResources(*pDevice, true);
-}
-
-bool Mesh::SyncGeometry()
-{
-    if (m_Geometry == nullptr || m_VertexArray == nullptr ||
-        (m_LegacyBuffers.UploadedRevision == m_Geometry->GetRevision() &&
-            m_VertexArray->IsUsable() == true))
-    {
-        return false;
-    }
-    return BuildLegacyResources();
 }
 
 bool Mesh::BuildRHIResources(RHIDevice& device)
 {
     return PrepareResources(device);
-}
-
-bool Mesh::PrepareResources(RHIDevice& device)
-{
-    return PrepareResources(device, false);
 }
 
 const MeshBufferSet* Mesh::FindBuffers(const RHIContextIdentity& identity) const
@@ -148,11 +85,10 @@ void Mesh::PackVertices()
     }
 }
 
-bool Mesh::PrepareResources(RHIDevice& device, bool legacy)
+bool Mesh::PrepareResources(RHIDevice& device)
 {
     const auto identity = device.GetIdentity();
-    const bool tracked = identity.IsLive();
-    if (m_Geometry == nullptr || (tracked == false && legacy == false))
+    if (m_Geometry == nullptr || identity.IsLive() == false)
     {
         return false;
     }
@@ -165,12 +101,6 @@ bool Mesh::PrepareResources(RHIDevice& device, bool legacy)
             MatchesDevice(entry, identity) == false);
     });
     auto* pExisting = FindBuffers(identity);
-    // 外部GLFW Contextの互換経路では、そのVAOを利用できる間だけBufferを保持します。
-    if (tracked == false && m_VertexArray != nullptr && m_VertexArray->IsUsable() == true &&
-        m_LegacyBuffers.Vertex != nullptr && m_LegacyBuffers.Owner.Context.expired())
-    {
-        pExisting = &m_LegacyBuffers;
-    }
 
     const uint64_t revision = m_Geometry->GetRevision();
     const uint64_t topology = m_Geometry->GetTopologyRevision();
@@ -218,18 +148,6 @@ bool Mesh::PrepareResources(RHIDevice& device, bool legacy)
         }
     }
 
-    Ref<VertexArray> binding;
-    if (legacy)
-    {
-        const bool reuse = m_VertexArray != nullptr && m_VertexArray->IsUsable() == true &&
-            m_LegacyBuffers.Vertex == candidate.Vertex && m_LegacyBuffers.Index == candidate.Index;
-        binding = reuse ? m_VertexArray : CreateLegacyBinding(candidate);
-        if (binding == nullptr)
-        {
-            return false;
-        }
-    }
-
     // 同じ接続の頂点更新はBackendの同期付き操作を使います。失敗時は
     // Revisionを進めず、DX12のように更新非対応の場合だけ新しいVBOを構築します。
     if (updateInPlace && candidate.Vertex->TrySetData(
@@ -240,23 +158,15 @@ bool Mesh::PrepareResources(RHIDevice& device, bool legacy)
 
     candidate.UploadedRevision = revision;
     candidate.TopologyRevision = topology;
-    if (tracked)
+    if (pExisting != nullptr)
     {
-        if (pExisting != nullptr)
-        {
-            *pExisting = candidate;
-        }
-        else
-        {
-            m_DeviceBuffers.push_back(candidate);
-        }
-        m_SelectedDevice = identity;
+        *pExisting = std::move(candidate);
     }
-    if (legacy)
+    else
     {
-        m_VertexArray = std::move(binding);
-        m_LegacyBuffers = std::move(candidate);
+        m_DeviceBuffers.push_back(std::move(candidate));
     }
+    m_SelectedDevice = identity;
     return true;
 }
 
@@ -310,20 +220,10 @@ uint32_t Mesh::GetIndexCount() const
 {
     if (m_Geometry == nullptr)
     {
-        return m_LowLevelIndexCount;
+        return 0u;
     }
     const auto count = m_Geometry->GetIndices().size();
     return count <= (std::numeric_limits<uint32_t>::max)() ? static_cast<uint32_t>(count) : 0u;
-}
-
-void Mesh::Draw() const
-{
-    if (m_VertexArray == nullptr || m_VertexArray->IsUsable() == false)
-    {
-        return;
-    }
-    const uint32_t count = m_Geometry != nullptr ? m_LegacyBuffers.IndexCount : m_LowLevelIndexCount;
-    RenderCommand::DrawIndexed(m_VertexArray, count);
 }
 
 } // namespace Raven

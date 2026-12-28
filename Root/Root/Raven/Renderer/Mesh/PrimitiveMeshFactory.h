@@ -23,28 +23,17 @@ class PrimitiveMeshFactory
 {
 public:
     // Worker Preparationで利用できるCPU Geometry専用入口です。
-    // VertexArray/Buffer等のGPU Resourceは生成しません。
     static Ref<MeshGeometry> CreateCubeGeometry();
     static Ref<MeshGeometry> CreateSphereGeometry(int stacks = 24, int slices = 48);
     static Ref<MeshGeometry> CreateDynamicGridGeometry(int rows = 20, int columns = 20);
     static Ref<MeshGeometry> CreateFloorGeometry();
 
-    static Ref<Mesh> CreateCube(
-        LegacyMeshResourceCreation legacyResourceCreation =
-            LegacyMeshResourceCreation::Immediate);
-    static Ref<Mesh> CreateSphere(
-        int stacks = 24,
-        int slices = 48,
-        LegacyMeshResourceCreation legacyResourceCreation =
-            LegacyMeshResourceCreation::Immediate);
+    static Ref<Mesh> CreateCube();
+    static Ref<Mesh> CreateSphere(int stacks = 24, int slices = 48);
 
     // Dynamic Geometry + Fixed Topologyの検証用Gridです。
     // Wave / Morph / SoftBodyなど「頂点だけ動き、接続関係は変わらない」変形の土台に使います。
-    static Ref<Mesh> CreateDynamicGrid(
-        int rows = 20,
-        int columns = 20,
-        LegacyMeshResourceCreation legacyResourceCreation =
-            LegacyMeshResourceCreation::Immediate);
+    static Ref<Mesh> CreateDynamicGrid(int rows = 20, int columns = 20);
 };
 
 } // namespace Raven

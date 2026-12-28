@@ -303,9 +303,7 @@ bool SpawnImportedInstances(Scene& scene, const std::vector<ImportedStaticMeshIn
         }
 
         Ref<Mesh> mesh = CreateRef<Mesh>(imported.Geometry);
-        const bool legacyResourcesRequired = GetRHIBackend() == RHIBackend::OpenGL;
-        if (mesh == nullptr ||
-            (legacyResourcesRequired == true && mesh->GetVertexArray() == nullptr))
+        if (mesh == nullptr)
         {
             StaticSceneSpawner::Destroy(scene, spawnedInstance);
             return SetError(errorMessage, "Imported GeometryからStatic Meshの生成に失敗しました");

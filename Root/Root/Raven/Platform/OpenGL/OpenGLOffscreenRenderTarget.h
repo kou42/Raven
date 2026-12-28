@@ -63,7 +63,7 @@ private:
 };
 
 // off-screen Passの開始から終了までの状態を1か所で管理します。
-// 共通Scene命令とLegacy Queueの両方が使用し、どちらの経路でも同じ制約を適用します。
+// 共通Scene命令と、Viewを開閉するRenderCommandの両方が使用し、同じ制約を適用します。
 // - Default Framebufferが選択されている間だけ開始でき、入れ子を許可しません。
 //   開いているPassの途中で別のTargetへ描く場合は、BeginSequence()で一時的に閉じます。
 // - 終了・中断時は必ずDefault Framebufferへ戻し、開始前のViewport等を復元します。
