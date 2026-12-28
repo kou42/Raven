@@ -35,6 +35,7 @@
     <ClCompile Include="Raven\Core\Containers\String.cpp"><Filter>Raven\Core\Containers</Filter></ClCompile>
     <ClCompile Include="Raven\Core\Containers\StringView.cpp"><Filter>Raven\Core\Containers</Filter></ClCompile>
     <ClCompile Include="Raven\Core\CPUProfiler.cpp"><Filter>Raven\Core</Filter></ClCompile>
+    <ClCompile Include="Raven\Core\Jobs\JobGroup.cpp"><Filter>Raven\Core\Jobs</Filter></ClCompile>
     <ClCompile Include="Raven\Core\Jobs\JobSystem.cpp"><Filter>Raven\Core\Jobs</Filter></ClCompile>
     <ClCompile Include="Raven\Core\JsonLexicalReader.cpp"><Filter>Raven\Core</Filter></ClCompile>
     <ClCompile Include="Raven\Core\JsonParser.cpp"><Filter>Raven\Core</Filter></ClCompile>
@@ -107,6 +108,7 @@
     <ClInclude Include="Raven\Core\Containers\Vector.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\WeakHandle.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
     <ClInclude Include="Raven\Core\CPUProfiler.h"><Filter>Raven\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Core\Jobs\JobGroup.h"><Filter>Raven\Core\Jobs</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\JobSystem.h"><Filter>Raven\Core\Jobs</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\JobSystem.inl"><Filter>Raven\Core\Jobs</Filter></ClInclude>
     <ClInclude Include="Raven\Core\JsonLexicalReader.h"><Filter>Raven\Core</Filter></ClInclude>

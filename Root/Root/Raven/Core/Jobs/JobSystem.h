@@ -54,6 +54,7 @@ public:
     bool IsStopping() const;
 
 private:
+    friend class JobGroup;
     void WorkerLoop();
 
     bool Enqueue(std::function<void()> function);

@@ -164,7 +164,7 @@ void JobSystem::WorkerLoop()
             }
         }
 
-        // packaged_taskは例外をfutureに格納するため、終端数には失敗も含む。
+        // 個別Jobはfutureに、Groupは共有状態に例外を格納するため、終端数には失敗も含む。
         job.m_Function();
         const auto finished = m_IsTimingEnabled ? Clock::now() : Clock::time_point{};
         std::lock_guard<std::mutex> lock(m_Mutex);

@@ -254,7 +254,7 @@ scripts/
 |---|---|---|---|---|---|
 | JG00 | 設計・契約確定 | P0 | 1,2,5設計 | なし | PR #639 の契約を承認済み |
 | JG01 | Worker Pool安定化・測定基盤 | P0 | 1 | JG00 | レビュー待ち |
-| JG02 | JobGroup / Counter | P1 | 2 | JG01 | 未着手 |
+| JG02 | JobGroup / Counter | P1 | 2 | JG01 | レビュー待ち |
 | JG03 | ParallelFor | P1 | 3 | JG02 | 未着手 |
 | JG04 | JobGraph静的構築・検証 | P1 | 5前半 | JG02、原則JG03完了 | 未着手 |
 | JG05 | DAG Executor・受付・終端 | P1 | 5後半 | JG04 | 未着手 |
@@ -339,18 +339,26 @@ MSVC x64 Debug / Releaseで変更対象と既存テストをコンパイルし�
 **対象:** Jobs/JobGroup.h/.cpp、JobTypes.h、JobResult.h（必要に応じて追加）、JobSystem.h/.cpp/.inl、Root/Tests/JobSystemTests.cpp、登録/structure.txt。
 
 **実装指示**
-- [ ] Group shared state（pending、closed、failure count、例外、CV）。外部のgroup handleが失われても受付済みJobが所有する。
-- [ ] 複数producerで登録可能、Sealで登録終了を線形化。Seal後の受付は拒否。WaitはSeal済みのみ、空Groupは即時完了。
-- [ ] 受付とpending増加の順序を同期。Queueへの登録に失敗した場合は必ずrollbackし、受付済みJobは終端時に一回減算。
-- [ ] terminal guard（RAIIまたは同等）でユーザーJobの例外を捕捉し、Counterの減算と完了通知を保証。例外は明示的に取得する。
-- [ ] Worker内Waitを検出し拒否。既存個別future APIは維持する。
-- [ ] 初期Groupは一回限り。必要に応じ新規Groupを生成する。Wait完了前にresetしない。
+- [x] Group shared state（pending、closed、failure count、例外、CV）。外部のgroup handleが失われても受付済みJobが所有する。
+- [x] 複数producerで登録可能、Sealで登録終了を線形化。Seal後の受付は拒否。WaitはSeal済みのみ、空Groupは即時完了。
+- [x] 受付とpending増加の順序を同期。Queueへの登録に失敗した場合は必ずrollbackし、受付済みJobは終端時に一回減算。
+- [x] terminal guard（RAIIまたは同等）でユーザーJobの例外を捕捉し、Counterの減算と完了通知を保証。例外は明示的に取得する。
+- [x] Worker内Waitを検出し拒否。既存個別future APIは維持する。
+- [x] 初期Groupは一回限り。必要に応じ新規Groupを生成する。Wait完了前にresetしない。
 
 **テスト:** JS05 空、Seal後登録、複数producer、途中投入拒否、例外、handle破棄、Wait競合。JS06 1 Worker、同一Pool Worker内Wait拒否、途中停止。監視timeoutで永久待機を検出。
 
 **完了条件:** pendingがunderflowせず、Waitは受付成功分が全て終端となるまで復帰しない。失敗と拒否が区別できる。既存Submitの回帰なし。
 
 **リスク:** Sealと登録の競合、例外時のcountリーク。ロック順序を検証し、JobGroupをGraphのDAG状態と混同しない。
+
+### JG02 実装・検証記録
+
+JobGroupはJobSystemを借用する。外部操作中はPoolを生存させる。受付済みJobは共有状態を所有し、Groupの破棄による待機や取消は行わない。Submitはコピー可能なvoid()を受け取り、受付拒否はSubmitResultで返す。投入時の確保失敗はpendingを戻して再送出する。
+
+登録はGroupからPoolの順にロックを取得する。WorkerはPoolのロックを解放してからユーザー処理と終端通知を行う。Seal後のWaitは全件の終端を待つ。実行失敗はGetSummaryで失敗数と最初に記録した例外を取得する。Waitの完了は全件成功を意味しない。
+
+MSVC x64 Debug / ReleaseでFoundationビルドとscripts/test-windows-jobs.ps1のJS01–06が成功。登録とSealの競合、途中の受付拒否、投入失敗、複数待機者、Group破棄後の実行、単一Workerでの自Pool待機拒否を確認した。監視時間は30秒。
 
 ## 11. JG03 — ParallelFor
 

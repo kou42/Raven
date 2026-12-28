@@ -15,7 +15,7 @@ New-Item -ItemType Directory -Force -Path $output | Out-Null
 $flags = '/nologo /std:c++latest /utf-8 /EHsc /W4 /permissive- /DNOMINMAX'
 if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
 else { $flags += ' /Od /Zi /MTd /D_DEBUG' }
-$sources = '"{0}\Root\Tests\JobSystemTests.cpp" "{0}\Root\Root\Raven\Core\Jobs\JobSystem.cpp"' -f $repo
+$sources = '"{0}\Root\Tests\JobSystemTests.cpp" "{0}\Root\Root\Raven\Core\Jobs\JobSystem.cpp" "{0}\Root\Root\Raven\Core\Jobs\JobGroup.cpp"' -f $repo
 if ($Configuration -eq 'Debug') {
     $sources += " `"$repo\Root\Root\Raven\Core\Jobs\Tests\JobSystemSelfTests.cpp`""
 }

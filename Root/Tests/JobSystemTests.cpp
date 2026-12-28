@@ -1,9 +1,11 @@
+#include "Raven/Core/Jobs/JobGroup.h"
 #include "Raven/Core/Jobs/JobSystem.h"
 #include "Raven/Core/Jobs/Tests/JobSystemSelfTests.h"
 
 #include <algorithm>
 #include <atomic>
 #include <barrier>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -220,6 +222,183 @@ void TestCallerContracts()
     std::cout << "Scene invalid future and SPH outstanding borrow reproduced in isolated models\n";
 }
 
+using JobGroup = Raven::JobGroup;
+
+void TestGroupRegistration()
+{
+    JobSystem jobs(4);
+    JobGroup empty(jobs);
+    Check(empty.Wait() == JobGroup::WaitResult::NotSealed, "unsealed wait");
+    Check(empty.Submit({}) == JobGroup::SubmitResult::InvalidCallable, "empty callable");
+    empty.Seal();
+    empty.Seal();
+    Check(empty.Wait() == JobGroup::WaitResult::Completed, "empty group");
+    Check(empty.Submit([] {}) == JobGroup::SubmitResult::Sealed, "sealed group");
+
+    JobGroup group(jobs);
+    Check(group.Submit([] {}) == JobGroup::SubmitResult::Accepted, "initial group job");
+    Raven::tests::g_FailEnqueue = true;
+    try
+    {
+        group.Submit([] {});
+        Check(false, "missing group allocation failure");
+    }
+    catch (const std::bad_alloc&)
+    {
+    }
+    Raven::tests::g_FailEnqueue = false;
+    Check(group.GetSummary().m_Accepted == 1, "registration rollback");
+
+    std::atomic<std::size_t> executed = 0;
+    std::atomic<std::size_t> accepted = 0;
+    std::atomic<std::size_t> rejected = 0;
+    std::barrier start(5);
+    std::vector<std::jthread> producers;
+    for (int index = 0; index < 4; ++index)
+    {
+        producers.emplace_back([&]
+        {
+            // 各producerの受付成功を確保した上で、残りの登録をSealと競合させる。
+            if (group.Submit([&] { ++executed; }) == JobGroup::SubmitResult::Accepted)
+            {
+                ++accepted;
+            }
+            start.arrive_and_wait();
+            for (int attempt = 1; attempt < 256; ++attempt)
+            {
+                const auto result = group.Submit([&] { ++executed; });
+                if (result == JobGroup::SubmitResult::Accepted)
+                {
+                    ++accepted;
+                }
+                else if (result == JobGroup::SubmitResult::Sealed)
+                {
+                    ++rejected;
+                }
+            }
+        });
+    }
+    start.arrive_and_wait();
+    group.Seal();
+    Check(group.Wait() == JobGroup::WaitResult::Completed, "concurrent seal");
+    producers.clear();
+    const auto summary = group.GetSummary();
+    Check(accepted >= 4 && accepted + rejected == 1024 && executed == accepted &&
+        summary.m_Accepted == accepted + 1 &&
+        summary.m_Pending == 0 && summary.m_Failed == 0, "group registration counters");
+}
+
+void TestGroupCompletion()
+{
+    JobSystem jobs(1);
+    JobGroup group(jobs);
+    std::promise<void> release;
+    auto gate = release.get_future().share();
+    std::atomic<bool> completed = false;
+    group.Submit([gate] { gate.wait(); });
+    group.Submit([] { throw std::logic_error("first"); });
+    group.Submit([] { throw std::runtime_error("second"); });
+    group.Submit([&] { completed = true; });
+    group.Seal();
+    const auto pending = group.GetSummary();
+    auto wait = [&] { return group.Wait(); };
+    auto first = std::async(std::launch::async, wait);
+    auto second = std::async(std::launch::async, wait);
+    const bool isBlocked = first.wait_for(std::chrono::milliseconds(10)) == std::future_status::timeout &&
+        second.wait_for(std::chrono::milliseconds(10)) == std::future_status::timeout;
+    release.set_value();
+    Check(isBlocked && pending.m_Pending == 4 && pending.m_IsSealed, "premature completion");
+    Check(first.get() == JobGroup::WaitResult::Completed && second.get() == JobGroup::WaitResult::Completed &&
+        completed, "multiple waiters");
+    const auto summary = group.GetSummary();
+    Check(summary.m_Pending == 0 && summary.m_Accepted == 4 && summary.m_Failed == 2 &&
+        summary.m_FirstFailure != nullptr, "group failure count");
+    try
+    {
+        std::rethrow_exception(summary.m_FirstFailure);
+    }
+    catch (const std::logic_error& error)
+    {
+        Check(std::string_view(error.what()) == "first", "first failure");
+    }
+
+    std::atomic<bool> ran = false;
+    std::promise<void> resume;
+    auto blocked = resume.get_future().share();
+    jobs.Submit([blocked] { blocked.wait(); });
+    {
+        JobGroup detached(jobs);
+        detached.Submit([&] { ran = true; });
+    }
+    resume.set_value();
+    jobs.Stop();
+    Check(ran, "group handle lifetime");
+}
+
+void TestGroupStop()
+{
+    JobSystem jobs(1);
+    JobGroup group(jobs);
+    std::promise<void> release;
+    auto gate = release.get_future().share();
+    auto worker = jobs.Submit([&]
+    {
+        gate.wait();
+        return group.Wait();
+    });
+    std::atomic<bool> ran = false;
+    group.Submit([&] { ran = true; });
+    JobGroup pending(jobs);
+    pending.Submit([] {});
+    group.Seal();
+    JobGroup::SubmitResult rejection = JobGroup::SubmitResult::Accepted;
+    std::jthread producer([&]
+    {
+        while (!jobs.IsStopping())
+        {
+            std::this_thread::yield();
+        }
+        rejection = pending.Submit([] {});
+        pending.Seal();
+        release.set_value();
+    });
+    Check(jobs.Stop(), "group stop");
+    producer.join();
+    Check(worker.get() == JobGroup::WaitResult::WorkerThread && ran, "worker wait rejection");
+    Check(rejection == JobGroup::SubmitResult::PoolStopping && pending.Wait() == JobGroup::WaitResult::Completed,
+        "pool rejection");
+    const auto summary = pending.GetSummary();
+    Check(summary.m_Accepted == 1 && summary.m_Pending == 0 && summary.m_Failed == 0, "stop rollback");
+    Check(group.Wait() == JobGroup::WaitResult::Completed, "wait after stop");
+}
+
+void TestGroups()
+{
+    // 永久待機時はテストプロセスを失敗終了させ、CIで停止箇所を判別できるようにする。
+    std::promise<void> done;
+    auto completion = done.get_future();
+    std::jthread watchdog([&]
+    {
+        if (completion.wait_for(std::chrono::seconds(30)) == std::future_status::timeout)
+        {
+            std::cerr << "JS05-JS06 timeout\n";
+            std::abort();
+        }
+    });
+    try
+    {
+        TestGroupRegistration();
+        TestGroupCompletion();
+        TestGroupStop();
+    }
+    catch (...)
+    {
+        done.set_value();
+        throw;
+    }
+    done.set_value();
+}
+
 void Benchmark()
 {
     using Clock = std::chrono::steady_clock;
@@ -266,8 +445,9 @@ int main()
         TestStop();
         TestStopRace();
         TestCallerContracts();
+        TestGroups();
         Benchmark();
-        std::cout << "JS01-JS04 passed\n";
+        std::cout << "JS01-JS06 passed\n";
     }
     catch (const std::exception& error)
     {
