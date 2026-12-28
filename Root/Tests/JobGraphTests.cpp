@@ -1,16 +1,68 @@
 #include "Raven/Core/Jobs/Graph/JobGraphBuilder.h"
+#include "Raven/Core/Jobs/Graph/JobGraphExecutor.h"
+#include "Raven/Core/Jobs/JobSystem.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdlib>
+#include <future>
+#include <new>
 #include <iostream>
 #include <memory>
 #include <random>
 #include <stdexcept>
 #include <type_traits>
 
+// 独立テスト専用。Worker上でroot終了から次のJob開始までの通常のnewを計測する。
+namespace
+{
+thread_local bool g_MeasureAllocations = false;
+std::atomic<std::size_t> g_Allocations = 0;
+}
+
+void* operator new(std::size_t size)
+{
+    if (g_MeasureAllocations)
+    {
+        ++g_Allocations;
+    }
+    if (void* pMemory = std::malloc(std::max<std::size_t>(size, 1)))
+    {
+        return pMemory;
+    }
+    throw std::bad_alloc();
+}
+
+void operator delete(void* pMemory) noexcept
+{
+    std::free(pMemory);
+}
+
+void operator delete(void* pMemory, std::size_t) noexcept
+{
+    std::free(pMemory);
+}
+
 namespace Raven::tests
 {
-enum class FailurePoint { None, Job, Edge, Compile };
+enum class FailurePoint { None, Job, Edge, Compile, Execute, Register };
 FailurePoint g_FailurePoint = FailurePoint::None;
+
+void BeforeGraphRegistration()
+{
+    if (g_FailurePoint == FailurePoint::Register)
+    {
+        throw std::bad_alloc();
+    }
+}
+
+void BeforeExecutionAllocation()
+{
+    if (g_FailurePoint == FailurePoint::Execute)
+    {
+        throw std::bad_alloc();
+    }
+}
 
 void BeforeJobRegistration()
 {
@@ -256,6 +308,226 @@ void TestRandomGraphs()
         VerifyGraph(count, edges);
     }
 }
+using Executor = Raven::JobGraphExecutor;
+using Run = Raven::JobGraphRunHandle;
+
+Run Execute(Executor& executor, Builder& builder)
+{
+    auto graph = std::move(builder).Compile();
+    Check(graph.HasValue(), "compile for execution");
+    auto result = executor.Execute(std::move(graph.GetValue()));
+    Check(result.HasValue(), "execute");
+    return std::move(result).GetValue();
+}
+
+void CheckSummary(const Run& run, std::size_t completed, std::size_t failed, std::size_t skipped)
+{
+    Check(run.Valid() && run.Wait().HasValue() && run.IsReady(), "run completion");
+    const auto summary = run.GetSummary().GetValue();
+    Check(summary.m_Completed == completed && summary.m_Failed == failed && summary.m_Skipped == skipped,
+        "terminal counts");
+}
+
+void TestExecution()
+{
+    for (auto workers : { 1u, 2u, 4u })
+    {
+        Raven::JobSystem jobs(workers);
+        Executor executor(jobs);
+        Builder builder;
+        std::vector<int> values(7);
+        std::vector<std::atomic<int>> visits(7);
+        const auto add = [&](std::size_t index, std::vector<std::size_t> parents)
+        {
+            return builder.AddJob("node", [&, index, parents = std::move(parents)]
+            {
+                ++visits[index];
+                values[index] = 1;
+                for (const auto parent : parents)
+                {
+                    values[index] += values[parent];
+                }
+            }).GetValue();
+        };
+        const auto a = add(0, {});
+        const auto b = add(1, {0});
+        const auto c = add(2, {0});
+        const auto d = add(3, {1, 2});
+        const auto e = add(4, {3});
+        const auto f = add(5, {});
+        const auto g = add(6, {5});
+        Check(builder.AddDependency(a, b).HasValue() && builder.AddDependency(a, c).HasValue() &&
+            builder.AddDependency(b, d).HasValue() && builder.AddDependency(c, d).HasValue() &&
+            builder.AddDependency(d, e).HasValue() && builder.AddDependency(f, g).HasValue(), "diamond");
+        auto run = Execute(executor, builder);
+        CheckSummary(run, 7, 0, 0);
+        Check(run.RethrowIfFailed().HasValue(), "successful run");
+        Check(values == std::vector<int>{1, 2, 2, 5, 6, 1, 2}, "predecessor visibility");
+        for (const auto& count : visits)
+        {
+            Check(count == 1, "exactly once");
+        }
+        Check(jobs.Stop(), "execution stop");
+        const auto stats = jobs.GetStatistics();
+        Check(stats.m_Accepted == 7 && stats.m_Finished == 7 && stats.m_Active == 0 &&
+            stats.m_Pending == 0, "pool counters");
+    }
+}
+
+void TestFailures()
+{
+    Raven::JobSystem jobs(1);
+    Executor executor(jobs);
+    Builder builder;
+    std::atomic<int> calls = 0;
+    const auto low = builder.AddJob("low", [] { throw std::logic_error("lowest ID"); }).GetValue();
+    const auto high = builder.AddJob("high", [] { throw std::runtime_error("first observed"); }).GetValue();
+    const auto parent = builder.AddJob("parent", [&] { ++calls; }).GetValue();
+    const auto merge = builder.AddJob("merge", [&] { ++calls; }).GetValue();
+    Check(builder.AddDependency(parent, low).HasValue() && builder.AddDependency(low, merge).HasValue() &&
+        builder.AddDependency(high, merge).HasValue(), "failure edges");
+    auto run = Execute(executor, builder);
+    CheckSummary(run, 1, 2, 1);
+    Check(calls == 1, "independent branch");
+    try
+    {
+        Check(run.RethrowIfFailed().HasValue(), "rethrow result");
+        Check(false, "missing exception");
+    }
+    catch (const std::logic_error& error)
+    {
+        Check(std::string_view(error.what()) == "lowest ID", "exception order");
+    }
+
+    Builder chain;
+    auto previous = chain.AddJob("failed", [] { throw std::runtime_error("root"); }).GetValue();
+    constexpr std::size_t depth = 20000;
+    for (std::size_t index = 0; index < depth; ++index)
+    {
+        auto next = chain.AddJob("skipped", [&] { ++calls; }).GetValue();
+        Check(chain.AddDependency(previous, next).HasValue(), "skip chain");
+        previous = next;
+    }
+    CheckSummary(Execute(executor, chain), 0, 1, depth);
+    Check(calls == 1, "skipped callback");
+
+    Builder roots;
+    const auto first = roots.AddJob("first", [] { throw 1; }).GetValue();
+    const auto second = roots.AddJob("second", [] { throw 2; }).GetValue();
+    const auto child = roots.AddJob("child", [&] { ++calls; }).GetValue();
+    Check(roots.AddDependency(first, child).HasValue() && roots.AddDependency(second, child).HasValue(),
+        "all failed roots");
+    CheckSummary(Execute(executor, roots), 0, 2, 1);
+}
+
+void TestAdmission()
+{
+    Run invalid;
+    Check(!invalid.Valid() && !invalid.IsReady(), "invalid handle");
+    CheckError(invalid.Wait(), Error::InvalidHandle);
+    CheckError(invalid.GetSummary(), Error::InvalidHandle);
+    CheckError(invalid.RethrowIfFailed(), Error::InvalidHandle);
+
+    Raven::JobSystem jobs(2);
+    Executor executor(jobs);
+    Builder empty;
+    auto run = Execute(executor, empty);
+    Check(run.IsReady(), "empty graph not ready");
+    CheckSummary(run, 0, 0, 0);
+    std::atomic<int> calls = 0;
+    Builder builder;
+    Check(builder.AddJob("never", [&] { ++calls; }).HasValue(), "rejection setup");
+    auto graph = std::move(builder).Compile().GetValue();
+    Raven::tests::g_FailurePoint = Raven::tests::FailurePoint::Execute;
+    CheckError(executor.Execute(std::move(graph)), Error::ResourceFailure);
+    Raven::tests::g_FailurePoint = Raven::tests::FailurePoint::None;
+    Raven::tests::g_FailurePoint = Raven::tests::FailurePoint::Register;
+    CheckError(executor.Execute(std::move(graph)), Error::ResourceFailure);
+    Raven::tests::g_FailurePoint = Raven::tests::FailurePoint::None;
+    CheckError(executor.Execute(std::move(graph)), Error::InvalidGraph);
+    Builder stopped;
+    Check(stopped.AddJob("stopped", [&] { ++calls; }).HasValue(), "stopped setup");
+    graph = std::move(stopped).Compile().GetValue();
+    Check(jobs.Stop(), "admission stop");
+    CheckError(executor.Execute(std::move(graph)), Error::RejectedStopping);
+    CheckError(executor.Execute(std::move(graph)), Error::InvalidGraph);
+    Check(calls == 0 && jobs.GetStatistics().m_Accepted == 0, "rejected graph executed");
+}
+
+void TestStopAndLifetime()
+{
+    Run retained;
+    std::atomic<int> completed = 0;
+    {
+        Raven::JobSystem jobs(2);
+        Executor executor(jobs);
+        std::promise<void> release;
+        auto gate = release.get_future().share();
+        Builder builder;
+        auto root = builder.AddJob("root", [gate] { gate.wait(); }).GetValue();
+        auto child = builder.AddJob("child", [&] { ++completed; }).GetValue();
+        Check(builder.AddDependency(root, child).HasValue(), "stop edge");
+        retained = Execute(executor, builder);
+        Check(!retained.IsReady(), "premature ready");
+        CheckError(retained.GetSummary(), Error::NotReady);
+        auto worker = jobs.Submit([&] { return retained.Wait(); });
+        CheckError(worker.get(), Error::InvalidWorkerContext);
+        auto rethrow = jobs.Submit([&] { return retained.RethrowIfFailed(); });
+        CheckError(rethrow.get(), Error::InvalidWorkerContext);
+        Builder detached;
+        Check(detached.AddJob("detached", [&, gate] { gate.wait(); ++completed; }).HasValue(), "detached");
+        {
+            auto run = Execute(executor, detached);
+            Check(run.Valid(), "detached handle");
+        }
+        std::jthread unblock([&]
+        {
+            while (!jobs.IsStopping())
+            {
+                std::this_thread::yield();
+            }
+            release.set_value();
+        });
+        Check(jobs.Stop(), "drain graph");
+    }
+    Check(completed == 2, "lost graph on stop");
+    CheckSummary(retained, 2, 0, 0);
+    Check(retained.RethrowIfFailed().HasValue(), "post-pool result");
+}
+
+void TestFairnessAndAllocation()
+{
+    Raven::JobSystem jobs(1);
+    Executor executor(jobs);
+    std::promise<void> release;
+    auto gate = release.get_future().share();
+    auto blocker = jobs.Submit([gate] { gate.wait(); });
+    std::vector<int> order;
+    order.reserve(4);
+    Builder builder;
+    auto root = builder.AddJob("root", [&]
+    {
+        order.push_back(1);
+        g_MeasureAllocations = true;
+    }).GetValue();
+    auto next = builder.AddJob("next", [&]
+    {
+        g_MeasureAllocations = false;
+        order.push_back(3);
+    }).GetValue();
+    Check(builder.AddDependency(root, next).HasValue(), "allocation edge");
+    auto run = Execute(executor, builder);
+    auto first = jobs.Submit([&] { order.push_back(2); });
+    auto second = jobs.Submit([&] { order.push_back(4); });
+    release.set_value();
+    blocker.get();
+    first.get();
+    second.get();
+    CheckSummary(run, 2, 0, 0);
+    Check(order == std::vector<int>{1, 2, 3, 4}, "fairness and FIFO");
+    Check(g_Allocations == 0, "allocation on successor path");
+}
+
 }
 
 int main()
@@ -267,7 +539,12 @@ int main()
         TestInvalidInput();
         TestAllocationFailures();
         TestRandomGraphs();
-        std::cout << "DG01-DG03 passed\n";
+        TestExecution();
+        TestFailures();
+        TestAdmission();
+        TestStopAndLifetime();
+        TestFairnessAndAllocation();
+        std::cout << "DG01-DG06 passed\n";
     }
     catch (const std::exception& error)
     {

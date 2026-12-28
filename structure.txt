@@ -424,6 +424,10 @@ D:.
     |   |   |   |   |       JobGraphBuilder.cpp
     |   |   |   |   |       JobGraphBuilder.h
     |   |   |   |   |       JobGraphBuilder.inl
+    |   |   |   |   |       JobGraphExecution.cpp
+    |   |   |   |   |       JobGraphExecution.h
+    |   |   |   |   |       JobGraphExecutor.cpp
+    |   |   |   |   |       JobGraphExecutor.h
     |   |   |   |   |
     |   |   |   |   \---Tests
     |   |   |   |           JobSystemSelfTests.cpp

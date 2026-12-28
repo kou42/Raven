@@ -17,6 +17,30 @@ CompiledJobGraph::CompiledJobGraph(std::vector<Job> jobs, graph::AdjacencySnapsh
 {
 }
 
+CompiledJobGraph::CompiledJobGraph(CompiledJobGraph&& other) noexcept
+    : m_IsValid(std::exchange(other.m_IsValid, false))
+    , m_Jobs(std::move(other.m_Jobs))
+    , m_Adjacency(std::move(other.m_Adjacency))
+    , m_InitialInDegrees(std::move(other.m_InitialInDegrees))
+    , m_Roots(std::move(other.m_Roots))
+    , m_Order(std::move(other.m_Order))
+{
+}
+
+CompiledJobGraph& CompiledJobGraph::operator=(CompiledJobGraph&& other) noexcept
+{
+    if (this != &other)
+    {
+        m_IsValid = std::exchange(other.m_IsValid, false);
+        m_Jobs = std::move(other.m_Jobs);
+        m_Adjacency = std::move(other.m_Adjacency);
+        m_InitialInDegrees = std::move(other.m_InitialInDegrees);
+        m_Roots = std::move(other.m_Roots);
+        m_Order = std::move(other.m_Order);
+    }
+    return *this;
+}
+
 std::size_t CompiledJobGraph::GetJobCount() const noexcept
 {
     return m_Jobs.size();

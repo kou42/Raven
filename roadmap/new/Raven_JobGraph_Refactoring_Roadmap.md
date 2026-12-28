@@ -257,7 +257,7 @@ scripts/
 | JG02 | JobGroup / Counter | P1 | 2 | JG01 | レビュー待ち |
 | JG03 | ParallelFor | P1 | 3 | JG02 | レビュー待ち |
 | JG04 | JobGraph静的構築・検証 | P1 | 5前半 | JG02、原則JG03完了 | レビュー待ち |
-| JG05 | DAG Executor・受付・終端 | P1 | 5後半 | JG04 | 未着手 |
+| JG05 | DAG Executor・受付・終端 | P1 | 5後半 | JG04 | レビュー待ち |
 | JG06 | 並行・異常・Shutdown検証 | P0 | 1,5 | JG05 | 未着手 |
 | JG07 | 既存処理へ段階導入 | P1 | 4 | JG03, JG06 | 未着手 |
 | JG08 | 再利用・Profiler | P2 | 5,7,8 | JG07 | 未着手 |
@@ -425,20 +425,28 @@ MSVC x64 Debug / ReleaseでFoundationビルド、JS01–08、DG01–03、既存G
 **対象:** Jobs/Graph/JobGraphExecutor.h/.cpp、JobGraphExecution.h/.cpp、CompiledJobGraph（実行で必要な内部参照）、JobSystem.h/.cpp/.inl（内部受付/Ready list/run registry）、JobTypes/JobResult、Root/Tests/JobGraphTests.cpp、登録/structure.txt。
 
 **実装指示**
-- [ ] Executeで実行状態を事前確保し、PoolのRunning受付とpending初期化を完了させてからrootsを公開する。
-- [ ] Graphの初期・後続Readyは受付済みrun固有のノードから投入（追加確保なし）。通常Queueとの公平性を保証する。
-- [ ] Worker取り出し・状態遷移はscheduler mutex配下、Callableはロック外。例外は内部で捕捉。
-- [ ] 完了時に出隣接を走査し、pendingを一回減算。最後の先行終端でReadyまたはSkippedへ遷移。
-- [ ] Failed/Skippedの子孫を反復で伝播させる。remaining/active/registryとの整合を保つ。実行中Jobの強制停止はしない。
-- [ ] RunHandleのready/wait/summary/例外取得と寿命を確実にする。通知は状態遷移と同期させる。
-- [ ] Drainingでは外部受付拒否、内部Ready公開許可。Queue空だけでWorkerを停止しない。
-- [ ] 通常Submitへの影響を最小化し、既存の戻り値、例外、FIFO（通常同士）を回帰確認する。
+- [x] Executeで実行状態を事前確保し、PoolのRunning受付とpending初期化を完了させてからrootsを公開する。
+- [x] Graphの初期・後続Readyは受付済みrun固有のノードから投入（追加確保なし）。通常Queueとの公平性を保証する。
+- [x] Worker取り出し・状態遷移はscheduler mutex配下、Callableはロック外。例外は内部で捕捉。
+- [x] 完了時に出隣接を走査し、pendingを一回減算。最後の先行終端でReadyまたはSkippedへ遷移。
+- [x] Failed/Skippedの子孫を反復で伝播させる。remaining/active/registryとの整合を保つ。実行中Jobの強制停止はしない。
+- [x] RunHandleのready/wait/summary/例外取得と寿命を確実にする。通知は状態遷移と同期させる。
+- [x] Drainingでは外部受付拒否、内部Ready公開許可。Queue空だけでWorkerを停止しない。
+- [x] 通常Submitへの影響を最小化し、既存の戻り値、例外、FIFO（通常同士）を回帰確認する。
 
 **テスト:** DG04 Chain/Fan-out/Fan-in/Diamond/disconnected・実行回数、1/2/4 Worker、先行書き込みが後続で可視。DG05 単一失敗/複数失敗/全root失敗/独立分岐継続/深いskip chain。DG06 空Graph、run handle破棄、受付拒否、初期確保失敗、run所有権。基本停止中の後続実行。
 
 **完了条件:** DAGはすべて終端となり、成功Jobのみ後続を解放。Ready listの追加確保なし（測定または注入試験）、Worker内部待機なし。既存JobSystemの回帰なし。
 
 **リスク:** Queue登録とrun状態の分離不整合、子孫への失敗伝播、完了通知後のUAF、停止時のWorker早期退出。JG06が完了するまで本番利用しない。
+
+### JG05 実装・検証記録
+
+Executeは移動専用Graphから頂点ごとのReadyノードと伝播領域を確保する。Poolのmutex内でrunを登録した後にrootsを公開する。通常FIFOとGraphのReady listが同時に非空なら交互に取得する。Pool統計は実行可能になったJobを数え、実行を省略した頂点はrunのSkippedに集計する。
+
+Workerはロック外でCallableを実行する。各先行の終端で後続のpendingを一度減らし、最後の先行がReadyまたはSkippedを決める。失敗は反復で伝播する。Draining中も内部公開を継続し、両キューが空、activeゼロ、登録runなしで終了する。最後のWorkerがrunを保持したままロック外でcaptureを破棄し、完了をreleaseで公開する。WaitとIsReadyはacquireで結果を参照する。ハンドルの破棄は取消・待機を行わず、完了後の結果はPool破棄後も取得できる。
+
+MSVC x64 Debug / ReleaseでFoundationビルド、JS01–08、DG01–06が成功。1/2/4 Workerで依存順と先行書き込みの可視性、20,000頂点の失敗伝播、同一Pool待機拒否、停止中の後続処理、実行状態確保・run登録の失敗を検証した。単一Workerでroot終了から次のGraph Job開始までの通常のnewは0件。依存監査とClangによる単独ヘッダーコンパイル13本、新規ヘッダー2本の単独検査も成功。JG06のstress・競合診断は未実施。
 
 ## 14. JG06 — 並行安全性・終了・異常系専用検証
 

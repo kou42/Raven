@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <functional>
+#include <list>
 #include <future>
 #include <mutex>
 #include <queue>
@@ -16,6 +17,9 @@
 
 namespace Raven
 {
+
+class JobGraphExecution;
+struct JobGraphReadyNode;
 
 // Engine全体から再利用する最小Worker Poolです。
 // JobはCPU側処理だけを対象とし、Renderer / Window / Scene等のMain Thread専用Objectへ触れません。
@@ -63,6 +67,15 @@ public:
 
 private:
     friend class JobGroup;
+    friend class JobGraphExecutor;
+    friend class JobGraphExecution;
+    friend class JobGraphRunHandle;
+
+    static bool IsCurrentWorkerOf(std::uint64_t poolId) noexcept;
+    bool AdmitGraph(const std::shared_ptr<JobGraphExecution>& execution);
+    void EnqueueGraphNode(JobGraphReadyNode& node);
+    bool CanExit() const noexcept;
+    void RecordQueuedJob();
     void WorkerLoop();
 
     bool Enqueue(std::function<void()> function);
@@ -74,11 +87,17 @@ private:
         Clock::time_point m_QueuedAt;
     };
 
+    const std::uint64_t m_PoolId;
     const std::thread::id m_Owner;
     const bool m_IsTimingEnabled;
     Statistics m_Statistics;
     std::vector<std::thread> m_Workers;
     std::queue<Job> m_Jobs;
+    // Readyノードはrunが所有し、registryは終端までrunを保持する。
+    std::list<std::shared_ptr<JobGraphExecution>> m_Runs;
+    JobGraphReadyNode* m_pReadyHead = nullptr;
+    JobGraphReadyNode* m_pReadyTail = nullptr;
+    bool m_PreferGraph = false;
     mutable std::mutex m_Mutex;
     std::condition_variable m_Condition;
     State m_State = State::Running;

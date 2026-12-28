@@ -1,12 +1,16 @@
 #include "Raven/Core/Jobs/JobSystem.h"
 
+#include "Raven/Core/Jobs/Graph/JobGraphExecution.h"
+
 #include <algorithm>
+#include <atomic>
 
 namespace Raven
 {
 
 namespace
 {
+std::atomic<std::uint64_t> g_NextPoolId{ 1 };
 thread_local const JobSystem* g_pWorkerPool = nullptr;
 }
 
@@ -18,13 +22,21 @@ void BeforeEnqueue();
 }
 #endif
 
+#ifdef RAVEN_JOB_GRAPH_TESTS
+namespace tests
+{
+void BeforeGraphRegistration();
+}
+#endif
+
 JobSystem::JobSystem(std::size_t workerCount)
     : JobSystem(workerCount, false)
 {
 }
 
 JobSystem::JobSystem(std::size_t workerCount, bool isTimingEnabled)
-    : m_Owner(std::this_thread::get_id())
+    : m_PoolId(g_NextPoolId.fetch_add(1, std::memory_order_relaxed))
+    , m_Owner(std::this_thread::get_id())
     , m_IsTimingEnabled(isTimingEnabled)
 {
     if (workerCount == 0u)
@@ -96,6 +108,11 @@ bool JobSystem::IsWorkerThread() const noexcept
     return g_pWorkerPool == this;
 }
 
+bool JobSystem::IsCurrentWorkerOf(std::uint64_t poolId) noexcept
+{
+    return g_pWorkerPool != nullptr && g_pWorkerPool->m_PoolId == poolId;
+}
+
 JobSystem::Statistics JobSystem::GetStatistics() const
 {
     std::lock_guard<std::mutex> lock(m_Mutex);
@@ -116,12 +133,66 @@ bool JobSystem::Enqueue(std::function<void()> function)
 #endif
         // 確保失敗時には受付数を増やさない。
         m_Jobs.push({ std::move(function), m_IsTimingEnabled ? Clock::now() : Clock::time_point{} });
-        ++m_Statistics.m_Accepted;
-        ++m_Statistics.m_Pending;
-        m_Statistics.m_MaxQueueDepth = std::max(m_Statistics.m_MaxQueueDepth, m_Statistics.m_Pending);
+        RecordQueuedJob();
     }
     m_Condition.notify_one();
     return true;
+}
+
+void JobSystem::RecordQueuedJob()
+{
+    ++m_Statistics.m_Accepted;
+    ++m_Statistics.m_Pending;
+    m_Statistics.m_MaxQueueDepth = std::max(m_Statistics.m_MaxQueueDepth, m_Statistics.m_Pending);
+}
+
+bool JobSystem::AdmitGraph(const std::shared_ptr<JobGraphExecution>& execution)
+{
+    {
+        std::lock_guard<std::mutex> lock(m_Mutex);
+        if (m_State != State::Running)
+        {
+            return false;
+        }
+        if (execution->m_Remaining != 0)
+        {
+            // registryへの登録が最後の確保処理。成功してからrootsを一括公開する。
+#ifdef RAVEN_JOB_GRAPH_TESTS
+            tests::BeforeGraphRegistration();
+#endif
+            execution->m_RegistryEntry = m_Runs.insert(m_Runs.end(), execution);
+            execution->PublishRoots(*this);
+            m_Condition.notify_all();
+            return true;
+        }
+    }
+    execution->PublishCompletion();
+    return true;
+}
+
+void JobSystem::EnqueueGraphNode(JobGraphReadyNode& node)
+{
+    // 受付済みrunの後続はDraining中も公開する。ノードはrunの固定配列内にある。
+    if (m_IsTimingEnabled == true)
+    {
+        node.m_QueuedAt = Clock::now();
+    }
+    if (m_pReadyTail == nullptr)
+    {
+        m_pReadyHead = &node;
+    }
+    else
+    {
+        m_pReadyTail->m_pNext = &node;
+    }
+    m_pReadyTail = &node;
+    RecordQueuedJob();
+}
+
+bool JobSystem::CanExit() const noexcept
+{
+    return m_State == State::Draining && m_Jobs.empty() && m_pReadyHead == nullptr &&
+        m_Statistics.m_Active == 0 && m_Runs.empty();
 }
 
 bool JobSystem::IsStopping() const
@@ -137,22 +208,43 @@ void JobSystem::WorkerLoop()
     for (;;)
     {
         Job job;
+        std::shared_ptr<JobGraphExecution> execution;
+        std::size_t index = 0;
         Clock::time_point started;
         {
             std::unique_lock<std::mutex> lock(m_Mutex);
             m_Condition.wait(lock, [this]()
             {
-                return m_State != State::Running || m_Jobs.empty() == false;
+                return !m_Jobs.empty() || m_pReadyHead != nullptr || CanExit();
             });
 
-            if (m_State != State::Running && m_Jobs.empty() == true)
+            if (CanExit())
             {
                 g_pWorkerPool = nullptr;
                 return;
             }
 
-            job = std::move(m_Jobs.front());
-            m_Jobs.pop();
+            // 両方に仕事がある場合は交互に選択し、通常Job間のFIFOを維持する。
+            if (m_pReadyHead != nullptr && (m_Jobs.empty() || m_PreferGraph))
+            {
+                JobGraphReadyNode* pReady = m_pReadyHead;
+                m_pReadyHead = pReady->m_pNext;
+                if (m_pReadyHead == nullptr)
+                {
+                    m_pReadyTail = nullptr;
+                }
+                execution = *pReady->m_pExecution->m_RegistryEntry;
+                index = pReady->m_Index;
+                execution->m_Nodes[index].m_State = JobGraphExecution::State::Running;
+                job.m_QueuedAt = pReady->m_QueuedAt;
+                m_PreferGraph = false;
+            }
+            else
+            {
+                job = std::move(m_Jobs.front());
+                m_Jobs.pop();
+                m_PreferGraph = true;
+            }
             --m_Statistics.m_Pending;
             ++m_Statistics.m_Active;
             ++m_Statistics.m_Started;
@@ -164,16 +256,45 @@ void JobSystem::WorkerLoop()
             }
         }
 
-        // 個別Jobはfutureに、Groupは共有状態に例外を格納するため、終端数には失敗も含む。
-        job.m_Function();
-        const auto finished = m_IsTimingEnabled ? Clock::now() : Clock::time_point{};
-        std::lock_guard<std::mutex> lock(m_Mutex);
-        --m_Statistics.m_Active;
-        ++m_Statistics.m_Finished;
-        if (m_IsTimingEnabled == true)
+        // ユーザー処理中はPoolのロックを保持しない。
+        std::exception_ptr failure;
+        if (execution != nullptr)
         {
-            m_Statistics.m_TotalExecution += std::chrono::duration_cast<std::chrono::nanoseconds>(
-                finished - started);
+            failure = execution->Invoke(index);
+        }
+        else
+        {
+            job.m_Function();
+        }
+        const auto finished = m_IsTimingEnabled ? Clock::now() : Clock::time_point{};
+        bool isComplete = false;
+        {
+            std::lock_guard<std::mutex> lock(m_Mutex);
+            --m_Statistics.m_Active;
+            ++m_Statistics.m_Finished;
+            if (m_IsTimingEnabled == true)
+            {
+                m_Statistics.m_TotalExecution += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    finished - started);
+            }
+            if (execution != nullptr)
+            {
+                execution->Finish(*this, index, failure);
+                isComplete = execution->m_Remaining == 0;
+                if (isComplete == true)
+                {
+                    // Workerのローカル所有権で、通知までrunの寿命を保証する。
+                    m_Runs.erase(execution->m_RegistryEntry);
+                }
+            }
+            if ((execution != nullptr && m_pReadyHead != nullptr) || CanExit())
+            {
+                m_Condition.notify_all();
+            }
+        }
+        if (isComplete == true)
+        {
+            execution->PublishCompletion();
         }
     }
 }
