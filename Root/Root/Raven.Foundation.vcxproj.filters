@@ -5,6 +5,7 @@
     <Filter Include="Raven\Core" />
     <Filter Include="Raven\Core\Containers" />
     <Filter Include="Raven\Core\Jobs" />
+    <Filter Include="Raven\Core\Jobs\Graph" />
     <Filter Include="Raven\Core\Memory" />
     <Filter Include="Raven\Math" />
     <Filter Include="Raven\Geometry" />
@@ -36,6 +37,8 @@
     <ClCompile Include="Raven\Core\Containers\StringView.cpp"><Filter>Raven\Core\Containers</Filter></ClCompile>
     <ClCompile Include="Raven\Core\CPUProfiler.cpp"><Filter>Raven\Core</Filter></ClCompile>
     <ClCompile Include="Raven\Core\Jobs\JobGroup.cpp"><Filter>Raven\Core\Jobs</Filter></ClCompile>
+    <ClCompile Include="Raven\Core\Jobs\Graph\CompiledJobGraph.cpp"><Filter>Raven\Core\Jobs\Graph</Filter></ClCompile>
+    <ClCompile Include="Raven\Core\Jobs\Graph\JobGraphBuilder.cpp"><Filter>Raven\Core\Jobs\Graph</Filter></ClCompile>
     <ClCompile Include="Raven\Core\Jobs\JobSystem.cpp"><Filter>Raven\Core\Jobs</Filter></ClCompile>
     <ClCompile Include="Raven\Core\JsonLexicalReader.cpp"><Filter>Raven\Core</Filter></ClCompile>
     <ClCompile Include="Raven\Core\JsonParser.cpp"><Filter>Raven\Core</Filter></ClCompile>
@@ -109,6 +112,12 @@
     <ClInclude Include="Raven\Core\Containers\WeakHandle.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
     <ClInclude Include="Raven\Core\CPUProfiler.h"><Filter>Raven\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\JobGroup.h"><Filter>Raven\Core\Jobs</Filter></ClInclude>
+    <ClInclude Include="Raven\Core\Jobs\JobResult.h"><Filter>Raven\Core\Jobs</Filter></ClInclude>
+    <ClInclude Include="Raven\Core\Jobs\JobResult.inl"><Filter>Raven\Core\Jobs</Filter></ClInclude>
+    <ClInclude Include="Raven\Core\Jobs\JobTypes.h"><Filter>Raven\Core\Jobs</Filter></ClInclude>
+    <ClInclude Include="Raven\Core\Jobs\Graph\CompiledJobGraph.h"><Filter>Raven\Core\Jobs\Graph</Filter></ClInclude>
+    <ClInclude Include="Raven\Core\Jobs\Graph\JobGraphBuilder.h"><Filter>Raven\Core\Jobs\Graph</Filter></ClInclude>
+    <ClInclude Include="Raven\Core\Jobs\Graph\JobGraphBuilder.inl"><Filter>Raven\Core\Jobs\Graph</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\JobSystem.h"><Filter>Raven\Core\Jobs</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\JobSystem.inl"><Filter>Raven\Core\Jobs</Filter></ClInclude>
     <ClInclude Include="Raven\Core\JsonLexicalReader.h"><Filter>Raven\Core</Filter></ClInclude>
