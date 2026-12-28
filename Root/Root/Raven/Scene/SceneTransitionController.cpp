@@ -360,6 +360,14 @@ void SceneTransitionController::BeginAsyncLoading()
             }
             return succeeded;
         });
+
+    // 停止中のPoolは無効なfutureを返すため、Updateの完了判定を待つと暗転が続く。
+    if (m_AsyncPreparationFuture.valid() == false)
+    {
+        m_LastAsyncLoadSucceeded = false;
+        m_LastLoadError = SceneLoadError::PreparationFailed;
+        FinishWithoutSceneChange();
+    }
 }
 
 void SceneTransitionController::FinishWithoutSceneChange()
