@@ -183,3 +183,50 @@ Stage 1を優先する。まず `<memory>` の明示、Worker生成失敗時の�
 ## 7. 調査範囲・未確定事項
 
 本資料は直前に取得したJobSystem.h/.cppの静的調査に基づく。エンジン全体の利用箇所、ビルド設定、テスト基盤、実測性能は未確認。Stage 1以降のAPI名、優先順位、適用順序は提案であり、既存実装や確定仕様ではない。本ロードマップの追加はドキュメント変更のみであり、JobSystemの実装変更は含まない。
+
+## 8. JG00 設計記録（承認待ち）
+
+基準は master 51707867f2e81f0b418a94fcad385fa51f0a94f7。以下は Raven_JobGraph_Refactoring_Roadmap.md の第4・5節を実装するための判断案。承認後は本節を旧Stage案より優先する。
+
+### 既存契約とJG01
+
+Core/Jobs/JobSystem.h の Submit は packaged_task を共有所有し、コピー可能なラッパーをFIFOに積む。受付判定は task 構築後に行う。JobSystem.cpp のデストラクタは同じ mutex で停止を通知し、Worker は停止かつ空になるまで処理し、所有者が全員を join する。
+
+|入力・状況|維持する結果|
+|---|---|
+|void / 値|future<void> / future<invoke_result_t<Function>>。get で完了同期・値取得|
+|move-only callable|右辺値で所有権を移し一度実行。停止時も構築で消費し得る|
+|実行中の例外|get で再送出。Worker は次の仕事を続ける|
+|停止後の受付|無効 future。valid を確認してから待機|
+|構築・投入失敗|呼び出し元に例外を伝播。受付数は増やさない|
+
+JG01では所有スレッドの Stop と破棄で共通の停止処理を使う。Running → Draining → Stopped。生存中の Stop と Submit の競合は mutex 内の投入成功を境に判定。停止通知後は受付を閉じ、ロック外で join してから Stopped を公開する。破棄前に外部呼び出しを終了させる。生成途中の例外でも生成済みWorkerを通知・joinして再送出する。テスト専用の生成境界で失敗位置を固定する。
+
+WorkerLoop の入口と出口で thread_local の所属Poolを設定・解除。自Poolの停止、join、Group/Graph待機は禁止し、提供APIでは即時エラーとする。std::future の自Pool待機は呼び出し側の禁止事項。Pool間の循環待機も禁止。同期ParallelForの自Pool呼び出しは直列実行する。
+
+### Graph契約
+
+- JobGraphBuilder は名前とコピー可能な void() を所有する。AddJob は空の関数を拒否。AddDependency は所属・世代・範囲を検査し、自己辺と同方向の重複を拒否する。辺集合で重複を検査し、追加失敗時は集合と辺列を巻き戻す。
+- Compile() && はBuilderを消費し、GraphのDAG検証で循環を拒否する。入次数、出隣接、rootsを構築する。Execute(CompiledJobGraph&&) は一回限りの入力を消費し、空Graphは受付成功時に即完了する。
+- JobResult<T> は値または JobError の排他型とし、void は成功状態のみ。InvalidHandle、InvalidCallable、SelfDependency、DuplicateDependency、CycleDetected（GraphError詳細）、RejectedStopping、ResourceFailure、InvalidWorkerContext を区別する。公開操作は noexcept を保証しない。確保失敗は追加確保を要しない ResourceFailure とし、ユーザー型の構築例外は呼び出し元へ伝える。
+- Executor はPoolを借用する。受付前にrunと頂点数分のReadyノード・伝播領域を確保。単一のPool mutexで受付、run保持、roots公開、取り出し、終端通知を直列化する。受付失敗時は実行ゼロ。通常FIFOとGraph Ready listが共に非空なら交互に取り出す。呼び出しとユーザー資源の破棄はロック外。
+- Waiting → Ready → Running → Completed / Failed。先行の終端ごとに後続の残数を一度減らし、ゼロで全成功ならReady、失敗・SkippedがあればSkippedとして反復伝播する。独立枝は継続。Draining中も内部公開を続け、全run終端・両キュー空・activeゼロでWorkerを終了する。
+- JobGraphRunHandle は共有状態を保持し、破棄しても待機・取消しない。Valid と IsReady は待機なし。外部の Wait は完了を同期し、GetSummary は完了後に集計を返す。RethrowIfFailed は待機後に失敗頂点の最小IDの例外を再送出する。無効handleや完了前の集計取得はエラーとする。完了済み状態はPool破棄後も参照できる。借用データは実行完了まで呼び出し側が保持する。
+
+### 変更境界と検証
+
+|段階|対象|
+|---|---|
+|JG01|Core/Jobs/JobSystem.h/.cpp/.inl、Tests/JobSystemSelfTests.h/.cpp、Root/Tests/JobSystemTests.cpp、scripts/test-windows-jobs.ps1、Foundation登録・filters、structure.txt、本計画書|
+|JG02–03|JobsのGroup・Counter・ParallelForと独立試験|
+|JG04–06|JobsのBuilder・Executor・RunHandle、Graph監査、登録、並行・停止試験|
+|JG07|承認した利用先ごとに移行。候補は CpuDotProduct、SPHSolver、SceneTransitionController|
+|JG08–09|Jobsの再利用・計測、測定で必要性を確認した最適化|
+
+Root/Root/Raven.Foundation.Items.props と Raven.Foundation.vcxproj.filters の既存JobSystem.cpp登録に合わせる。GraphのGT00/GT05境界を維持し、scripts/audit-graph-includes.py は実際にGraphを参照するJobsファイル単位でFoundation所属を検査する。glTFのRuntime所属、逆依存禁止、単独ヘッダー検査を維持する。scripts/test-windows-graph.ps1 と独立したJobs入口でMSVC x64 Debug/ReleaseのJS01–04とFoundationビルドを実施する。
+
+受付・開始・終端・拒否、pending・active・最大深度は同一ロックで取得。静止時に受付＝終端、pending＝active＝0を確認する。失敗数は外側のcatchで推定しない。ReleaseでCPU、OS、MSVC、Worker数、負荷、反復数を記録し、同一入力で計測有無を交互に比較する。steady_clock で受付から開始、開始から終端を測り中央値とp95を報告する。整数・実行回数は完全一致。浮動小数点は固定分割・固定集約順で比較し、順序変更時の絶対・相対許容差はJG07前に利用側責任者が参照値と物理単位に基づき承認する。
+
+Application.h の宣言順でSceneTransitionControllerはJobSystemより先に破棄される。SceneTransitionController.cpp 157行のvalid条件と337行以降の投入、SPHSolver.cpp 984–1024行の借用とgetを確認した。JG01では独立試験で受付拒否後のLoading滞留と、Forceの例外時に残るWorkerの参照寿命を検証する。Densityの例外時の回収処理も比較する。再現した場合のみユーザーがJG01aの別PRで失敗遷移・全future回収の対象を承認する。
+
+JG00の完了判定者はユーザー。上記の実行契約とJG01の対象・検証範囲を承認した時点で設計確定とする。
