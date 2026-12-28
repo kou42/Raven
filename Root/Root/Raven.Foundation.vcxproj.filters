@@ -108,6 +108,7 @@
     <ClInclude Include="Raven\Core\Containers\WeakHandle.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
     <ClInclude Include="Raven\Core\CPUProfiler.h"><Filter>Raven\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\JobSystem.h"><Filter>Raven\Core\Jobs</Filter></ClInclude>
+    <ClInclude Include="Raven\Core\Jobs\JobSystem.inl"><Filter>Raven\Core\Jobs</Filter></ClInclude>
     <ClInclude Include="Raven\Core\JsonLexicalReader.h"><Filter>Raven\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Core\JsonParser.h"><Filter>Raven\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Core\JsonValue.h"><Filter>Raven\Core</Filter></ClInclude>

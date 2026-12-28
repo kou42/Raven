@@ -252,8 +252,8 @@ scripts/
 
 | ID | 目的 | 優先 | 旧Stage | 前提 | 状態 |
 |---|---|---|---|---|---|
-| JG00 | 設計・契約確定 | P0 | 1,2,5設計 | なし | 提案 |
-| JG01 | Worker Pool安定化・測定基盤 | P0 | 1 | JG00 | 未着手 |
+| JG00 | 設計・契約確定 | P0 | 1,2,5設計 | なし | PR #639 の契約を承認済み |
+| JG01 | Worker Pool安定化・測定基盤 | P0 | 1 | JG00 | レビュー待ち |
 | JG02 | JobGroup / Counter | P1 | 2 | JG01 | 未着手 |
 | JG03 | ParallelFor | P1 | 3 | JG02 | 未着手 |
 | JG04 | JobGraph静的構築・検証 | P1 | 5前半 | JG02、原則JG03完了 | 未着手 |
@@ -317,6 +317,14 @@ flowchart LR
 **完了条件:** 既存API互換性を維持し、上記の異常系でもterminate/deadlock/参照寿命違反なし。計測結果の基準値と未実施環境を記録。Releaseでassertに依存しない。
 
 **リスク:** packaged_taskの例外契約破壊、停止とJob登録の競合。破棄と外部APIの競走をサポートする設計と誤解されないようにする。
+
+### JG01 検証記録
+
+Stop は構築スレッドのみ実行可能。破棄も同じスレッドで行う。時計計測は第2引数で有効化し、既定は無効。受付・終端などの件数は常に記録する。終端には例外を格納したfutureも含む。
+
+MSVC x64 Debug / Release でFoundationビルドと scripts/test-windows-jobs.ps1 のJS01–04が成功。Windows NT 10.0.26300、Core i9-10900K、Visual Studio 18（Foundation v143）。2 Workerで空のJob 10,000件の投入開始から停止完了までを各条件20回交互に測定。Releaseの中央値 / p95 は時計計測なし 5.913 / 6.389 ms、あり 6.123 / 6.550 ms。単一環境の参考値。
+
+SceneのLoading完了条件は拒否時に偽となり、SPHの先行get例外時には後続の借用が残り得ることを独立モデルで確認した。実際のScene・SPHの実行頻度は未計測。利用側の変更はJG01aの承認待ち。
 
 ## 10. JG02 — JobGroup / Counter
 
