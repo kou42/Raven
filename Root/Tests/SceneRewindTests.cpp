@@ -1,9 +1,12 @@
 // Muninn（Scene状態の巻き戻し）MN00: 保存・復元後の再計算が元の計算と一致するかを確認する土台です。
-// 製品コードには保存・復元の機能がまだないため、ここで状態を写し取ります。MN01以降は製品側のAPIへ置き換えます。
+// Entity表とComponentは製品側のSceneSnapshot（MN01）を使います。
+// 物理の内部状態には保存・復元の機能がまだないため、ここで写し取ります。MN02で製品側のAPIへ置き換えます。
 // GPUやWindowを使わず、PhysicsSimulationWorldの固定ステップだけを進めます。
 #include "Raven/Physics/Fluid/SPHSolver.h"
 #include "Raven/Physics/SoftBody/SoftBodyJelly.h"
 #include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneSnapshot.h"
+#include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
 
 #include <algorithm>
 #include <chrono>
@@ -17,9 +20,7 @@
 #include <memory>
 #include <new>
 #include <string_view>
-#include <tuple>
 #include <type_traits>
-#include <typeindex>
 #include <utility>
 #include <vector>
 
@@ -129,8 +130,7 @@ using MemberType = std::remove_cvref_t<decltype(std::declval<TObject&>().*Member
 // 非公開メンバーへのポインターをテンプレート引数で受け取る実装です。
 // 明示的インスタンス化の引数にはアクセス検査が適用されないため、製品のヘッダーを変更せず、
 // コンパイラ固有のオプションにも頼らずに状態を写し取れます。試験だけで使う手段です。
-template <auto Slots, auto FreeIndices, auto DestroyQueue, auto Transforms, auto Accumulator, auto Storages,
-    auto BroadPhase, auto Manifolds, auto PreviousManifolds, auto Joints, auto CenterOfMassBodies,
+template <auto Accumulator, auto BroadPhase, auto Manifolds, auto PreviousManifolds, auto Joints, auto CenterOfMassBodies,
     auto Tick, auto TimeSeconds, auto BodyCenterOfMass>
 class SceneStateImplementation final : public SceneState
 {
@@ -139,18 +139,6 @@ public:
     void Restore(Raven::Scene& scene, RestoreScope scope) const override;
 
 private:
-    template <class TComponent>
-    static Raven::ComponentStorage<TComponent>* FindStorage(Raven::Scene& scene)
-    {
-        auto& storages = scene.*Storages;
-        const auto iterator = storages.find(std::type_index(typeid(TComponent)));
-        if (iterator == storages.end())
-        {
-            return nullptr;
-        }
-        return static_cast<Raven::ComponentStorage<TComponent>*>(iterator->second.get());
-    }
-
     static std::unique_ptr<SceneState> Create()
     {
         return std::make_unique<SceneStateImplementation>();
@@ -159,16 +147,8 @@ private:
     // 明示的インスタンス化でこの初期化も生成され、main()より前に生成関数が登録されます。
     static inline const bool s_IsRegistered = (g_CreateSceneState = &Create, true);
 
-    std::tuple<
-        Raven::ComponentStorage<Raven::TagComponent>,
-        Raven::ComponentStorage<Raven::TransformComponent>,
-        Raven::ComponentStorage<Raven::RigidBodyComponent>,
-        Raven::ComponentStorage<Raven::ColliderComponent>> m_Components;
+    Raven::SceneSnapshot m_Snapshot;
     std::vector<CenterOfMassRecord> m_CenterOfMass;
-    MemberType<Slots, Raven::Scene> m_Slots;
-    MemberType<FreeIndices, Raven::Scene> m_FreeIndices;
-    MemberType<DestroyQueue, Raven::Scene> m_DestroyQueue;
-    MemberType<Transforms, Raven::Scene> m_Transforms;
     float m_Accumulator = 0.0f;
     MemberType<BroadPhase, Ph::PhysicsWorld> m_BroadPhase;
     MemberType<Manifolds, Ph::PhysicsWorld> m_Manifolds;
@@ -179,47 +159,23 @@ private:
     double m_TimeSeconds = 0.0;
 };
 
-template <auto Slots, auto FreeIndices, auto DestroyQueue, auto Transforms, auto Accumulator, auto Storages,
-    auto BroadPhase, auto Manifolds, auto PreviousManifolds, auto Joints, auto CenterOfMassBodies,
+template <auto Accumulator, auto BroadPhase, auto Manifolds, auto PreviousManifolds, auto Joints, auto CenterOfMassBodies,
     auto Tick, auto TimeSeconds, auto BodyCenterOfMass>
-void SceneStateImplementation<Slots, FreeIndices, DestroyQueue, Transforms, Accumulator, Storages,
-    BroadPhase, Manifolds, PreviousManifolds, Joints, CenterOfMassBodies,
+void SceneStateImplementation<Accumulator, BroadPhase, Manifolds, PreviousManifolds, Joints, CenterOfMassBodies,
     Tick, TimeSeconds, BodyCenterOfMass>::Capture(Raven::Scene& scene)
 {
-    // Storage内のvectorへの代入なので、同じSceneStateを再利用すれば確保済みの容量も再利用されます。
-    std::apply([&scene](auto&... storage)
-    {
-        const auto capture = [&scene]<class TComponent>(Raven::ComponentStorage<TComponent>& destination)
-        {
-            const auto* pSource = FindStorage<TComponent>(scene);
-            if (pSource != nullptr)
-            {
-                destination = *pSource;
-            }
-            else
-            {
-                destination.Clear();
-            }
-        };
-        (capture(storage), ...);
-    }, m_Components);
+    Check(m_Snapshot.Capture(scene).IsSucceeded(), "the scene snapshot is captured");
 
     // 重心モードの登録状態は、通常のコピーでは意図的に引き継がれません。個別に写し取ります。
     m_CenterOfMass.clear();
-    if (auto* pBodies = FindStorage<Raven::RigidBodyComponent>(scene); pBodies != nullptr)
+    for (auto [entity, body] : scene.View<Raven::RigidBodyComponent>())
     {
-        for (auto& body : *pBodies)
-        {
-            const auto& source = body.*BodyCenterOfMass;
-            m_CenterOfMass.push_back({ source.m_Mode, source.m_pScene, source.m_Entity,
-                source.m_IsBlocked, source.m_WasOverwritten });
-        }
+        static_cast<void>(entity);
+        const auto& source = body.*BodyCenterOfMass;
+        m_CenterOfMass.push_back({ source.m_Mode, source.m_pScene, source.m_Entity,
+            source.m_IsBlocked, source.m_WasOverwritten });
     }
 
-    m_Slots = scene.*Slots;
-    m_FreeIndices = scene.*FreeIndices;
-    m_DestroyQueue = scene.*DestroyQueue;
-    m_Transforms = scene.*Transforms;
     m_Accumulator = scene.*Accumulator;
 
     Ph::PhysicsWorld& world = scene.GetPhysicsWorld();
@@ -234,30 +190,12 @@ void SceneStateImplementation<Slots, FreeIndices, DestroyQueue, Transforms, Accu
     m_TimeSeconds = simulation.*TimeSeconds;
 }
 
-template <auto Slots, auto FreeIndices, auto DestroyQueue, auto Transforms, auto Accumulator, auto Storages,
-    auto BroadPhase, auto Manifolds, auto PreviousManifolds, auto Joints, auto CenterOfMassBodies,
+template <auto Accumulator, auto BroadPhase, auto Manifolds, auto PreviousManifolds, auto Joints, auto CenterOfMassBodies,
     auto Tick, auto TimeSeconds, auto BodyCenterOfMass>
-void SceneStateImplementation<Slots, FreeIndices, DestroyQueue, Transforms, Accumulator, Storages,
-    BroadPhase, Manifolds, PreviousManifolds, Joints, CenterOfMassBodies,
+void SceneStateImplementation<Accumulator, BroadPhase, Manifolds, PreviousManifolds, Joints, CenterOfMassBodies,
     Tick, TimeSeconds, BodyCenterOfMass>::Restore(Raven::Scene& scene, RestoreScope scope) const
 {
-    std::apply([&scene](const auto&... storage)
-    {
-        const auto restore = [&scene]<class TComponent>(const Raven::ComponentStorage<TComponent>& source)
-        {
-            auto* pDestination = FindStorage<TComponent>(scene);
-            if (pDestination != nullptr)
-            {
-                *pDestination = source;
-            }
-        };
-        (restore(storage), ...);
-    }, m_Components);
-
-    scene.*Slots = m_Slots;
-    scene.*FreeIndices = m_FreeIndices;
-    scene.*DestroyQueue = m_DestroyQueue;
-    scene.*Transforms = m_Transforms;
+    Check(m_Snapshot.Restore(scene).IsSucceeded(), "the scene snapshot is restored");
     scene.*Accumulator = m_Accumulator;
     if (scope == RestoreScope::Components)
     {
@@ -280,8 +218,9 @@ void SceneStateImplementation<Slots, FreeIndices, DestroyQueue, Transforms, Accu
     }
 
     std::size_t bodyIndex = 0u;
-    for (auto& body : *FindStorage<Raven::RigidBodyComponent>(scene))
+    for (auto [entity, body] : scene.View<Raven::RigidBodyComponent>())
     {
+        static_cast<void>(entity);
         const CenterOfMassRecord& record = m_CenterOfMass[bodyIndex];
         auto& destination = body.*BodyCenterOfMass;
         destination.m_Mode = record.Mode;
@@ -294,12 +233,7 @@ void SceneStateImplementation<Slots, FreeIndices, DestroyQueue, Transforms, Accu
 }
 
 template class SceneStateImplementation<
-    &Raven::Scene::m_EntitySlots,
-    &Raven::Scene::m_FreeEntityIndices,
-    &Raven::Scene::m_DestroyQueue,
-    &Raven::Scene::m_TransformSystem,
     &Raven::Scene::m_PhysicsAccumulator,
-    &Raven::Scene::m_ComponentStorages,
     &Ph::PhysicsWorld::m_BroadPhase,
     &Ph::PhysicsWorld::m_Manifolds,
     &Ph::PhysicsWorld::m_PreviousManifolds,
@@ -716,6 +650,7 @@ int main(int argc, char** argv)
     const SceneLayout flat1000{ "flat", 1000, 1, 2.5f, false };
     try
     {
+        Raven::tests::RunSceneSnapshotSelfTests();
         TestReplay(stacked);
         TestReplay(centerOfMass);
         TestReplay(flat500);

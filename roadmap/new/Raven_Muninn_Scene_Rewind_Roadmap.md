@@ -2,7 +2,7 @@
 
 - 作成日: 2026-12-30 (JST)
 - 基準: `master` / `fbf299fbc7b82585bbb5479908ec6f7897759d8e`
-- 承認: 名称「Muninn」とMN00の開始（2026-12-30、KOICHI）。MN01以降は未承認
+- 承認: 名称「Muninn」とMN00、MN01の開始（2026-12-30、KOICHI）。MN02以降は未承認
 - 記載区分: 「事実」はコードまたは実測で確認したもの、「提案」は承認前の案、「未確認」は検証していないもの
 
 ## 1. 目的と範囲
@@ -72,9 +72,18 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 | 型（仮称） | 役割 |
 |---|---|
 | `SceneRewindHistory` | フレーム数と容量の上限を持つ循環バッファー |
-| `SceneSnapshot` | 1フレーム分のEntity表、Component、Transform、物理の状態 |
+| `SceneSnapshot` | 1フレーム分のEntity表、Component、Transform（MN01で実装）。物理の状態はMN02で扱う |
 | `PhysicsWorldState` | 接触、BroadPhase、関節、重心モード、物理時刻 |
 | `SceneRewindParticipant` | LayerやSolverが自分の状態の保存と復元を登録する窓口 |
+
+### 4.1 MN01の実装
+
+- `Root/Root/Raven/Scene/SceneSnapshot.h` の `Capture` と `Restore` が、Entity表、破棄待ちの一覧、全Component、World Transformのキャッシュを扱う。まだ `Scene::OnUpdate` からは呼ばれない。
+- Componentの型は登録不要である。各 `ComponentStorage<T>` が自分の型のコピーを行うため、新しいComponentも自動で対象になる。
+- コピーできないComponentを保持するSceneは、保存の時点で型名を返して拒否する。
+- 復元は、すべてのコピーを作ってから例外の出ない交換だけを行う。途中でコピーに失敗してもSceneは変わらない。
+- 保存元とは別のScene、または `OnDestroy` 後のSceneへの復元は拒否する。
+- 固定ステップの端数時間は物理の時刻と一組のため、MN02で扱う。
 
 ## 5. マイルストーン
 
@@ -83,7 +92,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 | ID | 内容 | 完了条件 | 状態 |
 |---|---|---|---|
 | MN00 | 基準文書と一致試験の土台 | WindowsとLinuxで一致し、上限値の案がある | 実装済み |
-| MN01 | Entity表と全Componentの保存・復元 | 生成、破棄、Component追加・削除をまたいで元に戻る | 未承認 |
+| MN01 | Entity表と全Componentの保存・復元 | 生成、破棄、Component追加・削除をまたいで元に戻る | 実装済み |
 | MN02 | 剛体物理の内部状態と重心モード | 60ステップの再計算がビット一致する | 未承認 |
 | MN03 | 履歴、上限、復元要求のAPI、Sceneへの組み込み | 任意のNフレーム前へ戻る。無効時は保存と確保が0回 | 未承認 |
 | MN04 | 参加者の窓口、Animator、キャラクター、Layer | 再生時刻、姿勢、操作状態が戻る | 未承認 |
@@ -94,7 +103,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 
 ## 6. リスク
 
-- 復元するとEntityの世代番号も過去の値に戻る。捨てた未来のHandleと、復元後に作ったEntityのHandleが同じ値になり得る。LayerとEditorへ復元を通知し、保持中のHandleを捨てさせる案をMN01で試験する。
+- 復元するとEntityの世代番号も過去の値に戻る。捨てた未来のHandleと、復元後に作ったEntityのHandleが同じ値になり得る。同じ値になることはMN01の試験で確認した。`Scene::GetSnapshotRestoreCount()` をHandleと一緒に保持すれば区別できる。LayerとEditorへの組み込みはMN03で行う。
 - 履歴が `shared_ptr` を保持する間、MeshやMaterialは解放されない。
 - `SceneGame` の乱数はSceneの外にあり、種が起動ごとに変わる。再計算の一致が必要な場合は、乱数もSceneの状態に含める必要がある。
 - `AnimatorStateMachine` はAnimatorへの参照を持ち、丸ごと代入できない。実行中に変わる値だけを保存する必要がある。

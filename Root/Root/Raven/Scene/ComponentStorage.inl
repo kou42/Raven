@@ -194,6 +194,53 @@ EntityIndex ComponentStorage<T>::GetEntityIndex(std::size_t index) const
 }
 
 template<class T>
+bool ComponentStorage<T>::CanCopyComponents() const
+{
+    return IsSnapshotCopyable<T>;
+}
+
+template<class T>
+std::unique_ptr<IComponentStorage> ComponentStorage<T>::CreateEmpty() const
+{
+    return std::make_unique<ComponentStorage<T>>();
+}
+
+template<class T>
+void ComponentStorage<T>::CopyContentsFrom(const IComponentStorage& source)
+{
+    if constexpr (IsSnapshotCopyable<T>)
+    {
+        const auto& typedSource = static_cast<const ComponentStorage<T>&>(source);
+#ifndef NDEBUG
+        // 既定のコピー代入ではVersionも過去の値へ戻り、古いViewを検出できなくなります。
+        ++m_StructuralVersion;
+#endif
+        // vectorへの代入なので、確保済みの容量を次の保存でも再利用できます。
+        m_Components = typedSource.m_Components;
+        m_Entities = typedSource.m_Entities;
+        m_Sparse = typedSource.m_Sparse;
+    }
+    else
+    {
+        static_cast<void>(source);
+        throw std::logic_error("The component type cannot be copied.");
+    }
+}
+
+template<class T>
+void ComponentStorage<T>::SwapContents(IComponentStorage& other) noexcept
+{
+    auto& typedOther = static_cast<ComponentStorage<T>&>(other);
+#ifndef NDEBUG
+    ++m_StructuralVersion;
+    ++typedOther.m_StructuralVersion;
+#endif
+    m_Components.swap(typedOther.m_Components);
+    m_Entities.swap(typedOther.m_Entities);
+    m_Sparse.swap(typedOther.m_Sparse);
+}
+
+template<class T>
 bool ComponentStorage<T>::Empty() const
 {
     return m_Components.empty();

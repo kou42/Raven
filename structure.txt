@@ -2154,6 +2154,8 @@ D:.
     |   |   |   |   SceneGraph.h
     |   |   |   |   SceneManager.cpp
     |   |   |   |   SceneManager.h
+    |   |   |   |   SceneSnapshot.cpp
+    |   |   |   |   SceneSnapshot.h
     |   |   |   |   SceneStreamingController.cpp
     |   |   |   |   SceneStreamingController.h
     |   |   |   |   SceneTitle.cpp
@@ -2175,6 +2177,8 @@ D:.
     |   |   |           SceneLifecycleSelfTests.h
     |   |   |           SceneRuntimeComparisonTests.cpp
     |   |   |           SceneRuntimeComparisonTests.h
+    |   |   |           SceneSnapshotSelfTests.cpp
+    |   |   |           SceneSnapshotSelfTests.h
     |   |   |           SceneTransformSelfTests.cpp
     |   |   |           SceneTransformSelfTests.h
     |   |   |           SceneViewSelfTests.cpp
