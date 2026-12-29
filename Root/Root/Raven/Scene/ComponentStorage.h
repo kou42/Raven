@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -12,6 +14,12 @@
 
 namespace Raven
 {
+
+// SceneSnapshotがComponentをコピーして保存できるかを表します。
+// std::vector<std::unique_ptr<...>>のように、型特性ではコピー可能に見えて実際にはコピーできない
+// メンバーを持つ型は、falseへ特殊化してください。特殊化がない場合はコンパイルエラーになります。
+template<class T>
+inline constexpr bool IsSnapshotCopyable = std::is_copy_constructible_v<T> && std::is_copy_assignable_v<T>;
 
 // Component型に依存しないStorageの共通インターフェース
 class IComponentStorage
@@ -30,6 +38,15 @@ public:
     virtual void CollectEntityIDs(std::vector<EntityIndex>& destination) const = 0;
     virtual EntityID GetEntityID(std::size_t index) const = 0;
     virtual EntityIndex GetEntityIndex(std::size_t index) const = 0;
+
+    // SceneSnapshot用の操作です。sourceとotherには、必ず同じComponent型のStorageを渡します。
+    // 型はScene側のtype_indexで照合済みのため、ここでは検証しません。
+    virtual bool CanCopyComponents() const = 0;
+    virtual std::unique_ptr<IComponentStorage> CreateEmpty() const = 0;
+    // 途中で例外が発生した場合、このStorageの内容は不定です。Sceneが使用中のStorageへは直接呼びません。
+    virtual void CopyContentsFrom(const IComponentStorage& source) = 0;
+    // 例外を出さずに中身だけを交換します。Storageのアドレスは変わりません。
+    virtual void SwapContents(IComponentStorage& other) noexcept = 0;
 #ifndef NDEBUG
     virtual uint64_t GetStructuralVersion() const = 0;
 #endif
@@ -110,6 +127,14 @@ public:
     EntityIndex GetEntityID(std::size_t index) const override;
 
     EntityIndex GetEntityIndex(std::size_t index) const override;
+
+    bool CanCopyComponents() const override;
+
+    std::unique_ptr<IComponentStorage> CreateEmpty() const override;
+
+    void CopyContentsFrom(const IComponentStorage& source) override;
+
+    void SwapContents(IComponentStorage& other) noexcept override;
 #ifndef NDEBUG
     uint64_t GetStructuralVersion() const override;
 #endif

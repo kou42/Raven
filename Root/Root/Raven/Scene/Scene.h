@@ -30,6 +30,7 @@ namespace Raven
 {
 class RHIDevice;
 class SceneGraph;
+class SceneSnapshot;
 
 class Scene
 {
@@ -111,6 +112,11 @@ public:
     // Editorが復元できない未知のComponentを持つEntityの削除を防ぎます。
     bool CanSnapshotEntityComponents(EntityHandle handle) const;
 
+    // SceneSnapshotから復元した回数です。復元するとEntityの世代番号も過去へ戻るため、
+    // 復元前のHandleが、復元後に作られた別のEntityと同じ値になる場合があります。
+    // Frameを跨いでHandleを保持する側は、この値も一緒に保持し、変わっていればHandleを捨ててください。
+    uint64_t GetSnapshotRestoreCount() const;
+
     void QueueDestroyEntity(Entity entity);
     void FlushDestroyedEntities();
 
@@ -183,11 +189,17 @@ private:
 
     friend class SceneGraph;
     friend class SceneTransformSystem;
+    friend class SceneSnapshot;
     template<class...> friend class ComponentView;
 #ifndef NDEBUG
     // Storageの破棄前に更新し、古いViewが解放済みStorageのVersionを読まないようにします。
     uint64_t m_ViewLifetimeVersion = 0;
 #endif
+    // SceneSnapshotが保存元を識別する番号です。Sceneのアドレスは破棄後に再利用され得るため使いません。
+    // OnDestroy()でも更新し、終了したSceneへ過去の状態が戻ることを防ぎます。
+    static uint64_t CreateSnapshotLifetimeId();
+    uint64_t m_SnapshotLifetimeId = CreateSnapshotLifetimeId();
+    uint64_t m_SnapshotRestoreCount = 0;
     bool CanUseLocalTransform(EntityIndex index) const;
     bool CanRemoveTransform(EntityIndex index) const;
     SceneTransformSystem m_TransformSystem;

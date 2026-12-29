@@ -269,6 +269,7 @@
     <RavenRuntimeSource Include="Raven\Scene\SceneGameAnimation.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneGraph.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneManager.cpp" />
+    <RavenRuntimeSource Include="Raven\Scene\SceneSnapshot.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneStreamingController.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneTitle.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneTransformSystem.cpp" />
@@ -610,6 +611,7 @@
     <RavenRuntimeHeader Include="Raven\Scene\SceneGamePreparation.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneGraph.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneManager.h" />
+    <RavenRuntimeHeader Include="Raven\Scene\SceneSnapshot.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneStreamingController.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneTitle.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneTransformSystem.h" />

@@ -10,6 +10,7 @@
 #include "Raven/Animation/AnimationSystem.h"
 #include "Raven/Animation/Debug/AnimationDebugOverlayRenderer.h"
 
+#include <atomic>
 #include <cmath>
 #include <iostream>
 #include <unordered_set>
@@ -20,6 +21,18 @@ namespace Raven
 Scene::Scene()
 {
     m_EntitySlots.push_back(EntitySlot{});
+}
+
+uint64_t Scene::CreateSnapshotLifetimeId()
+{
+    // Sceneは読み込み用Threadで生成される場合もあるため、番号の発行だけをatomicにします。
+    static std::atomic<uint64_t> s_NextId{1u};
+    return s_NextId.fetch_add(1u, std::memory_order_relaxed);
+}
+
+uint64_t Scene::GetSnapshotRestoreCount() const
+{
+    return m_SnapshotRestoreCount;
 }
 
 bool Scene::IsEntityAlive(EntityIndex index, EntityGeneration generation) const
@@ -307,6 +320,7 @@ void Scene::OnDestroy()
     ++m_ViewLifetimeVersion;
 #endif
     m_ComponentStorages.clear();
+    m_SnapshotLifetimeId = CreateSnapshotLifetimeId();
     m_TransformSystem.Clear();
 
     // ThermalWorldはECS Componentを所有しないため、Scene終了時には参照を明示的に解除します。

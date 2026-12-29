@@ -31,6 +31,7 @@
 #include "Raven/Scene/SceneGame.h"
 #include "Raven/Scene/SceneTitle.h"
 #include "Raven/Scene/Tests/SceneGraphSelfTests.h"
+#include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
 #include "Raven/Scene/Tests/SceneTransformSelfTests.h"
 #include "Raven/Scene/Tests/SceneViewSelfTests.h"
 #include "Raven/Scene/Tests/SceneRuntimeComparisonTests.h"
@@ -675,6 +676,12 @@ int main(int argc, char* argv[])
         {
             Raven::tests::RunSceneGraphSelfTests();
             std::cout << "Scene graph self-tests passed.\n";
+            return 0;
+        }
+        if (backendArgument == "--test-scene-snapshot")
+        {
+            Raven::tests::RunSceneSnapshotSelfTests();
+            std::cout << "Scene snapshot self-tests passed.\n";
             return 0;
         }
         if (backendArgument == "--test-scene-lifecycle")
