@@ -56,7 +56,7 @@ JobSystem::JobSystem(std::size_t workerCount, bool isTimingEnabled)
 #ifdef RAVEN_JOB_SYSTEM_TESTS
             tests::BeforeWorkerCreation(workerIndex);
 #endif
-            m_Workers.emplace_back([this]() { WorkerLoop(); });
+            m_Workers.emplace_back([this, workerIndex]() { WorkerLoop(workerIndex); });
         }
     }
     catch (...)
@@ -154,6 +154,8 @@ bool JobSystem::AdmitGraph(const std::shared_ptr<JobGraphExecution>& execution)
         {
             return false;
         }
+        // m_Workersは構築中に伸びるが、受付は構築の完了後に限られる。
+        execution->RecordAdmission(m_Workers.size());
         if (execution->m_Remaining != 0)
         {
             // registryへの登録が最後の確保処理。成功してからrootsを一括公開する。
@@ -202,7 +204,7 @@ bool JobSystem::IsStopping() const
     return m_State != State::Running;
 }
 
-void JobSystem::WorkerLoop()
+void JobSystem::WorkerLoop(std::size_t workerIndex)
 {
     g_pWorkerPool = this;
     for (;;)
@@ -235,7 +237,7 @@ void JobSystem::WorkerLoop()
                 }
                 execution = *pReady->m_pExecution->m_RegistryEntry;
                 index = pReady->m_Index;
-                execution->m_Nodes[index].m_State = JobGraphExecution::State::Running;
+                execution->m_Binding->m_Nodes[index].m_State = JobGraphExecution::State::Running;
                 job.m_QueuedAt = pReady->m_QueuedAt;
                 m_PreferGraph = false;
             }
@@ -260,7 +262,7 @@ void JobSystem::WorkerLoop()
         std::exception_ptr failure;
         if (execution != nullptr)
         {
-            failure = execution->Invoke(index);
+            failure = execution->Invoke(index, workerIndex);
         }
         else
         {

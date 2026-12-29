@@ -41,6 +41,7 @@
     <ClCompile Include="Raven\Core\Jobs\Graph\JobGraphBuilder.cpp"><Filter>Raven\Core\Jobs\Graph</Filter></ClCompile>
     <ClCompile Include="Raven\Core\Jobs\Graph\JobGraphExecution.cpp"><Filter>Raven\Core\Jobs\Graph</Filter></ClCompile>
     <ClCompile Include="Raven\Core\Jobs\Graph\JobGraphExecutor.cpp"><Filter>Raven\Core\Jobs\Graph</Filter></ClCompile>
+    <ClCompile Include="Raven\Core\Jobs\Graph\JobGraphProfile.cpp"><Filter>Raven\Core\Jobs\Graph</Filter></ClCompile>
     <ClCompile Include="Raven\Core\Jobs\JobSystem.cpp"><Filter>Raven\Core\Jobs</Filter></ClCompile>
     <ClCompile Include="Raven\Core\JsonLexicalReader.cpp"><Filter>Raven\Core</Filter></ClCompile>
     <ClCompile Include="Raven\Core\JsonParser.cpp"><Filter>Raven\Core</Filter></ClCompile>
@@ -121,6 +122,7 @@
     <ClInclude Include="Raven\Core\Jobs\Graph\JobGraphBuilder.h"><Filter>Raven\Core\Jobs\Graph</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\Graph\JobGraphExecution.h"><Filter>Raven\Core\Jobs\Graph</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\Graph\JobGraphExecutor.h"><Filter>Raven\Core\Jobs\Graph</Filter></ClInclude>
+    <ClInclude Include="Raven\Core\Jobs\Graph\JobGraphProfile.h"><Filter>Raven\Core\Jobs\Graph</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\Graph\JobGraphBuilder.inl"><Filter>Raven\Core\Jobs\Graph</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\JobSystem.h"><Filter>Raven\Core\Jobs</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Jobs\JobSystem.inl"><Filter>Raven\Core\Jobs</Filter></ClInclude>

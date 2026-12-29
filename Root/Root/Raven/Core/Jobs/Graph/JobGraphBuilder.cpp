@@ -1,5 +1,6 @@
 #include "Raven/Core/Jobs/Graph/JobGraphBuilder.h"
 
+#include "Raven/Core/Jobs/Graph/JobGraphExecution.h"
 #include "Raven/Graph/Dependency/TopologicalSort.h"
 
 #include <atomic>
@@ -120,7 +121,10 @@ JobResult<CompiledJobGraph> JobGraphBuilder::Compile() &&
     {
         return JobError{ JobErrorCode::ConsumedBuilder };
     }
+    const auto started = std::chrono::steady_clock::now();
     m_IsConsumed = true;
+    // 発行済みのHandleはBuilderでは無効になるが、完成したGraphの頂点を指定する値として引き継ぐ。
+    const std::uint64_t handleGeneration = m_Generation;
     ++m_Generation;
     try
     {
@@ -153,8 +157,23 @@ JobResult<CompiledJobGraph> JobGraphBuilder::Compile() &&
                 roots.push_back(index);
             }
         }
-        return CompiledJobGraph(std::move(m_Jobs), std::move(*adjacency),
-            std::move(inDegrees), std::move(roots), std::move(order->m_Order));
+        // 名前は全runで共有する構造へ、処理は差し替え可能な領域へ分ける。
+        auto binding = std::make_shared<JobGraphBinding>();
+        std::vector<std::string> names;
+        names.reserve(m_Jobs.size());
+        binding->m_Functions.reserve(m_Jobs.size());
+        for (auto& job : m_Jobs)
+        {
+            names.push_back(std::move(job.m_Name));
+            binding->m_Functions.push_back(std::move(job.m_Function));
+        }
+        m_Jobs.clear();
+        const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - started);
+        auto topology = std::make_shared<const JobGraphTopology>(JobGraphTopology{
+            m_GraphId, handleGeneration, std::move(names), std::move(*adjacency), m_Edges.size(),
+            std::move(inDegrees), std::move(roots), std::move(order->m_Order), elapsed });
+        return CompiledJobGraph(std::move(topology), std::move(binding));
     }
     catch (const std::bad_alloc&)
     {

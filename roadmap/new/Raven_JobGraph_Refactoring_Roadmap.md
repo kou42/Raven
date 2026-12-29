@@ -259,8 +259,8 @@ scripts/
 | JG04 | JobGraph静的構築・検証 | P1 | 5前半 | JG02、原則JG03完了 | レビュー待ち |
 | JG05 | DAG Executor・受付・終端 | P1 | 5後半 | JG04 | レビュー待ち |
 | JG06 | 並行・異常・Shutdown検証 | P0 | 1,5 | JG05 | レビュー待ち |
-| JG07 | 既存処理へ段階導入 | P1 | 4 | JG03, JG06 | JG07A・B完了・JG07Cレビュー待ち |
-| JG08 | 再利用・Profiler | P2 | 5,7,8 | JG07 | 未着手 |
+| JG07 | 既存処理へ段階導入 | P1 | 4 | JG03, JG06 | JG07A・B・C完了（JG07Dは条件付き・未着手） |
+| JG08 | 再利用・Profiler | P2 | 5,7,8 | JG07 | レビュー待ち |
 | JG09 | 条件付き最適化 | P3 | 6,7,8 | JG08の測定 | 未着手 |
 
 旧Stage 0は実装済み。Stage 4（実利用）のうち安全なGroup/ParallelFor導入はJG03で検証用に実施可能だが、大規模移行はJG07へ分離する。
@@ -559,18 +559,60 @@ Core i9-10900K、MSVC x64 Release、Force比較、dt=1/60秒、5回のウォー�
 **対象:** CompiledJobGraph、JobGraphExecution、JobGraphExecutor、JobGraphBuilder（構造と実行入力分離）、Root/Tests/JobGraphTests.cpp、Root/Tests/JobGraphBenchmarks.cpp、既存Core/Diagnostics利用境界（必要時）。FoundationからDiagnosticsへの逆依存を作らず、結果のsnapshotや外部sink側で取得する。
 
 **実装指示**
-- [ ] トポロジー（依存・名前・初期入次数）とrunごとのcallable/context bindingを分離。初期再利用は直列のrun再実行に限定し、同一Graphの同時実行は別contextが明確に分離できる場合のみ承認する。
-- [ ] graph token/generationが有効な限りトポロジー固定。構造更新は新CompiledGraphを構築し、古いrunと混同しない。
-- [ ] 各runのpending、状態、例外、残数の完全初期化。実行中Graphをresetしない。
-- [ ] Graphの構築/実行/Queue待ち/依存待ち/実Job時間、run Node/Arc数、Worker稼働率、allocated bytes/countを記録。
-- [ ] Job名・実行ID・Worker番号・時刻を収集し、診断時のDAG可視化用DOT/JSON等はsnapshot出力。Hot pathで毎Jobの動的文字列生成を避ける。収集on/off費用を比較。
-- [ ] BenchmarksにChain、wide、diamond/reduction、疎DAG、微小/中/大Job粒度、既存実処理を追加。
+- [x] トポロジー（依存・名前・初期入次数）とrunごとのcallable/context bindingを分離。初期再利用は直列のrun再実行に限定し、同一Graphの同時実行は別contextが明確に分離できる場合のみ承認する。
+- [x] graph token/generationが有効な限りトポロジー固定。構造更新は新CompiledGraphを構築し、古いrunと混同しない。
+- [x] 各runのpending、状態、例外、残数の完全初期化。実行中Graphをresetしない。
+- [x] Graphの構築/実行/Queue待ち/依存待ち/実Job時間、run Node/Arc数、Worker稼働率、allocated bytes/countを記録。
+- [x] Job名・実行ID・Worker番号・時刻を収集し、診断時のDAG可視化用DOT/JSON等はsnapshot出力。Hot pathで毎Jobの動的文字列生成を避ける。収集on/off費用を比較。
+- [x] BenchmarksにChain、wide、diamond/reduction、疎DAG、微小/中/大Job粒度、既存実処理を追加。
 
 **テスト:** DG09 反復実行、例外後の新run、異なる入力context、古いhandleの誤用、計測有効/無効の結果同一性。ウォーム再実行時の割当とtime分布を記録。
 
 **完了条件:** 複数フレーム経過しても古い状態が残らない。診断値が実測状態と一致。性能差の原因を構築負荷/Queue競合/Job本体/起床/割当として切り分けられる。
 
 **リスク:** 参照キャプチャの古いデータ、Profilerの競合、計測負荷、Foundation→Diagnostics依存の逆転。
+
+### JG08 実装・検証記録
+
+基準はmaster 7c6953dc。CompiledJobGraphを、変更しないJobGraphTopology（名前・依存・初期入次数・roots・順序）と、処理と頂点ごとの作業領域を持つJobGraphBindingに分けた。Execute(CompiledJobGraph&&)は従来どおり一回限り。Execute(CompiledJobGraph&)はGraphを消費せず、完了後に再実行できる。実行中の再実行・一回限りの実行への受け渡し・差し替えはAlreadyRunningで拒否する。同一Graphの同時実行は対象外。
+
+runごとに全頂点のpending・状態・失敗フラグ・連結先を初期値から作り直す。受付前の失敗ではGraphを消費せず、再試行できる。runは完了を公開する前にbindingの使用権を返すため、Waitの復帰後はすぐに再実行できる。以前のRunHandleは自分のrunの結果と記録を保持する。CompiledJobGraph::Rebind(handle, function)でrunの合間に処理を差し替える。別のGraph・別世代・範囲外のHandleは拒否する。再利用するGraphのcaptureはrun後も残るため、参照先はGraphの破棄か差し替えまで利用側が保つ。
+
+JobGraphRunOptions::m_IsProfileEnabled（既定は無効）で、頂点ごとの状態・Worker番号・ready / 開始 / 終了時刻を記録する。領域は受付前に一括確保し、実行中は文字列を生成しない。GetProfileは完了後に複製を返し、ToDot・ToJsonが文字列へ変換する。依存待ちは受付から全先行の終端まで、Queue待ちはreadyから処理の開始まで。Worker稼働率はこのrunの実行時間合計を、受付から全終端までの時間とWorker数の積で割る。割当回数・バイト数はJobGraphBenchmarksだけがnewを置換して数える。Diagnosticsへの依存は追加していない。
+
+**検証:** Linux（Ubuntu 24.04）、GCC 13.3とClangの-O2 -DNDEBUGでDG01–09が成功。GCCのTSanとASan/UBSanでJS01–08とDG01–09が成功し、診断なし。DG09は1/2/4 Workerで128頂点の疎DAGを各120回、成功・失敗、入力、記録の有無を変えて再実行し、独立に計算した結果・状態・実行回数と照合した。記録は先行終了とreadyの順序、同一Worker内の区間の非重複、集計を検査した。2回目以降のExecuteの割当回数は4頂点と4,096頂点で同じ。検証用コピーで頂点の初期化省略、使用権の検査省略、ready時刻の誤りを個別に入れ、いずれもDG09が失敗することを確認した。既存Graph独立テスト5本、ParallelDeserialize 82項目、LinearSolverCrossValidationTests、依存監査とヘッダー単独コンパイル13本も成功。
+
+**未検証:** MSVCでのscripts/test-windows-jobs.ps1（JobGraphBenchmarksを追加）、FluidSPHSelfTests。SPHSolver.cppは構文検査のみ。製品側の内積・デシリアライズ・SPHは一回限りのGraphのままで、既定の実行方式も変更していない。
+
+**計測:** Intel Xeon 2.30GHz（KVM、4論理CPU）、GCC 13.3 -O2、4 Worker、256頂点。3方式の順序を交替し、5回の独立実行で得た中央値の中央値（µs）。rebuildは登録・Compile・Executeを毎回行う。Jobの処理時間は小が0.04–0.08 µs、中が約6.4 µs、大が約63 µs。
+
+| 形状 / 粒度 | 直列 | rebuild | reuse | reuse + 記録 |
+|---|---:|---:|---:|---:|
+| Chain / 小 | 0.50 | 210.85 | 161.04 | 312.91 |
+| Chain / 中 | 1,604.74 | 8,586.80 | 8,548.45 | 8,520.77 |
+| Chain / 大 | 16,055.50 | 24,654.20 | 24,648.70 | 24,665.80 |
+| 独立 / 小 | 0.15 | 101.97 | 91.15 | 132.72 |
+| 独立 / 中 | 1,598.82 | 629.56 | 619.49 | 633.94 |
+| 独立 / 大 | 16,025.40 | 4,123.85 | 4,107.31 | 4,128.20 |
+| 分岐・合流 / 小 | 0.28 | 154.55 | 116.92 | 170.87 |
+| 分岐・合流 / 中 | 1,599.09 | 650.46 | 598.75 | 619.39 |
+| 分岐・合流 / 大 | 16,047.60 | 4,322.60 | 4,283.25 | 4,301.27 |
+| 疎DAG / 小 | 0.49 | 188.88 | 137.94 | 227.76 |
+| 疎DAG / 中 | 1,597.40 | 690.10 | 605.59 | 650.94 |
+| 疎DAG / 大 | 16,039.20 | 4,296.64 | 4,240.38 | 4,257.05 |
+
+割当はrebuildが33–550回（86–125 KB）、reuseが2回（216 B）、記録ありが3回（10,456 B）。疎DAG・小の内訳（µs）は登録32.4、Compile 15.1、実行状態の準備4.0、最初のJob開始まで36.3、受付から全終端まで208.6（記録あり）、完了通知から復帰まで11.7。記録による増加は小粒度で42–152 µs。Chain・小はp95が3 msを超え、ばらつきが大きい。Chain・中のreadyから開始までは1 Jobあたり26.6 µsで、Jobの処理時間より長い。mutexの競合と条件変数による起床は、このQueue待ちに含まれ、個別には計測していない。
+
+内積（4 Worker、中央値、µs）は次のとおり。並列3経路の結果はビット単位で一致した。reuseはCpuDotProductと同じ区画・縮約順の比較用実装。
+
+| 要素数 | Serial | Jobs | JobGraph | Graph再利用 |
+|---:|---:|---:|---:|---:|
+| 4 | 0.07 | 31.93 | 56.22 | 48.96 |
+| 1,024 | 2.16 | 32.44 | 70.97 | 61.86 |
+| 65,536 | 136.54 | 44.34 | 105.80 | 95.89 |
+| 1,048,576 | 2,300.95 | 396.93 | 426.15 | 404.50 |
+
+**採用判断:** Graphの再利用は構築と割当の費用を減らすが、内積では全サイズでJobsの中央値が短い。既定の実行方式は変更しない。JG09の着手には、対象環境のWindows Releaseでの計測と、Queue待ちの内訳の計測が必要。
 
 ## 17. JG09 — 条件付きスケジューリング最適化
 

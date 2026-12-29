@@ -76,7 +76,7 @@ private:
     void EnqueueGraphNode(JobGraphReadyNode& node);
     bool CanExit() const noexcept;
     void RecordQueuedJob();
-    void WorkerLoop();
+    void WorkerLoop(std::size_t workerIndex);
 
     bool Enqueue(std::function<void()> function);
     enum class State { Running, Draining, Stopped };

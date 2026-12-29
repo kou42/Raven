@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <atomic>
 #include <barrier>
+#include <chrono>
 #include <latch>
+#include <limits>
 #include <numeric>
 #include <thread>
 #include <cstdlib>
@@ -870,6 +872,437 @@ void TestScheduledDags()
     }
 }
 
+// DG09: 同じGraphの再実行、処理の差し替え、run単位の記録。
+struct ReusableDag
+{
+    std::vector<std::vector<std::size_t>> m_Parents;
+    std::vector<std::uint64_t> m_Values;
+    std::vector<int> m_Visits;
+    std::vector<Handle> m_Handles;
+    std::uint64_t m_Seed = 0;
+    std::size_t m_FailedIndex = std::numeric_limits<std::size_t>::max();
+};
+
+Graph BuildReusableDag(ReusableDag& dag, std::size_t count)
+{
+    // 固定seedの疎DAG。辺は常に小さい添字から大きい添字へ向けるため、添字順で期待値を計算できる。
+    std::mt19937 random(20261229);
+    Builder builder;
+    dag.m_Parents.assign(count, {});
+    dag.m_Values.assign(count, 0);
+    dag.m_Visits.assign(count, 0);
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        dag.m_Handles.push_back(builder.AddJob("node" + std::to_string(index), [&dag, index]
+        {
+            ++dag.m_Visits[index];
+            if (index == dag.m_FailedIndex)
+            {
+                throw std::runtime_error("requested failure");
+            }
+            std::uint64_t value = dag.m_Seed + index;
+            for (const auto parent : dag.m_Parents[index])
+            {
+                value += dag.m_Values[parent];
+            }
+            dag.m_Values[index] = value;
+        }).GetValue());
+        for (std::size_t parent = 0; parent < index; ++parent)
+        {
+            if (random() % 32 == 0)
+            {
+                dag.m_Parents[index].push_back(parent);
+                Check(builder.AddDependency(dag.m_Handles[parent], dag.m_Handles[index]).HasValue(), "reusable edge");
+            }
+        }
+    }
+    return std::move(builder).Compile().GetValue();
+}
+
+struct ExpectedRun
+{
+    std::vector<Raven::JobGraphNodeStatus> m_Status;
+    std::vector<std::uint64_t> m_Values;
+    std::size_t m_Completed = 0;
+    std::size_t m_Failed = 0;
+    std::size_t m_Skipped = 0;
+};
+
+ExpectedRun CalculateExpected(const ReusableDag& dag)
+{
+    using Status = Raven::JobGraphNodeStatus;
+    ExpectedRun expected;
+    expected.m_Values.assign(dag.m_Parents.size(), 0);
+    for (std::size_t index = 0; index < dag.m_Parents.size(); ++index)
+    {
+        std::uint64_t value = dag.m_Seed + index;
+        bool isBlocked = false;
+        for (const auto parent : dag.m_Parents[index])
+        {
+            value += expected.m_Values[parent];
+            isBlocked = isBlocked || expected.m_Status[parent] != Status::Completed;
+        }
+        if (isBlocked)
+        {
+            expected.m_Status.push_back(Status::Skipped);
+            ++expected.m_Skipped;
+        }
+        else if (index == dag.m_FailedIndex)
+        {
+            expected.m_Status.push_back(Status::Failed);
+            ++expected.m_Failed;
+        }
+        else
+        {
+            expected.m_Status.push_back(Status::Completed);
+            expected.m_Values[index] = value;
+            ++expected.m_Completed;
+        }
+    }
+    return expected;
+}
+
+void CheckProfile(const Raven::JobGraphProfile& profile, const ReusableDag& dag, const ExpectedRun& expected,
+    std::size_t workers)
+{
+    using Status = Raven::JobGraphNodeStatus;
+    struct Interval
+    {
+        std::chrono::nanoseconds m_Start;
+        std::chrono::nanoseconds m_Finish;
+    };
+    std::vector<std::vector<Interval>> intervals(workers);
+    std::size_t arcs = 0;
+    Check(profile.m_Nodes.size() == dag.m_Parents.size() && profile.m_WorkerCount == workers, "profile size");
+    for (std::size_t index = 0; index < profile.m_Nodes.size(); ++index)
+    {
+        const auto& node = profile.m_Nodes[index];
+        arcs += dag.m_Parents[index].size();
+        Check(node.m_Name == "node" + std::to_string(index) && node.m_Status == expected.m_Status[index],
+            "profile status");
+        if (node.m_Status == Status::Skipped)
+        {
+            Check(!node.m_WorkerIndex.has_value() && node.m_FinishedAt.count() == 0, "skipped profile");
+            continue;
+        }
+        Check(node.m_WorkerIndex.has_value() && *node.m_WorkerIndex < workers, "profile worker");
+        Check(node.m_ReadyAt.count() >= 0 && node.m_StartedAt >= node.m_ReadyAt &&
+            node.m_FinishedAt >= node.m_StartedAt && profile.m_Makespan >= node.m_FinishedAt, "profile times");
+        for (const auto parent : dag.m_Parents[index])
+        {
+            Check(node.m_ReadyAt >= profile.m_Nodes[parent].m_FinishedAt, "ready before predecessor");
+            Check(std::ranges::count(profile.m_Nodes[parent].m_Successors, index) == 1, "profile successors");
+        }
+        intervals[*node.m_WorkerIndex].push_back({ node.m_StartedAt, node.m_FinishedAt });
+    }
+    Check(profile.m_ArcCount == arcs && profile.m_CompileTime.count() > 0, "profile totals");
+    Check(profile.GetWorkerUtilization() >= 0.0 && profile.GetWorkerUtilization() <= 1.0, "profile utilization");
+    // 一つのWorkerが同時に二つのJobを実行した記録になっていないことを確認する。
+    for (auto& worker : intervals)
+    {
+        std::ranges::sort(worker, {}, [](const Interval& interval) { return interval.m_Start; });
+        for (std::size_t index = 1; index < worker.size(); ++index)
+        {
+            Check(worker[index].m_Start >= worker[index - 1].m_Finish, "overlapping worker profile");
+        }
+    }
+}
+
+void TestRepeatedRuns()
+{
+    constexpr std::size_t count = 128;
+    for (const std::size_t workers : { 1u, 2u, 4u })
+    {
+        Raven::JobSystem jobs(workers);
+        Executor executor(jobs);
+        ReusableDag dag;
+        auto graph = BuildReusableDag(dag, count);
+        std::size_t executed = 0;
+        std::uint64_t previousRunId = 0;
+        for (std::size_t frame = 0; frame < 120; ++frame)
+        {
+            // 成功と失敗、記録の有無、入力を交互に変え、前のrunの状態が残れば期待値と異なるようにする。
+            dag.m_Seed = frame * 1000;
+            dag.m_FailedIndex = frame % 3 == 1 ? frame % 16 : std::numeric_limits<std::size_t>::max();
+            std::ranges::fill(dag.m_Values, 0);
+            std::ranges::fill(dag.m_Visits, 0);
+            const auto expected = CalculateExpected(dag);
+            const bool isProfiled = frame / 3 % 2 == 0;
+            auto run = executor.Execute(graph, { isProfiled }).GetValue();
+            CheckSummary(run, expected.m_Completed, expected.m_Failed, expected.m_Skipped);
+            Check(dag.m_Values == expected.m_Values, "reused graph result");
+            for (std::size_t index = 0; index < count; ++index)
+            {
+                const int visits = expected.m_Status[index] == Raven::JobGraphNodeStatus::Skipped ? 0 : 1;
+                Check(dag.m_Visits[index] == visits, "reused graph visits");
+            }
+            executed += expected.m_Completed + expected.m_Failed;
+            if (expected.m_Failed == 0)
+            {
+                Check(run.RethrowIfFailed().HasValue(), "stale exception");
+            }
+            else
+            {
+                bool hasThrown = false;
+                try
+                {
+                    static_cast<void>(run.RethrowIfFailed());
+                }
+                catch (const std::runtime_error&)
+                {
+                    hasThrown = true;
+                }
+                Check(hasThrown, "missing reused exception");
+            }
+            if (isProfiled)
+            {
+                const auto profile = run.GetProfile().GetValue();
+                CheckProfile(profile, dag, expected, workers);
+                Check(profile.m_RunId > previousRunId, "run ID");
+                previousRunId = profile.m_RunId;
+            }
+            else
+            {
+                CheckError(run.GetProfile(), Error::ProfileNotCollected);
+            }
+        }
+        Check(jobs.Stop(), "reuse stop");
+        CheckPoolDrained(jobs, executed);
+    }
+}
+
+void TestReuseContract()
+{
+    Raven::JobSystem jobs(2);
+    Executor executor(jobs);
+    std::latch started(1);
+    std::latch release(1);
+    int result = 0;
+    Builder builder;
+    const auto root = builder.AddJob("root", [&]
+    {
+        started.count_down();
+        release.wait();
+    }).GetValue();
+    const auto child = builder.AddJob("child", [&] { result = 1; }).GetValue();
+    Check(builder.AddDependency(root, child).HasValue(), "contract edge");
+    auto graph = std::move(builder).Compile().GetValue();
+
+    auto first = executor.Execute(graph, { true }).GetValue();
+    started.wait();
+    CheckError(first.GetProfile(), Error::NotReady);
+    CheckError(executor.Execute(graph), Error::AlreadyRunning);
+    CheckError(executor.Execute(std::move(graph)), Error::AlreadyRunning);
+    CheckError(graph.Rebind(child, [] {}), Error::AlreadyRunning);
+    Check(graph.GetJobCount() == 2, "busy graph consumed");
+    release.count_down();
+    CheckSummary(first, 2, 0, 0);
+    Check(result == 1, "original binding");
+
+    // 差し替えは次のrunから有効。別GraphのHandleと範囲外・別世代のHandleは拒否する。
+    Builder other;
+    const auto foreign = other.AddJob("foreign", [] {}).GetValue();
+    auto stale = child;
+    ++stale.m_Generation;
+    auto outside = child;
+    outside.m_Index = 2;
+    CheckError(graph.Rebind(foreign, [] {}), Error::InvalidHandle);
+    CheckError(graph.Rebind(stale, [] {}), Error::InvalidHandle);
+    CheckError(graph.Rebind(outside, [] {}), Error::InvalidHandle);
+    CheckError(graph.Rebind(child, nullptr), Error::InvalidCallable);
+    auto input = std::make_shared<int>(42);
+    std::weak_ptr<int> lifetime = input;
+    Check(graph.Rebind(root, [] { throw std::runtime_error("second run"); }).HasValue(), "rebind root");
+    auto second = executor.Execute(graph).GetValue();
+    CheckSummary(second, 0, 1, 1);
+    Check(graph.Rebind(root, [] {}).HasValue() &&
+        graph.Rebind(child, [&result, input] { result = *input; }).HasValue(), "rebind context");
+    input.reset();
+    CheckSummary(executor.Execute(graph).GetValue(), 2, 0, 0);
+    Check(result == 42 && !lifetime.expired(), "rebound result");
+
+    // 以前のHandleは、同じGraphを再実行した後も自分のrunの結果を返す。
+    CheckSummary(first, 2, 0, 0);
+    CheckSummary(second, 0, 1, 1);
+    Check(first.GetProfile().GetValue().m_Nodes[1].m_Status == Raven::JobGraphNodeStatus::Completed,
+        "retained profile");
+
+    // 受付前の失敗では消費せず、同じGraphを再実行できる。
+    using FailurePoint = Raven::tests::FailurePoint;
+    for (const auto point : { FailurePoint::Execute, FailurePoint::Register })
+    {
+        Raven::tests::g_FailurePoint = point;
+        CheckError(executor.Execute(graph), Error::ResourceFailure);
+        Raven::tests::g_FailurePoint = FailurePoint::None;
+        CheckSummary(executor.Execute(graph).GetValue(), 2, 0, 0);
+    }
+    Check(jobs.Stop(), "contract stop");
+    CheckError(executor.Execute(graph), Error::RejectedStopping);
+    Raven::JobSystem replacement(1);
+    CheckSummary(Executor(replacement).Execute(graph).GetValue(), 2, 0, 0);
+    // 最後に一回限りの実行へ渡すと、完了までにcaptureを破棄する。
+    auto last = Executor(replacement).Execute(std::move(graph)).GetValue();
+    CheckSummary(last, 2, 0, 0);
+    Check(lifetime.expired(), "consumed capture lifetime");
+    CheckError(Executor(replacement).Execute(graph), Error::InvalidGraph);
+    CheckError(graph.Rebind(child, [] {}), Error::InvalidGraph);
+
+    Builder emptyBuilder;
+    auto empty = std::move(emptyBuilder).Compile().GetValue();
+    for (int run = 0; run < 2; ++run)
+    {
+        auto handle = Executor(replacement).Execute(empty, { true }).GetValue();
+        CheckSummary(handle, 0, 0, 0);
+        Check(handle.GetProfile().GetValue().m_Nodes.empty(), "empty profile");
+    }
+}
+
+void TestReuseLifetime()
+{
+    Raven::JobSystem jobs(2);
+    Executor executor(jobs);
+    std::latch release(1);
+    auto capture = std::make_shared<int>(7);
+    std::weak_ptr<int> lifetime = capture;
+    std::atomic<int> result = 0;
+    Run run;
+    {
+        Builder builder;
+        const auto root = builder.AddJob("root", [&] { release.wait(); }).GetValue();
+        const auto child = builder.AddJob("child", [&result, capture] { result = *capture; }).GetValue();
+        Check(builder.AddDependency(root, child).HasValue(), "lifetime edge");
+        auto graph = std::move(builder).Compile().GetValue();
+        run = executor.Execute(graph).GetValue();
+    }
+    capture.reset();
+    Check(!lifetime.expired(), "running graph lost capture");
+    release.count_down();
+    CheckSummary(run, 2, 0, 0);
+    Check(result == 7 && lifetime.expired(), "destroyed graph completion");
+
+    // 複数スレッドが同じGraphを奪い合っても、同時に受け付けるrunは一つだけになる。
+    std::atomic<int> active = 0;
+    std::atomic<int> executed = 0;
+    std::atomic<bool> hasOverlap = false;
+    Builder builder;
+    Check(builder.AddJob("exclusive", [&]
+    {
+        if (active.fetch_add(1) != 0)
+        {
+            hasOverlap = true;
+        }
+        ++executed;
+        active.fetch_sub(1);
+    }).HasValue(), "exclusive job");
+    auto shared = std::move(builder).Compile().GetValue();
+    std::barrier start(4);
+    std::vector<std::future<int>> callers;
+    for (int caller = 0; caller < 4; ++caller)
+    {
+        callers.push_back(std::async(std::launch::async, [&]
+        {
+            int accepted = 0;
+            start.arrive_and_wait();
+            for (int attempt = 0; attempt < 500; ++attempt)
+            {
+                auto admitted = executor.Execute(shared);
+                if (admitted.HasValue())
+                {
+                    ++accepted;
+                    Check(admitted.GetValue().Wait().HasValue(), "exclusive wait");
+                }
+                else
+                {
+                    CheckError(admitted, Error::AlreadyRunning);
+                }
+            }
+            return accepted;
+        }));
+    }
+    int accepted = 0;
+    for (auto& caller : callers)
+    {
+        accepted += caller.get();
+    }
+    Check(!hasOverlap && accepted > 0 && accepted == executed, "exclusive reuse");
+}
+
+void TestProfileTimesAndExport()
+{
+    Raven::JobSystem jobs(1);
+    Executor executor(jobs);
+    constexpr auto duration = std::chrono::milliseconds(5);
+    Builder builder;
+    const auto first = builder.AddJob("first", [&] { std::this_thread::sleep_for(duration); }).GetValue();
+    Check(builder.AddJob("second", [] {}).HasValue(), "independent root");
+    const auto last = builder.AddJob("last", [] {}).GetValue();
+    Check(builder.AddDependency(first, last).HasValue(), "timed edge");
+    auto graph = std::move(builder).Compile().GetValue();
+    auto run = executor.Execute(graph, { true }).GetValue();
+    CheckSummary(run, 3, 0, 0);
+    const auto profile = run.GetProfile().GetValue();
+    // 1 Workerなので、2番目のrootはQueueで、後続は依存関係で最初のJobを待つ。
+    Check(profile.m_Nodes[0].GetExecutionTime() >= duration &&
+        profile.m_Nodes[1].GetQueueWait() >= duration &&
+        profile.m_Nodes[2].GetDependencyWait() >= duration &&
+        profile.GetTotalExecutionTime() >= duration, "separated wait times");
+
+    Raven::JobGraphProfile sample;
+    sample.m_RunId = 3;
+    sample.m_ArcCount = 1;
+    sample.m_WorkerCount = 2;
+    sample.m_CompileTime = std::chrono::nanoseconds(10);
+    sample.m_PrepareTime = std::chrono::nanoseconds(20);
+    sample.m_Makespan = std::chrono::nanoseconds(100);
+    sample.m_Nodes.resize(2);
+    sample.m_Nodes[0].m_Name = "a\"\\\n";
+    sample.m_Nodes[0].m_Successors = { 1 };
+    sample.m_Nodes[0].m_Status = Raven::JobGraphNodeStatus::Failed;
+    sample.m_Nodes[0].m_WorkerIndex = 1;
+    sample.m_Nodes[0].m_ReadyAt = std::chrono::nanoseconds(5);
+    sample.m_Nodes[0].m_StartedAt = std::chrono::nanoseconds(15);
+    sample.m_Nodes[0].m_FinishedAt = std::chrono::nanoseconds(65);
+    sample.m_Nodes[1].m_Name = "b";
+    Check(sample.GetWorkerUtilization() == 0.25, "utilization value");
+    Check(Raven::ToJson(sample) ==
+        R"({"runId":3,"nodeCount":2,"arcCount":1,"workerCount":2,"compileNs":10,"prepareNs":20,"makespanNs":100,"nodes":[)"
+        R"({"index":0,"name":"a\"\\\u000a","status":"Failed","worker":1,"readyNs":5,"startedNs":15,"finishedNs":65,"successors":[1]},)"
+        R"({"index":1,"name":"b","status":"Skipped","worker":null,"readyNs":0,"startedNs":0,"finishedNs":0,"successors":[]}]})",
+        "JSON export");
+    Check(Raven::ToDot(sample) ==
+        "digraph JobGraph {\n  node [shape=box, style=filled];\n"
+        "  n0 [label=\"a\\\"\\\\ \\nFailed\\nworker 1\\nqueue 10 ns\\nrun 50 ns\", fillcolor=salmon];\n"
+        "  n1 [label=\"b\\nSkipped\", fillcolor=lightgray];\n  n0 -> n1;\n}\n", "DOT export");
+}
+
+std::size_t MeasureWarmAllocations(Executor& executor, std::size_t count, bool isProfiled)
+{
+    Builder builder;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        Check(builder.AddJob("allocation", [] {}).HasValue(), "allocation job");
+    }
+    auto graph = std::move(builder).Compile().GetValue();
+    CheckSummary(executor.Execute(graph, { isProfiled }).GetValue(), count, 0, 0);
+    const auto before = g_Allocations.load();
+    g_MeasureAllocations = true;
+    auto run = executor.Execute(graph, { isProfiled });
+    g_MeasureAllocations = false;
+    CheckSummary(run.GetValue(), count, 0, 0);
+    return g_Allocations.load() - before;
+}
+
+void TestWarmAllocations()
+{
+    Raven::JobSystem jobs(1);
+    Executor executor(jobs);
+    // 作業領域を再利用するため、2回目以降の割当回数は頂点数に依存しない。
+    const auto small = MeasureWarmAllocations(executor, 4, false);
+    const auto profiled = MeasureWarmAllocations(executor, 4, true);
+    Check(MeasureWarmAllocations(executor, 4096, false) == small, "warm allocation count");
+    Check(MeasureWarmAllocations(executor, 4096, true) == profiled && profiled > small, "warm profile allocation");
+}
+
 }
 
 int main()
@@ -894,6 +1327,12 @@ int main()
         TestDeepExecution();
         TestScheduledDags();
         std::cout << "DG08 passed" << std::endl;
+        TestRepeatedRuns();
+        TestReuseContract();
+        TestReuseLifetime();
+        TestProfileTimesAndExport();
+        TestWarmAllocations();
+        std::cout << "DG09 passed" << std::endl;
     }
     catch (const std::exception& error)
     {

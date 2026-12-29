@@ -26,7 +26,9 @@ enum class JobErrorCode
     ConsumedBuilder,
     RejectedStopping,
     InvalidWorkerContext,
-    NotReady
+    NotReady,
+    AlreadyRunning,
+    ProfileNotCollected
 };
 
 } // namespace Raven

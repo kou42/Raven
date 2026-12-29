@@ -1,78 +1,93 @@
 #include "Raven/Core/Jobs/Graph/CompiledJobGraph.h"
 
+#include "Raven/Core/Jobs/Graph/JobGraphExecution.h"
+
 #include <stdexcept>
 #include <utility>
 
 namespace Raven
 {
 
-CompiledJobGraph::CompiledJobGraph(std::vector<Job> jobs, graph::AdjacencySnapshot adjacency,
-    std::vector<std::size_t> inDegrees, std::vector<std::size_t> roots,
-    std::vector<std::size_t> order)
-    : m_Jobs(std::move(jobs))
-    , m_Adjacency(std::move(adjacency))
-    , m_InitialInDegrees(std::move(inDegrees))
-    , m_Roots(std::move(roots))
-    , m_Order(std::move(order))
+CompiledJobGraph::CompiledJobGraph(std::shared_ptr<const JobGraphTopology> topology,
+    std::shared_ptr<JobGraphBinding> binding)
+    : m_Topology(std::move(topology))
+    , m_Binding(std::move(binding))
 {
-}
-
-CompiledJobGraph::CompiledJobGraph(CompiledJobGraph&& other) noexcept
-    : m_IsValid(std::exchange(other.m_IsValid, false))
-    , m_Jobs(std::move(other.m_Jobs))
-    , m_Adjacency(std::move(other.m_Adjacency))
-    , m_InitialInDegrees(std::move(other.m_InitialInDegrees))
-    , m_Roots(std::move(other.m_Roots))
-    , m_Order(std::move(other.m_Order))
-{
-}
-
-CompiledJobGraph& CompiledJobGraph::operator=(CompiledJobGraph&& other) noexcept
-{
-    if (this != &other)
-    {
-        m_IsValid = std::exchange(other.m_IsValid, false);
-        m_Jobs = std::move(other.m_Jobs);
-        m_Adjacency = std::move(other.m_Adjacency);
-        m_InitialInDegrees = std::move(other.m_InitialInDegrees);
-        m_Roots = std::move(other.m_Roots);
-        m_Order = std::move(other.m_Order);
-    }
-    return *this;
 }
 
 std::size_t CompiledJobGraph::GetJobCount() const noexcept
 {
-    return m_Jobs.size();
+    return m_Topology == nullptr ? 0 : m_Topology->m_Names.size();
 }
 
 std::string_view CompiledJobGraph::GetName(std::size_t index) const&
 {
-    return m_Jobs.at(index).m_Name;
+    if (index >= GetJobCount())
+    {
+        throw std::out_of_range("JobGraph node");
+    }
+    return m_Topology->m_Names[index];
 }
 
 std::span<const std::size_t> CompiledJobGraph::GetSuccessors(std::size_t index) const&
 {
-    if (index >= m_Jobs.size())
+    if (index >= GetJobCount())
     {
         throw std::out_of_range("JobGraph node");
     }
-    return m_Adjacency.GetOutNeighbors(index);
+    return m_Topology->m_Adjacency.GetOutNeighbors(index);
 }
 
 std::span<const std::size_t> CompiledJobGraph::GetInitialInDegrees() const&
 {
-    return m_InitialInDegrees;
+    if (m_Topology == nullptr)
+    {
+        return {};
+    }
+    return m_Topology->m_InitialInDegrees;
 }
 
 std::span<const std::size_t> CompiledJobGraph::GetRoots() const&
 {
-    return m_Roots;
+    if (m_Topology == nullptr)
+    {
+        return {};
+    }
+    return m_Topology->m_Roots;
 }
 
 std::span<const std::size_t> CompiledJobGraph::GetTopologicalOrder() const&
 {
-    return m_Order;
+    if (m_Topology == nullptr)
+    {
+        return {};
+    }
+    return m_Topology->m_Order;
+}
+
+JobResult<void> CompiledJobGraph::Rebind(JobGraphNodeHandle handle, std::function<void()> function)
+{
+    if (m_Topology == nullptr)
+    {
+        return JobError{ JobErrorCode::InvalidGraph };
+    }
+    if (handle.m_GraphId != m_Topology->m_GraphId || handle.m_Generation != m_Topology->m_Generation ||
+        handle.m_Index >= GetJobCount())
+    {
+        return JobError{ JobErrorCode::InvalidHandle };
+    }
+    if (function == nullptr)
+    {
+        return JobError{ JobErrorCode::InvalidCallable };
+    }
+    if (m_Binding->TryAcquire() == false)
+    {
+        return JobError{ JobErrorCode::AlreadyRunning };
+    }
+    // 以前の処理は引数へ移し、使用権を返した後に破棄する。
+    m_Binding->m_Functions[handle.m_Index].swap(function);
+    m_Binding->Release();
+    return {};
 }
 
 } // namespace Raven
