@@ -2,7 +2,7 @@
 
 - 作成日: 2026-12-30 (JST)
 - 基準: `master` / `fbf299fbc7b82585bbb5479908ec6f7897759d8e`
-- 承認: 名称「Muninn」とMN00、MN01、MN02、MN03の開始（2026-12-30、KOICHI）。MN04以降は未承認
+- 承認: 名称「Muninn」とMN00、MN01、MN02、MN03、MN04の開始（2026-12-30、KOICHI）。MN05以降は未承認
 - 記載区分: 「事実」はコードまたは実測で確認したもの、「提案」は承認前の案、「未確認」は検証していないもの
 
 ## 1. 目的と範囲
@@ -55,7 +55,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 | 既定の履歴 | 60フレーム | 60 fpsで1秒分 |
 | 履歴の容量上限 | 128 MiB / Scene | 1000体の60フレーム分は約76 MiB |
 | 保存の時間 | 1000体で p95 0.25 ms以下 | 実測の最大は 0.157 ms |
-| 復元の時間 | 1000体で p95 0.25 ms以下 | 実測の最大は 0.131 ms |
+| 復元の時間 | 1000体で p95 0.25 ms以下 | 実測の最大は 0.161 ms（MN04、Windows Release、5回） |
 | 定常時の確保 | 1回の保存につき0回 | 実測は0回 |
 
 時間は2.2と同じPCのReleaseで判定する。フレーム数と容量のどちらかの上限に達したら、古い履歴から捨てる。
@@ -101,7 +101,16 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 - 容量は確保済みの領域から計算する概算値である。文字列など、Componentの要素がさらに確保した領域は含まない。
 - 保存できないSceneになった場合は、途中の抜けた履歴を残さないために全体を捨てる。復元だけを拒否された場合は、Sceneと履歴を変えない。理由は `GetRewindHistory()` から取得できる。
 - Sceneが所有するLayerには、復元の直後に `Layer::OnSceneRewound()` を呼ぶ。Application所有のLayerには届かないため、`Scene::GetSnapshotRestoreCount()` の変化で判定する。`EditorLayer` はこの方法で選択、Gizmo、Pickingの結果とUndo履歴を捨てる。
-- 派生SceneとLayerが独自に持つ値は戻らない。対応はMN04で行う。
+- 派生SceneとLayerが独自に持つ値は、MN03の時点では戻らない（4.4で対応）。
+
+### 4.4 MN04の実装
+
+- `Root/Root/Raven/Scene/SceneRewindParticipant.h` が、Sceneの外にある値を保存・復元する窓口である。`Scene::RegisterRewindParticipant()` で登録し、戻り値を破棄すると解除される。どちらが先に破棄されても安全である。
+- 登録した一覧が保存時と異なる場合、またはParticipantが拒否した場合は、値の一部だけが戻ることを避けるため復元全体を拒否する。
+- `AnimatorComponent` が参照するAnimatorとStateMachineは、`SceneSnapshot` が登録なしで扱う。Animatorは差し替えず、中の値だけを戻す。StateMachineは実行中に変わる値だけを保存し、State・Parameter・Transitionを追加または削除した後は、それより前への復元を拒否する。
+- `CharacterControllerDemoLayer` は、移動、Dash、動く床、Cameraの角度、歩行アニメーション（BlendTreeとMotion Matching）を登録する。歩行アニメーションのModeを切り替えた後は、それより前への復元を拒否する。
+- 調整用の設定（速度の設定、Threshold、検索の重みなど）と、Mouseのドラッグ状態は戻さない。
+- 対象外: `SceneGame` が独自に持つ値（MN05で扱う）、`CharacterRagdollRecoveryRuntime`、`MeshDeformationInstance` の内部（波の時刻など）、GPU側のデータ。
 
 ## 5. マイルストーン
 
@@ -113,8 +122,8 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 | MN01 | Entity表と全Componentの保存・復元 | 生成、破棄、Component追加・削除をまたいで元に戻る | 実装済み |
 | MN02 | 剛体物理の内部状態と重心モード | 60ステップの再計算がビット一致する | 実装済み |
 | MN03 | 履歴、上限、復元要求のAPI、Sceneへの組み込み | 任意のNフレーム前へ戻る。無効時は保存と確保が0回 | 実装済み |
-| MN04 | 参加者の窓口、Animator、キャラクター、Layer | 再生時刻、姿勢、操作状態が戻る | 未承認 |
-| MN05 | ゼリー・布、CPU流体、熱、天体、電磁気、連続体 | 対象ごとに再計算が一致し、未対応の対象は拒否する | 未承認 |
+| MN04 | 参加者の窓口、Animator、キャラクター、Layer | 再生時刻、姿勢、操作状態が戻る | 実装済み |
+| MN05 | ゼリー・布、CPU流体、熱、天体、電磁気、連続体、`SceneGame` が独自に持つ値 | 対象ごとに再計算が一致し、未対応の対象は拒否する | 未承認 |
 | MN06 | デバッグ画面と実演 | 停止、フレーム選択、再開を画面で確認する | 未承認 |
 | MN07 | 容量の削減 | 3章の上限を超えた場合だけ着手する | 条件付き |
 | MN08 | GPU流体 | 必要になった場合だけ着手する | 条件付き |
@@ -124,7 +133,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 - 復元するとEntityの世代番号も過去の値に戻る。捨てた未来のHandleと、復元後に作ったEntityのHandleが同じ値になり得る。同じ値になることはMN01の試験で確認した。`Scene::GetSnapshotRestoreCount()` をHandleと一緒に保持すれば区別できる。LayerとEditorへの通知はMN03で組み込んだ（4.3）。
 - 履歴が `shared_ptr` を保持する間、MeshやMaterialは解放されない。復元で捨てたフレームの参照も、次の保存で領域を上書きするまで残る。
 - `SceneGame` の乱数はSceneの外にあり、種が起動ごとに変わる。再計算の一致が必要な場合は、乱数もSceneの状態に含める必要がある。
-- `AnimatorStateMachine` はAnimatorへの参照を持ち、丸ごと代入できない。実行中に変わる値だけを保存する必要がある。
+- 骨を持つAnimatorが多いSceneでは、姿勢の分だけ容量と時間が増える。`SceneRewindTests` の `animated`（65本の骨を持つAnimatorが100体）で計測する。Windows Releaseの5回では、保存のp95が最大 0.152 ms、復元のp95が最大 0.254 msだった。3章の上限は剛体1000体に対する値で、この配置の上限は決めていない。
 
 ### 別件: 物理の一時領域の不足
 

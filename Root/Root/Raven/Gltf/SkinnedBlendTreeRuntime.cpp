@@ -732,5 +732,91 @@ bool SkinnedBlendTreeRuntime::Update(
     return m_TargetAsset->Update(deltaTime, errorMessage);
 }
 
+std::size_t SkinnedBlendTreeRuntime::RuntimeState::GetAllocatedBytes() const
+{
+    std::size_t byteCount = Skins.capacity() * sizeof(Skin);
+    for (const Skin& skin : Skins)
+    {
+        byteCount += skin.AnimatorInstance.GetAllocatedBytes();
+    }
+    return byteCount;
+}
+
+void SkinnedBlendTreeRuntime::CaptureRuntimeState(RuntimeState& state) const
+{
+    // 要素を作り直さず上書きし、姿勢の配列を再利用します。
+    state.pTargetAsset = m_TargetAsset;
+    state.Skins.resize(m_SkinStates.size());
+    for (std::size_t index = 0u; index < m_SkinStates.size(); ++index)
+    {
+        const SkinState& source = m_SkinStates[index];
+        RuntimeState::Skin& destination = state.Skins[index];
+        destination.SkinIndex = source.SkinIndex;
+        destination.LocomotionTree = source.LocomotionTree;
+        destination.AnimatorInstance = source.AnimatorInstance;
+        destination.MovementSpeed = source.MovementSpeed;
+        destination.ReferenceMotionSpeed = source.ReferenceMotionSpeed;
+        destination.LocomotionPlaybackSpeed = source.LocomotionPlaybackSpeed;
+        destination.OneShotActive = source.OneShotActive;
+    }
+}
+
+bool SkinnedBlendTreeRuntime::CanRestoreRuntimeState(const RuntimeState& state) const
+{
+    if (state.pTargetAsset != m_TargetAsset || state.Skins.size() != m_SkinStates.size())
+    {
+        return false;
+    }
+    for (std::size_t index = 0u; index < m_SkinStates.size(); ++index)
+    {
+        const SkinState& current = m_SkinStates[index];
+        const RuntimeState::Skin& saved = state.Skins[index];
+        if (saved.SkinIndex != current.SkinIndex
+            || saved.LocomotionTree != current.LocomotionTree
+            || saved.AnimatorInstance.GetSkeleton() != current.AnimatorInstance.GetSkeleton())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void SkinnedBlendTreeRuntime::RestoreRuntimeState(RuntimeState& state) noexcept
+{
+    for (std::size_t index = 0u; index < m_SkinStates.size(); ++index)
+    {
+        SkinState& destination = m_SkinStates[index];
+        RuntimeState::Skin& source = state.Skins[index];
+        std::swap(destination.AnimatorInstance, source.AnimatorInstance);
+        destination.MovementSpeed = source.MovementSpeed;
+        destination.ReferenceMotionSpeed = source.ReferenceMotionSpeed;
+        destination.LocomotionPlaybackSpeed = source.LocomotionPlaybackSpeed;
+        destination.OneShotActive = source.OneShotActive;
+    }
+}
+
+bool SkinnedBlendTreeRuntime::ApplyCurrentPose(std::string* errorMessage)
+{
+    if (errorMessage != nullptr)
+    {
+        errorMessage->clear();
+    }
+    if (m_TargetAsset == nullptr)
+    {
+        return SetError(errorMessage, "SkinnedMeshRuntimeAssetへAttachされていません");
+    }
+    for (const SkinState& state : m_SkinStates)
+    {
+        if (state.Configured == true)
+        {
+            if (ApplyPoseToSkin(state, errorMessage) == false)
+            {
+                return false;
+            }
+        }
+    }
+    return m_TargetAsset->Update(0.0f, errorMessage);
+}
+
 } // namespace Gltf
 } // namespace Raven

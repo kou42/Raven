@@ -32,6 +32,9 @@ namespace Raven
 class RHIDevice;
 class SceneGraph;
 class SceneRewindHistory;
+class SceneRewindParticipant;
+class SceneRewindRegistration;
+struct SceneRewindParticipantList;
 class SceneSnapshot;
 struct SceneRewindSettings;
 
@@ -134,6 +137,9 @@ public:
     bool RequestRewind(std::size_t framesAgo);
     // 無効の場合はnullptrです。保存量や拒否された理由の確認に使います。
     const SceneRewindHistory* GetRewindHistory() const;
+    // Layerなどが独自に持つ値も、このSceneと一緒に保存・復元します。参照先は戻り値より長く生存させてください。
+    // 登録した一覧が保存時と異なる場合は、値の一部だけが戻ることを避けるため、復元全体を拒否します。
+    [[nodiscard]] SceneRewindRegistration RegisterRewindParticipant(SceneRewindParticipant& participant);
 
     void QueueDestroyEntity(Entity entity);
     void FlushDestroyedEntities();
@@ -288,6 +294,7 @@ private:
     EntityIndex m_NextEntityIndex = 1;
     ComponentStorageMap m_ComponentStorages;
     std::unique_ptr<SceneRewindHistory> m_RewindHistory;
+    std::shared_ptr<SceneRewindParticipantList> m_RewindParticipants;
 };
 
 }

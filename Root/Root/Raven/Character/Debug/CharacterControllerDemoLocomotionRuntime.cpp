@@ -5,6 +5,7 @@
 #include "Raven/Gltf/SkinnedMeshRuntime.h"
 #include "Raven/Scene/Components.h"
 
+#include <type_traits>
 #include <utility>
 
 namespace Raven
@@ -137,6 +138,40 @@ bool CharacterControllerDemoLocomotionRuntime::Update(
         *m_CharacterTransform,
         deltaTime,
         errorMessage);
+}
+
+void CharacterControllerDemoLocomotionRuntime::CaptureRewindState(RewindState& state) const
+{
+    state.Mode = m_Mode;
+    state.ConfiguredSkinIndex = m_ConfiguredSkinIndex;
+    state.Selector = m_RuntimeSelector;
+    CaptureRuntimeState(state.BlendTree);
+    m_MotionMatchingRuntime.CaptureRuntimeState(state.MotionMatching);
+}
+
+bool CharacterControllerDemoLocomotionRuntime::CanRestoreRewindState(const RewindState& state) const
+{
+    return state.Mode == m_Mode && state.ConfiguredSkinIndex == m_ConfiguredSkinIndex
+        && CanRestoreRuntimeState(state.BlendTree) == true
+        && m_MotionMatchingRuntime.CanRestoreRuntimeState(state.MotionMatching) == true;
+}
+
+void CharacterControllerDemoLocomotionRuntime::RestoreRewindState(RewindState& state) noexcept
+{
+    // Selectorが持つRuntimeへの参照は、Modeが同じ間は変わりません。直前の検索入力だけが戻ります。
+    static_assert(std::is_nothrow_swappable_v<CharacterLocomotionRuntime>);
+    std::swap(m_RuntimeSelector, state.Selector);
+    RestoreRuntimeState(state.BlendTree);
+    m_MotionMatchingRuntime.RestoreRuntimeState(state.MotionMatching);
+}
+
+bool CharacterControllerDemoLocomotionRuntime::ApplyCurrentPose(std::string* errorMessage)
+{
+    if (m_Mode == CharacterLocomotionRuntimeMode::MotionMatching)
+    {
+        return m_MotionMatchingRuntime.ApplyCurrentPose(errorMessage);
+    }
+    return Gltf::SkinnedBlendTreeRuntime::ApplyCurrentPose(errorMessage);
 }
 
 bool CharacterControllerDemoLocomotionRuntime::ActivateBlendTree(

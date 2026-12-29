@@ -118,6 +118,12 @@ public:
     // CrossFade中はCurrent/Next MotionのSkeletonPoseをBlendPoses()で補間した結果です。
     const SkeletonPose& GetCurrentSkeletonPose() const { return m_CurrentSkeletonPose; }
 
+    // 姿勢が確保している領域の概算byte数です。コピーして保存する側が、使用量の計算に使います。
+    std::size_t GetAllocatedBytes() const
+    {
+        return m_CurrentSkeletonPose.GetAllocatedBytes() + m_NextSkeletonPose.GetAllocatedBytes();
+    }
+
 private:
     // Stateの再生時間/位相だけを進めます。
     // ClipではClip Duration、BlendTreeでは現在Parameter位置の補間Durationを1周期長として扱います。

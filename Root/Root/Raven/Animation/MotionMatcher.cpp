@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <type_traits>
 #include <utility>
 
 namespace Raven
@@ -45,6 +46,20 @@ void MotionMatcher::Reset()
     m_HasSelection = false;
     m_HasPreviousOutputPose = false;
     m_HasLastOutputPose = false;
+}
+
+void MotionMatcher::RestoreRuntimeState(MotionMatcher& saved) noexcept
+{
+    static_assert(std::is_nothrow_swappable_v<MotionMatcher>);
+    std::swap(m_Config, saved.m_Config);
+    std::swap(*this, saved);
+}
+
+std::size_t MotionMatcher::GetAllocatedBytes() const
+{
+    return m_Inertializer.GetAllocatedBytes() + m_PreviousOutputPose.GetAllocatedBytes()
+        + m_LastOutputPose.GetAllocatedBytes()
+        + m_LastSearchCandidates.capacity() * sizeof(MotionSearchCandidateDebugInfo);
 }
 
 bool MotionMatcher::Update(

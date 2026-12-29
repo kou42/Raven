@@ -8,6 +8,8 @@
 #include "Raven/Core/Containers/Name.h"
 #include "Raven/Core/Memory/HeapAllocator.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -368,6 +370,28 @@ public:
     // 例: Idle -> WalkのFade中に速度がRun領域へ入った場合、Runをここへ保持します。
     const std::string& GetQueuedStateName() const { return m_QueuedStateName; }
 
+    // 実行中に変わる値だけの保存と復元です。State・Parameter・Transitionの定義と、Animatorの値は含みません。
+    // 保存後に定義が変わった場合、またはほかのStateMachineの値の場合は復元できません。
+    struct RuntimeState
+    {
+        const AnimatorStateMachine* pOwner = nullptr;
+        std::uint64_t DefinitionVersion = 0;
+        // m_Parametersの走査順です。定義が変わらない間は、要素の追加と削除がないため順序も変わりません。
+        std::vector<AnimatorParameterValue> ParameterValues;
+        std::string CurrentStateName;
+        std::string PendingStateName;
+        std::string QueuedStateName;
+        Name CurrentStateId;
+        Name PendingStateId;
+        Name QueuedStateId;
+
+        std::size_t GetAllocatedBytes() const { return ParameterValues.capacity() * sizeof(AnimatorParameterValue); }
+    };
+    void CaptureRuntimeState(RuntimeState& state) const;
+    bool CanRestoreRuntimeState(const RuntimeState& state) const;
+    // 呼び出す前にCanRestoreRuntimeState()を確認してください。stateの内容は失われます。
+    void RestoreRuntimeState(RuntimeState& state) noexcept;
+
     Animator& GetAnimator() { return m_Animator; }
     const Animator& GetAnimator() const { return m_Animator; }
 
@@ -421,6 +445,9 @@ private:
 
     // TransitionはPriorityが同じ場合に登録順もTie Breakとして意味を持つためvectorで保持します。
     std::vector<AnimatorTransition> m_Transitions;
+
+    // State・Parameter・Transitionの追加と削除のたびに増えます。保存した値と定義の対応を確認するために使います。
+    std::uint64_t m_DefinitionVersion = 0;
 
     // CrossFade中もCurrentは遷移元を維持し、Pendingに遷移先を保持します。
     // Fade完了時にPending -> Currentへ昇格します。

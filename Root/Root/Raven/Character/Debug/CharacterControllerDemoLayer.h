@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <iomanip>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -17,6 +18,8 @@
 #include "Raven/Gltf/SkinnedMeshSceneSpawner.h"
 #include "Raven/Renderer/Layer/Layer.h"
 #include "Raven/Scene/Entity.h"
+#include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 
 namespace Raven
 {
@@ -114,7 +117,7 @@ struct CharacterLocomotionDebugSnapshot
 // Dead Zone / Trigger Threshold / Button MappingをDebuggerや後続Debug UIから比較できるようにします。
 // Camera-relative movementは入力Device層ではなく、このGameplay/Camera統合LayerでWorld方向へ変換します。
 // これによりCharacterController本体はCameraを知らず、従来どおりWorld XZ入力だけを処理できます。
-class CharacterControllerDemoLayer final : public Layer
+class CharacterControllerDemoLayer final : public Layer, private SceneRewindParticipant
 {
 public:
     explicit CharacterControllerDemoLayer(Scene& scene)
@@ -126,11 +129,13 @@ public:
             m_CharacterController,
             m_ResolvedInput,
             m_CharacterRootTransform);
+        m_RewindRegistration = m_Scene.RegisterRewindParticipant(*this);
     }
 
     void OnAttach() override;
     void OnDetach() override;
     void OnUpdate(float deltaTime) override;
+    void OnSceneRewound(Scene& scene) override;
 
     bool IsGamepadConnected() const
     {
@@ -145,6 +150,17 @@ public:
     const CharacterControllerInput& GetResolvedInput() const
     {
         return m_ResolvedInput;
+    }
+
+    // Runtime CameraのYaw / Pitchです。[rad]
+    math::Vec2 GetCameraAngles() const
+    {
+        return math::Vec2{ m_CameraYaw, m_CameraPitch };
+    }
+
+    const CharacterController& GetCharacterController() const
+    {
+        return m_CharacterController;
     }
 
     // CharacterControllerが管理する足元RootのWorld座標です。
@@ -466,6 +482,14 @@ public:
     }
 
 private:
+    // 巻き戻しで戻すのは操作・Camera角度・Animationの進行状態です。Debug UIの調整値と入力Deviceの追跡は戻しません。
+    class RewindState;
+    const char* GetRewindName() const override;
+    std::unique_ptr<SceneRewindState> CreateRewindState() const override;
+    void CaptureRewindState(SceneRewindState& state) const override;
+    bool CanRestoreRewindState(const SceneRewindState& state) const override;
+    void RestoreRewindState(SceneRewindState& state) noexcept override;
+
     // DebugInfoのChildIndexを解決済みLocomotion名へ変換します。
     // ここを1か所に集約することで、Debug UIがBlendTreeのChild配置規約を知る必要を無くします。
     // 4 Childの配置順は Idle / Walk / Run / Sprint です。
@@ -632,6 +656,9 @@ private:
     // EditorCameraと同じ符号規約を共有しつつ、更新先はRuntime Camera用Yaw/Pitchへ一本化します。
     bool m_CameraMouseDragging = false;
     math::Vec2 m_CameraLastMousePosition{};
+
+    // ほかのMemberより先に解除するため、最後に宣言します。
+    SceneRewindRegistration m_RewindRegistration;
 };
 
 } // namespace Raven

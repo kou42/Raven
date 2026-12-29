@@ -74,6 +74,12 @@ public:
         float deltaTime,
         SkeletonPose& outPose);
 
+    // savedの選択・時刻・姿勢の履歴へ戻します。調整用の設定（Config）は現在の値を維持します。
+    // savedと同じDatabaseを使っている場合だけ呼び出せます。savedの内容は失われます。
+    void RestoreRuntimeState(MotionMatcher& saved) noexcept;
+    // 姿勢の履歴が確保している領域の概算byte数です。
+    std::size_t GetAllocatedBytes() const;
+
     bool HasSelection() const { return m_HasSelection; }
     std::size_t GetSelectedFrameIndex() const { return m_SelectedFrameIndex; }
     std::uint32_t GetCurrentClipIndex() const { return m_CurrentClipIndex; }

@@ -7,6 +7,7 @@
 #include "Raven/Scene/SceneRewindHistory.h"
 #include "Raven/Scene/SceneSnapshot.h"
 #include "Raven/Scene/Tests/SceneRewindHistorySelfTests.h"
+#include "Raven/Scene/Tests/SceneRewindParticipantSelfTests.h"
 #include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
 
 #include <algorithm>
@@ -163,6 +164,8 @@ struct SceneLayout
     float Spacing = 0.0f;
     bool UsesCenterOfMass = false;
     bool UsesJoints = false;
+    // 計測だけで使います。1体につき65本の骨を持つAnimatorです。
+    int AnimatorCount = 0;
 };
 
 class TestScene
@@ -543,10 +546,34 @@ double GetPercentile(std::vector<double> samples, double fraction)
     return samples[index];
 }
 
+Raven::Skeleton CreateMeasuredSkeleton()
+{
+    // Demoで使うUAL1_Standard.glbと同じ本数です。
+    constexpr Raven::BoneIndex BoneCount = 65u;
+    Raven::Skeleton skeleton;
+    for (Raven::BoneIndex index = 0u; index < BoneCount; ++index)
+    {
+        Raven::Bone bone;
+        bone.Name = "Bone" + std::to_string(index);
+        bone.Parent = index == 0u ? Raven::InvalidBoneIndex : index - 1u;
+        skeleton.AddBone(std::move(bone));
+    }
+    return skeleton;
+}
+
 void Measure(const SceneLayout& layout)
 {
     constexpr int CaptureRounds = 10;
     TestScene test(layout);
+    const Raven::Skeleton skeleton = CreateMeasuredSkeleton();
+    for (int index = 0; index < layout.AnimatorCount; ++index)
+    {
+        Raven::Scene& animatedScene = test.GetScene();
+        const Raven::Entity entity = animatedScene.CreateEntity("Animated");
+        auto animator = std::make_shared<Raven::Animator>();
+        animator->SetSkeleton(&skeleton);
+        animatedScene.AddComponent<Raven::AnimatorComponent>(entity.GetIndex()).Instance = std::move(animator);
+    }
     std::vector<double> stepSamples;
     for (int step = 0; step < WarmUpStepCount * 2; ++step)
     {
@@ -609,10 +636,10 @@ void Measure(const SceneLayout& layout)
     }
     const double allocationsPerRestore = static_cast<double>(restoreAllocations)
         / static_cast<double>(restoreSamples.size());
-    std::printf("measure,%s,bodies=%d,manifolds=%zu,step_p50_ms=%.4f,step_p95_ms=%.4f,capture_p50_ms=%.4f,"
+    std::printf("measure,%s,bodies=%d,animators=%d,manifolds=%zu,step_p50_ms=%.4f,step_p95_ms=%.4f,capture_p50_ms=%.4f,"
         "capture_p95_ms=%.4f,restore_p50_ms=%.4f,restore_p95_ms=%.4f,bytes_per_frame=%zu,estimate_ratio=%.3f,allocations_per_capture=%.1f,"
         "allocations_per_restore=%.1f\n",
-        layout.pName, layout.BodyCount, scene.GetPhysicsWorld().GetContactManifolds().size(),
+        layout.pName, layout.BodyCount, layout.AnimatorCount, scene.GetPhysicsWorld().GetContactManifolds().size(),
         GetPercentile(stepSamples, 0.5), GetPercentile(stepSamples, 0.95),
         GetPercentile(captureSamples, 0.5), GetPercentile(captureSamples, 0.95),
         GetPercentile(restoreSamples, 0.5), GetPercentile(restoreSamples, 0.95),
@@ -627,10 +654,12 @@ int main(int argc, char** argv)
     const SceneLayout jointed{ "jointed", 100, 3, 1.3f, false, true };
     const SceneLayout flat500{ "flat", 500, 1, 2.5f, false };
     const SceneLayout flat1000{ "flat", 1000, 1, 2.5f, false };
+    const SceneLayout animated{ "animated", 100, 3, 1.3f, false, false, 100 };
     try
     {
         Raven::tests::RunSceneSnapshotSelfTests();
         Raven::tests::RunSceneRewindHistorySelfTests();
+        Raven::tests::RunSceneRewindParticipantSelfTests();
         TestReplay(stacked);
         TestReplay(centerOfMass);
         TestReplay(jointed);
@@ -646,6 +675,7 @@ int main(int argc, char** argv)
             Measure(stacked);
             Measure(flat500);
             Measure(flat1000);
+            Measure(animated);
         }
     }
     catch (const std::exception& error)

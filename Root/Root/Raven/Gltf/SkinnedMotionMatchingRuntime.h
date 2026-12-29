@@ -65,6 +65,30 @@ public:
 
     const MotionMatcher* GetMotionMatcher(std::size_t skinIndex) const;
 
+    // 実行中に変わる値だけの保存と復元です。Clip、Database、検索の設定は含みません。
+    // 保存後にAttachまたはConfigureをやり直した場合は復元できません。
+    struct RuntimeState
+    {
+        struct Skin
+        {
+            std::size_t SkinIndex = InvalidGltfIndex;
+            MotionMatcher Matcher;
+            SkeletonPose PreviousPose{};
+            SkeletonPose CurrentPose{};
+            bool HasPoseHistory = false;
+        };
+        const SkinnedMeshRuntimeAsset* pTargetAsset = nullptr;
+        std::vector<Skin> Skins;
+
+        std::size_t GetAllocatedBytes() const;
+    };
+    void CaptureRuntimeState(RuntimeState& state) const;
+    bool CanRestoreRuntimeState(const RuntimeState& state) const;
+    // 呼び出す前にCanRestoreRuntimeState()を確認してください。stateの内容は失われます。
+    void RestoreRuntimeState(RuntimeState& state) noexcept;
+    // 時間を進めずに、現在の姿勢をMeshへ反映します。
+    bool ApplyCurrentPose(std::string* errorMessage = nullptr);
+
 private:
     struct RuntimeClip
     {
