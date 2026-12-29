@@ -261,6 +261,52 @@ std::array<math::Vec3, ChargedParticleScene::s_ParticleCount> ChargedParticleSce
     return positions;
 }
 
+class ChargedParticleScene::RewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override { return std::make_unique<RewindState>(*this); }
+    std::size_t GetAllocatedBytes() const override
+    {
+        return sizeof(RewindState) + s_ParticleCount * s_TrailCapacity * sizeof(math::Vec3);
+    }
+
+    ph::MagneticForceMode Mode = ph::MagneticForceMode::Boris;
+    std::array<ParticleState, s_ParticleCount> States{};
+    std::uint64_t StepCount = 0u;
+    double MaximumSpeedChange = 0.0;
+    ph::DebugTrail Trail{ s_ParticleCount, s_TrailCapacity };
+};
+
+std::unique_ptr<SceneRewindState> ChargedParticleScene::CreateRewindState() const
+{
+    return std::make_unique<RewindState>();
+}
+
+void ChargedParticleScene::CaptureRewindState(SceneRewindState& state) const
+{
+    RewindState& destination = static_cast<RewindState&>(state);
+    destination.Mode = m_Mode;
+    destination.States = m_States;
+    destination.StepCount = m_StepCount;
+    destination.MaximumSpeedChange = m_MaximumSpeedChange;
+    destination.Trail = m_Trail;
+}
+
+bool ChargedParticleScene::CanRestoreRewindState(const SceneRewindState& state) const
+{
+    // 磁気力の計算方法は設定なので過去へ戻りません。切り替える前へ戻すと、違う方法で再計算することになります。
+    return static_cast<const RewindState&>(state).Mode == m_Mode;
+}
+
+void ChargedParticleScene::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    RewindState& source = static_cast<RewindState&>(state);
+    m_States = source.States;
+    m_StepCount = source.StepCount;
+    m_MaximumSpeedChange = source.MaximumSpeedChange;
+    std::swap(m_Trail, source.Trail);
+}
+
 void ChargedParticleScene::OnEvent(Event& event)
 {
     Scene::OnEvent(event);

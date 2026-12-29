@@ -1,7 +1,4 @@
 #include "Raven/Scene/SceneSnapshot.h"
-#include "Raven/Physics/Astro/CelestialBody.h"
-#include "Raven/Physics/Electromagnetism/ElectricCharge.h"
-#include "Raven/Physics/Thermal/ThermalComponents.h"
 #include "Raven/Renderer/Mesh/Deformation/MeshDeformationInstance.h"
 
 #include <algorithm>
@@ -51,23 +48,6 @@ bool SceneSnapshot::IsFluidSupported(const Scene& scene)
 
 const char* SceneSnapshot::FindUnsupportedPhysics(const Scene& scene)
 {
-    // 登録を持たずComponentだけで動く領域は、Storageの中身で判定します。
-    const auto isUsed = [&scene]<class... TComponents>()
-    {
-        const auto hasComponent = [](const IComponentStorage* pStorage)
-        {
-            return pStorage != nullptr && pStorage->Empty() == false;
-        };
-        return (hasComponent(scene.FindStorage<TComponents>()) || ...);
-    };
-    if (isUsed.template operator()<ph::CelestialBodyComponent>() == true)
-    {
-        return "Astro";
-    }
-    if (isUsed.template operator()<ph::ElectricChargeComponent>() == true)
-    {
-        return "Electromagnetism";
-    }
     if (const ComponentStorage<MeshDeformationComponent>* pDeformations = scene.FindStorage<MeshDeformationComponent>();
         pDeformations != nullptr)
     {
@@ -84,11 +64,6 @@ const char* SceneSnapshot::FindUnsupportedPhysics(const Scene& scene)
     if (IsFluidSupported(scene) == false)
     {
         return "Fluid";
-    }
-    if (isUsed.template operator()<ph::ThermalBodyComponent, ph::ThermalContactComponent,
-        ph::ThermalRigidContactComponent, ph::ThermalConvectionComponent, ph::ThermalRadiationComponent>() == true)
-    {
-        return "Thermal";
     }
     return ph::PhysicsWorldState::FindUnsupportedFeature(scene.m_PhysicsWorld);
 }
@@ -362,6 +337,10 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene, SceneSnapshot& workspac
     if (const char* pFeatureName = FindUnsupportedPhysics(scene); pFeatureName != nullptr)
     {
         return { SceneSnapshotResult::UnsupportedPhysics, nullptr, pFeatureName };
+    }
+    if (const char* pFeatureName = m_PhysicsState.FindChangedRegistration(scene.m_PhysicsWorld); pFeatureName != nullptr)
+    {
+        return { SceneSnapshotResult::PhysicsRegistrationChanged, nullptr, pFeatureName };
     }
     if (const SceneSnapshotStatus status = CheckAnimators(); status.IsSucceeded() == false)
     {

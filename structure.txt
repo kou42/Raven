@@ -2187,6 +2187,9 @@ D:.
     |   |   |           SceneRewindHistorySelfTests.h
     |   |   |           SceneRewindParticipantSelfTests.cpp
     |   |   |           SceneRewindParticipantSelfTests.h
+    |   |   |           SceneRewindPhysicsSelfTests.cpp
+    |   |   |           SceneRewindPhysicsSelfTests.h
+    |   |   |           SceneRewindReplay.h
     |   |   |           SceneRuntimeComparisonTests.cpp
     |   |   |           SceneRuntimeComparisonTests.h
     |   |   |           SceneSnapshotSelfTests.cpp

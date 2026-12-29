@@ -14,6 +14,7 @@
 #include "Raven/Physics/Debug/DebugTextOverlay.h"
 #include "Raven/Physics/Debug/PhysicsDebugOverlayFont.h"
 #include "Raven/Scene/Components.h"
+#include "Raven/Scene/Tests/SceneRewindReplay.h"
 
 namespace Raven::ph::tests
 {
@@ -228,6 +229,40 @@ struct AstroOrbitSceneTests
             "Resume continues from the paused state") && success;
     }
 
+    static bool RunRewind()
+    {
+        AstroOrbitScene scene;
+        scene.CreateBodies({}, {});
+        const auto read = [&scene]()
+        {
+            std::vector<double> values;
+            for (const AstroBodyState& state : Capture(scene))
+            {
+                for (const AstroVector3& vector : { state.Position, state.Velocity })
+                {
+                    values.insert(values.end(), { vector.x, vector.y, vector.z });
+                }
+            }
+            values.push_back(static_cast<double>(scene.m_StepCount));
+            for (std::size_t age = 0u; age < scene.m_Trail.GetCount(); ++age)
+            {
+                const math::Vec3& point = scene.m_Trail.GetPoint(1u, age);
+                values.insert(values.end(), { point.x, point.y, point.z });
+            }
+            values.push_back(scene.GetPhysicsSimulationWorld().GetAstroWorld().GetLastDiagnostics().TotalEnergy);
+            return values;
+        };
+        bool success = Check(Raven::tests::IsReproducedAfterRewind(scene, [](std::size_t) {}, read),
+            "Orbit is reproduced after a rewind");
+        Raven::tests::PrintSnapshotCost(scene, "astro_orbit");
+
+        SceneSnapshot snapshot;
+        success = Check(snapshot.Capture(scene).IsSucceeded() == true, "Orbit is saved") && success;
+        Press(scene, Key::Tab);
+        return Check(snapshot.Restore(scene).Result == SceneSnapshotResult::ParticipantRejected,
+            "Rewind across an orbit change is rejected") && success;
+    }
+
     static bool RunText()
     {
         AstroOrbitScene scene;
@@ -325,6 +360,7 @@ bool RunAstroOrbitSceneSelfTests()
     bool success = AstroOrbitSceneTests::RunConservation();
     success = AstroOrbitSceneTests::RunTrail() && success;
     success = AstroOrbitSceneTests::RunPause() && success;
+    success = AstroOrbitSceneTests::RunRewind() && success;
     return AstroOrbitSceneTests::RunText() && success;
 }
 }

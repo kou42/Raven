@@ -6,6 +6,7 @@
 #include <iostream>
 #include <numbers>
 #include <string>
+#include <vector>
 
 #include "Raven/Core/Event.h"
 #include "Raven/Core/KeyCodes.h"
@@ -13,6 +14,7 @@
 #include "Raven/Physics/Electromagnetism/Debug/ChargedParticleScene.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
 #include "Raven/Scene/Components.h"
+#include "Raven/Scene/Tests/SceneRewindReplay.h"
 
 namespace Raven::ph::tests
 {
@@ -147,6 +149,41 @@ struct ChargedParticleSceneTests
             "Method switching restarts from the same state");
     }
 
+    static bool RunRewind()
+    {
+        ChargedParticleScene scene;
+        scene.CreateParticles({}, {});
+        const auto read = [&scene]()
+        {
+            std::vector<double> values;
+            for (const math::Vec3& vector : GetState(scene))
+            {
+                values.insert(values.end(), { vector.x, vector.y, vector.z });
+            }
+            for (const auto& state : scene.m_States)
+            {
+                values.insert(values.end(), { static_cast<double>(state.m_Crossings), state.m_Drift, state.m_LastAngle,
+                    state.m_LastHeight });
+            }
+            for (std::size_t age = 0u; age < scene.m_Trail.GetCount(); ++age)
+            {
+                const math::Vec3& point = scene.m_Trail.GetPoint(0u, age);
+                values.insert(values.end(), { point.x, point.y, point.z });
+            }
+            values.insert(values.end(), { static_cast<double>(scene.m_StepCount), scene.m_MaximumSpeedChange });
+            return values;
+        };
+        bool success = Check(Raven::tests::IsReproducedAfterRewind(scene, [](std::size_t) {}, read),
+            "Particle motion is reproduced after a rewind");
+        Raven::tests::PrintSnapshotCost(scene, "charged_particle");
+
+        SceneSnapshot snapshot;
+        success = Check(snapshot.Capture(scene).IsSucceeded() == true, "Particles are saved") && success;
+        Press(scene, Key::M);
+        return Check(snapshot.Restore(scene).Result == SceneSnapshotResult::ParticipantRejected,
+            "Rewind across a method change is rejected") && success;
+    }
+
     static bool RunDisplay()
     {
         ChargedParticleScene scene;
@@ -195,6 +232,7 @@ bool RunChargedParticleSceneSelfTests()
 {
     bool success = ChargedParticleSceneTests::RunMotion();
     success = ChargedParticleSceneTests::RunMethod() && success;
+    success = ChargedParticleSceneTests::RunRewind() && success;
     return ChargedParticleSceneTests::RunDisplay() && success;
 }
 }

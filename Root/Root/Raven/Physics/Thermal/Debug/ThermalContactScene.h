@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,7 @@
 #include "Raven/Physics/Debug/DebugTextOverlay.h"
 #include "Raven/Physics/Thermal/ThermalBody.h"
 #include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 
 namespace Raven
 {
@@ -34,7 +36,7 @@ struct ThermalContactSceneTests;
 // L     : 上の箱と氷を持ち上げて接触を切る。もう一度押すと下ろす
 //
 // 氷は液体として流れません。液相率を色と高さだけで表します。
-class ThermalContactScene final : public Scene
+class ThermalContactScene final : public Scene, public SceneRewindParticipant
 {
 public:
     explicit ThermalContactScene(Application& application);
@@ -46,7 +48,15 @@ public:
     void OnAfterPhysicsStep() override;
     bool ShouldUpdateSimulation() const override;
 
+    const char* GetRewindName() const override { return "ThermalContactScene"; }
+    std::unique_ptr<SceneRewindState> CreateRewindState() const override;
+    void CaptureRewindState(SceneRewindState& state) const override;
+    bool CanRestoreRewindState(const SceneRewindState& state) const override;
+    void RestoreRewindState(SceneRewindState& state) noexcept override;
+
 private:
+    class RewindState;
+
     friend struct ph::tests::ThermalContactSceneTests;
     // 描画Resourceを作らずに物理と操作を確認するSelf Test用です。
     ThermalContactScene();
@@ -78,5 +88,7 @@ private:
     bool m_IsPaused = false;
     bool m_IsLifted = false;
     ph::DebugTextOverlay m_StatusText;
+    // 他のメンバーより先に解除されるよう、最後に置きます。
+    SceneRewindRegistration m_RewindRegistration = RegisterRewindParticipant(*this);
 };
 }

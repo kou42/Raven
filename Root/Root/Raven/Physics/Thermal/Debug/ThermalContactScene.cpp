@@ -244,6 +244,40 @@ double ThermalContactScene::ComputeTotalHeat() const
     return total;
 }
 
+class ThermalContactScene::RewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override { return std::make_unique<RewindState>(*this); }
+    std::size_t GetAllocatedBytes() const override { return sizeof(RewindState); }
+
+    uint64_t StepCount = 0u;
+    bool IsLifted = false;
+};
+
+std::unique_ptr<SceneRewindState> ThermalContactScene::CreateRewindState() const
+{
+    return std::make_unique<RewindState>();
+}
+
+void ThermalContactScene::CaptureRewindState(SceneRewindState& state) const
+{
+    RewindState& destination = static_cast<RewindState&>(state);
+    destination.StepCount = m_StepCount;
+    destination.IsLifted = m_IsLifted;
+}
+
+bool ThermalContactScene::CanRestoreRewindState(const SceneRewindState&) const
+{
+    return true;
+}
+
+void ThermalContactScene::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    RewindState& source = static_cast<RewindState&>(state);
+    m_StepCount = source.StepCount;
+    m_IsLifted = source.IsLifted;
+}
+
 void ThermalContactScene::OnEvent(Event& event)
 {
     Scene::OnEvent(event);

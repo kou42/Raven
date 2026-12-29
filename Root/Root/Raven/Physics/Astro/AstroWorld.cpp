@@ -259,6 +259,49 @@ void AstroWorld::AccumulateGravityForces(Scene& scene, float fixedDeltaTime)
         std::chrono::duration<double, std::milli>(feedbackEnd - feedbackBegin).count();
 }
 
+std::size_t AstroWorld::RuntimeState::GetAllocatedBytes() const
+{
+    return CachedGravityBodies.capacity() * sizeof(AstroBodyState)
+        + (CachedGravityForces.capacity() + CachedFarGravityForces.capacity() + AppliedFarGravityForces.capacity()
+            + FarGravityTransitionStartForces.capacity()) * sizeof(AstroVector3);
+}
+
+void AstroWorld::CaptureRuntimeState(RuntimeState& state) const
+{
+    state.SettingsVersion = m_SettingsVersion;
+    state.AutomaticUsingBarnesHut = m_AutomaticUsingBarnesHut;
+    state.StepsSinceGravitySolve = m_StepsSinceGravitySolve;
+    state.CurrentFarGravityUpdateIntervalSteps = m_CurrentFarGravityUpdateIntervalSteps;
+    state.AdaptiveFarGravityStableSteps = m_AdaptiveFarGravityStableSteps;
+    state.FarGravityTransitionStep = m_FarGravityTransitionStep;
+    state.CachedGravityBodies = m_CachedGravityBodies;
+    state.CachedGravityForces = m_CachedGravityForces;
+    state.CachedFarGravityForces = m_CachedFarGravityForces;
+    state.AppliedFarGravityForces = m_AppliedFarGravityForces;
+    state.FarGravityTransitionStartForces = m_FarGravityTransitionStartForces;
+    state.LastDiagnostics = m_LastDiagnostics;
+}
+
+void AstroWorld::RestoreRuntimeState(RuntimeState& state) noexcept
+{
+    m_LastDiagnostics = state.LastDiagnostics;
+    if (state.SettingsVersion != m_SettingsVersion)
+    {
+        InvalidateGravityForceCache();
+        return;
+    }
+    m_AutomaticUsingBarnesHut = state.AutomaticUsingBarnesHut;
+    m_StepsSinceGravitySolve = state.StepsSinceGravitySolve;
+    m_CurrentFarGravityUpdateIntervalSteps = state.CurrentFarGravityUpdateIntervalSteps;
+    m_AdaptiveFarGravityStableSteps = state.AdaptiveFarGravityStableSteps;
+    m_FarGravityTransitionStep = state.FarGravityTransitionStep;
+    m_CachedGravityBodies.swap(state.CachedGravityBodies);
+    m_CachedGravityForces.swap(state.CachedGravityForces);
+    m_CachedFarGravityForces.swap(state.CachedFarGravityForces);
+    m_AppliedFarGravityForces.swap(state.AppliedFarGravityForces);
+    m_FarGravityTransitionStartForces.swap(state.FarGravityTransitionStartForces);
+}
+
 void AstroWorld::Clear()
 {
     m_Bodies.clear();
@@ -270,6 +313,7 @@ void AstroWorld::Clear()
 
 void AstroWorld::SetGravitySolver(GravitySolver* solver)
 {
+    ++m_SettingsVersion;
     InvalidateGravityForceCache();
     // 外部Solverは非所有です。呼び出し側はAstroWorldより長いLifetimeを保証する必要があります。
     // nullptrは従来どおり「Direct Solverへ戻す」と解釈し、自動選択には暗黙で戻しません。
@@ -287,6 +331,7 @@ void AstroWorld::SetGravitySolver(GravitySolver* solver)
 void AstroWorld::SetGravitySolverSelectionSettings(
     const AstroGravitySolverSelectionSettings& settings)
 {
+    ++m_SettingsVersion;
     InvalidateGravityForceCache();
     m_SolverSelectionSettings = settings;
     if (std::isfinite(m_SolverSelectionSettings.BarnesHutTheta) == false
@@ -363,12 +408,14 @@ GravitySolver* AstroWorld::ResolveGravitySolver(std::size_t bodyCount)
 
 void AstroWorld::SetGravitySolverSettings(const GravitySolverSettings& settings)
 {
+    ++m_SettingsVersion;
     m_Settings = settings;
     InvalidateGravityForceCache();
 }
 
 void AstroWorld::SetMultiRateSettings(const AstroMultiRateSettings& settings)
 {
+    ++m_SettingsVersion;
     m_MultiRateSettings = settings;
     if (m_MultiRateSettings.GravityUpdateIntervalSteps == 0u)
     {

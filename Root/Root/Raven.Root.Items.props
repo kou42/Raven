@@ -106,6 +106,7 @@
     <RavenRootSource Include="Raven\Scene\Tests\SceneRewindHistorySelfTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneGameRewindSelfTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneRewindParticipantSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Scene\Tests\SceneRewindPhysicsSelfTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneSnapshotSelfTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneLifecycleSelfTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneRuntimeComparisonTests.cpp" />
@@ -194,6 +195,8 @@
     <RavenRootHeader Include="Raven\Scene\Tests\SceneRewindHistorySelfTests.h" />
     <RavenRootHeader Include="Raven\Scene\Tests\SceneGameRewindSelfTests.h" />
     <RavenRootHeader Include="Raven\Scene\Tests\SceneRewindParticipantSelfTests.h" />
+    <RavenRootHeader Include="Raven\Scene\Tests\SceneRewindReplay.h" />
+    <RavenRootHeader Include="Raven\Scene\Tests\SceneRewindPhysicsSelfTests.h" />
     <RavenRootHeader Include="Raven\Scene\Tests\SceneSnapshotSelfTests.h" />
     <RavenRootHeader Include="Raven\Scene\Tests\SceneLifecycleSelfTests.h" />
     <RavenRootHeader Include="Raven\Scene\Tests\SceneRuntimeComparisonTests.h" />

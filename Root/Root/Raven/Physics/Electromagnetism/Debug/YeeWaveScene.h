@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "Raven/Physics/Debug/DebugTextOverlay.h"
 #include "Raven/Physics/Electromagnetism/YeeFDTD.h"
 #include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 
 namespace Raven
 {
@@ -32,7 +34,7 @@ struct YeeWaveSceneTests;
 //
 // 長さ、時間、電場は無次元です。YeeFDTDには途中で波源を加えるAPIがないため、
 // 初期値として置いた山が広がる様子だけを扱います。
-class YeeWaveScene final : public Scene
+class YeeWaveScene final : public Scene, public SceneRewindParticipant
 {
 public:
     explicit YeeWaveScene(Application& application);
@@ -44,7 +46,15 @@ public:
     void OnAfterPhysicsStep() override;
     bool ShouldUpdateSimulation() const override;
 
+    const char* GetRewindName() const override { return "YeeWaveScene"; }
+    std::unique_ptr<SceneRewindState> CreateRewindState() const override;
+    void CaptureRewindState(SceneRewindState& state) const override;
+    bool CanRestoreRewindState(const SceneRewindState& state) const override;
+    void RestoreRewindState(SceneRewindState& state) noexcept override;
+
 private:
+    class RewindState;
+
     friend struct ph::tests::YeeWaveSceneTests;
     // 描画Resourceを作らずに計算と操作を確認するSelf Test用です。
     YeeWaveScene();
@@ -76,5 +86,7 @@ private:
     bool m_IsPaused = false;
     bool m_IsGeometryDirty = true;
     ph::DebugTextOverlay m_StatusText;
+    // 他のメンバーより先に解除されるよう、最後に置きます。
+    SceneRewindRegistration m_RewindRegistration = RegisterRewindParticipant(*this);
 };
 }

@@ -73,6 +73,31 @@ struct AstroGravitySolverSelectionSettings
 class AstroWorld
 {
 public:
+    // Stepを跨いで持ち越す値の写しです。Solverの設定と計測値は含みません。
+    struct RuntimeState
+    {
+        std::size_t GetAllocatedBytes() const;
+
+        std::uint64_t SettingsVersion = 0u;
+        bool AutomaticUsingBarnesHut = false;
+        std::uint32_t StepsSinceGravitySolve = 0u;
+        std::uint32_t CurrentFarGravityUpdateIntervalSteps = 0u;
+        std::uint32_t AdaptiveFarGravityStableSteps = 0u;
+        std::uint32_t FarGravityTransitionStep = 0u;
+        std::vector<AstroBodyState> CachedGravityBodies;
+        std::vector<AstroVector3> CachedGravityForces;
+        std::vector<AstroVector3> CachedFarGravityForces;
+        std::vector<AstroVector3> AppliedFarGravityForces;
+        std::vector<AstroVector3> FarGravityTransitionStartForces;
+        OrbitalDiagnostics LastDiagnostics{};
+    };
+
+    void CaptureRuntimeState(RuntimeState& state) const;
+    // 保存後に設定を変えた場合は、古い設定で計算した重力を使わないようCacheを破棄し、次のStepで計算し直します。
+    void RestoreRuntimeState(RuntimeState& state) noexcept;
+    // 外部Solverは内部に持つ値がわからないため、巻き戻しに対応しません。
+    bool IsUsingCustomGravitySolver() const { return m_CustomGravitySolver != nullptr; }
+
     void AccumulateGravityForces(Scene& scene, float fixedDeltaTime);
     void Clear();
 
@@ -114,6 +139,8 @@ private:
     bool m_AutomaticUsingBarnesHut = false;
     GravitySolverSettings m_Settings{};
     AstroMultiRateSettings m_MultiRateSettings{};
+    // 重力の計算結果に影響する設定を変えるたびに増やします。
+    std::uint64_t m_SettingsVersion = 0u;
     std::uint32_t m_StepsSinceGravitySolve = 0u;
     std::uint32_t m_CurrentFarGravityUpdateIntervalSteps = 4u;
     std::uint32_t m_AdaptiveFarGravityStableSteps = 0u;

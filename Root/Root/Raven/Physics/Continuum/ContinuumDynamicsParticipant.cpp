@@ -3,6 +3,7 @@
 #include "Raven/Physics/Continuum/ContinuumWorld.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <utility>
 
@@ -22,6 +23,48 @@ ContinuumDynamicsParticipant::~ContinuumDynamicsParticipant()
     }
 }
 
+std::size_t ContinuumDynamicsParticipant::RuntimeState::GetAllocatedBytes() const
+{
+    std::size_t valueCount = m_Accepted.m_Displacement.capacity() + m_Accepted.m_Velocity.capacity()
+        + m_Accepted.m_Acceleration.capacity() + m_AcceptedLoad.capacity() + m_NextLoad.capacity();
+    if (m_Output.has_value() == true)
+    {
+        valueCount += m_Output->m_Displacement.capacity() + m_Output->m_Velocity.capacity();
+    }
+    return valueCount * sizeof(double);
+}
+
+void ContinuumDynamicsParticipant::CaptureRuntimeState(RuntimeState& state) const
+{
+    state.m_PreparationId = m_PreparationId;
+    state.m_Stamp = m_Stamp;
+    state.m_Output = m_Output;
+    if (m_Prepared.has_value() == true)
+    {
+        state.m_Accepted = m_Prepared->m_Accepted;
+        state.m_AcceptedLoad = m_Prepared->m_AcceptedLoad;
+        state.m_NextLoad = m_Prepared->m_NextLoad;
+    }
+}
+
+bool ContinuumDynamicsParticipant::CanRestoreRuntimeState(const RuntimeState& state) const
+{
+    return state.m_PreparationId == m_PreparationId;
+}
+
+void ContinuumDynamicsParticipant::RestoreRuntimeState(RuntimeState& state) noexcept
+{
+    m_Stamp = state.m_Stamp;
+    // 番号は巻き戻すと再び使われるため、公開済みの値も戻し、番号だけで最新と判断されないようにします。
+    m_Output.swap(state.m_Output);
+    if (m_Prepared.has_value() == true)
+    {
+        std::swap(m_Prepared->m_Accepted, state.m_Accepted);
+        m_Prepared->m_AcceptedLoad.swap(state.m_AcceptedLoad);
+        m_Prepared->m_NextLoad.swap(state.m_NextLoad);
+    }
+}
+
 ContinuumResult<ContinuumDynamicsStamp> ContinuumDynamicsParticipant::Prepare(const ContinuumDynamicsDefinition& definition,
                                                                               std::span<const double> load,
                                                                               std::span<const double> displacement,
@@ -35,6 +78,8 @@ ContinuumResult<ContinuumDynamicsStamp> ContinuumDynamicsParticipant::Prepare(co
         return ContinuumFailure{prepared.GetError()};
     }
     m_Prepared.emplace(std::move(*prepared));
+    static std::atomic<std::uint64_t> s_NextPreparationId{1};
+    m_PreparationId = s_NextPreparationId.fetch_add(1, std::memory_order_relaxed);
     ++m_DefinitionGeneration;
     m_Stamp.m_DefinitionGeneration = m_DefinitionGeneration;
     return m_Stamp;
@@ -129,6 +174,7 @@ void ContinuumDynamicsParticipant::SynchronizeOutputs()
 void ContinuumDynamicsParticipant::Reset()
 {
     m_Prepared.reset();
+    m_PreparationId = 0;
     m_Output.reset();
     m_Stamp = {};
     m_Report = {};

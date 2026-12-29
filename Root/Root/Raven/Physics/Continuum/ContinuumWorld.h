@@ -24,6 +24,7 @@ public:
     bool UnregisterParticipant(ContinuumDynamicsParticipant& participant);
     void Clear();
     [[nodiscard]] std::size_t GetParticipantCount() const;
+    [[nodiscard]] const std::vector<ContinuumDynamicsParticipant*>& GetParticipants() const { return m_Participants; }
 
     // 登録順に 1 ステップ進めます。ある参加者が拒否しても、残りの参加者は進めます。
     void StepSimulation(const ContinuumStepInput& input);
