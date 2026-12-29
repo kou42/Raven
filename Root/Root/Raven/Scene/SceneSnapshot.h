@@ -55,6 +55,11 @@ public:
     // 復元先のSceneが対応外の物理機能を使い始めていた場合も拒否します。
     SceneSnapshotStatus Restore(Scene& scene) const;
 
+    // 復元用のコピーをworkspaceに作ります。同じworkspaceを使い続けると、確保済みの領域を再利用できます。
+    // workspaceは呼び出しの直後に未保存の状態になり、以前の保存内容は失われます。
+    // 復元後もEntity表や物理の領域を保持しますが、Componentは破棄するため共有参照は残りません。
+    SceneSnapshotStatus Restore(Scene& scene, SceneSnapshot& workspace) const;
+
     bool IsCaptured() const;
 
     // 保存内容と、それが保持する共有参照を解放します。
@@ -72,6 +77,8 @@ private:
         bool WasOverwritten = false;
     };
 
+    // 容量を残したまま、保存したComponentだけを破棄します。
+    void ClearComponents();
     static const char* FindUnsupportedPhysics(const Scene& scene);
     void CaptureCenterOfMass(const Scene& scene);
     void RestoreCenterOfMass(ComponentStorage<RigidBodyComponent>& storage) const;

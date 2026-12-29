@@ -89,6 +89,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 - `Root/Root/Raven/Physics/PhysicsWorldState.h` が剛体物理の状態を写し、`SceneSnapshot` が所有する。重心モードの実行時状態と固定ステップの端数時間は `SceneSnapshot` が直接扱う。
 - 前回の接触（`m_PreviousManifolds`）は保存しない。衝突検出が読み取る前に今回の接触で上書きするため、結果に影響しない。2.1の「物理の内部状態」にはMN00の試験で写した前回の接触が含まれている。
 - 流体・柔体・熱・天体・電磁気・連続体、または保存量の観測を使うSceneは、保存と復元の両方で機能名を返して拒否する。対応はMN05で行う。
+- 復元用のコピーは、呼び出し側が渡す作業領域に作れる。同じ作業領域を使い続けると、確保済みの領域を再利用できる。MN03の履歴は、作業領域を1つ所有して使う。
 - `ContactSolverSettings` は調整用の設定として扱い、復元しない。
 - `SceneRewindTests.cpp` は `SceneSnapshot` だけを使う。2.1の「不足した状態では一致しない」ことの確認はMN00の結果として残し、試験からは除いた。
 

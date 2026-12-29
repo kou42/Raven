@@ -130,6 +130,17 @@ SceneSnapshotStatus SceneSnapshot::Capture(const Scene& scene)
 
 SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene) const
 {
+    SceneSnapshot workspace;
+    return Restore(scene, workspace);
+}
+
+SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene, SceneSnapshot& workspace) const
+{
+    if (&workspace == this)
+    {
+        // 自分自身を作業領域にすると保存内容が失われるため、一時的な領域を使います。
+        return Restore(scene);
+    }
     if (m_IsCaptured == false)
     {
         return { SceneSnapshotResult::NotCaptured };
@@ -138,7 +149,6 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene) const
     {
         return { SceneSnapshotResult::DifferentScene };
     }
-
     if (const char* pFeatureName = FindUnsupportedPhysics(scene); pFeatureName != nullptr)
     {
         return { SceneSnapshotResult::UnsupportedPhysics, nullptr, pFeatureName };
@@ -146,51 +156,66 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene) const
 
     // 先にすべてのコピーを作り、最後に例外の出ない交換だけを行います。
     // Sceneへ直接コピーすると、途中のメモリ不足で新旧の状態が混ざるためです。
-    struct StagedStorage
-    {
-        IComponentStorage* pDestination = nullptr;
-        std::unique_ptr<IComponentStorage> Contents;
-    };
-    std::vector<StagedStorage> stagedStorages;
-    stagedStorages.reserve(scene.m_ComponentStorages.size());
+    // 作業領域に古いRigidBodyComponentが残っていると、代入では重心モードの状態が初期化されません。
+    // コピーの前に必ず破棄し、保存した状態だけを設定します。
+    workspace.m_IsCaptured = false;
+    workspace.m_SceneLifetimeId = 0;
+    workspace.ClearComponents();
     for (const auto& [type, storage] : scene.m_ComponentStorages)
     {
+        std::unique_ptr<IComponentStorage>& staged = workspace.m_ComponentStorages[type];
+        if (staged == nullptr)
+        {
+            staged = storage->CreateEmpty();
+        }
         // 保存後に初めて使われた型は保存内容にないため、空のStorageと交換します。
-        StagedStorage staged{ storage.get(), storage->CreateEmpty() };
         const auto saved = m_ComponentStorages.find(type);
         if (saved != m_ComponentStorages.end() && saved->second->Empty() == false)
         {
-            staged.Contents->CopyContentsFrom(*saved->second);
+            staged->CopyContentsFrom(*saved->second);
             if (type == std::type_index(typeid(RigidBodyComponent)))
             {
-                RestoreCenterOfMass(static_cast<ComponentStorage<RigidBodyComponent>&>(*staged.Contents));
+                RestoreCenterOfMass(static_cast<ComponentStorage<RigidBodyComponent>&>(*staged));
             }
         }
-        stagedStorages.push_back(std::move(staged));
     }
     // StorageはOnDestroy()だけが破棄し、その時点で番号も変わるため、保存した型は必ずSceneにあります。
     assert(m_ComponentStorages.size() <= scene.m_ComponentStorages.size());
-    std::vector<Scene::EntitySlot> entitySlots = m_EntitySlots;
-    std::vector<EntityIndex> freeEntityIndices = m_FreeEntityIndices;
-    std::vector<Entity> destroyQueue = m_DestroyQueue;
-    SceneTransformSystem transformSystem = m_TransformSystem;
-    ph::PhysicsWorldState physicsState = m_PhysicsState;
+    workspace.m_EntitySlots = m_EntitySlots;
+    workspace.m_FreeEntityIndices = m_FreeEntityIndices;
+    workspace.m_DestroyQueue = m_DestroyQueue;
+    workspace.m_TransformSystem = m_TransformSystem;
+    workspace.m_PhysicsState = m_PhysicsState;
+    SceneTransformSystem previousTransforms;
 
     // ここから先は失敗しません。Storage自体は置き換えず、中身だけを交換します。
-    // 戻す前のComponentは関数の終了時に破棄されるため、デストラクターが途中の状態を見ることはありません。
     static_assert(std::is_nothrow_move_assignable_v<SceneTransformSystem>);
-    for (StagedStorage& staged : stagedStorages)
+    for (const auto& [type, storage] : scene.m_ComponentStorages)
     {
-        staged.pDestination->SwapContents(*staged.Contents);
+        storage->SwapContents(*workspace.m_ComponentStorages.find(type)->second);
     }
-    scene.m_EntitySlots.swap(entitySlots);
-    scene.m_FreeEntityIndices.swap(freeEntityIndices);
-    scene.m_DestroyQueue.swap(destroyQueue);
-    scene.m_TransformSystem = std::move(transformSystem);
-    physicsState.SwapWith(scene.m_PhysicsWorld);
+    scene.m_EntitySlots.swap(workspace.m_EntitySlots);
+    scene.m_FreeEntityIndices.swap(workspace.m_FreeEntityIndices);
+    scene.m_DestroyQueue.swap(workspace.m_DestroyQueue);
+    // 移動構築は実装によって確保を行うため、先に作った空の領域を介して移動代入だけで交換します。
+    previousTransforms = std::move(scene.m_TransformSystem);
+    scene.m_TransformSystem = std::move(workspace.m_TransformSystem);
+    workspace.m_TransformSystem = std::move(previousTransforms);
+    workspace.m_PhysicsState.SwapWith(scene.m_PhysicsWorld);
     scene.m_PhysicsAccumulator = m_PhysicsAccumulator;
     ++scene.m_SnapshotRestoreCount;
+
+    // 戻す前のComponentは交換が終わってから破棄し、デストラクターへ途中の状態を見せません。
+    workspace.ClearComponents();
     return {};
+}
+
+void SceneSnapshot::ClearComponents()
+{
+    for (const auto& entry : m_ComponentStorages)
+    {
+        entry.second->Clear();
+    }
 }
 
 bool SceneSnapshot::IsCaptured() const

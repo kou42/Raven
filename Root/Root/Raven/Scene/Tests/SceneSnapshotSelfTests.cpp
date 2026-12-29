@@ -213,6 +213,32 @@ void TestRejection()
     Require(ReadScene(otherScene) == otherState, "the reused snapshot holds the new scene");
 }
 
+void TestWorkspace()
+{
+    Scene scene;
+    Entity entity = scene.CreateEntity("Saved");
+    auto resource = std::make_shared<int>(1);
+    SceneSnapshot snapshot;
+    SceneSnapshot workspace;
+    Require(snapshot.Capture(scene).IsSucceeded() == true, "the scene is captured");
+    Require(workspace.Capture(scene).IsSucceeded() == true, "the workspace holds another capture");
+    const std::string expected = ReadScene(scene);
+    for (int attempt = 0; attempt < 3; ++attempt)
+    {
+        scene.GetComponent<TagComponent>(entity.GetIndex()).Tag = "Changed";
+        scene.AddComponent<SnapshotSharedComponent>(entity.GetIndex()).Value = resource;
+        Require(snapshot.Restore(scene, workspace).IsSucceeded() == true, "the scene is restored with a workspace");
+        Require(ReadScene(scene) == expected, "the workspace does not change the result");
+        Require(workspace.IsCaptured() == false, "a used workspace cannot be restored");
+        Require(resource.use_count() == 1, "the workspace does not keep discarded components");
+    }
+    Require(snapshot.Restore(scene, snapshot).IsSucceeded() == true, "a snapshot can be passed as its own workspace");
+    Require(snapshot.IsCaptured() == true, "the snapshot is kept");
+    Require(workspace.Capture(scene).IsSucceeded() == true, "a used workspace can capture again");
+    Require(workspace.Restore(scene).IsSucceeded() == true, "the reused workspace is restored");
+    Require(ReadScene(scene) == expected, "the reused workspace holds the state");
+}
+
 void TestCopyFailure()
 {
     Scene scene;
@@ -482,6 +508,7 @@ void RunSceneSnapshotSelfTests()
     TestEntitiesAndComponents();
     TestHierarchy();
     TestRejection();
+    TestWorkspace();
     TestCopyFailure();
     TestSceneUpdateReplay();
     TestUnsupportedPhysics();

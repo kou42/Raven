@@ -177,6 +177,8 @@ public:
     void ReplayStep(int step);
     void Step();
     bool DisableCenterOfMassOfDestroyedBody();
+    // 復元の作業領域に残った重心モードが、別のモードのBodyへ混ざらないことを確認します。
+    void TestCenterOfMassModeRestore();
     Raven::Scene& GetScene() { return m_Scene; }
 
 private:
@@ -286,6 +288,26 @@ bool TestScene::DisableCenterOfMassOfDestroyedBody()
         == Ph::CenterOfMassChangeResult::Applied;
 }
 
+void TestScene::TestCenterOfMassModeRestore()
+{
+    Ph::PhysicsWorld& world = m_Scene.GetPhysicsWorld();
+    const Raven::Entity body = m_Bodies[4];
+    Check(world.SetCenterOfMassMode(m_Scene, body, Ph::CenterOfMassMode::LegacyOrigin)
+        == Ph::CenterOfMassChangeResult::Applied, "center of mass mode is disabled before the capture");
+    Raven::SceneSnapshot saved;
+    Raven::SceneSnapshot workspace;
+    Check(saved.Capture(m_Scene).IsSucceeded() == true, "the mixed center of mass modes are captured");
+    for (int attempt = 0; attempt < 3; ++attempt)
+    {
+        Check(world.SetCenterOfMassMode(m_Scene, body, Ph::CenterOfMassMode::ShapeCenter)
+            == Ph::CenterOfMassChangeResult::Applied, "center of mass mode is enabled after the capture");
+        Check(saved.Restore(m_Scene, workspace).IsSucceeded() == true, "the mixed modes are restored");
+        const auto& restored = m_Scene.GetComponent<Raven::RigidBodyComponent>(body.GetIndex());
+        Check(restored.GetCenterOfMassMode() == Ph::CenterOfMassMode::LegacyOrigin, "the saved mode is restored");
+        Check(restored.IsCenterOfMassBlocked() == false, "the restored body is not blocked");
+    }
+}
+
 void TestScene::ReplayStep(int step)
 {
     if (step == DestroyStep)
@@ -357,17 +379,22 @@ void TestReplay(const SceneLayout& layout)
         Check(test.DisableCenterOfMassOfDestroyedBody() == true, "the center of mass registration is restored");
     }
 
-    // 2回続けて復元し、保存した状態自体が再計算で変化していないことも確認します。
+    // 作業領域の再利用も含めて2回続けて復元し、保存した状態自体が再計算で変化していないことも確認します。
     int fullMismatch = -1;
+    Raven::SceneSnapshot workspace;
     for (int attempt = 0; attempt < 2; ++attempt)
     {
-        Check(saved.Restore(test.GetScene()).IsSucceeded() == true, "the scene is restored");
+        Check(saved.Restore(test.GetScene(), workspace).IsSucceeded() == true, "the scene is restored");
         Check(ReadState(test.GetScene()) == savedBits, "the restored state equals the saved state");
         fullMismatch = FindFirstMismatch(test, reference);
         Check(fullMismatch < 0, "restoring all state replays exactly");
     }
     std::printf("replay,%s,bodies=%d,joints=%zu,first_mismatch=%d\n",
         layout.pName, layout.BodyCount, jointCount, fullMismatch);
+    if (layout.UsesCenterOfMass == true)
+    {
+        test.TestCenterOfMassModeRestore();
+    }
 }
 
 // 1ステップごとに履歴へ保存し、Nフレーム前へ直接戻せることを確認します。
@@ -515,20 +542,28 @@ void Measure(const SceneLayout& layout)
     const double allocationsPerCapture = static_cast<double>(g_AllocationCount - allocationsBefore)
         / static_cast<double>(captureSamples.size());
 
+    // 作業領域を1回使って確保を済ませ、2回目以降の定常状態を計測します。
+    Raven::SceneSnapshot workspace;
+    history.front().Restore(test.GetScene(), workspace);
     std::vector<double> restoreSamples;
+    restoreSamples.reserve(HistoryLength);
+    const std::size_t restoreAllocationsBefore = g_AllocationCount;
     for (Raven::SceneSnapshot& snapshot : history)
     {
         const Clock::time_point start = Clock::now();
-        snapshot.Restore(test.GetScene());
+        snapshot.Restore(test.GetScene(), workspace);
         restoreSamples.push_back(GetElapsedMilliseconds(start));
     }
+    const double allocationsPerRestore = static_cast<double>(g_AllocationCount - restoreAllocationsBefore)
+        / static_cast<double>(restoreSamples.size());
     std::printf("measure,%s,bodies=%d,manifolds=%zu,step_p50_ms=%.4f,step_p95_ms=%.4f,capture_p50_ms=%.4f,"
-        "capture_p95_ms=%.4f,restore_p50_ms=%.4f,restore_p95_ms=%.4f,bytes_per_frame=%zu,allocations_per_capture=%.1f\n",
+        "capture_p95_ms=%.4f,restore_p50_ms=%.4f,restore_p95_ms=%.4f,bytes_per_frame=%zu,allocations_per_capture=%.1f,"
+        "allocations_per_restore=%.1f\n",
         layout.pName, layout.BodyCount, test.GetScene().GetPhysicsWorld().GetContactManifolds().size(),
         GetPercentile(stepSamples, 0.5), GetPercentile(stepSamples, 0.95),
         GetPercentile(captureSamples, 0.5), GetPercentile(captureSamples, 0.95),
         GetPercentile(restoreSamples, 0.5), GetPercentile(restoreSamples, 0.95),
-        historyBytes / HistoryLength, allocationsPerCapture);
+        historyBytes / HistoryLength, allocationsPerCapture, allocationsPerRestore);
 }
 }
 
