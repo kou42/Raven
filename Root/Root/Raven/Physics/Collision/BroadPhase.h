@@ -126,6 +126,9 @@ public:
     // 例外を出さずに全状態を交換します。復元の途中で失敗しないようにするために使います。
     void Swap(BroadPhase& other) noexcept;
 
+    // 確保済みの領域の概算byte数です。
+    std::size_t GetAllocatedBytes() const;
+
     DynamicAABBTree& GetTree() { return m_Tree; }
     const DynamicAABBTree& GetTree() const { return m_Tree; }
 

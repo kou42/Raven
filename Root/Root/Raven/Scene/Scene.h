@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -30,7 +31,9 @@ namespace Raven
 {
 class RHIDevice;
 class SceneGraph;
+class SceneRewindHistory;
 class SceneSnapshot;
+struct SceneRewindSettings;
 
 class Scene
 {
@@ -45,7 +48,8 @@ public:
 
     // ApplicationはScope<Scene>としてSceneGame等の派生Sceneを所有します。
     // 基底Sceneポインタ経由で破棄した際にも派生デストラクタを確実に呼ぶためvirtualにします。
-    virtual ~Scene() = default;
+    // SceneRewindHistoryが前方宣言のため、定義はScene.cppに置きます。
+    virtual ~Scene();
 
     //+---------------------------------------------------------------------
     // 仮想関数
@@ -116,6 +120,20 @@ public:
     // 復元前のHandleが、復元後に作られた別のEntityと同じ値になる場合があります。
     // Frameを跨いでHandleを保持する側は、この値も一緒に保持し、変わっていればHandleを捨ててください。
     uint64_t GetSnapshotRestoreCount() const;
+
+    //+---------------------------------------------------------------------
+    // 巻き戻し（Muninn）
+    //+---------------------------------------------------------------------
+    // 有効にすると、停止中を除くOnUpdate()の最後に毎回状態を保存します。既定は無効です。
+    // 有効中に呼ぶと、以前の履歴を捨てて新しい設定で始めます。上限が0の場合はfalseを返して何もしません。
+    // OnDestroy()で無効に戻ります。
+    bool EnableRewind(const SceneRewindSettings& settings);
+    void DisableRewind();
+    // 次のOnUpdate()の先頭で、framesAgoフレーム前の状態へ戻します。0は最後に保存した状態です。
+    // 無効の場合と、履歴に残っていない場合はfalseを返します。
+    bool RequestRewind(std::size_t framesAgo);
+    // 無効の場合はnullptrです。保存量や拒否された理由の確認に使います。
+    const SceneRewindHistory* GetRewindHistory() const;
 
     void QueueDestroyEntity(Entity entity);
     void FlushDestroyedEntities();
@@ -253,6 +271,8 @@ private:
 
 private:
 
+    void ApplyRewindRequest();
+    void CaptureRewindFrame();
 	void OnUpdatePhysics(float dt);
     void OnUpdateLayer(float dt);
     
@@ -267,6 +287,7 @@ public:
 private:
     EntityIndex m_NextEntityIndex = 1;
     ComponentStorageMap m_ComponentStorages;
+    std::unique_ptr<SceneRewindHistory> m_RewindHistory;
 };
 
 }

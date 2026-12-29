@@ -2,7 +2,7 @@
 
 - 作成日: 2026-12-30 (JST)
 - 基準: `master` / `fbf299fbc7b82585bbb5479908ec6f7897759d8e`
-- 承認: 名称「Muninn」とMN00、MN01、MN02の開始（2026-12-30、KOICHI）。MN03以降は未承認
+- 承認: 名称「Muninn」とMN00、MN01、MN02、MN03の開始（2026-12-30、KOICHI）。MN04以降は未承認
 - 記載区分: 「事実」はコードまたは実測で確認したもの、「提案」は承認前の案、「未確認」は検証していないもの
 
 ## 1. 目的と範囲
@@ -93,6 +93,16 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 - `ContactSolverSettings` は調整用の設定として扱い、復元しない。
 - `SceneRewindTests.cpp` は `SceneSnapshot` だけを使う。2.1の「不足した状態では一致しない」ことの確認はMN00の結果として残し、試験からは除いた。
 
+### 4.3 MN03の実装
+
+- `Root/Root/Raven/Scene/SceneRewindHistory.h` が履歴を持ち、`Scene` が所有する。`Scene::EnableRewind()` で有効にする。既定は無効で、無効時は履歴のオブジェクト自体を作らない。
+- 保存は `Scene::OnUpdate()` の最後に行う。停止中の更新は保存しない。`Scene::RequestRewind(N)` は予約だけを行い、次の `OnUpdate()` の先頭で戻す。`N` が0の場合は最後に保存した状態である。
+- フレーム数（既定60）と容量（既定128 MiB）の両方を上限とし、古い順に捨てる。容量には、復元用の作業領域と、再利用のために残した領域も含む。戻した時点より後の履歴は捨てる。
+- 容量は確保済みの領域から計算する概算値である。文字列など、Componentの要素がさらに確保した領域は含まない。
+- 保存できないSceneになった場合は、途中の抜けた履歴を残さないために全体を捨てる。復元だけを拒否された場合は、Sceneと履歴を変えない。理由は `GetRewindHistory()` から取得できる。
+- Sceneが所有するLayerには、復元の直後に `Layer::OnSceneRewound()` を呼ぶ。Application所有のLayerには届かないため、`Scene::GetSnapshotRestoreCount()` の変化で判定する。`EditorLayer` はこの方法で選択、Gizmo、Pickingの結果とUndo履歴を捨てる。
+- 派生SceneとLayerが独自に持つ値は戻らない。対応はMN04で行う。
+
 ## 5. マイルストーン
 
 `AGENTS.md` 1.1に従い、1つずつ承認を得て進める。
@@ -102,7 +112,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 | MN00 | 基準文書と一致試験の土台 | WindowsとLinuxで一致し、上限値の案がある | 実装済み |
 | MN01 | Entity表と全Componentの保存・復元 | 生成、破棄、Component追加・削除をまたいで元に戻る | 実装済み |
 | MN02 | 剛体物理の内部状態と重心モード | 60ステップの再計算がビット一致する | 実装済み |
-| MN03 | 履歴、上限、復元要求のAPI、Sceneへの組み込み | 任意のNフレーム前へ戻る。無効時は保存と確保が0回 | 未承認 |
+| MN03 | 履歴、上限、復元要求のAPI、Sceneへの組み込み | 任意のNフレーム前へ戻る。無効時は保存と確保が0回 | 実装済み |
 | MN04 | 参加者の窓口、Animator、キャラクター、Layer | 再生時刻、姿勢、操作状態が戻る | 未承認 |
 | MN05 | ゼリー・布、CPU流体、熱、天体、電磁気、連続体 | 対象ごとに再計算が一致し、未対応の対象は拒否する | 未承認 |
 | MN06 | デバッグ画面と実演 | 停止、フレーム選択、再開を画面で確認する | 未承認 |
@@ -111,8 +121,8 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 
 ## 6. リスク
 
-- 復元するとEntityの世代番号も過去の値に戻る。捨てた未来のHandleと、復元後に作ったEntityのHandleが同じ値になり得る。同じ値になることはMN01の試験で確認した。`Scene::GetSnapshotRestoreCount()` をHandleと一緒に保持すれば区別できる。LayerとEditorへの組み込みはMN03で行う。
-- 履歴が `shared_ptr` を保持する間、MeshやMaterialは解放されない。
+- 復元するとEntityの世代番号も過去の値に戻る。捨てた未来のHandleと、復元後に作ったEntityのHandleが同じ値になり得る。同じ値になることはMN01の試験で確認した。`Scene::GetSnapshotRestoreCount()` をHandleと一緒に保持すれば区別できる。LayerとEditorへの通知はMN03で組み込んだ（4.3）。
+- 履歴が `shared_ptr` を保持する間、MeshやMaterialは解放されない。復元で捨てたフレームの参照も、次の保存で領域を上書きするまで残る。
 - `SceneGame` の乱数はSceneの外にあり、種が起動ごとに変わる。再計算の一致が必要な場合は、乱数もSceneの状態に含める必要がある。
 - `AnimatorStateMachine` はAnimatorへの参照を持ち、丸ごと代入できない。実行中に変わる値だけを保存する必要がある。
 

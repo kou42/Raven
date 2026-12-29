@@ -103,6 +103,7 @@
     <RavenRootSource Include="Raven\Physics\Tests\TemperatureFieldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Physics\Tests\ThermalWorldSelfTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneGraphSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Scene\Tests\SceneRewindHistorySelfTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneSnapshotSelfTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneLifecycleSelfTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneRuntimeComparisonTests.cpp" />
@@ -188,6 +189,7 @@
     <RavenRootHeader Include="Raven\Physics\Tests\TemperatureFieldSelfTests.h" />
     <RavenRootHeader Include="Raven\Physics\Tests\ThermalWorldSelfTests.h" />
     <RavenRootHeader Include="Raven\Scene\Tests\SceneGraphSelfTests.h" />
+    <RavenRootHeader Include="Raven\Scene\Tests\SceneRewindHistorySelfTests.h" />
     <RavenRootHeader Include="Raven\Scene\Tests\SceneSnapshotSelfTests.h" />
     <RavenRootHeader Include="Raven\Scene\Tests\SceneLifecycleSelfTests.h" />
     <RavenRootHeader Include="Raven\Scene\Tests\SceneRuntimeComparisonTests.h" />

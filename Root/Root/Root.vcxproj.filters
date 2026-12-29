@@ -290,6 +290,8 @@
     <Filter Include="Raven\Scene\Tests" />
     <ClCompile Include="Raven\Scene\Tests\SceneGraphSelfTests.cpp"><Filter>Raven\Scene\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\Tests\SceneGraphSelfTests.h"><Filter>Raven\Scene\Tests</Filter></ClInclude>
+    <ClCompile Include="Raven\Scene\Tests\SceneRewindHistorySelfTests.cpp"><Filter>Raven\Scene\Tests</Filter></ClCompile>
+    <ClInclude Include="Raven\Scene\Tests\SceneRewindHistorySelfTests.h"><Filter>Raven\Scene\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Scene\Tests\SceneSnapshotSelfTests.cpp"><Filter>Raven\Scene\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\Tests\SceneSnapshotSelfTests.h"><Filter>Raven\Scene\Tests</Filter></ClInclude>
   </ItemGroup>

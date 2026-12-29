@@ -241,6 +241,13 @@ void ComponentStorage<T>::SwapContents(IComponentStorage& other) noexcept
 }
 
 template<class T>
+std::size_t ComponentStorage<T>::GetAllocatedBytes() const
+{
+    return m_Components.capacity() * sizeof(T) + m_Entities.capacity() * sizeof(EntityIndex)
+        + m_Sparse.capacity() * sizeof(SizeType);
+}
+
+template<class T>
 bool ComponentStorage<T>::Empty() const
 {
     return m_Components.empty();

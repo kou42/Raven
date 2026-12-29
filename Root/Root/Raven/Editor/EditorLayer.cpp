@@ -813,6 +813,25 @@ void EditorLayer::OnDetach()
 void EditorLayer::OnActiveSceneChanging(Scene* scene)
 {
     static_cast<void>(scene);
+    ClearSceneReferences();
+    m_pObservedScene = nullptr;
+}
+
+void EditorLayer::DiscardReferencesAfterRewind(Scene* activeScene)
+{
+    const std::uint64_t restoreCount = activeScene != nullptr ? activeScene->GetSnapshotRestoreCount() : 0u;
+    if (m_pObservedScene == activeScene && m_ObservedRestoreCount != restoreCount)
+    {
+        // 世代番号も過去へ戻るため、生存確認だけでは別のEntityを指していることを検出できません。
+        ClearSceneReferences();
+        SetEditorCommandHistoryScene(activeScene);
+    }
+    m_pObservedScene = activeScene;
+    m_ObservedRestoreCount = restoreCount;
+}
+
+void EditorLayer::ClearSceneReferences()
+{
     // Entityのbool変換もSceneを参照します。旧Sceneが生存する通知境界で値ごと捨て、
     // allocatorが同じアドレスを再利用した場合も新Sceneへ選択・編集を引き継ぎません。
     SetEditorCommandHistoryScene(nullptr);
@@ -836,6 +855,7 @@ void EditorLayer::OnUpdate(float dt)
 
     // Scene差し替えとEntity破棄に関するEditor状態はGraphics Backendに依存しません。
     SetEditorCommandHistoryScene(m_Application->GetScene());
+    DiscardReferencesAfterRewind(m_Application->GetScene());
     ValidateSelectedEntity();
 
     ConsumePickingResult();

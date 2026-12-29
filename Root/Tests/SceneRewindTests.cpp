@@ -1,10 +1,12 @@
 // Muninn（Scene状態の巻き戻し）MN00: 保存・復元後の再計算が元の計算と一致するかを確認する土台です。
-// 保存と復元は製品側のSceneSnapshotだけで行い、試験から非公開の状態へは触れません。
+// 保存と復元は製品側のSceneSnapshotとSceneRewindHistoryだけで行い、試験から非公開の状態へは触れません。
 // GPUやWindowを使わず、PhysicsSimulationWorldの固定ステップだけを進めます。
 #include "Raven/Physics/Fluid/SPHSolver.h"
 #include "Raven/Physics/SoftBody/SoftBodyJelly.h"
 #include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneRewindHistory.h"
 #include "Raven/Scene/SceneSnapshot.h"
+#include "Raven/Scene/Tests/SceneRewindHistorySelfTests.h"
 #include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
 
 #include <algorithm>
@@ -92,11 +94,6 @@ void Check(bool condition, const char* pMessage)
 double GetElapsedMilliseconds(Clock::time_point start)
 {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-}
-
-std::vector<Raven::SceneSnapshot> CreateHistory(std::size_t length)
-{
-    return std::vector<Raven::SceneSnapshot>(length);
 }
 
 // ============================================================================
@@ -397,28 +394,72 @@ void TestReplay(const SceneLayout& layout)
     }
 }
 
-// 1ステップごとに履歴へ保存し、Nフレーム前へ直接戻せることを確認します。
-void TestHistory(const SceneLayout& layout)
+// Scene::OnUpdate()を通して保存し、任意のフレーム数だけ前へ戻した後の計算が一致することを確認します。
+void TestHistory(const SceneLayout& layout, bool isExhaustive)
 {
-    constexpr std::size_t HistoryLength = 60u;
     constexpr std::size_t FrameCount = 100u;
+    const Raven::SceneRewindSettings settings;
     TestScene test(layout);
-    std::vector<Raven::SceneSnapshot> history = CreateHistory(HistoryLength);
+    Raven::Scene& scene = test.GetScene();
+    Check(scene.EnableRewind(settings) == true, "the rewind is enabled");
     std::vector<StateBits> frames;
     for (std::size_t frame = 0u; frame < FrameCount; ++frame)
     {
-        test.Step();
-        Check(history[frame % HistoryLength].Capture(test.GetScene()).IsSucceeded() == true, "a frame is captured");
-        frames.push_back(ReadState(test.GetScene()));
+        scene.OnUpdate(FixedDeltaTime);
+        frames.push_back(ReadState(scene));
     }
-    for (const std::size_t framesAgo : { std::size_t{ 1u }, std::size_t{ 10u }, HistoryLength - 1u })
+    Check(scene.GetRewindHistory()->GetStatistics().FrameCount == settings.MaxFrameCount, "the history is full");
+    Check(scene.RequestRewind(settings.MaxFrameCount) == false, "a frame outside the history is rejected");
+
+    std::vector<std::size_t> distances{ 1u, 10u, settings.MaxFrameCount - 1u };
+    if (isExhaustive == true)
     {
-        const std::size_t frame = FrameCount - 1u - framesAgo;
-        Check(history[frame % HistoryLength].Restore(test.GetScene()).IsSucceeded() == true, "a past frame is accepted");
-        Check(ReadState(test.GetScene()) == frames[frame], "a past frame is restored from the history");
-        test.Step();
-        Check(ReadState(test.GetScene()) == frames[frame + 1u], "the frame after the restored one is reproduced");
+        distances.clear();
+        for (std::size_t framesAgo = 1u; framesAgo < settings.MaxFrameCount; ++framesAgo)
+        {
+            distances.push_back(framesAgo);
+        }
     }
+    for (const std::size_t framesAgo : distances)
+    {
+        Check(scene.RequestRewind(framesAgo) == true, "a past frame is requested");
+        // 戻した更新の中で次のフレームまで進みます。元の最新フレームまで進めると、履歴も元の長さに戻ります。
+        bool isReproduced = true;
+        for (std::size_t frame = FrameCount - framesAgo; frame < FrameCount; ++frame)
+        {
+            scene.OnUpdate(FixedDeltaTime);
+            isReproduced = isReproduced == true && ReadState(scene) == frames[frame];
+        }
+        Check(isReproduced == true, "the frames after the rewind are reproduced");
+        Check(scene.GetRewindHistory()->GetStatistics().FrameCount >= settings.MaxFrameCount - 1u,
+            "the history is refilled");
+    }
+    std::printf("history,%s,bodies=%d,distances=%zu\n", layout.pName, layout.BodyCount, distances.size());
+}
+
+// 無効な場合に、更新ごとのメモリ確保が増えないことを確認します。
+void TestDisabledCost(const SceneLayout& layout)
+{
+    const auto countAllocations = [&layout](bool wasEnabled)
+    {
+        TestScene test(layout);
+        Raven::Scene& scene = test.GetScene();
+        if (wasEnabled == true)
+        {
+            scene.EnableRewind(Raven::SceneRewindSettings{});
+            scene.DisableRewind();
+        }
+        const std::size_t before = g_AllocationCount;
+        for (int frame = 0; frame < WarmUpStepCount; ++frame)
+        {
+            scene.OnUpdate(FixedDeltaTime);
+        }
+        Check(scene.GetRewindHistory() == nullptr, "the rewind stays disabled");
+        return g_AllocationCount - before;
+    };
+    // 比較対象は、履歴を一度も作っていないSceneです。
+    const std::size_t reference = countAllocations(false);
+    Check(countAllocations(true) == reference, "a disabled history does not allocate");
 }
 
 void TestFluidReplay()
@@ -504,7 +545,6 @@ double GetPercentile(std::vector<double> samples, double fraction)
 
 void Measure(const SceneLayout& layout)
 {
-    constexpr std::size_t HistoryLength = 60u;
     constexpr int CaptureRounds = 10;
     TestScene test(layout);
     std::vector<double> stepSamples;
@@ -518,52 +558,65 @@ void Measure(const SceneLayout& layout)
         }
     }
 
-    std::vector<Raven::SceneSnapshot> history = CreateHistory(HistoryLength);
+    Raven::Scene& scene = test.GetScene();
+    const Raven::SceneRewindSettings settings;
+    Raven::SceneRewindHistory history(settings);
     const std::size_t bytesBefore = g_LiveAllocationBytes;
-    for (Raven::SceneSnapshot& snapshot : history)
+    for (std::size_t frame = 0u; frame < settings.MaxFrameCount; ++frame)
     {
-        snapshot.Capture(test.GetScene());
+        history.Capture(scene);
     }
     const std::size_t historyBytes = g_LiveAllocationBytes - bytesBefore;
+    const Raven::SceneRewindStatistics statistics = history.GetStatistics();
+    Check(statistics.FrameCount == settings.MaxFrameCount, "the measured history is full");
+    // 概算値が実際の要求量から大きく外れると、容量の上限が意味を持たなくなります。
+    const double estimateRatio = static_cast<double>(statistics.ByteCount) / static_cast<double>(historyBytes);
+    Check(estimateRatio > 0.8 && estimateRatio < 1.25, "the estimated size is close to the requested size");
 
     // 2周目以降は確保済みの領域を再利用します。履歴が一巡した後の定常状態に相当します。
     std::vector<double> captureSamples;
-    captureSamples.reserve(HistoryLength * CaptureRounds);
+    captureSamples.reserve(settings.MaxFrameCount * CaptureRounds);
     const std::size_t allocationsBefore = g_AllocationCount;
-    for (int round = 0; round < CaptureRounds; ++round)
+    for (std::size_t sample = 0u; sample < captureSamples.capacity(); ++sample)
     {
-        for (Raven::SceneSnapshot& snapshot : history)
-        {
-            const Clock::time_point start = Clock::now();
-            snapshot.Capture(test.GetScene());
-            captureSamples.push_back(GetElapsedMilliseconds(start));
-        }
+        const Clock::time_point start = Clock::now();
+        history.Capture(scene);
+        captureSamples.push_back(GetElapsedMilliseconds(start));
     }
     const double allocationsPerCapture = static_cast<double>(g_AllocationCount - allocationsBefore)
         / static_cast<double>(captureSamples.size());
 
-    // 作業領域を1回使って確保を済ませ、2回目以降の定常状態を計測します。
-    Raven::SceneSnapshot workspace;
-    history.front().Restore(test.GetScene(), workspace);
+    // 最初の復元で作業領域の確保を済ませ、2回目以降の定常状態を計測します。
+    history.Request(0u);
+    history.ApplyRequest(scene);
     std::vector<double> restoreSamples;
-    restoreSamples.reserve(HistoryLength);
-    const std::size_t restoreAllocationsBefore = g_AllocationCount;
-    for (Raven::SceneSnapshot& snapshot : history)
+    restoreSamples.reserve(settings.MaxFrameCount);
+    std::size_t restoreAllocations = 0u;
+    for (std::size_t framesAgo = 0u; framesAgo < settings.MaxFrameCount; ++framesAgo)
     {
+        history.Request(framesAgo);
+        const std::size_t before = g_AllocationCount;
         const Clock::time_point start = Clock::now();
-        snapshot.Restore(test.GetScene(), workspace);
+        const bool isRestored = history.ApplyRequest(scene);
         restoreSamples.push_back(GetElapsedMilliseconds(start));
+        restoreAllocations += g_AllocationCount - before;
+        Check(isRestored == true, "a measured frame is restored");
+        // 捨てたフレームを埋め戻し、次の計測でも同じ長さの履歴から戻します。
+        while (history.GetStatistics().FrameCount < settings.MaxFrameCount)
+        {
+            history.Capture(scene);
+        }
     }
-    const double allocationsPerRestore = static_cast<double>(g_AllocationCount - restoreAllocationsBefore)
+    const double allocationsPerRestore = static_cast<double>(restoreAllocations)
         / static_cast<double>(restoreSamples.size());
     std::printf("measure,%s,bodies=%d,manifolds=%zu,step_p50_ms=%.4f,step_p95_ms=%.4f,capture_p50_ms=%.4f,"
-        "capture_p95_ms=%.4f,restore_p50_ms=%.4f,restore_p95_ms=%.4f,bytes_per_frame=%zu,allocations_per_capture=%.1f,"
+        "capture_p95_ms=%.4f,restore_p50_ms=%.4f,restore_p95_ms=%.4f,bytes_per_frame=%zu,estimate_ratio=%.3f,allocations_per_capture=%.1f,"
         "allocations_per_restore=%.1f\n",
-        layout.pName, layout.BodyCount, test.GetScene().GetPhysicsWorld().GetContactManifolds().size(),
+        layout.pName, layout.BodyCount, scene.GetPhysicsWorld().GetContactManifolds().size(),
         GetPercentile(stepSamples, 0.5), GetPercentile(stepSamples, 0.95),
         GetPercentile(captureSamples, 0.5), GetPercentile(captureSamples, 0.95),
         GetPercentile(restoreSamples, 0.5), GetPercentile(restoreSamples, 0.95),
-        historyBytes / HistoryLength, allocationsPerCapture, allocationsPerRestore);
+        historyBytes / settings.MaxFrameCount, estimateRatio, allocationsPerCapture, allocationsPerRestore);
 }
 }
 
@@ -577,13 +630,15 @@ int main(int argc, char** argv)
     try
     {
         Raven::tests::RunSceneSnapshotSelfTests();
+        Raven::tests::RunSceneRewindHistorySelfTests();
         TestReplay(stacked);
         TestReplay(centerOfMass);
         TestReplay(jointed);
         TestReplay(flat500);
-        TestHistory(stacked);
-        TestHistory(centerOfMass);
-        TestHistory(jointed);
+        TestHistory(stacked, true);
+        TestHistory(centerOfMass, false);
+        TestHistory(jointed, false);
+        TestDisabledCost(stacked);
         TestFluidReplay();
         TestJellyReplay();
         if (argc > 1 && std::string_view(argv[1]) == "--measure")

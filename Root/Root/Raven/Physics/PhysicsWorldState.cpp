@@ -33,6 +33,13 @@ void PhysicsWorldState::SwapWith(PhysicsSimulationWorld& world) noexcept
     std::swap(m_SimulationTimeSeconds, world.m_SimulationTimeSeconds);
 }
 
+std::size_t PhysicsWorldState::GetAllocatedBytes() const
+{
+    return m_BroadPhase.GetAllocatedBytes() + m_Manifolds.capacity() * sizeof(ContactManifold)
+        + m_JointVelocityConstraints.capacity() * sizeof(JointVelocityConstraint)
+        + m_CenterOfMassBodies.capacity() * sizeof(PhysicsWorld::CenterOfMassEnrollment);
+}
+
 const char* PhysicsWorldState::FindUnsupportedFeature(const PhysicsSimulationWorld& world)
 {
     if (world.m_FluidWorld.GetRegisteredSimulationParticipantCount() > 0u

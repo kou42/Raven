@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -22,6 +23,9 @@ public:
 
     // Worldの状態と写しを、例外を出さずに交換します。
     void SwapWith(PhysicsSimulationWorld& world) noexcept;
+
+    // 確保済みの領域の概算byte数です。
+    std::size_t GetAllocatedBytes() const;
 
     // 保存に対応していない機能が登録されている場合、その名前を返します。なければnullptrです。
     // 一部の領域だけを過去へ戻すと、時刻の異なる状態どうしが力をやり取りするためです。
