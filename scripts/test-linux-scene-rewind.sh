@@ -21,7 +21,8 @@ mapfile -t sources < <(
     find Raven/Physics Raven/Core/Memory Raven/Core/Jobs Raven/Core/Containers Raven/Diagnostics Raven/Math -name '*.cpp' |
         grep -vE '/(Debug|Tests|Windows)/|GPU|Windows|PoolAllocator' | sort
     printf '%s\n' Raven/Core/CPUProfiler.cpp \
-        Raven/Scene/{Components,Entity,Scene,SceneCamera,SceneGraph,SceneTransformSystem}.cpp
+        Raven/Scene/{Components,Entity,Scene,SceneCamera,SceneGraph,SceneSnapshot,SceneTransformSystem}.cpp \
+        Raven/Scene/Tests/SceneSnapshotSelfTests.cpp
 )
 compile() {
     local source="$1"
