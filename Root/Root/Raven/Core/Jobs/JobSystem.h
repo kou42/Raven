@@ -76,6 +76,8 @@ private:
     void EnqueueGraphNode(JobGraphReadyNode& node);
     bool CanExit() const noexcept;
     void RecordQueuedJob();
+    // waitingCountには、仕事の公開と同じロック区間で読んだm_WaitingWorkersを渡す。
+    void WakeWorkers(std::size_t requestedCount, std::size_t waitingCount);
     void WorkerLoop(std::size_t workerIndex);
 
     bool Enqueue(std::function<void()> function);
@@ -98,6 +100,8 @@ private:
     JobGraphReadyNode* m_pReadyHead = nullptr;
     JobGraphReadyNode* m_pReadyTail = nullptr;
     bool m_PreferGraph = false;
+    // 条件変数で待機中のWorker数。通知済みで未復帰のWorkerも含む。
+    std::size_t m_WaitingWorkers = 0;
     mutable std::mutex m_Mutex;
     std::condition_variable m_Condition;
     State m_State = State::Running;

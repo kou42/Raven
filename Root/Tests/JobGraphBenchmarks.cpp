@@ -1,10 +1,14 @@
-// JobGraph改修 JG08 の計測。
+// JobGraph改修 JG08・JG09 の計測。
 //
 // - rebuild: 登録・Compile・一回限りのExecuteを毎回行う。reuse: 同じGraphを再実行する。
 //   profile: reuseと同じ処理で、頂点ごとの記録を有効にする。
 // - 時間は登録開始（reuse / profileではExecute開始）からWaitの復帰まで。3方式の測定順は毎回入れ替える。
 // - 内訳はprofile方式の記録による。buildはrebuild方式での登録時間、notifyは全終端からWaitの復帰まで。
 //   notifyにはprofileの完了時刻以後のcapture解放と、待機スレッドの起床を含む。
+// - boundは実測したJob時間から求めたMakespanの下限で、max(合計 / Worker数, 最長経路)。
+//   gapはMakespan / bound。スケジュール順・Queue競合・起床の改善で縮められる余地の上限を示す。
+// - late_chainは独立Jobの後に直列の経路を登録し、投入順の実行で最長経路が遅れる形状。
+//   unevenは16件に1件だけ16倍の処理を行う。
 // - 割当は時間計測と別の試行で、全スレッドのoperator newの回数と要求バイト数を数える。
 //   newの置換はこの実行ファイルだけに限る。
 // 時間は環境に依存する参考値で、合否には使わない。結果の一致だけをCheckで検査する。
@@ -111,11 +115,17 @@ std::vector<Shape> CreateShapes(std::size_t count)
     Shape chain{ "chain", std::vector<std::vector<std::size_t>>(count) };
     Shape wide{ "wide", std::vector<std::vector<std::size_t>>(count) };
     Shape reduction{ "reduction", std::vector<std::vector<std::size_t>>(count) };
+    Shape lateChain{ "late_chain", std::vector<std::vector<std::size_t>>(count) };
     Shape sparse{ "sparse", std::vector<std::vector<std::size_t>>(count) };
     std::mt19937 random(20261229);
     for (std::size_t index = 1; index < count; ++index)
     {
         chain.m_Parents[index].push_back(index - 1);
+        // 後半の1/4を一本の経路にする。
+        if (index > count - count / 4)
+        {
+            lateChain.m_Parents[index].push_back(index - 1);
+        }
         // 先頭から分岐し、末尾で合流する。
         if (index + 1 < count)
         {
@@ -130,7 +140,7 @@ std::vector<Shape> CreateShapes(std::size_t count)
             }
         }
     }
-    return { std::move(chain), std::move(wide), std::move(reduction), std::move(sparse) };
+    return { std::move(chain), std::move(wide), std::move(reduction), std::move(sparse), std::move(lateChain) };
 }
 
 std::uint64_t Compute(std::uint64_t value, std::size_t iterations)
@@ -148,6 +158,7 @@ struct Workload
     const Shape& m_Shape;
     std::size_t m_Iterations;
     std::vector<std::uint64_t> m_Values;
+    bool m_IsUneven = false;
 
     void Run(std::size_t index)
     {
@@ -156,7 +167,10 @@ struct Workload
         {
             value += m_Values[parent];
         }
-        m_Values[index] = Compute(value, m_Iterations);
+        constexpr std::size_t unevenInterval = 16;
+        constexpr std::size_t unevenScale = 16;
+        const bool isHeavy = m_IsUneven && index % unevenInterval == 0;
+        m_Values[index] = Compute(value, isHeavy ? m_Iterations * unevenScale : m_Iterations);
     }
 };
 
@@ -180,12 +194,30 @@ void Finish(const Raven::JobResult<Raven::JobGraphRunHandle>& run)
     Check(run.HasValue() && run.GetValue().RethrowIfFailed().HasValue(), "run");
 }
 
+// 実行順や並列化の費用を除いた下限。親の添字は常に子より小さい。
+double GetMakespanBound(const Shape& shape, const Raven::JobGraphProfile& profile)
+{
+    std::vector<double> path(shape.m_Parents.size());
+    double longest = 0.0;
+    for (std::size_t index = 0; index < path.size(); ++index)
+    {
+        for (const auto parent : shape.m_Parents[index])
+        {
+            path[index] = std::max(path[index], path[parent]);
+        }
+        path[index] += ToMicroseconds(profile.m_Nodes[index].GetExecutionTime());
+        longest = std::max(longest, path[index]);
+    }
+    const double average = ToMicroseconds(profile.GetTotalExecutionTime()) / static_cast<double>(profile.m_WorkerCount);
+    return std::max(longest, average);
+}
+
 void MeasureShape(Raven::JobSystem& jobs, const Shape& shape, const char* pGrain, std::size_t iterations,
-    std::size_t samples)
+    std::size_t samples, bool isUneven = false)
 {
     Raven::JobGraphExecutor executor(jobs);
     const auto count = shape.m_Parents.size();
-    Workload workload{ shape, iterations, std::vector<std::uint64_t>(count) };
+    Workload workload{ shape, iterations, std::vector<std::uint64_t>(count), isUneven };
     std::vector<double> serial;
     for (std::size_t sample = 0; sample < samples; ++sample)
     {
@@ -231,7 +263,7 @@ void MeasureShape(Raven::JobSystem& jobs, const Shape& shape, const char* pGrain
     constexpr std::size_t warmup = 5;
     constexpr std::array<const char*, modeCount> names{ "rebuild", "reuse", "profile" };
     std::array<std::vector<double>, modeCount> times;
-    enum Part { Build, Compile, Prepare, FirstStart, QueueWait, Execution, Makespan, Notify, Utilization, PartCount };
+    enum Part { Build, Compile, Prepare, FirstStart, QueueWait, Execution, Makespan, Notify, Utilization, Bound, Gap, PartCount };
     std::array<std::vector<double>, PartCount> parts;
     for (std::size_t sample = 0; sample < samples + warmup; ++sample)
     {
@@ -266,6 +298,9 @@ void MeasureShape(Raven::JobSystem& jobs, const Shape& shape, const char* pGrain
                 parts[Execution].push_back(ToMicroseconds(profile.GetTotalExecutionTime()) / static_cast<double>(count));
                 parts[Makespan].push_back(ToMicroseconds(profile.m_Makespan));
                 parts[Notify].push_back(notifyTime);
+                const double bound = GetMakespanBound(shape, profile);
+                parts[Bound].push_back(bound);
+                parts[Gap].push_back(ToMicroseconds(profile.m_Makespan) / bound);
                 parts[Utilization].push_back(100.0 * profile.GetWorkerUtilization());
             }
         }
@@ -293,9 +328,9 @@ void MeasureShape(Raven::JobSystem& jobs, const Shape& shape, const char* pGrain
     }
     const auto median = [&](Part part) { return GetPercentile(parts[part], 0.5); };
     std::printf("  parts_us build=%.2f compile=%.2f prepare=%.2f first_start=%.2f queue_per_job=%.3f"
-        " run_per_job=%.3f makespan=%.2f notify=%.2f utilization=%.1f%%\n",
+        " run_per_job=%.3f makespan=%.2f notify=%.2f utilization=%.1f%% bound=%.2f gap=%.2f\n",
         median(Build), median(Compile), median(Prepare), median(FirstStart), median(QueueWait),
-        median(Execution), median(Makespan), median(Notify), median(Utilization));
+        median(Execution), median(Makespan), median(Notify), median(Utilization), median(Bound), median(Gap));
     std::fflush(stdout);
 }
 
@@ -439,6 +474,7 @@ int main(int argumentCount, char** pArguments)
             MeasureShape(jobs, shape, "micro", 0, 200);
             MeasureShape(jobs, shape, "medium", 4000, 100);
             MeasureShape(jobs, shape, "large", 40000, 40);
+            MeasureShape(jobs, shape, "uneven", 4000, 60, true);
         }
         for (const std::size_t count : { 4u, 1024u, 65536u, 1048576u })
         {
