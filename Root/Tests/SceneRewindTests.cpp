@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <new>
 #include <string_view>
 #include <tuple>
@@ -65,48 +66,6 @@ void operator delete(void* pMemory, std::size_t) noexcept
     operator delete(pMemory);
 }
 
-// ============================================================================
-// 非公開メンバーの参照
-// ============================================================================
-// 明示的インスタンス化の引数にはアクセス検査が適用されないことを利用します。
-// 製品のヘッダーを変更せず、コンパイラ固有のオプションにも頼らないための、試験専用の手段です。
-namespace
-{
-template <class TTag, auto Member>
-struct PrivateMember
-{
-    friend constexpr auto GetPrivateMember(TTag)
-    {
-        return Member;
-    }
-};
-}
-
-#define RAVEN_TEST_PRIVATE_MEMBER(Tag, Member) \
-    namespace \
-    { \
-    struct Tag \
-    { \
-        friend constexpr auto GetPrivateMember(Tag); \
-    }; \
-    template struct PrivateMember<Tag, Member>; \
-    }
-
-RAVEN_TEST_PRIVATE_MEMBER(SceneSlots, &Raven::Scene::m_EntitySlots)
-RAVEN_TEST_PRIVATE_MEMBER(SceneFreeIndices, &Raven::Scene::m_FreeEntityIndices)
-RAVEN_TEST_PRIVATE_MEMBER(SceneDestroyQueue, &Raven::Scene::m_DestroyQueue)
-RAVEN_TEST_PRIVATE_MEMBER(SceneTransforms, &Raven::Scene::m_TransformSystem)
-RAVEN_TEST_PRIVATE_MEMBER(SceneAccumulator, &Raven::Scene::m_PhysicsAccumulator)
-RAVEN_TEST_PRIVATE_MEMBER(SceneStorages, &Raven::Scene::m_ComponentStorages)
-RAVEN_TEST_PRIVATE_MEMBER(WorldBroadPhase, &Raven::ph::PhysicsWorld::m_BroadPhase)
-RAVEN_TEST_PRIVATE_MEMBER(WorldManifolds, &Raven::ph::PhysicsWorld::m_Manifolds)
-RAVEN_TEST_PRIVATE_MEMBER(WorldPreviousManifolds, &Raven::ph::PhysicsWorld::m_PreviousManifolds)
-RAVEN_TEST_PRIVATE_MEMBER(WorldJoints, &Raven::ph::PhysicsWorld::m_JointVelocityConstraints)
-RAVEN_TEST_PRIVATE_MEMBER(WorldCenterOfMassBodies, &Raven::ph::PhysicsWorld::m_CenterOfMassBodies)
-RAVEN_TEST_PRIVATE_MEMBER(SimulationTick, &Raven::ph::PhysicsSimulationWorld::m_SimulationTick)
-RAVEN_TEST_PRIVATE_MEMBER(SimulationTime, &Raven::ph::PhysicsSimulationWorld::m_SimulationTimeSeconds)
-RAVEN_TEST_PRIVATE_MEMBER(BodyCenterOfMass, &Raven::RigidBodyComponent::m_CenterOfMass)
-
 namespace
 {
 namespace Ph = Raven::ph;
@@ -136,27 +95,6 @@ double GetElapsedMilliseconds(Clock::time_point start)
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
-template <class TTag, class TObject>
-auto& Access(TObject& object)
-{
-    return object.*GetPrivateMember(TTag{});
-}
-
-template <class TTag, class TObject>
-using MemberType = std::remove_cvref_t<decltype(std::declval<TObject&>().*GetPrivateMember(TTag{}))>;
-
-template <class TComponent>
-Raven::ComponentStorage<TComponent>* FindStorage(Raven::Scene& scene)
-{
-    auto& storages = Access<SceneStorages>(scene);
-    const auto iterator = storages.find(std::type_index(typeid(TComponent)));
-    if (iterator == storages.end())
-    {
-        return nullptr;
-    }
-    return static_cast<Raven::ComponentStorage<TComponent>*>(iterator->second.get());
-}
-
 // 復元する範囲です。不足した状態が結果へ影響することも確認するため、段階を分けます。
 enum class RestoreScope
 {
@@ -177,31 +115,76 @@ struct CenterOfMassRecord
 class SceneState
 {
 public:
-    void Capture(Raven::Scene& scene);
-    void Restore(Raven::Scene& scene, RestoreScope scope) const;
+    virtual ~SceneState() = default;
+    virtual void Capture(Raven::Scene& scene) = 0;
+    virtual void Restore(Raven::Scene& scene, RestoreScope scope) const = 0;
+};
+
+using SceneStateFactory = std::unique_ptr<SceneState> (*)();
+SceneStateFactory g_CreateSceneState = nullptr;
+
+template <auto Member, class TObject>
+using MemberType = std::remove_cvref_t<decltype(std::declval<TObject&>().*Member)>;
+
+// 非公開メンバーへのポインターをテンプレート引数で受け取る実装です。
+// 明示的インスタンス化の引数にはアクセス検査が適用されないため、製品のヘッダーを変更せず、
+// コンパイラ固有のオプションにも頼らずに状態を写し取れます。試験だけで使う手段です。
+template <auto Slots, auto FreeIndices, auto DestroyQueue, auto Transforms, auto Accumulator, auto Storages,
+    auto BroadPhase, auto Manifolds, auto PreviousManifolds, auto Joints, auto CenterOfMassBodies,
+    auto Tick, auto TimeSeconds, auto BodyCenterOfMass>
+class SceneStateImplementation final : public SceneState
+{
+public:
+    void Capture(Raven::Scene& scene) override;
+    void Restore(Raven::Scene& scene, RestoreScope scope) const override;
 
 private:
+    template <class TComponent>
+    static Raven::ComponentStorage<TComponent>* FindStorage(Raven::Scene& scene)
+    {
+        auto& storages = scene.*Storages;
+        const auto iterator = storages.find(std::type_index(typeid(TComponent)));
+        if (iterator == storages.end())
+        {
+            return nullptr;
+        }
+        return static_cast<Raven::ComponentStorage<TComponent>*>(iterator->second.get());
+    }
+
+    static std::unique_ptr<SceneState> Create()
+    {
+        return std::make_unique<SceneStateImplementation>();
+    }
+
+    // 明示的インスタンス化でこの初期化も生成され、main()より前に生成関数が登録されます。
+    static inline const bool s_IsRegistered = (g_CreateSceneState = &Create, true);
+
     std::tuple<
         Raven::ComponentStorage<Raven::TagComponent>,
         Raven::ComponentStorage<Raven::TransformComponent>,
         Raven::ComponentStorage<Raven::RigidBodyComponent>,
         Raven::ComponentStorage<Raven::ColliderComponent>> m_Components;
     std::vector<CenterOfMassRecord> m_CenterOfMass;
-    MemberType<SceneSlots, Raven::Scene> m_Slots;
-    MemberType<SceneFreeIndices, Raven::Scene> m_FreeIndices;
-    MemberType<SceneDestroyQueue, Raven::Scene> m_DestroyQueue;
-    MemberType<SceneTransforms, Raven::Scene> m_Transforms;
+    MemberType<Slots, Raven::Scene> m_Slots;
+    MemberType<FreeIndices, Raven::Scene> m_FreeIndices;
+    MemberType<DestroyQueue, Raven::Scene> m_DestroyQueue;
+    MemberType<Transforms, Raven::Scene> m_Transforms;
     float m_Accumulator = 0.0f;
-    MemberType<WorldBroadPhase, Ph::PhysicsWorld> m_BroadPhase;
-    MemberType<WorldManifolds, Ph::PhysicsWorld> m_Manifolds;
-    MemberType<WorldPreviousManifolds, Ph::PhysicsWorld> m_PreviousManifolds;
-    MemberType<WorldJoints, Ph::PhysicsWorld> m_Joints;
-    MemberType<WorldCenterOfMassBodies, Ph::PhysicsWorld> m_CenterOfMassBodies;
+    MemberType<BroadPhase, Ph::PhysicsWorld> m_BroadPhase;
+    MemberType<Manifolds, Ph::PhysicsWorld> m_Manifolds;
+    MemberType<PreviousManifolds, Ph::PhysicsWorld> m_PreviousManifolds;
+    MemberType<Joints, Ph::PhysicsWorld> m_Joints;
+    MemberType<CenterOfMassBodies, Ph::PhysicsWorld> m_CenterOfMassBodies;
     std::uint64_t m_Tick = 0u;
     double m_TimeSeconds = 0.0;
 };
 
-void SceneState::Capture(Raven::Scene& scene)
+template <auto Slots, auto FreeIndices, auto DestroyQueue, auto Transforms, auto Accumulator, auto Storages,
+    auto BroadPhase, auto Manifolds, auto PreviousManifolds, auto Joints, auto CenterOfMassBodies,
+    auto Tick, auto TimeSeconds, auto BodyCenterOfMass>
+void SceneStateImplementation<Slots, FreeIndices, DestroyQueue, Transforms, Accumulator, Storages,
+    BroadPhase, Manifolds, PreviousManifolds, Joints, CenterOfMassBodies,
+    Tick, TimeSeconds, BodyCenterOfMass>::Capture(Raven::Scene& scene)
 {
     // Storage内のvectorへの代入なので、同じSceneStateを再利用すれば確保済みの容量も再利用されます。
     std::apply([&scene](auto&... storage)
@@ -227,31 +210,36 @@ void SceneState::Capture(Raven::Scene& scene)
     {
         for (auto& body : *pBodies)
         {
-            const auto& source = Access<BodyCenterOfMass>(body);
+            const auto& source = body.*BodyCenterOfMass;
             m_CenterOfMass.push_back({ source.m_Mode, source.m_pScene, source.m_Entity,
                 source.m_IsBlocked, source.m_WasOverwritten });
         }
     }
 
-    m_Slots = Access<SceneSlots>(scene);
-    m_FreeIndices = Access<SceneFreeIndices>(scene);
-    m_DestroyQueue = Access<SceneDestroyQueue>(scene);
-    m_Transforms = Access<SceneTransforms>(scene);
-    m_Accumulator = Access<SceneAccumulator>(scene);
+    m_Slots = scene.*Slots;
+    m_FreeIndices = scene.*FreeIndices;
+    m_DestroyQueue = scene.*DestroyQueue;
+    m_Transforms = scene.*Transforms;
+    m_Accumulator = scene.*Accumulator;
 
     Ph::PhysicsWorld& world = scene.GetPhysicsWorld();
-    m_BroadPhase = Access<WorldBroadPhase>(world);
-    m_Manifolds = Access<WorldManifolds>(world);
-    m_PreviousManifolds = Access<WorldPreviousManifolds>(world);
-    m_Joints = Access<WorldJoints>(world);
-    m_CenterOfMassBodies = Access<WorldCenterOfMassBodies>(world);
+    m_BroadPhase = world.*BroadPhase;
+    m_Manifolds = world.*Manifolds;
+    m_PreviousManifolds = world.*PreviousManifolds;
+    m_Joints = world.*Joints;
+    m_CenterOfMassBodies = world.*CenterOfMassBodies;
 
     Ph::PhysicsSimulationWorld& simulation = scene.GetPhysicsSimulationWorld();
-    m_Tick = Access<SimulationTick>(simulation);
-    m_TimeSeconds = Access<SimulationTime>(simulation);
+    m_Tick = simulation.*Tick;
+    m_TimeSeconds = simulation.*TimeSeconds;
 }
 
-void SceneState::Restore(Raven::Scene& scene, RestoreScope scope) const
+template <auto Slots, auto FreeIndices, auto DestroyQueue, auto Transforms, auto Accumulator, auto Storages,
+    auto BroadPhase, auto Manifolds, auto PreviousManifolds, auto Joints, auto CenterOfMassBodies,
+    auto Tick, auto TimeSeconds, auto BodyCenterOfMass>
+void SceneStateImplementation<Slots, FreeIndices, DestroyQueue, Transforms, Accumulator, Storages,
+    BroadPhase, Manifolds, PreviousManifolds, Joints, CenterOfMassBodies,
+    Tick, TimeSeconds, BodyCenterOfMass>::Restore(Raven::Scene& scene, RestoreScope scope) const
 {
     std::apply([&scene](const auto&... storage)
     {
@@ -266,26 +254,26 @@ void SceneState::Restore(Raven::Scene& scene, RestoreScope scope) const
         (restore(storage), ...);
     }, m_Components);
 
-    Access<SceneSlots>(scene) = m_Slots;
-    Access<SceneFreeIndices>(scene) = m_FreeIndices;
-    Access<SceneDestroyQueue>(scene) = m_DestroyQueue;
-    Access<SceneTransforms>(scene) = m_Transforms;
-    Access<SceneAccumulator>(scene) = m_Accumulator;
+    scene.*Slots = m_Slots;
+    scene.*FreeIndices = m_FreeIndices;
+    scene.*DestroyQueue = m_DestroyQueue;
+    scene.*Transforms = m_Transforms;
+    scene.*Accumulator = m_Accumulator;
     if (scope == RestoreScope::Components)
     {
         return;
     }
 
     Ph::PhysicsWorld& world = scene.GetPhysicsWorld();
-    Access<WorldBroadPhase>(world) = m_BroadPhase;
-    Access<WorldManifolds>(world) = m_Manifolds;
-    Access<WorldPreviousManifolds>(world) = m_PreviousManifolds;
-    Access<WorldJoints>(world) = m_Joints;
-    Access<WorldCenterOfMassBodies>(world) = m_CenterOfMassBodies;
+    world.*BroadPhase = m_BroadPhase;
+    world.*Manifolds = m_Manifolds;
+    world.*PreviousManifolds = m_PreviousManifolds;
+    world.*Joints = m_Joints;
+    world.*CenterOfMassBodies = m_CenterOfMassBodies;
 
     Ph::PhysicsSimulationWorld& simulation = scene.GetPhysicsSimulationWorld();
-    Access<SimulationTick>(simulation) = m_Tick;
-    Access<SimulationTime>(simulation) = m_TimeSeconds;
+    simulation.*Tick = m_Tick;
+    simulation.*TimeSeconds = m_TimeSeconds;
     if (scope == RestoreScope::PhysicsState)
     {
         return;
@@ -295,7 +283,7 @@ void SceneState::Restore(Raven::Scene& scene, RestoreScope scope) const
     for (auto& body : *FindStorage<Raven::RigidBodyComponent>(scene))
     {
         const CenterOfMassRecord& record = m_CenterOfMass[bodyIndex];
-        auto& destination = Access<BodyCenterOfMass>(body);
+        auto& destination = body.*BodyCenterOfMass;
         destination.m_Mode = record.Mode;
         destination.m_pScene = record.pScene;
         destination.m_Entity = record.Entity;
@@ -303,6 +291,32 @@ void SceneState::Restore(Raven::Scene& scene, RestoreScope scope) const
         destination.m_WasOverwritten = record.WasOverwritten;
         ++bodyIndex;
     }
+}
+
+template class SceneStateImplementation<
+    &Raven::Scene::m_EntitySlots,
+    &Raven::Scene::m_FreeEntityIndices,
+    &Raven::Scene::m_DestroyQueue,
+    &Raven::Scene::m_TransformSystem,
+    &Raven::Scene::m_PhysicsAccumulator,
+    &Raven::Scene::m_ComponentStorages,
+    &Ph::PhysicsWorld::m_BroadPhase,
+    &Ph::PhysicsWorld::m_Manifolds,
+    &Ph::PhysicsWorld::m_PreviousManifolds,
+    &Ph::PhysicsWorld::m_JointVelocityConstraints,
+    &Ph::PhysicsWorld::m_CenterOfMassBodies,
+    &Ph::PhysicsSimulationWorld::m_SimulationTick,
+    &Ph::PhysicsSimulationWorld::m_SimulationTimeSeconds,
+    &Raven::RigidBodyComponent::m_CenterOfMass>;
+
+std::vector<std::unique_ptr<SceneState>> CreateHistory(std::size_t length)
+{
+    std::vector<std::unique_ptr<SceneState>> history;
+    for (std::size_t index = 0u; index < length; ++index)
+    {
+        history.push_back(g_CreateSceneState());
+    }
+    return history;
 }
 
 // ============================================================================
@@ -491,8 +505,8 @@ void TestReplay(const SceneLayout& layout)
         test.Step();
     }
 
-    SceneState saved;
-    saved.Capture(test.GetScene());
+    const std::unique_ptr<SceneState> saved = g_CreateSceneState();
+    saved->Capture(test.GetScene());
     const StateBits savedBits = ReadState(test.GetScene());
     Check(test.GetScene().GetPhysicsWorld().GetContactManifolds().empty() == false, "the scene has contacts");
     std::vector<StateBits> reference;
@@ -504,11 +518,11 @@ void TestReplay(const SceneLayout& layout)
     Check(reference.back() != savedBits, "the scene moves during the replay range");
 
     // 不足した範囲の復元では必ず差が出ることを確認し、比較自体が差を検出できることも示します。
-    saved.Restore(test.GetScene(), RestoreScope::Components);
+    saved->Restore(test.GetScene(), RestoreScope::Components);
     const int componentMismatch = FindFirstMismatch(test, reference);
     Check(componentMismatch >= 0, "restoring only components diverges");
 
-    saved.Restore(test.GetScene(), RestoreScope::PhysicsState);
+    saved->Restore(test.GetScene(), RestoreScope::PhysicsState);
     const int physicsMismatch = FindFirstMismatch(test, reference);
     if (layout.UsesCenterOfMass == true)
     {
@@ -523,7 +537,7 @@ void TestReplay(const SceneLayout& layout)
     int fullMismatch = -1;
     for (int attempt = 0; attempt < 2; ++attempt)
     {
-        saved.Restore(test.GetScene(), RestoreScope::All);
+        saved->Restore(test.GetScene(), RestoreScope::All);
         Check(ReadState(test.GetScene()) == savedBits, "the restored state equals the saved state");
         fullMismatch = FindFirstMismatch(test, reference);
         Check(fullMismatch < 0, "restoring all state replays exactly");
@@ -538,18 +552,18 @@ void TestHistory(const SceneLayout& layout)
     constexpr std::size_t HistoryLength = 60u;
     constexpr std::size_t FrameCount = 100u;
     TestScene test(layout);
-    std::vector<SceneState> history(HistoryLength);
+    const std::vector<std::unique_ptr<SceneState>> history = CreateHistory(HistoryLength);
     std::vector<StateBits> frames;
     for (std::size_t frame = 0u; frame < FrameCount; ++frame)
     {
         test.Step();
-        history[frame % HistoryLength].Capture(test.GetScene());
+        history[frame % HistoryLength]->Capture(test.GetScene());
         frames.push_back(ReadState(test.GetScene()));
     }
     for (const std::size_t framesAgo : { std::size_t{ 1u }, std::size_t{ 10u }, HistoryLength - 1u })
     {
         const std::size_t frame = FrameCount - 1u - framesAgo;
-        history[frame % HistoryLength].Restore(test.GetScene(), RestoreScope::All);
+        history[frame % HistoryLength]->Restore(test.GetScene(), RestoreScope::All);
         Check(ReadState(test.GetScene()) == frames[frame], "a past frame is restored from the history");
         test.Step();
         Check(ReadState(test.GetScene()) == frames[frame + 1u], "the frame after the restored one is reproduced");
@@ -653,11 +667,11 @@ void Measure(const SceneLayout& layout)
         }
     }
 
-    std::vector<SceneState> history(HistoryLength);
+    const std::vector<std::unique_ptr<SceneState>> history = CreateHistory(HistoryLength);
     const std::size_t bytesBefore = g_LiveAllocationBytes;
-    for (SceneState& state : history)
+    for (const std::unique_ptr<SceneState>& state : history)
     {
-        state.Capture(test.GetScene());
+        state->Capture(test.GetScene());
     }
     const std::size_t historyBytes = g_LiveAllocationBytes - bytesBefore;
 
@@ -667,10 +681,10 @@ void Measure(const SceneLayout& layout)
     const std::size_t allocationsBefore = g_AllocationCount;
     for (int round = 0; round < CaptureRounds; ++round)
     {
-        for (SceneState& state : history)
+        for (const std::unique_ptr<SceneState>& state : history)
         {
             const Clock::time_point start = Clock::now();
-            state.Capture(test.GetScene());
+            state->Capture(test.GetScene());
             captureSamples.push_back(GetElapsedMilliseconds(start));
         }
     }
@@ -678,10 +692,10 @@ void Measure(const SceneLayout& layout)
         / static_cast<double>(captureSamples.size());
 
     std::vector<double> restoreSamples;
-    for (const SceneState& state : history)
+    for (const std::unique_ptr<SceneState>& state : history)
     {
         const Clock::time_point start = Clock::now();
-        state.Restore(test.GetScene(), RestoreScope::All);
+        state->Restore(test.GetScene(), RestoreScope::All);
         restoreSamples.push_back(GetElapsedMilliseconds(start));
     }
     std::printf("measure,%s,bodies=%d,manifolds=%zu,step_p50_ms=%.4f,step_p95_ms=%.4f,capture_p50_ms=%.4f,"
