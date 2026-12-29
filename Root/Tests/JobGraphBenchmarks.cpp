@@ -9,6 +9,9 @@
 //   gapはMakespan / bound。スケジュール順・Queue競合・起床の改善で縮められる余地の上限を示す。
 // - late_chainは独立Jobの後に直列の経路を登録し、投入順の実行で最長経路が遅れる形状。
 //   unevenは16件に1件だけ16倍の処理を行う。
+// - absent_runsは、Jobを1件も実行しなかったWorkerがいるrunの割合。last_joinは、参加したWorkerのうち
+//   最後の1本が最初のJobを始めた時刻。同時に実行できるJobがWorker数より少ない形状では、不参加は正常。
+// - --pin-strideはWorkerを論理CPUへ固定し、OSの配置による影響を切り分ける。製品の動作は変更しない。
 // - 割当は時間計測と別の試行で、全スレッドのoperator newの回数と要求バイト数を数える。
 //   newの置換はこの実行ファイルだけに限る。
 // 時間は環境に依存する参考値で、合否には使わない。結果の一致だけをCheckで検査する。
@@ -20,17 +23,31 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <barrier>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <future>
 #include <new>
 #include <numeric>
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+#else
+#include <pthread.h>
+#include <sched.h>
+#endif
 
 namespace
 {
@@ -212,6 +229,73 @@ double GetMakespanBound(const Shape& shape, const Raven::JobGraphProfile& profil
     return std::max(longest, average);
 }
 
+struct Participation
+{
+    std::size_t m_WorkerCount = 0;
+    double m_LastJoin = 0.0;
+};
+
+Participation GetParticipation(const Raven::JobGraphProfile& profile)
+{
+    std::vector<double> firstStarts(profile.m_WorkerCount, -1.0);
+    for (const auto& node : profile.m_Nodes)
+    {
+        double& firstStart = firstStarts[node.m_WorkerIndex.value()];
+        const double started = ToMicroseconds(node.m_StartedAt);
+        if (firstStart < 0.0 || started < firstStart)
+        {
+            firstStart = started;
+        }
+    }
+    Participation result;
+    for (const double firstStart : firstStarts)
+    {
+        if (firstStart >= 0.0)
+        {
+            ++result.m_WorkerCount;
+            result.m_LastJoin = std::max(result.m_LastJoin, firstStart);
+        }
+    }
+    return result;
+}
+
+bool PinCurrentThread(std::size_t cpu)
+{
+#ifdef _WIN32
+    // Processor Groupは切り替えないため、現在のGroup内の64論理CPUまでを対象にする。
+    return cpu < 64 && SetThreadAffinityMask(GetCurrentThread(), DWORD_PTR{ 1 } << cpu) != 0;
+#else
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(cpu, &set);
+    return pthread_setaffinity_np(pthread_self(), sizeof(set), &set) == 0;
+#endif
+}
+
+void PinWorkers(Raven::JobSystem& jobs, std::size_t stride)
+{
+    const auto workers = jobs.GetWorkerCount();
+    Check((workers - 1) * stride < std::thread::hardware_concurrency(), "not enough logical processors to pin");
+    // 全員が揃うまで戻らないJobをWorker数だけ投入し、各Workerに1件ずつ実行させる。
+    std::barrier rendezvous(static_cast<std::ptrdiff_t>(workers));
+    std::vector<std::future<bool>> results;
+    for (std::size_t index = 0; index < workers; ++index)
+    {
+        results.push_back(jobs.Submit([&rendezvous, cpu = index * stride]
+        {
+            const bool isPinned = PinCurrentThread(cpu);
+            rendezvous.arrive_and_wait();
+            return isPinned;
+        }));
+    }
+    bool isPinned = true;
+    for (auto& result : results)
+    {
+        isPinned = result.get() && isPinned;
+    }
+    Check(isPinned, "pin worker");
+}
+
 void MeasureShape(Raven::JobSystem& jobs, const Shape& shape, const char* pGrain, std::size_t iterations,
     std::size_t samples, bool isUneven = false)
 {
@@ -263,8 +347,10 @@ void MeasureShape(Raven::JobSystem& jobs, const Shape& shape, const char* pGrain
     constexpr std::size_t warmup = 5;
     constexpr std::array<const char*, modeCount> names{ "rebuild", "reuse", "profile" };
     std::array<std::vector<double>, modeCount> times;
-    enum Part { Build, Compile, Prepare, FirstStart, QueueWait, Execution, Makespan, Notify, Utilization, Bound, Gap, PartCount };
+    enum Part { Build, Compile, Prepare, FirstStart, QueueWait, Execution, Makespan, Notify, Utilization, Bound, Gap, LastJoin, PartCount };
     std::array<std::vector<double>, PartCount> parts;
+    std::size_t absentRuns = 0;
+    auto minimumWorkers = jobs.GetWorkerCount();
     for (std::size_t sample = 0; sample < samples + warmup; ++sample)
     {
         for (std::size_t order = 0; order < modeCount; ++order)
@@ -302,6 +388,10 @@ void MeasureShape(Raven::JobSystem& jobs, const Shape& shape, const char* pGrain
                 parts[Bound].push_back(bound);
                 parts[Gap].push_back(ToMicroseconds(profile.m_Makespan) / bound);
                 parts[Utilization].push_back(100.0 * profile.GetWorkerUtilization());
+                const auto participation = GetParticipation(profile);
+                parts[LastJoin].push_back(participation.m_LastJoin);
+                absentRuns += participation.m_WorkerCount < profile.m_WorkerCount ? 1u : 0u;
+                minimumWorkers = std::min(minimumWorkers, participation.m_WorkerCount);
             }
         }
     }
@@ -331,6 +421,9 @@ void MeasureShape(Raven::JobSystem& jobs, const Shape& shape, const char* pGrain
         " run_per_job=%.3f makespan=%.2f notify=%.2f utilization=%.1f%% bound=%.2f gap=%.2f\n",
         median(Build), median(Compile), median(Prepare), median(FirstStart), median(QueueWait),
         median(Execution), median(Makespan), median(Notify), median(Utilization), median(Bound), median(Gap));
+    std::printf("  workers absent_runs=%.1f%% minimum=%zu last_join_us=%.2f last_join_p95_us=%.2f\n",
+        100.0 * static_cast<double>(absentRuns) / static_cast<double>(samples), minimumWorkers,
+        median(LastJoin), GetPercentile(parts[LastJoin], 0.95));
     std::fflush(stdout);
 }
 
@@ -462,13 +555,28 @@ void WriteSnapshot(Raven::JobSystem& jobs, const Shape& shape, const std::string
 }
 }
 
-// 引数: [Worker数（既定4）] [DOT / JSONの出力先（拡張子なし、省略時は出力しない）]
+// 引数: [--pin-stride=N] [Worker数（既定4）] [DOT / JSONの出力先（拡張子なし、省略時は出力しない）]
+// --pin-stride=Nは、i番目のWorkerを論理CPU i * Nへ固定する。省略時は固定しない。
 int main(int argumentCount, char** pArguments)
 {
     try
     {
+        constexpr std::string_view pinOption = "--pin-stride=";
+        std::size_t pinStride = 0;
+        if (argumentCount > 1 && std::string_view(pArguments[1]).starts_with(pinOption) == true)
+        {
+            pinStride = std::stoul(pArguments[1] + pinOption.size());
+            Check(pinStride > 0, "pin stride");
+            --argumentCount;
+            ++pArguments;
+        }
         const std::size_t workers = argumentCount > 1 ? std::stoul(pArguments[1]) : 4u;
         Raven::JobSystem jobs(workers);
+        std::printf("logical_processors=%u pin_stride=%zu\n", std::thread::hardware_concurrency(), pinStride);
+        if (pinStride > 0)
+        {
+            PinWorkers(jobs, pinStride);
+        }
         for (const auto& shape : CreateShapes(256))
         {
             MeasureShape(jobs, shape, "micro", 0, 200);
