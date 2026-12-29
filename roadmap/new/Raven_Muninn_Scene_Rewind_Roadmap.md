@@ -2,7 +2,7 @@
 
 - 作成日: 2026-12-30 (JST)
 - 基準: `master` / `fbf299fbc7b82585bbb5479908ec6f7897759d8e`
-- 承認: 名称「Muninn」とMN00、MN01の開始（2026-12-30、KOICHI）。MN02以降は未承認
+- 承認: 名称「Muninn」とMN00、MN01、MN02の開始（2026-12-30、KOICHI）。MN03以降は未承認
 - 記載区分: 「事実」はコードまたは実測で確認したもの、「提案」は承認前の案、「未確認」は検証していないもの
 
 ## 1. 目的と範囲
@@ -72,8 +72,8 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 | 型（仮称） | 役割 |
 |---|---|
 | `SceneRewindHistory` | フレーム数と容量の上限を持つ循環バッファー |
-| `SceneSnapshot` | 1フレーム分のEntity表、Component、Transform（MN01で実装）。物理の状態はMN02で扱う |
-| `PhysicsWorldState` | 接触、BroadPhase、関節、重心モード、物理時刻 |
+| `SceneSnapshot` | 1フレーム分のEntity表、Component、Transform（MN01で実装）と剛体物理の状態（MN02で実装） |
+| `PhysicsWorldState` | 重力、接触、BroadPhase、関節、重心モードの登録、物理時刻（MN02で実装） |
 | `SceneRewindParticipant` | LayerやSolverが自分の状態の保存と復元を登録する窓口 |
 
 ### 4.1 MN01の実装
@@ -83,7 +83,14 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 - コピーできないComponentを保持するSceneは、保存の時点で型名を返して拒否する。
 - 復元は、すべてのコピーを作ってから例外の出ない交換だけを行う。途中でコピーに失敗してもSceneは変わらない。
 - 保存元とは別のScene、または `OnDestroy` 後のSceneへの復元は拒否する。
-- 固定ステップの端数時間は物理の時刻と一組のため、MN02で扱う。
+
+### 4.2 MN02の実装
+
+- `Root/Root/Raven/Physics/PhysicsWorldState.h` が剛体物理の状態を写し、`SceneSnapshot` が所有する。重心モードの実行時状態と固定ステップの端数時間は `SceneSnapshot` が直接扱う。
+- 前回の接触（`m_PreviousManifolds`）は保存しない。衝突検出が読み取る前に今回の接触で上書きするため、結果に影響しない。2.1の「物理の内部状態」にはMN00の試験で写した前回の接触が含まれている。
+- 流体・柔体・熱・天体・電磁気・連続体、または保存量の観測を使うSceneは、保存と復元の両方で機能名を返して拒否する。対応はMN05で行う。
+- `ContactSolverSettings` は調整用の設定として扱い、復元しない。
+- `SceneRewindTests.cpp` は `SceneSnapshot` だけを使う。2.1の「不足した状態では一致しない」ことの確認はMN00の結果として残し、試験からは除いた。
 
 ## 5. マイルストーン
 
@@ -93,7 +100,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 |---|---|---|---|
 | MN00 | 基準文書と一致試験の土台 | WindowsとLinuxで一致し、上限値の案がある | 実装済み |
 | MN01 | Entity表と全Componentの保存・復元 | 生成、破棄、Component追加・削除をまたいで元に戻る | 実装済み |
-| MN02 | 剛体物理の内部状態と重心モード | 60ステップの再計算がビット一致する | 未承認 |
+| MN02 | 剛体物理の内部状態と重心モード | 60ステップの再計算がビット一致する | 実装済み |
 | MN03 | 履歴、上限、復元要求のAPI、Sceneへの組み込み | 任意のNフレーム前へ戻る。無効時は保存と確保が0回 | 未承認 |
 | MN04 | 参加者の窓口、Animator、キャラクター、Layer | 再生時刻、姿勢、操作状態が戻る | 未承認 |
 | MN05 | ゼリー・布、CPU流体、熱、天体、電磁気、連続体 | 対象ごとに再計算が一致し、未対応の対象は拒否する | 未承認 |
