@@ -32,6 +32,7 @@
 #include "Raven/Scene/SceneTitle.h"
 #include "Raven/Scene/Tests/SceneGraphSelfTests.h"
 #include "Raven/Scene/Tests/SceneRewindHistorySelfTests.h"
+#include "Raven/Scene/Tests/SceneGameRewindSelfTests.h"
 #include "Raven/Scene/Tests/SceneRewindParticipantSelfTests.h"
 #include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
 #include "Raven/Scene/Tests/SceneTransformSelfTests.h"
@@ -150,6 +151,8 @@ int main(int argc, char* argv[])
     bool editorBackendComparison = false;
     bool testSceneFluid = false;
     bool hasPassedSceneFluid = false;
+    std::unique_ptr<Raven::Input> pSceneGameRewindInput;
+    bool hasPassedSceneGameRewind = false;
     bool diagnosticMeasurements = false;
     std::uint16_t diagnosticRemotePort = 0;
     std::uint32_t disabledDiagnosticCategories = 0;
@@ -173,6 +176,12 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-scene-fluid")
         {
             testSceneFluid = true;
+            continue;
+        }
+        if (backendArgument == "--test-scene-game-rewind")
+        {
+            // 先に作られたInputが使われるため、Windowより前に生成します。
+            pSceneGameRewindInput = Raven::tests::CreateSceneGameRewindInput();
             continue;
         }
         if (backendArgument == "--gpu-sph-demo" || backendArgument == "--test-gpu-sph-render")
@@ -1316,6 +1325,14 @@ int main(int argc, char* argv[])
     {
         app.PushLayer(Raven::CreateSceneFluidVerificationLayer(app, hasPassedSceneFluid));
     }
+    if (pSceneGameRewindInput != nullptr)
+    {
+        app.PushLayer(Raven::tests::CreateSceneGameRewindTestLayer(app, *pSceneGameRewindInput, hasPassedSceneGameRewind));
+    }
     app.Run();
+    if (pSceneGameRewindInput != nullptr && hasPassedSceneGameRewind == false)
+    {
+        return 1;
+    }
     return testSceneFluid && hasPassedSceneFluid == false ? 1 : 0;
 }

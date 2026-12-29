@@ -10,6 +10,38 @@
 namespace Raven
 {
 
+namespace
+{
+class JellyRewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override { return std::make_unique<JellyRewindState>(*this); }
+    std::size_t GetAllocatedBytes() const override { return sizeof(JellyRewindState) + Solver.GetAllocatedBytes(); }
+
+    ph::SoftBodySolver::RuntimeState Solver;
+};
+}
+
+std::unique_ptr<SceneRewindState> SoftBodyJellyMeshDeformer::CreateRewindState() const
+{
+    return std::make_unique<JellyRewindState>();
+}
+
+void SoftBodyJellyMeshDeformer::CaptureRewindState(SceneRewindState& state) const
+{
+    m_Solver.CaptureRuntimeState(static_cast<JellyRewindState&>(state).Solver);
+}
+
+bool SoftBodyJellyMeshDeformer::CanRestoreRewindState(const SceneRewindState& state) const
+{
+    return m_Solver.CanRestoreRuntimeState(static_cast<const JellyRewindState&>(state).Solver);
+}
+
+void SoftBodyJellyMeshDeformer::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    m_Solver.RestoreRuntimeState(static_cast<JellyRewindState&>(state).Solver);
+}
+
 SoftBodyJellyMeshDeformer::SoftBodyJellyMeshDeformer(
     const ph::SoftBodyJellySettings& settings,
     const math::Vec3& color)

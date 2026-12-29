@@ -62,9 +62,16 @@ void BroadPhase::ComputePairs(Scene& scene, PairContainer& outPairs)
     const auto generatePairs =
         [&](auto& emitted)
         {
-            for (const auto& [entityValue, proxyId] : m_Proxies)
+            // Pairの順序は接触を解く順序になり、計算結果に影響します。m_Proxiesの列挙順は複製すると
+            // 変わり得るため、巻き戻した後も同じ結果になるよう、複製しても変わらないNode番号の順に調べます。
+            for (uint32_t proxyId = 0u; proxyId < m_Tree.GetNodes().size(); ++proxyId)
             {
-                const Entity entity(EntityHandle::FromValue(entityValue), &scene);
+                if (m_Tree.IsProxy(proxyId) == false)
+                {
+                    continue;
+                }
+
+                const Entity entity(m_Tree.GetEntity(proxyId).GetHandle(), &scene);
                 if (scene.IsEntityAlive(entity) == false)
                 {
                     continue;

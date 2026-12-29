@@ -431,6 +431,27 @@ public:
         return m_ParticleTriangleCollisionStatistics;
     }
 
+    // Stepを越えて残る値のコピーです。拘束のLambdaと探索用の表はStepの先頭で作り直すため含みません。
+    // SolverIterationsなどの設定は調整用の値のため、復元しても現在の値を維持します。
+    struct RuntimeState
+    {
+        uint64_t m_DefinitionVersion = 0u;
+        math::Vec3 m_Gravity{};
+        math::Vec3 m_ExternalAcceleration{};
+        std::vector<SoftBodyParticle> m_Particles;
+        std::vector<SoftBodySphereCollider> m_SphereColliders;
+        std::vector<SoftBodyCapsuleCollider> m_CapsuleColliders;
+        std::vector<SoftBodyPlaneCollider> m_PlaneColliders;
+
+        std::size_t GetAllocatedBytes() const;
+    };
+    // stateの確保済みの領域を再利用します。
+    void CaptureRuntimeState(RuntimeState& state) const;
+    // Particleまたは拘束を追加・削除した後は、保存した位置と拘束の対応が変わるためfalseを返します。
+    bool CanRestoreRuntimeState(const RuntimeState& state) const;
+    // stateと内容を交換します。CanRestoreRuntimeState()がtrueの場合だけ呼び出せます。
+    void RestoreRuntimeState(RuntimeState& state) noexcept;
+
     // Browser Debug Viewerなど、低頻度の診断表示から直近Particle-Triangle Hash Buildの
     // Active Cell状態を取得します。Grid本体は公開せず、Debug用値型だけをコピーします。
     void CollectParticleTriangleSpatialHashDebugInfo(
@@ -491,6 +512,8 @@ private:
     math::Vec3 m_Gravity{ 0.0f, -9.81f, 0.0f };
     math::Vec3 m_ExternalAcceleration{};
     SoftBodySolverSettings m_Settings{};
+    // Particleと拘束の構成が変わるたびに増やし、RuntimeStateが今の構成に合うか判定します。
+    uint64_t m_DefinitionVersion = 0u;
     std::vector<SoftBodyParticle> m_Particles;
     std::vector<XPBDDistanceConstraint> m_DistanceConstraints;
     std::vector<XPBDDihedralConstraint> m_DihedralConstraints;

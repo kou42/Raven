@@ -169,17 +169,24 @@ void BroadPhase::Synchronize(Scene& scene, Allocator* temporaryAllocator)
             }
 
             // Sceneから消えたEntityのプロキシを破棄し、孤立ノードを残さないようにします。
-            for (auto iterator = m_Proxies.begin(); iterator != m_Proxies.end(); )
+            // 破棄の順序はTreeの形と空きNodeの順序を決めます。m_Proxiesの列挙順は複製すると変わり得るため、
+            // 複製しても変わらないNode番号の順に処理します。DestroyProxyはNodeの追加と番号の変更をしません。
+            for (uint32_t proxyId = 0u; proxyId < m_Tree.GetNodes().size(); ++proxyId)
             {
-                if (ContainsSeen(seen, iterator->first))
+                if (m_Tree.IsProxy(proxyId) == false)
                 {
-                    ++iterator;
                     continue;
                 }
 
-                m_Tree.DestroyProxy(iterator->second);
-                m_PreviousCenters.erase(iterator->first);
-                iterator = m_Proxies.erase(iterator);
+                const uint64_t entityValue = m_Tree.GetEntity(proxyId).GetValue();
+                if (ContainsSeen(seen, entityValue) == true)
+                {
+                    continue;
+                }
+
+                m_Tree.DestroyProxy(proxyId);
+                m_PreviousCenters.erase(entityValue);
+                m_Proxies.erase(entityValue);
             }
         };
 

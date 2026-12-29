@@ -1,5 +1,6 @@
 #include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
 #include "Raven/Physics/Astro/CelestialBody.h"
+#include "Raven/Physics/Collision/BroadPhase.inl"
 #include "Raven/Physics/Electromagnetism/ElectricCharge.h"
 #include "Raven/Physics/SoftBody/SoftBodySolver.h"
 #include "Raven/Physics/Thermal/ThermalComponents.h"
@@ -10,12 +11,24 @@
 #include <random>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Raven::tests
 {
 namespace
 {
+using ProxyMap = std::unordered_map<uint64_t, uint32_t>;
+ProxyMap& GetProxyMap(ph::BroadPhase& broadPhase);
+
+// 標準ライブラリによって変わるハッシュ表の列挙順を、どの環境でも意図的に変えられるようにします。
+template <ProxyMap ph::BroadPhase::* Member>
+struct ProxyMapAccess
+{
+    friend ProxyMap& GetProxyMap(ph::BroadPhase& broadPhase) { return broadPhase.*Member; }
+};
+template struct ProxyMapAccess<&ph::BroadPhase::m_Proxies>;
+
 struct SnapshotLateComponent
 {
     int Value = 0;
@@ -423,6 +436,88 @@ void TestViewInvalidation()
 #endif
 }
 
+// 複製したBroadPhaseのハッシュ表の列挙順が元と違っても、同じ順序の衝突候補を返すことを確認します。
+void TestBroadPhaseOrder()
+{
+    constexpr int BodyCount = 24;
+    constexpr int StepCount = 20;
+    constexpr int RespawnInterval = 4;
+    constexpr std::size_t LargeBucketCount = 4099u;
+    Scene scene;
+    std::vector<Entity> bodies;
+    const auto spawn = [&](int index)
+    {
+        Entity body = scene.CreateEntity("Body");
+        scene.AddComponent<ColliderComponent>(body.GetIndex());
+        const float offset = static_cast<float>(index);
+        scene.GetComponent<TransformComponent>(body.GetIndex()).Position = { offset * 0.3f, offset * 0.1f, 0.0f };
+        bodies.push_back(body);
+    };
+    for (int index = 0; index < BodyCount; ++index)
+    {
+        spawn(index);
+    }
+    ph::BroadPhase original;
+    std::vector<ph::BroadPhasePair> pairs;
+    original.ComputePairs(scene, pairs);
+    ph::BroadPhase copied = original;
+    GetProxyMap(copied).rehash(LargeBucketCount);
+    const auto readOrder = [](const ProxyMap& proxies)
+    {
+        std::vector<uint64_t> order;
+        for (const auto& [entityValue, proxyId] : proxies)
+        {
+            static_cast<void>(proxyId);
+            order.push_back(entityValue);
+        }
+        return order;
+    };
+    // 列挙順が同じ標準ライブラリでも試験になるよう、逆順に登録し直します。
+    if (readOrder(GetProxyMap(original)) == readOrder(GetProxyMap(copied)))
+    {
+        const ProxyMap source = GetProxyMap(copied);
+        const std::vector<uint64_t> order = readOrder(source);
+        ProxyMap reversed(LargeBucketCount);
+        for (auto iterator = order.rbegin(); iterator != order.rend(); ++iterator)
+        {
+            reversed.emplace(*iterator, source.at(*iterator));
+        }
+        GetProxyMap(copied).swap(reversed);
+    }
+    Require(readOrder(GetProxyMap(original)) != readOrder(GetProxyMap(copied)), "the hash table orders differ");
+
+    std::vector<ph::BroadPhasePair> copiedPairs;
+    for (int step = 0; step < StepCount; ++step)
+    {
+        if (step % RespawnInterval == RespawnInterval - 1)
+        {
+            // まとめて破棄してから作り直し、Treeの形も順序に依存しないことを確認します。
+            // 空きNodeは次の作成で再利用されるため、繰り返します。
+            for (const Entity body : bodies)
+            {
+                if (body.GetIndex() % 3u != 0u)
+                {
+                    scene.DestroyEntity(body);
+                }
+            }
+            std::erase_if(bodies, [&scene](Entity body) { return scene.IsEntityAlive(body) == false; });
+            for (int index = 0; index < BodyCount / 2; ++index)
+            {
+                spawn(index);
+            }
+        }
+        original.ComputePairs(scene, pairs);
+        copied.ComputePairs(scene, copiedPairs);
+        Require(pairs.empty() == false, "the bodies overlap");
+        Require(pairs.size() == copiedPairs.size(), "the copied broad phase returns the same pair count");
+        for (std::size_t index = 0u; index < pairs.size(); ++index)
+        {
+            Require(pairs[index].A == copiedPairs[index].A && pairs[index].B == copiedPairs[index].B,
+                "the copied broad phase returns the pairs in the same order");
+        }
+    }
+}
+
 void ApplyRandomOperation(Scene& scene, std::mt19937& random)
 {
     std::vector<Entity> entities;
@@ -505,6 +600,7 @@ void TestRandomReplay()
 
 void RunSceneSnapshotSelfTests()
 {
+    TestBroadPhaseOrder();
     TestEntitiesAndComponents();
     TestHierarchy();
     TestRejection();

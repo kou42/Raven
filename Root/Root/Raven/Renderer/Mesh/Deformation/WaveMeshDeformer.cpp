@@ -8,6 +8,39 @@
 namespace Raven
 {
 
+namespace
+{
+// 頂点は基準形状と時刻から毎回計算するため、保存するのは時刻だけです。
+class WaveRewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override { return std::make_unique<WaveRewindState>(*this); }
+    std::size_t GetAllocatedBytes() const override { return sizeof(WaveRewindState); }
+
+    float ElapsedTime = 0.0f;
+};
+}
+
+std::unique_ptr<SceneRewindState> WaveMeshDeformer::CreateRewindState() const
+{
+    return std::make_unique<WaveRewindState>();
+}
+
+void WaveMeshDeformer::CaptureRewindState(SceneRewindState& state) const
+{
+    static_cast<WaveRewindState&>(state).ElapsedTime = m_ElapsedTime;
+}
+
+bool WaveMeshDeformer::CanRestoreRewindState(const SceneRewindState&) const
+{
+    return true;
+}
+
+void WaveMeshDeformer::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    m_ElapsedTime = static_cast<WaveRewindState&>(state).ElapsedTime;
+}
+
 void WaveMeshDeformer::CaptureBasePositions(Mesh& mesh)
 {
     const Ref<MeshGeometry>& geometry = mesh.GetGeometry();
@@ -54,7 +87,19 @@ void WaveMeshDeformer::Update(Mesh& mesh, float deltaTime)
     }
 
     m_ElapsedTime += deltaTime;
+    RefreshMesh(mesh);
+}
 
+void WaveMeshDeformer::RefreshMesh(Mesh& mesh)
+{
+    const Ref<MeshGeometry>& geometry = mesh.GetGeometry();
+    if (geometry == nullptr || m_BasePositions.empty() == true
+        || geometry->GetVertices().size() != m_BasePositions.size())
+    {
+        return;
+    }
+
+    const std::vector<MeshVertex>& sourceVertices = geometry->GetVertices();
     std::vector<MeshVertex> deformedVertices = sourceVertices;
 
     for (std::size_t i = 0; i < deformedVertices.size(); ++i)

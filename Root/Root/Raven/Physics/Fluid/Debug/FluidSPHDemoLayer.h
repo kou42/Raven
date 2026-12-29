@@ -10,6 +10,7 @@
 #include "Raven/Renderer/Layer/Layer.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
 #include "Raven/Scene/Entity.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 
 namespace Raven
 {
@@ -62,6 +63,9 @@ private:
 private:
     Application& m_Application;
     ph::SceneFluidSimulation m_Simulation;
+    // 流体の再生を止めている間も同じ粒子を戻せるよう、FluidWorldへの登録とは別に保持します。
+    SceneRewindRegistration m_RewindRegistration;
+    uint64_t m_SnapshotRestoreCount = 0u;
     std::vector<ph::FluidParticle>& m_Particles;
     ph::FluidCouplingBinding& m_CouplingBinding;
     std::vector<ph::FluidParticle> m_InitialParticles;

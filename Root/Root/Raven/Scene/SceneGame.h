@@ -1,4 +1,5 @@
 ﻿#include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 #include "Raven/Scene/SceneViewportRenderer.h"
 #include "Raven/Renderer/Texture/Texture.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
@@ -16,6 +17,7 @@
 #include "Raven/Gltf/StaticSceneSpawner.h"
 
 #include <optional>
+#include <random>
 #include <unordered_map>
 #include <vector>
 
@@ -35,7 +37,7 @@ struct SceneGamePreparedResources;
 // Camera行列はSceneGameへミラーせず、描画時にCameraをRenderer::BeginScene()へ渡します。
 // Game ViewはPrimary SceneCamera、Scene Viewは渡されたEditor Cameraを同じRenderScene()へ
 // 流すことで、Material / PhysicsDebugを含む全描画がRenderer Camera Contextを共有します。
-class SceneGame : public Scene, public SceneViewportRenderer
+class SceneGame : public Scene, public SceneViewportRenderer, public SceneRewindParticipant
 {
     // Human検証LayerはSceneGame共通Materialを利用するため、最小限のprivateアクセスだけを許可します。
     // Human Entity自体のLifetimeはHumanSkinningDebugLayer / SkinnedMeshSceneSpawner側が管理し、
@@ -60,6 +62,8 @@ public:
         // TerrainもHumanと同じ遅延Load契約へ揃えます。
         // Raven/Assets/Models/Terrain.glb が未配置なら既存検証Sceneを変更せずskipします。
         PushLayer(CreateScope<Gltf::TerrainStaticSceneLayer>(*this));
+
+        m_RewindRegistration = RegisterRewindParticipant(*this);
     }
     ~SceneGame() override;
     const char* GetSDFDebugStatus() const;
@@ -87,6 +91,14 @@ public:
     {
         RenderScene(camera);
     }
+
+    // 球の一覧、球を作る乱数、StateMachine検証の時刻を戻します。
+    // 一時停止、画面操作、流体の設定は利用者の操作なので、現在の値を維持します。
+    const char* GetRewindName() const override { return "SceneGame"; }
+    std::unique_ptr<SceneRewindState> CreateRewindState() const override;
+    void CaptureRewindState(SceneRewindState& state) const override;
+    bool CanRestoreRewindState(const SceneRewindState& state) const override;
+    void RestoreRewindState(SceneRewindState& state) noexcept override;
 
 protected:
     bool ShouldUpdateSimulation() const override { return m_IsPaused == false; }
@@ -118,6 +130,9 @@ private:
         float Radius = 0.5f;
     };
 
+    class RewindState;
+
+    float RandomRange(float minValue, float maxValue);
     void SpawnSphereBatch(int count);
     void ClearSphereBatch();
     int ComputeOptimizedSpawnCount() const;
@@ -199,6 +214,9 @@ private:
     Entity m_BoxEntity;
     Entity m_AnimationTestEntity;
 
+    // 巻き戻した後に同じ球を作れるよう、乱数はSceneごとに所有します。
+    std::mt19937 m_RandomGenerator{ std::random_device{}() };
+
     // StateMachine検証用の周期タイマーです。Animation再生時間とは分離し、
     // Parameter入力シーケンスの時間だけを管理します。
     float m_AnimationStateMachineTime = 0.0f;
@@ -260,6 +278,8 @@ private:
     float m_InitialVelocityZMax = 6.0f;
     float m_SphereScaleMin = 0.7f;
     float m_SphereScaleMax = 1.5f;
+
+    SceneRewindRegistration m_RewindRegistration;
 };
 
 } // namespace Raven

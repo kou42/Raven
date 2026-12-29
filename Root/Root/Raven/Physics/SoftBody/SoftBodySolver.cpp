@@ -192,6 +192,7 @@ SoftBodySolver& SoftBodySolver::operator=(const SoftBodySolver& other)
 {
     if (this != &other)
     {
+        ++m_DefinitionVersion;
         m_Gravity = other.m_Gravity;
         m_ExternalAcceleration = other.m_ExternalAcceleration;
         m_Settings = other.m_Settings;
@@ -249,6 +250,7 @@ uint32_t SoftBodySolver::AddParticle(const math::Vec3& position, float inverseMa
     particle.InverseMass = std::max(0.0f, inverseMass);
 
     m_Particles.push_back(particle);
+    ++m_DefinitionVersion;
     return static_cast<uint32_t>(m_Particles.size() - 1u);
 }
 
@@ -269,6 +271,7 @@ uint32_t SoftBodySolver::AddDistanceConstraint(uint32_t particleA, uint32_t part
     constraint.Lambda = 0.0f;
 
     m_DistanceConstraints.push_back(constraint);
+    ++m_DefinitionVersion;
     // 次の自己衝突Stepで除外Pair Cacheを1回だけ再構築します。
     m_SelfCollisionExcludedParticlePairsDirty = true;
     return static_cast<uint32_t>(m_DistanceConstraints.size() - 1u);
@@ -315,6 +318,7 @@ uint32_t SoftBodySolver::AddDihedralConstraint(
     }
 
     m_DihedralConstraints.push_back(constraint);
+    ++m_DefinitionVersion;
     return static_cast<uint32_t>(m_DihedralConstraints.size() - 1u);
 }
 
@@ -465,8 +469,57 @@ void SoftBodySolver::ClearPlaneColliders()
     m_PlaneColliders.clear();
 }
 
+std::size_t SoftBodySolver::RuntimeState::GetAllocatedBytes() const
+{
+    std::size_t byteCount = m_Particles.capacity() * sizeof(SoftBodyParticle)
+        + m_SphereColliders.capacity() * sizeof(SoftBodySphereCollider)
+        + m_CapsuleColliders.capacity() * sizeof(SoftBodyCapsuleCollider)
+        + m_PlaneColliders.capacity() * sizeof(SoftBodyPlaneCollider);
+    for (const SoftBodySphereCollider& collider : m_SphereColliders)
+    {
+        byteCount += collider.ParticleLambdas.capacity() * sizeof(float);
+    }
+    for (const SoftBodyCapsuleCollider& collider : m_CapsuleColliders)
+    {
+        byteCount += collider.m_ParticleLambdas.capacity() * sizeof(float);
+    }
+    for (const SoftBodyPlaneCollider& collider : m_PlaneColliders)
+    {
+        byteCount += collider.ParticleLambdas.capacity() * sizeof(float);
+    }
+    return byteCount;
+}
+
+void SoftBodySolver::CaptureRuntimeState(RuntimeState& state) const
+{
+    state.m_DefinitionVersion = m_DefinitionVersion;
+    state.m_Gravity = m_Gravity;
+    state.m_ExternalAcceleration = m_ExternalAcceleration;
+    state.m_Particles = m_Particles;
+    state.m_SphereColliders = m_SphereColliders;
+    state.m_CapsuleColliders = m_CapsuleColliders;
+    state.m_PlaneColliders = m_PlaneColliders;
+}
+
+bool SoftBodySolver::CanRestoreRuntimeState(const RuntimeState& state) const
+{
+    // GetParticles()から直接増減された場合は番号が変わらないため、数も確認します。
+    return state.m_DefinitionVersion == m_DefinitionVersion && state.m_Particles.size() == m_Particles.size();
+}
+
+void SoftBodySolver::RestoreRuntimeState(RuntimeState& state) noexcept
+{
+    std::swap(m_Gravity, state.m_Gravity);
+    std::swap(m_ExternalAcceleration, state.m_ExternalAcceleration);
+    m_Particles.swap(state.m_Particles);
+    m_SphereColliders.swap(state.m_SphereColliders);
+    m_CapsuleColliders.swap(state.m_CapsuleColliders);
+    m_PlaneColliders.swap(state.m_PlaneColliders);
+}
+
 void SoftBodySolver::Clear()
 {
+    ++m_DefinitionVersion;
     // SolverのTopologyを完全に作り直すためのClearです。
     // Colliderも同時に消えるため、Deformer側はCloth再構築後に保持している設定を再登録します。
     m_Particles.clear();

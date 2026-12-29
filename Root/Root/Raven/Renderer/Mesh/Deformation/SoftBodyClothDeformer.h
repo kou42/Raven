@@ -5,6 +5,7 @@
 
 #include "Raven/Physics/SoftBody/SoftBodyCloth.h"
 #include "Raven/Renderer/Mesh/Deformation/MeshDeformer.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
 
 namespace Raven
@@ -21,7 +22,7 @@ namespace Raven
 //
 // 現段階の物理計算はClothローカル空間で完結します。World-spaceのRigidBodyとの双方向連成は
 // このDeformerへ直接混ぜず、後続の連成レイヤーからSolverへCollider情報を渡す想定です。
-class SoftBodyClothDeformer : public MeshDeformer
+class SoftBodyClothDeformer : public MeshDeformer, public SceneRewindParticipant
 {
 public:
     SoftBodyClothDeformer(uint32_t rows, uint32_t columns);
@@ -51,6 +52,13 @@ public:
     void SimulateSoftBody(float deltaTime) override { Simulate(deltaTime); }
     void SynchronizeSoftBodyMesh(Mesh& mesh) override { SynchronizeMesh(mesh); }
 
+    SceneRewindParticipant* GetRewindParticipant() override { return this; }
+    const char* GetRewindName() const override { return "SoftBodyClothDeformer"; }
+    std::unique_ptr<SceneRewindState> CreateRewindState() const override;
+    void CaptureRewindState(SceneRewindState& state) const override;
+    bool CanRestoreRewindState(const SceneRewindState& state) const override;
+    void RestoreRewindState(SceneRewindState& state) noexcept override;
+
     // Clothローカル空間上の静的Sphere Colliderを設定します。
     // 初期化後に変更された場合もSolverへ設定を再登録します。
     void SetCollisionSphere(const math::Vec3& center, float radius);
@@ -60,12 +68,12 @@ public:
     // Colliderが無効ならfalseを返し、未初期化時のIndexを有効値として扱わないようにします。
     bool TryGetCollisionSphereIndex(uint32_t& outColliderIndex) const
     {
-        if (m_CollisionSphereEnabled == false || m_Initialized == false)
+        if (m_Collision.m_SphereEnabled == false || m_Initialized == false)
         {
             return false;
         }
 
-        outColliderIndex = m_CollisionSphereIndex;
+        outColliderIndex = m_Collision.m_SphereIndex;
         return true;
     }
 
@@ -133,15 +141,22 @@ private:
     bool m_Initialized = false;
 
     // Collider設定はDeformer側にも保持し、Cloth再構築後にSolverへ復元します。
-    bool m_CollisionSphereEnabled = false;
-    math::Vec3 m_CollisionSphereCenter{};
-    float m_CollisionSphereRadius = 0.0f;
-    uint32_t m_CollisionSphereIndex = 0u;
+    // Solver側のColliderと食い違わないよう、巻き戻しではSolverの値と一緒に戻します。
+    struct CollisionState
+    {
+        bool m_SphereEnabled = false;
+        math::Vec3 m_SphereCenter{};
+        float m_SphereRadius = 0.0f;
+        uint32_t m_SphereIndex = 0u;
 
-    bool m_CollisionPlaneEnabled = false;
-    math::Vec3 m_CollisionPlaneNormal{ 0.0f, 1.0f, 0.0f };
-    float m_CollisionPlaneOffset = 0.0f;
-    uint32_t m_CollisionPlaneIndex = 0u;
+        bool m_PlaneEnabled = false;
+        math::Vec3 m_PlaneNormal{ 0.0f, 1.0f, 0.0f };
+        float m_PlaneOffset = 0.0f;
+        uint32_t m_PlaneIndex = 0u;
+    };
+    class RewindState;
+
+    CollisionState m_Collision;
 
     // 0.04 / 0.05 / 0.06比較で最短だった0.06を通常デフォルトにします。
     // RuntimeからSetterで変更してもClothを再構築せず、次StepからBroad Phaseだけ差し替えられます。

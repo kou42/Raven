@@ -31,6 +31,9 @@ void PhysicsWorldState::SwapWith(PhysicsSimulationWorld& world) noexcept
     m_CenterOfMassBodies.swap(rigidWorld.m_CenterOfMassBodies);
     std::swap(m_SimulationTick, world.m_SimulationTick);
     std::swap(m_SimulationTimeSeconds, world.m_SimulationTimeSeconds);
+    // 捨てた未来のDeformerへの参照を残しません。次のMeshDeformationSystem::Update()が登録し直します。
+    world.m_SoftBodyWorld.Clear();
+    world.m_RigidSoftSphereColliderBindings.clear();
 }
 
 std::size_t PhysicsWorldState::GetAllocatedBytes() const
@@ -42,14 +45,11 @@ std::size_t PhysicsWorldState::GetAllocatedBytes() const
 
 const char* PhysicsWorldState::FindUnsupportedFeature(const PhysicsSimulationWorld& world)
 {
-    if (world.m_FluidWorld.GetRegisteredSimulationParticipantCount() > 0u
-        || world.m_FluidWorld.GetCouplingBindingCount() > 0u)
-    {
-        return "Fluid";
-    }
-    if (world.m_SoftBodyWorld.GetRegisteredSolverCount() > 0u
-        || world.m_SoftBodyWorld.GetRegisteredSimulationParticipantCount() > 0u
-        || world.m_RigidSoftSphereColliderBindings.empty() == false)
+    // Componentから登録した柔体はSceneSnapshotが扱います。それ以外は、値の持ち主がわからないため扱えません。
+    if (world.m_SoftBodyWorld.IsRegisteredFromScene() == false
+        && (world.m_SoftBodyWorld.GetRegisteredSolverCount() > 0u
+            || world.m_SoftBodyWorld.GetRegisteredSimulationParticipantCount() > 0u
+            || world.m_RigidSoftSphereColliderBindings.empty() == false))
     {
         return "SoftBody";
     }

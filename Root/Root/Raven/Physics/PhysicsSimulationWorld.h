@@ -57,6 +57,11 @@ public:
 
     void Clear();
 
+    // Clear()した後の登録を、SceneのComponentから作ったものとして扱います。
+    // MeshDeformationSystemだけが使います。巻き戻しは、この登録の値だけをComponentからたどって保存できます。
+    void BeginSceneRegistration();
+    bool IsRegisteredFromScene() const { return m_IsRegisteredFromScene; }
+
     bool ContainsSolver(const SoftBodySolver& solver) const;
     bool ContainsSimulationParticipant(const SoftBodySimulationParticipant& participant) const;
 
@@ -72,6 +77,7 @@ public:
 private:
     std::vector<SoftBodySolver*> m_Solvers;
     std::vector<SoftBodySimulationParticipant*> m_SimulationParticipants;
+    bool m_IsRegisteredFromScene = false;
 };
 
 // ============================================================================

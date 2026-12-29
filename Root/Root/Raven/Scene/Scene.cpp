@@ -7,6 +7,7 @@
 #include "Raven/Diagnostics/DiagnosticMeasurement.h"
 #include "Raven/Renderer/Renderer.h"
 #include "Raven/Renderer/Mesh/Mesh.h"
+#include "Raven/Renderer/Mesh/Deformation/MeshDeformationSystem.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Physics/Debug/PhysicsDebugRenderer.h"
 #include "Raven/Animation/AnimationSystem.h"
@@ -440,6 +441,8 @@ void Scene::ApplyRewindRequest()
     {
         return;
     }
+    // 停止中はDeformerが更新されないため、戻した状態をここでMeshへ反映します。
+    MeshDeformationSystem::RefreshMeshes(*this);
     for (auto& layer : m_layers)
     {
         layer->OnSceneRewound(*this);

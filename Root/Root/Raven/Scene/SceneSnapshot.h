@@ -19,7 +19,8 @@ enum class SceneSnapshotResult
     Succeeded,
     // コピーできないComponentをSceneが保持しているため、保存できません。
     NonCopyableComponent,
-    // 流体・柔体・熱・天体・電磁気・連続体、または保存量の観測を使うSceneには対応していません。
+    // GPU流体・熱・天体・電磁気・連続体、または保存量の観測を使うSceneには対応していません。
+    // CPU流体と柔体も、値の持ち主をSceneからたどれない場合は対応していません。
     UnsupportedPhysics,
     // 保存に成功していないSnapshotからは復元できません。
     NotCaptured,
@@ -30,7 +31,9 @@ enum class SceneSnapshotResult
     // Participantが、保存した値は現在の構成に合わないと判断しました。
     ParticipantRejected,
     // 保存後にAnimatorのSkeleton、またはStateMachineのState・Parameter・Transitionの構成が変わりました。
-    AnimationChanged
+    AnimationChanged,
+    // 保存後に、布やゼリーの粒子または拘束の構成が変わりました。
+    DeformationChanged
 };
 
 struct SceneSnapshotStatus
@@ -40,7 +43,7 @@ struct SceneSnapshotStatus
     const char* pComponentName = nullptr;
     // UnsupportedPhysicsの原因になった機能の名前です。文字列リテラルを指します。
     const char* pPhysicsFeatureName = nullptr;
-    // ParticipantsChangedとParticipantRejectedの原因になったParticipantの名前です。文字列リテラルを指します。
+    // ParticipantsChanged、ParticipantRejected、DeformationChangedの原因になったParticipantの名前です。文字列リテラルを指します。
     const char* pParticipantName = nullptr;
 
     bool IsSucceeded() const { return Result == SceneSnapshotResult::Succeeded; }
@@ -48,10 +51,13 @@ struct SceneSnapshotStatus
 
 // ある時点のEntity表、全Component、World Transformのキャッシュ、剛体物理の状態を保存し、同じSceneへ戻します。
 // AnimatorComponentが参照するAnimatorとStateMachineの実行時の値、登録したSceneRewindParticipantの値も含みます。
+// MeshDeformationComponentが参照する布・ゼリー・波の実行時の値も含みます。
 // 復元後に同じ入力と同じ固定ステップを与えると、剛体の計算は元の結果と一致します。
 //
 // 対象外: 登録していないLayerと派生Sceneのメンバー、Solverの設定、Scene外のSystem（Ragdollなど）。
-// Animator以外のshared_ptrは参照だけを保存します。MeshDeformationInstanceなど、参照先の値は戻りません。
+// AnimatorとMeshDeformationInstance以外のshared_ptrは参照だけを保存し、参照先の値は戻りません。
+// 柔体の登録は復元で空になり、次のMeshDeformationSystem::Update()が作り直します。
+// Meshの頂点は変えません。必要な場合は復元後にMeshDeformationSystem::RefreshMeshes()を呼んでください。
 // 保存中は参照先（MeshやMaterialなど）も解放されません。
 //
 // 呼び出しはSceneを更新するThreadで、Scene更新・Viewの走査・Componentの参照を使っていない時点に限ります。
@@ -107,6 +113,17 @@ private:
         std::unique_ptr<SceneRewindState> State;
     };
 
+    struct DeformationRecord
+    {
+        // 参照を保持して、破棄後に同じアドレスへ作られた別のDeformerへStateを使い回すことを防ぎます。
+        std::shared_ptr<MeshDeformationInstance> pInstance;
+        std::unique_ptr<SceneRewindState> State;
+    };
+
+    static SceneRewindParticipant* FindDeformationParticipant(const MeshDeformationComponent& component);
+    static bool IsFluidSupported(const Scene& scene);
+    void CaptureDeformations(const Scene& scene);
+    SceneSnapshotStatus CheckDeformations() const;
     void CaptureAnimators(const Scene& scene);
     void CaptureParticipants(const Scene& scene);
     // 保存したAnimatorComponentのうち、Animatorを持つものをm_AnimatorRecordsと同じ順に渡します。
@@ -132,6 +149,7 @@ private:
     std::vector<CenterOfMassRecord> m_CenterOfMassRecords;
     std::vector<AnimatorRecord> m_AnimatorRecords;
     std::vector<ParticipantRecord> m_ParticipantRecords;
+    std::vector<DeformationRecord> m_DeformationRecords;
     ph::PhysicsWorldState m_PhysicsState;
     float m_PhysicsAccumulator = 0.0f;
 };

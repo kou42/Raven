@@ -8,6 +8,7 @@ namespace Raven
 {
 
 class Mesh;
+class SceneRewindParticipant;
 
 namespace ph
 {
@@ -67,6 +68,14 @@ public:
     void SimulateSoftBody(float deltaTime) override { static_cast<void>(deltaTime); }
 
     virtual void SynchronizeSoftBodyMesh(Mesh& mesh) { static_cast<void>(mesh); }
+
+    // 更新を越えて残る値を持つDeformerだけが、Sceneの巻き戻しで保存・復元する窓口を返します。
+    // MeshDeformationComponentから見つけるため、Sceneへの登録は不要です。
+    // SoftBodyを持つDeformerがnullptrを返すSceneは、一部だけが過去へ戻らないよう保存を拒否します。
+    virtual SceneRewindParticipant* GetRewindParticipant() { return nullptr; }
+
+    // 時刻を進めず、現在の状態をMeshへ反映します。停止中に巻き戻しても表示を一致させるために使います。
+    virtual void RefreshMesh(Mesh& mesh) { SynchronizeSoftBodyMesh(mesh); }
 
     // Physics側はRendererのMesh型を知らないため、Game/Renderer側で事前に同期対象だけを関連付けます。
     // MeshDeformationInstanceがMeshとDeformerを同じlifetimeで所有し、Destroy QueueはPhysics後に処理されるため、

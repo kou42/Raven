@@ -2177,6 +2177,8 @@ D:.
     |   |   |   |       EditorBackendComparisonScene.h
     |   |   |   |
     |   |   |   \---Tests
+    |   |   |           SceneGameRewindSelfTests.cpp
+    |   |   |           SceneGameRewindSelfTests.h
     |   |   |           SceneGraphSelfTests.cpp
     |   |   |           SceneGraphSelfTests.h
     |   |   |           SceneLifecycleSelfTests.cpp

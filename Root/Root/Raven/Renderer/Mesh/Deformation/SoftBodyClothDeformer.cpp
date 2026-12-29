@@ -74,6 +74,41 @@ void RecalculateClothNormals(
 }
 } // namespace
 
+class SoftBodyClothDeformer::RewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override { return std::make_unique<RewindState>(*this); }
+    std::size_t GetAllocatedBytes() const override { return sizeof(RewindState) + Solver.GetAllocatedBytes(); }
+
+    CollisionState Collision;
+    ph::SoftBodySolver::RuntimeState Solver;
+};
+
+std::unique_ptr<SceneRewindState> SoftBodyClothDeformer::CreateRewindState() const
+{
+    return std::make_unique<RewindState>();
+}
+
+void SoftBodyClothDeformer::CaptureRewindState(SceneRewindState& state) const
+{
+    RewindState& destination = static_cast<RewindState&>(state);
+    destination.Collision = m_Collision;
+    m_Solver.CaptureRuntimeState(destination.Solver);
+}
+
+bool SoftBodyClothDeformer::CanRestoreRewindState(const SceneRewindState& state) const
+{
+    // Meshからの初期化でSolverを作り直すため、初期化をまたぐ復元もここで拒否されます。
+    return m_Solver.CanRestoreRuntimeState(static_cast<const RewindState&>(state).Solver);
+}
+
+void SoftBodyClothDeformer::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    RewindState& source = static_cast<RewindState&>(state);
+    m_Collision = source.Collision;
+    m_Solver.RestoreRuntimeState(source.Solver);
+}
+
 SoftBodyClothDeformer::SoftBodyClothDeformer(uint32_t rows, uint32_t columns)
     : m_Rows(rows),
       m_Columns(columns)
@@ -103,9 +138,9 @@ SoftBodyClothDeformer::SoftBodyClothDeformer(uint32_t rows, uint32_t columns)
 void SoftBodyClothDeformer::SetCollisionSphere(const math::Vec3& center, float radius)
 {
     // radius <= 0.0f は無効Colliderとして扱い、負の半径がSolverへ入らないようclampします。
-    m_CollisionSphereEnabled = radius > 0.0f;
-    m_CollisionSphereCenter = center;
-    m_CollisionSphereRadius = std::max(0.0f, radius);
+    m_Collision.m_SphereEnabled = radius > 0.0f;
+    m_Collision.m_SphereCenter = center;
+    m_Collision.m_SphereRadius = std::max(0.0f, radius);
 
     if (m_Initialized == true)
     {
@@ -115,8 +150,8 @@ void SoftBodyClothDeformer::SetCollisionSphere(const math::Vec3& center, float r
 
 void SoftBodyClothDeformer::DisableCollisionSphere()
 {
-    m_CollisionSphereEnabled = false;
-    m_CollisionSphereRadius = 0.0f;
+    m_Collision.m_SphereEnabled = false;
+    m_Collision.m_SphereRadius = 0.0f;
 
     if (m_Initialized == true)
     {
@@ -127,9 +162,9 @@ void SoftBodyClothDeformer::DisableCollisionSphere()
 void SoftBodyClothDeformer::SetCollisionPlane(const math::Vec3& normal, float offset)
 {
     // Normalの正規化とゼロベクトルfallbackはSolver側へ集約します。
-    m_CollisionPlaneEnabled = true;
-    m_CollisionPlaneNormal = normal;
-    m_CollisionPlaneOffset = offset;
+    m_Collision.m_PlaneEnabled = true;
+    m_Collision.m_PlaneNormal = normal;
+    m_Collision.m_PlaneOffset = offset;
 
     if (m_Initialized == true)
     {
@@ -139,7 +174,7 @@ void SoftBodyClothDeformer::SetCollisionPlane(const math::Vec3& normal, float of
 
 void SoftBodyClothDeformer::DisableCollisionPlane()
 {
-    m_CollisionPlaneEnabled = false;
+    m_Collision.m_PlaneEnabled = false;
 
     if (m_Initialized == true)
     {
@@ -159,14 +194,14 @@ void SoftBodyClothDeformer::ApplyCollisionSphereToSolver()
     // 現段階ではデモ用Sphereを1個だけ管理するため、一度全削除して設定値から再登録します。
     m_Solver.ClearSphereColliders();
 
-    if (m_CollisionSphereEnabled == false || m_CollisionSphereRadius <= 0.0f)
+    if (m_Collision.m_SphereEnabled == false || m_Collision.m_SphereRadius <= 0.0f)
     {
         return;
     }
 
-    m_CollisionSphereIndex = m_Solver.AddSphereCollider(
-        m_CollisionSphereCenter,
-        m_CollisionSphereRadius);
+    m_Collision.m_SphereIndex = m_Solver.AddSphereCollider(
+        m_Collision.m_SphereCenter,
+        m_Collision.m_SphereRadius);
 }
 
 void SoftBodyClothDeformer::ApplyCollisionPlaneToSolver()
@@ -174,14 +209,14 @@ void SoftBodyClothDeformer::ApplyCollisionPlaneToSolver()
     // Sphereと同じく、現在はDeformerが1枚の床Planeを管理する最小構成です。
     m_Solver.ClearPlaneColliders();
 
-    if (m_CollisionPlaneEnabled == false)
+    if (m_Collision.m_PlaneEnabled == false)
     {
         return;
     }
 
-    m_CollisionPlaneIndex = m_Solver.AddPlaneCollider(
-        m_CollisionPlaneNormal,
-        m_CollisionPlaneOffset);
+    m_Collision.m_PlaneIndex = m_Solver.AddPlaneCollider(
+        m_Collision.m_PlaneNormal,
+        m_Collision.m_PlaneOffset);
 }
 
 bool SoftBodyClothDeformer::InitializeFromMesh(Mesh& mesh)

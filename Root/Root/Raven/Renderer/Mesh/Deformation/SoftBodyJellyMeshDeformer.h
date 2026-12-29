@@ -9,6 +9,7 @@
 #include "Raven/Physics/SoftBody/SoftBodyJellySurface.h"
 #include "Raven/Renderer/Mesh/Deformation/MeshDeformer.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 
 namespace Raven
 {
@@ -34,7 +35,7 @@ namespace Raven
 // 現在は上記責務をSimulate()とSynchronizeMesh()へ分離しています。
 // これによりSimulationだけをPhysics Fixed Stepへ移管しても、Renderer側の頂点同期処理を
 // そのまま再利用できます。互換Update()は両処理を連続実行するため、直接利用時の契約も維持します。
-class SoftBodyJellyMeshDeformer final : public MeshDeformer
+class SoftBodyJellyMeshDeformer final : public MeshDeformer, public SceneRewindParticipant
 {
 public:
     explicit SoftBodyJellyMeshDeformer(
@@ -57,6 +58,13 @@ public:
     bool HasSeparatedSoftBodyUpdate() const override { return true; }
     void SimulateSoftBody(float deltaTime) override { Simulate(deltaTime); }
     void SynchronizeSoftBodyMesh(Mesh& mesh) override { SynchronizeMesh(mesh); }
+
+    SceneRewindParticipant* GetRewindParticipant() override { return this; }
+    const char* GetRewindName() const override { return "SoftBodyJellyMeshDeformer"; }
+    std::unique_ptr<SceneRewindState> CreateRewindState() const override;
+    void CaptureRewindState(SceneRewindState& state) const override;
+    bool CanRestoreRewindState(const SceneRewindState& state) const override;
+    void RestoreRewindState(SceneRewindState& state) noexcept override;
 
     // Deformerが保持するSurface Topologyに対応したDynamic Geometryを生成します。
     Ref<MeshGeometry> CreateGeometry() const;

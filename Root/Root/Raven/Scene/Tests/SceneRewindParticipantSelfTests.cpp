@@ -1,9 +1,18 @@
 #include "Raven/Scene/Tests/SceneRewindParticipantSelfTests.h"
 #include "Raven/Animation/SkeletalMeshDeformer.h"
 #include "Raven/Character/Debug/CharacterControllerDemoLayer.h"
+#include "Raven/Core/Jobs/JobSystem.h"
 #include "Raven/Core/MouseCodes.h"
 #include "Raven/Gltf/SkinnedMeshRuntime.h"
+#include "Raven/Physics/Fluid/SceneFluidSimulation.h"
+#include "Raven/Physics/RigidSoftCouplingComponent.h"
 #include "Raven/Renderer/Mesh/Deformation/MeshDeformationInstance.h"
+#include "Raven/Renderer/Mesh/Deformation/MeshDeformationSystem.h"
+#include "Raven/Renderer/Mesh/Deformation/SoftBodyClothDeformer.h"
+#include "Raven/Renderer/Mesh/Deformation/SoftBodyJellyMeshDeformer.h"
+#include "Raven/Renderer/Mesh/Deformation/WaveMeshDeformer.h"
+#include "Raven/Renderer/Mesh/Mesh.h"
+#include "Raven/Renderer/Mesh/PrimitiveMeshFactory.h"
 #include "Raven/Scene/SceneCameraSystem.h"
 #include "Raven/Scene/SceneRewindHistory.h"
 
@@ -806,6 +815,342 @@ void TestMotionSwitch()
     matcher.RestoreRuntimeState(past);
     Require(matcher.GetConfig().SwitchCost == 3.0f, "the current settings are kept");
 }
+
+// ============================================================================
+// 布・ゼリー・波
+// ============================================================================
+std::shared_ptr<MeshDeformationInstance> CreateDeformation(Ref<Mesh> mesh, Scope<MeshDeformer> deformer)
+{
+    return std::make_shared<MeshDeformationInstance>(std::move(mesh), std::move(deformer));
+}
+
+Entity AddDeformation(Scene& scene, const char* pName, std::shared_ptr<MeshDeformationInstance> instance)
+{
+    const Entity entity = scene.CreateEntity(pName);
+    scene.AddComponent<MeshDeformationComponent>(entity.GetIndex()) =
+        MeshDeformationComponent{ std::move(instance), true };
+    return entity;
+}
+
+Entity AddDynamicSphere(Scene& scene, const math::Vec3& position, float radius, const math::Vec3& velocity)
+{
+    const Entity entity = scene.CreateEntity("Sphere");
+    scene.GetComponent<TransformComponent>(entity.GetIndex()).Position = position;
+    RigidBodyComponent body;
+    body.SetBodyType(BodyType::Dynamic);
+    body.SetMass(4.0f);
+    body.LinearVelocity = velocity;
+    body.AllowSleep = false;
+    scene.AddComponent<RigidBodyComponent>(entity.GetIndex()) = body;
+    ColliderComponent collider;
+    collider.Type = ColliderType::Sphere;
+    collider.Radius = radius;
+    scene.AddComponent<ColliderComponent>(entity.GetIndex()) = collider;
+    return entity;
+}
+
+// Demoと同じ大きさの布へ、剛体の球を双方向の連成で当てます。
+struct DeformableObjects
+{
+    explicit DeformableObjects(Scene& scene)
+    {
+        constexpr float ClothScale = 22.0f;
+        constexpr float SphereRadius = 2.4f;
+        Ref<Mesh> clothMesh = PrimitiveMeshFactory::CreateDynamicGrid(24, 24);
+        auto cloth = CreateScope<SoftBodyClothDeformer>(24u, 24u);
+        pCloth = cloth.get();
+        cloth->SetCollisionSphere({ 0.0f, 0.0f, 0.36f }, SphereRadius / ClothScale);
+        cloth->SetCollisionPlane({ 0.0f, 1.0f, 0.0f }, -18.0f / ClothScale);
+        Cloth = CreateDeformation(clothMesh, std::move(cloth));
+        ClothEntity = AddDeformation(scene, "Cloth", Cloth);
+        TransformComponent& clothTransform = scene.GetComponent<TransformComponent>(ClothEntity.GetIndex());
+        clothTransform.Position = { 0.0f, 18.0f, -10.0f };
+        clothTransform.Scale = { ClothScale, ClothScale, ClothScale };
+
+        Sphere = AddDynamicSphere(scene, clothTransform.Position + math::Vec3{ 0.0f, 0.0f, 0.36f * ClothScale },
+            SphereRadius, { 0.0f, 0.0f, -8.0f });
+        ph::RigidSoftCouplingComponent coupling;
+        coupling.SourceRigidEntity = Sphere.GetHandle();
+        coupling.ReactionEnabled = true;
+        coupling.ReactionImpulseScale = 0.12f;
+        coupling.MaximumReactionImpulse = 18.0f;
+        scene.AddComponent<ph::RigidSoftCouplingComponent>(ClothEntity.GetIndex()) = coupling;
+
+        ph::SoftBodyJellySettings settings;
+        settings.CellsX = 3u;
+        settings.CellsY = 3u;
+        settings.CellsZ = 3u;
+        auto jelly = CreateScope<SoftBodyJellyMeshDeformer>(settings);
+        pJelly = jelly.get();
+        jelly->SetCollisionPlane({ 0.0f, 1.0f, 0.0f }, -1.2f);
+        Ref<Mesh> jellyMesh = CreateRef<Mesh>(jelly->CreateGeometry());
+        Jelly = CreateDeformation(jellyMesh, std::move(jelly));
+        AddDeformation(scene, "Jelly", Jelly);
+
+        Wave = CreateDeformation(PrimitiveMeshFactory::CreateDynamicGrid(8, 8), CreateScope<WaveMeshDeformer>(0.18f, 10.0f, 2.4f));
+        AddDeformation(scene, "Wave", Wave);
+    }
+
+    std::string ReadMeshes() const
+    {
+        StateWriter writer;
+        for (const std::shared_ptr<MeshDeformationInstance>& instance : { Cloth, Jelly, Wave })
+        {
+            for (const MeshVertex& vertex : instance->GetMesh()->GetGeometry()->GetVertices())
+            {
+                writer.Write(vertex.Position);
+                writer.Write(vertex.Normal);
+            }
+        }
+        return writer.GetBytes();
+    }
+
+    std::string Read(Scene& scene) const
+    {
+        StateWriter writer;
+        for (const ph::SoftBodySolver* pSolver : { &pCloth->GetSolver(), &pJelly->GetSolver() })
+        {
+            for (const ph::SoftBodyParticle& particle : pSolver->GetParticles())
+            {
+                writer.Write(particle.Position);
+                writer.Write(particle.PreviousPosition);
+                writer.Write(particle.Velocity);
+                writer.Write(particle.InverseMass);
+            }
+            for (const ph::SoftBodySphereCollider& collider : pSolver->GetSphereColliders())
+            {
+                writer.Write(collider.Center);
+                writer.Write(collider.AccumulatedReactionImpulse);
+                writer.Write(collider.ContactCount);
+            }
+            for (const ph::SoftBodyPlaneCollider& collider : pSolver->GetPlaneColliders())
+            {
+                writer.Write(collider.Offset);
+            }
+        }
+        writer.Write(scene.GetComponent<TransformComponent>(Sphere.GetIndex()).Position);
+        writer.Write(scene.GetComponent<RigidBodyComponent>(Sphere.GetIndex()).LinearVelocity);
+        writer.Write(scene.GetComponent<RigidBodyComponent>(Sphere.GetIndex()).AngularVelocity);
+        return writer.GetBytes() + ReadMeshes();
+    }
+
+    std::shared_ptr<MeshDeformationInstance> Cloth;
+    std::shared_ptr<MeshDeformationInstance> Jelly;
+    std::shared_ptr<MeshDeformationInstance> Wave;
+    SoftBodyClothDeformer* pCloth = nullptr;
+    SoftBodyJellyMeshDeformer* pJelly = nullptr;
+    Entity ClothEntity;
+    Entity Sphere;
+};
+
+void TestDeformations()
+{
+    ScriptedScene scene;
+    DeformableObjects objects(scene);
+    bool hasContact = false;
+    scene.OnFrame = [&scene, &objects, &hasContact](int frame)
+    {
+        // ゼリーの床を途中で動かし、Colliderの位置も戻ることを確認します。
+        if (frame == 130)
+        {
+            objects.pJelly->SetCollisionPlane({ 0.0f, 1.0f, 0.0f }, -1.1f);
+        }
+        // 布の球は連成が毎Step更新するため、無効化して登録し直す経路を通します。
+        if (frame == 145)
+        {
+            objects.pCloth->SetCollisionPlane({ 0.0f, 1.0f, 0.0f }, -0.7f);
+        }
+        MeshDeformationSystem::Update(scene, scene.GetFixedPhysicsDeltaTime());
+        for (const ph::SoftBodySphereCollider& collider : objects.pCloth->GetSolver().GetSphereColliders())
+        {
+            hasContact = hasContact || collider.ContactCount > 0u;
+        }
+    };
+    RequireReplay(scene, [&scene, &objects]() { return objects.Read(scene); }, { 1u, 7u, 16u, 31u, 59u }, "deformation");
+    Require(hasContact == true, "the sphere touches the cloth");
+
+    // 停止中は更新されないため、復元だけでMeshが過去の形になることを確認します。
+    const std::string pastMeshes = objects.ReadMeshes();
+    const std::string pastState = objects.Read(scene);
+    for (int frame = 0; frame < 5; ++frame)
+    {
+        scene.Advance();
+    }
+    Require(objects.ReadMeshes() != pastMeshes, "the meshes have moved");
+    scene.SetPaused(true);
+    Require(scene.RequestRewind(5u) == true, "a past shape is requested");
+    scene.Advance();
+    Require(objects.ReadMeshes() == pastMeshes && objects.Read(scene) == pastState, "the meshes are refreshed while paused");
+}
+
+void TestDeformationChanges()
+{
+    ScriptedScene scene;
+    DeformableObjects objects(scene);
+    MeshDeformationSystem::Update(scene, 0.0f);
+    SceneSnapshot snapshot;
+    Require(snapshot.Capture(scene).IsSucceeded() == true, "the deformable scene is captured");
+    objects.pJelly->GetSolver().SetExternalAcceleration({ 1.0f, 0.0f, 0.0f });
+    objects.pCloth->DisableCollisionSphere();
+    Require(snapshot.Restore(scene).IsSucceeded() == true, "the deformable scene is restored");
+    Require(objects.pJelly->GetSolver().GetExternalAcceleration().x == 0.0f, "the external acceleration is restored");
+    std::uint32_t sphereIndex = 0u;
+    Require(objects.pCloth->TryGetCollisionSphereIndex(sphereIndex) == true
+        && objects.pCloth->GetSolver().GetSphereColliders().size() == 1u, "the collision sphere is restored");
+    Require(scene.GetPhysicsSimulationWorld().GetSoftBodyWorld().GetRegisteredSolverCount() == 0u
+        && scene.GetPhysicsSimulationWorld().GetRigidSoftSphereColliderBindingCount() == 0u,
+        "the registrations of the discarded future are removed");
+
+    // 保存後に作った布は復元で破棄されます。履歴だけが参照していたDeformerも安全に扱えることを確認します。
+    objects.Wave.reset();
+    std::weak_ptr<MeshDeformationInstance> later;
+    {
+        std::shared_ptr<MeshDeformationInstance> instance = CreateDeformation(
+            PrimitiveMeshFactory::CreateDynamicGrid(4, 4), CreateScope<SoftBodyClothDeformer>(4u, 4u));
+        later = instance;
+        AddDeformation(scene, "Later", std::move(instance));
+    }
+    MeshDeformationSystem::Update(scene, 0.0f);
+    Require(snapshot.Restore(scene).IsSucceeded() == true && later.expired() == true, "a later cloth is discarded");
+    MeshDeformationSystem::Update(scene, 0.0f);
+
+    // 粒子と拘束の構成が変わると、保存した位置との対応が失われます。
+    objects.pJelly->GetSolver().AddDistanceConstraint(0u, 63u);
+    const float before = objects.pCloth->GetSolver().GetParticles()[5].Position.x;
+    objects.pCloth->GetSolver().GetParticles()[5].Position.x = before + 1.0f;
+    const SceneSnapshotStatus status = snapshot.Restore(scene);
+    Require(status.Result == SceneSnapshotResult::DeformationChanged, "a changed soft body is rejected");
+    Require(std::string_view(status.pParticipantName) == "SoftBodyJellyMeshDeformer", "the changed soft body is reported");
+    Require(objects.pCloth->GetSolver().GetParticles()[5].Position.x == before + 1.0f, "a rejected restore keeps the cloth");
+}
+
+// 巻き戻しの窓口を持たない柔体です。
+class UnsupportedSoftDeformer final : public MeshDeformer
+{
+public:
+    void Update(Mesh&, float) override {}
+    ph::SoftBodySolver* GetSoftBodySolver() override { return &m_Solver; }
+
+private:
+    ph::SoftBodySolver m_Solver;
+};
+
+void TestUnsupportedDeformation()
+{
+    ScriptedScene scene;
+    const Entity entity = AddDeformation(scene, "Unsupported",
+        CreateDeformation(PrimitiveMeshFactory::CreateDynamicGrid(2, 2), CreateScope<UnsupportedSoftDeformer>()));
+    SceneSnapshot snapshot;
+    const SceneSnapshotStatus status = snapshot.Capture(scene);
+    Require(status.Result == SceneSnapshotResult::UnsupportedPhysics
+        && std::string_view(status.pPhysicsFeatureName) == "SoftBody", "an unknown soft body is rejected");
+    scene.RemoveComponent<MeshDeformationComponent>(entity.GetIndex());
+    Require(snapshot.Capture(scene).IsSucceeded() == true, "the scene is captured without the soft body");
+}
+
+// ============================================================================
+// CPU流体
+// ============================================================================
+void ConfigureFluid(ph::SceneFluidSimulation& fluid, std::size_t particleCount, bool requiresCoupling)
+{
+    ph::SPHSettings settings;
+    settings.SmoothingRadius = 0.55f;
+    settings.PressureStiffness = 35.0f;
+    settings.RestDensity = 30.0f;
+    settings.Viscosity = 0.35f;
+    settings.Gravity = { 0.0f, -9.81f, 0.0f };
+    settings.BoundaryEnabled = true;
+    settings.BoundaryMinimum = { -4.0f, 0.0f, -4.0f };
+    settings.BoundaryMaximum = { 4.0f, 8.0f, 4.0f };
+    settings.BoundaryParticleRadius = 0.12f;
+    std::vector<ph::FluidParticle> particles(particleCount);
+    for (std::size_t index = 0u; index < particleCount; ++index)
+    {
+        particles[index].Position = { -2.0f + 0.32f * static_cast<float>(index % 13u),
+            0.3f + 0.32f * static_cast<float>(index / 169u), -2.0f + 0.32f * static_cast<float>((index / 13u) % 13u) };
+    }
+    ph::SceneFluidSettings sceneSettings;
+    sceneSettings.m_RequiresCoupling = requiresCoupling;
+    Require(fluid.Configure(sceneSettings, settings, particles, 1.0f / 60.0f, nullptr, {}, {}, 1.0f) == true,
+        "the fluid is configured");
+}
+
+std::string ReadFluid(ph::SceneFluidSimulation& fluid)
+{
+    StateWriter writer;
+    for (const ph::FluidParticle& particle : fluid.GetCpuParticles())
+    {
+        writer.Write(particle.Position);
+        writer.Write(particle.Velocity);
+        writer.Write(particle.Force);
+        writer.Write(particle.Density);
+        writer.Write(particle.Pressure);
+    }
+    writer.Write(fluid.GetStepGeneration());
+    return writer.GetBytes();
+}
+
+void TestFluid(JobSystem* pJobSystem)
+{
+    // Jobへ分割される粒子数にし、逐次と並列の両方で一致を確認します。
+    constexpr std::size_t ParticleCount = 2197u;
+    ScriptedScene scene;
+    ph::SceneFluidSimulation fluid;
+    fluid.SetJobSystem(pJobSystem);
+    ConfigureFluid(fluid, ParticleCount, true);
+    const SceneRewindRegistration registration = scene.RegisterRewindParticipant(fluid);
+    ph::FluidWorld& world = scene.GetPhysicsSimulationWorld().GetFluidWorld();
+    Require(world.RegisterSimulationParticipant(fluid) == true, "the fluid is registered");
+    const Entity sphere = AddDynamicSphere(scene, { 0.2f, 5.5f, 0.1f }, 0.8f, {});
+    RequireReplay(scene, [&scene, &fluid, sphere]()
+    {
+        StateWriter writer;
+        writer.Write(scene.GetComponent<TransformComponent>(sphere.GetIndex()).Position);
+        writer.Write(scene.GetComponent<RigidBodyComponent>(sphere.GetIndex()).LinearVelocity);
+        return writer.GetBytes() + ReadFluid(fluid);
+    }, { 1u, 60u - 1u }, pJobSystem != nullptr ? "fluid with jobs" : "fluid");
+    Require(world.GetCouplingMeasurement().ResolvedContactCount > 0u, "the sphere touches the fluid");
+    world.UnregisterSimulationParticipant(fluid);
+}
+
+void TestFluidChanges()
+{
+    ScriptedScene scene;
+    ph::SceneFluidSimulation fluid;
+    ConfigureFluid(fluid, 100u, true);
+    ph::FluidWorld& world = scene.GetPhysicsSimulationWorld().GetFluidWorld();
+    Require(world.RegisterSimulationParticipant(fluid) == true, "the fluid is registered");
+    SceneSnapshot snapshot;
+    const auto requireRejected = [&scene, &snapshot](const std::string& message)
+    {
+        const SceneSnapshotStatus status = snapshot.Capture(scene);
+        Require(status.Result == SceneSnapshotResult::UnsupportedPhysics
+            && std::string_view(status.pPhysicsFeatureName) == "Fluid", message);
+    };
+    requireRejected("a fluid without a rewind registration is rejected");
+    SceneRewindRegistration registration = scene.RegisterRewindParticipant(fluid);
+    Require(snapshot.Capture(scene).IsSucceeded() == true, "a registered fluid is captured");
+
+    std::vector<ph::FluidParticle> looseParticles(4u);
+    ph::FluidCouplingBinding looseBinding;
+    looseBinding.Particles = &looseParticles;
+    Require(world.RegisterCouplingBinding(looseBinding) == true, "a separate coupling is registered");
+    requireRejected("a coupling without an owner is rejected");
+    world.UnregisterCouplingBinding(looseParticles);
+
+    // 再生を止めた流体はWorldから外れますが、粒子は一緒に戻します。
+    const std::string saved = ReadFluid(fluid);
+    fluid.SimulateFluid(1.0f / 60.0f);
+    world.UnregisterSimulationParticipant(fluid);
+    Require(ReadFluid(fluid) != saved, "the fluid has moved");
+    Require(snapshot.Restore(scene).IsSucceeded() == true && ReadFluid(fluid) == saved, "a stopped fluid is restored");
+
+    ConfigureFluid(fluid, 50u, true);
+    const SceneSnapshotStatus status = snapshot.Restore(scene);
+    Require(status.Result == SceneSnapshotResult::ParticipantRejected
+        && std::string_view(status.pParticipantName) == "SceneFluidSimulation", "another particle count is rejected");
+    registration.Reset();
+}
 }
 
 void RunSceneRewindParticipantSelfTests()
@@ -817,5 +1162,12 @@ void RunSceneRewindParticipantSelfTests()
     TestCharacter();
     TestLocomotion();
     TestMotionSwitch();
+    TestDeformations();
+    TestDeformationChanges();
+    TestUnsupportedDeformation();
+    TestFluid(nullptr);
+    JobSystem jobs(4u);
+    TestFluid(&jobs);
+    TestFluidChanges();
 }
 }

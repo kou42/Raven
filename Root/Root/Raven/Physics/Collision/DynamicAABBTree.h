@@ -48,6 +48,9 @@ public:
 
     Entity GetEntity(uint32_t proxyId) const;
 
+    // 番号がProxy(使用中のLeaf)を指すかを返します。Tree内部のNodeと空きNodeはfalseです。
+    bool IsProxy(uint32_t nodeId) const { return IsAllocated(nodeId) == true && m_Nodes[nodeId].IsLeaf() == true; }
+
     uint32_t GetRoot() const;
     const std::vector<DynamicAABBTreeNode>& GetNodes() const;
 
