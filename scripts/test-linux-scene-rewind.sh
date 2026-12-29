@@ -20,7 +20,7 @@ cd "$repo/Root/Root"
 mapfile -t sources < <(
     find Raven/Physics Raven/Core/Memory Raven/Core/Jobs Raven/Core/Containers Raven/Diagnostics Raven/Math -name '*.cpp' |
         grep -vE '/(Debug|Tests|Windows)/|GPU|Windows|PoolAllocator' | sort
-    printf '%s\n' Raven/Core/CPUProfiler.cpp Raven/Animation/AnimationSystem.cpp \
+    printf '%s\n' Raven/Core/CPUProfiler.cpp Raven/Animation/AnimationSystem.cpp Raven/Renderer/Layer/Layer.cpp \
         Raven/Physics/Debug/PhysicsDebugRenderer.cpp \
         Raven/Scene/{Components,Entity,Scene,SceneCamera,SceneGraph,SceneRewindHistory,SceneSnapshot,SceneTransformSystem}.cpp \
         Raven/Scene/Tests/{SceneRewindHistorySelfTests,SceneSnapshotSelfTests}.cpp
