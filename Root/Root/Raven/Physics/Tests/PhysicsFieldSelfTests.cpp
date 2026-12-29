@@ -25,6 +25,8 @@
 #include "Raven/Physics/Tests/TemperatureFieldSelfTests.h"
 
 #include <algorithm>
+#include <bit>
+#include <cstdint>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -3205,6 +3207,7 @@ bool RunCpuExecutionSelfTests()
     DotWorkspace dot;
     const CpuExecution simd{ CpuExecutionMode::Simd };
     const CpuExecution parallel{ CpuExecutionMode::Jobs, &jobs };
+    const CpuExecution graph{ CpuExecutionMode::JobGraph, &jobs };
     alignas(16) const std::array left{ 0.0, 1.0, -2.0, 3.0, 4.0, -5.0, 6.0, -7.0 };
     alignas(16) const std::array right{ 0.0, -4.0, 1.0, 2.0, -3.0, 4.0, 5.0, 6.0 };
     // 先頭を1要素ずらし、非整列ポインタで空・1要素・SIMD 端数・不均等分割を通す。
@@ -3215,14 +3218,56 @@ bool RunCpuExecutionSelfTests()
         const auto expected = DotProduct(a, b, {}, dot);
         if (DotProduct(a, b, simd, dot) != expected || DotProduct(a, b, parallel, dot) != expected ||
             DotProduct(a, b, parallel, dot) != expected ||
-            DotProduct(a, b, { CpuExecutionMode::Jobs }, dot) != expected)
+            DotProduct(a, b, { CpuExecutionMode::Jobs }, dot) != expected ||
+            DotProduct(a, b, graph, dot) != expected ||
+            DotProduct(a, b, { CpuExecutionMode::JobGraph }, dot) != expected)
         {
             return false;
         }
     }
-    if (std::isnan(DotProduct(left, std::span(right).first(1), parallel, dot)) == false)
+    if (std::isnan(DotProduct(left, std::span(right).first(1), parallel, dot)) == false ||
+        std::isnan(DotProduct(left, std::span(right).first(1), graph, dot)) == false)
     {
         return false;
+    }
+
+    // 桁落ちを含む入力で、区画境界や縮約順が変わっていないことをビット単位で確認する。
+    const std::array mixed{ 1e16, 1.0, -1e16, 3.0, 0.1, -0.2, 1.0, 1e-12, -1.0, 0.3, 0.2 };
+    std::array<double, mixed.size()> ones{};
+    ones.fill(1.0);
+    for (std::size_t size = 2; size <= mixed.size(); ++size)
+    {
+        const auto a = std::span(mixed).first(size);
+        const auto b = std::span(ones).first(size);
+        const auto expected = DotProduct(a, b, parallel, dot);
+        const auto actual = DotProduct(a, b, graph, dot);
+        if (std::bit_cast<std::uint64_t>(actual) != std::bit_cast<std::uint64_t>(expected))
+        {
+            return false;
+        }
+    }
+
+    const auto serial = DotProduct(mixed, ones, {}, dot);
+    JobSystem single(1);
+    if (DotProduct(mixed, ones, { CpuExecutionMode::JobGraph, &single }, dot) != serial ||
+        single.GetStatistics().m_Accepted != 0)
+    {
+        return false;
+    }
+    auto nested = jobs.Submit([&] { return DotProduct(mixed, ones, graph, dot); });
+    if (nested.get() != serial)
+    {
+        return false;
+    }
+    JobSystem stopped(2);
+    stopped.Stop();
+    for (const auto mode : { CpuExecutionMode::Jobs, CpuExecutionMode::JobGraph })
+    {
+        if (DotProduct(mixed, ones, { mode, &stopped }, dot) != serial ||
+            stopped.GetStatistics().m_Accepted != 0)
+        {
+            return false;
+        }
     }
 
     const auto fixture = MakeMultigridFixture({ 9, 5, 3 }, false);
@@ -3239,7 +3284,7 @@ bool RunCpuExecutionSelfTests()
     {
         return false;
     }
-    for (const auto& execution : { simd, parallel, parallel })
+    for (const auto& execution : { simd, parallel, parallel, graph })
     {
         std::vector<double> actual(expected.size());
         const auto result = SolveStatic<LinearMethod::JacobiPreconditionedCG>(
@@ -3265,9 +3310,11 @@ int RunCpuExecutionBenchmark()
     using Microseconds = std::chrono::duration<double, std::micro>;
     JobSystem jobs(4);
     DotWorkspace workspace;
-    constexpr std::array labels{ "serial", "simd", "jobs" };
+    constexpr std::array labels{ "serial", "simd", "jobs", "job_graph" };
     const std::array paths{ CpuExecution{}, CpuExecution{ CpuExecutionMode::Simd },
-        CpuExecution{ CpuExecutionMode::Jobs, &jobs } };
+        CpuExecution{ CpuExecutionMode::Jobs, &jobs }, CpuExecution{ CpuExecutionMode::JobGraph, &jobs } };
+    constexpr std::size_t warmup = 5;
+    constexpr std::size_t samples = 100;
     for (const std::size_t count : { 4, 1024, 65536, 1048576 })
     {
         std::vector<double> left(count);
@@ -3278,11 +3325,13 @@ int RunCpuExecutionBenchmark()
             right[i] = 2.0 - static_cast<double>(i % 7) * 0.5;
         }
         const double reference = DotProduct(left, right, {}, workspace);
-        for (std::size_t path = 0; path < paths.size(); ++path)
+        std::array<std::array<double, samples>, paths.size()> timings{};
+        for (std::size_t run = 0; run < warmup + samples; ++run)
         {
-            std::array<double, 9> samples{};
-            for (std::size_t run = 0; run <= samples.size(); ++run)
+            // 測定順とキャッシュの影響が特定の経路に偏らないよう開始位置をずらす。
+            for (std::size_t offset = 0; offset < paths.size(); ++offset)
             {
+                const auto path = (run + offset) % paths.size();
                 const auto start = Clock::now();
                 const double actual = DotProduct(left, right, paths[path], workspace);
                 const auto duration = Clock::now() - start;
@@ -3290,14 +3339,20 @@ int RunCpuExecutionBenchmark()
                 {
                     return 1;
                 }
-                if (run > 0)
+                if (run >= warmup)
                 {
-                    samples[run - 1] = Microseconds(duration).count();
+                    timings[path][run - warmup] = Microseconds(duration).count();
                 }
             }
-            std::ranges::sort(samples);
-            std::printf("cpu_dot_count=%zu path=%s median_us=%.6f dot=%.9g\n",
-                count, labels[path], samples[samples.size() / 2], reference);
+        }
+        for (std::size_t path = 0; path < paths.size(); ++path)
+        {
+            auto& measured = timings[path];
+            std::ranges::sort(measured);
+            const double median = (measured[samples / 2 - 1] + measured[samples / 2]) * 0.5;
+            constexpr std::size_t p95Index = (samples * 95 + 99) / 100 - 1;
+            std::printf("cpu_dot_count=%zu path=%s median_us=%.6f p95_us=%.6f dot=%.9g\n",
+                count, labels[path], median, measured[p95Index], reference);
         }
     }
     return 0;

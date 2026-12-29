@@ -41,6 +41,12 @@ $conservationSources = "$transportSources " + ((@(
     'Physics\Numerical\Linear\PoissonOperator.cpp',
     'Physics\Numerical\Linear\LinearSolver.cpp',
     'Physics\Numerical\Execution\CPU\CpuDotProduct.cpp',
+    'Core\Jobs\Graph\JobGraphBuilder.cpp',
+    'Core\Jobs\Graph\JobGraphExecutor.cpp',
+    'Core\Jobs\Graph\JobGraphExecution.cpp',
+    'Core\Jobs\Graph\CompiledJobGraph.cpp',
+    'Graph\Core\AdjacencySnapshot.cpp',
+    'Graph\Core\GraphResult.cpp',
     'Core\Jobs\JobSystem.cpp'
 ) | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' ')
 $tests = [ordered]@{

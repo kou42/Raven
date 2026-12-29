@@ -44,6 +44,12 @@ $comparisonSources = "$conservationSources " + ((@(
     'Physics\Numerical\Linear\GeometricMultigrid.cpp',
     'Physics\Numerical\Linear\MultigridKernels.cpp',
     'Physics\Numerical\Execution\CPU\CpuDotProduct.cpp',
+    'Core\Jobs\Graph\JobGraphBuilder.cpp',
+    'Core\Jobs\Graph\JobGraphExecutor.cpp',
+    'Core\Jobs\Graph\JobGraphExecution.cpp',
+    'Core\Jobs\Graph\CompiledJobGraph.cpp',
+    'Graph\Core\AdjacencySnapshot.cpp',
+    'Graph\Core\GraphResult.cpp',
     'Core\Jobs\JobSystem.cpp',
     'Core\Memory\HeapAllocator.cpp'
 ) | ForEach-Object { "`"$repo\Root\Root\Raven\$_`"" }) -join ' ')
