@@ -236,7 +236,7 @@ void TestElectromagnetism(ph::MagneticForceMode mode)
     system.SetMagneticForceMode(mode);
     ph::CoulombForceSettings force;
     force.CoulombConstant = 0.8;
-    force.MinimumDistance = 0.3;
+    force.MinimumDistance = 0.3f;
     system.SetCoulombForceSettings(force);
     ph::CoulombSolverSelectionSettings selection;
     selection.BarnesHutBodyThreshold = ApproximationEnterCount;
