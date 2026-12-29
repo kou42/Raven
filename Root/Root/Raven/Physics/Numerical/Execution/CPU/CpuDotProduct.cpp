@@ -1,9 +1,14 @@
 #include "Raven/Physics/Numerical/Execution/CPU/CpuDotProduct.h"
+#include "Raven/Core/Jobs/Graph/JobGraphBuilder.h"
+#include "Raven/Core/Jobs/Graph/JobGraphExecutor.h"
 #include "Raven/Core/Jobs/JobSystem.h"
 
 #include <algorithm>
 #include <limits>
+#include <new>
 #include <numeric>
+#include <stdexcept>
+#include <utility>
 
 #if defined(_M_X64) || defined(__x86_64__)
 #include <emmintrin.h>
@@ -37,6 +42,88 @@ double DotSimd(std::span<const double> left, std::span<const double> right)
     return DotSerial(left, right);
 #endif
 }
+
+struct DotRange
+{
+    std::size_t m_Begin;
+    std::size_t m_Size;
+};
+
+DotRange SplitRange(std::size_t count, std::size_t ranges, std::size_t index)
+{
+    // 余りは先頭の区画から配る。両経路で区画境界を揃えて丸め順を維持する。
+    const auto baseSize = count / ranges;
+    const auto remainder = count % ranges;
+    return { index * baseSize + std::min(index, remainder), baseSize + (index < remainder ? 1u : 0u) };
+}
+
+[[noreturn]] void ThrowGraphError(const JobError& error)
+{
+    if (error.m_Code == JobErrorCode::ResourceFailure)
+    {
+        throw std::bad_alloc();
+    }
+    throw std::logic_error("DotProduct: invalid JobGraph");
+}
+
+double DotGraph(std::span<const double> left, std::span<const double> right,
+    JobSystem& jobs, std::size_t ranges, std::vector<double>& partialSums)
+{
+    partialSums.resize(ranges);
+    JobGraphBuilder builder;
+    double sum = 0.0;
+    // 全区画の成功後に一つのJobが固定順で加算する。失敗時は縮約を実行しない。
+    const auto reduction = builder.AddJob("DotReduction", [&]
+    {
+        sum = std::accumulate(partialSums.begin(), partialSums.end(), 0.0);
+    });
+    if (reduction.HasValue() == false)
+    {
+        ThrowGraphError(reduction.GetError());
+    }
+    for (std::size_t index = 0; index < ranges; ++index)
+    {
+        const auto range = SplitRange(left.size(), ranges, index);
+        const auto partial = builder.AddJob("DotPartial",
+            [a = left.subspan(range.m_Begin, range.m_Size), b = right.subspan(range.m_Begin, range.m_Size),
+                &partialSums, index]
+            {
+                partialSums[index] = DotSerial(a, b);
+            });
+        if (partial.HasValue() == false)
+        {
+            ThrowGraphError(partial.GetError());
+        }
+        const auto dependency = builder.AddDependency(partial.GetValue(), reduction.GetValue());
+        if (dependency.HasValue() == false)
+        {
+            ThrowGraphError(dependency.GetError());
+        }
+    }
+
+    auto graph = std::move(builder).Compile();
+    if (graph.HasValue() == false)
+    {
+        ThrowGraphError(graph.GetError());
+    }
+    auto run = JobGraphExecutor(jobs).Execute(std::move(graph.GetValue()));
+    if (run.HasValue() == false)
+    {
+        // Graphの受付拒否では一件も公開されないため、入力全体を直列で処理できる。
+        if (run.GetError().m_Code == JobErrorCode::RejectedStopping)
+        {
+            return DotSerial(left, right);
+        }
+        ThrowGraphError(run.GetError());
+    }
+    // 借用したspan、部分和、sumの寿命を保つため、例外時も全頂点の終端を待つ。
+    const auto completed = run.GetValue().RethrowIfFailed();
+    if (completed.HasValue() == false)
+    {
+        ThrowGraphError(completed.GetError());
+    }
+    return sum;
+}
 }
 
 double DotProduct(std::span<const double> left, std::span<const double> right,
@@ -50,7 +137,8 @@ double DotProduct(std::span<const double> left, std::span<const double> right,
     {
         return DotSimd(left, right);
     }
-    if (execution.m_Mode != CpuExecutionMode::Jobs || execution.m_pJobs == nullptr)
+    if (execution.m_pJobs == nullptr ||
+        (execution.m_Mode != CpuExecutionMode::Jobs && execution.m_Mode != CpuExecutionMode::JobGraph))
     {
         return DotSerial(left, right);
     }
@@ -60,6 +148,16 @@ double DotProduct(std::span<const double> left, std::span<const double> right,
     if (ranges < 2)
     {
         return DotSerial(left, right);
+    }
+
+    if (execution.m_Mode == CpuExecutionMode::JobGraph)
+    {
+        // 同じPoolのWorkerは自分のGraphを待てない。
+        if (jobs.IsWorkerThread())
+        {
+            return DotSerial(left, right);
+        }
+        return DotGraph(left, right, jobs, ranges, workspace.m_PartialSums);
     }
 
     auto& pending = workspace.m_Pending;
@@ -78,13 +176,11 @@ double DotProduct(std::span<const double> left, std::span<const double> right,
 
     try
     {
-        const auto baseSize = left.size() / ranges;
-        const auto remainder = left.size() % ranges;
-        std::size_t begin = 0;
         for (std::size_t range = 0; range < ranges; ++range)
         {
-            const auto size = baseSize + (range < remainder ? 1u : 0u);
-            auto future = jobs.Submit([a = left.subspan(begin, size), b = right.subspan(begin, size)]
+            const auto part = SplitRange(left.size(), ranges, range);
+            auto future = jobs.Submit([a = left.subspan(part.m_Begin, part.m_Size),
+                b = right.subspan(part.m_Begin, part.m_Size)]
             {
                 return DotSerial(a, b);
             });
@@ -94,7 +190,6 @@ double DotProduct(std::span<const double> left, std::span<const double> right,
                 return DotSerial(left, right);
             }
             pending.push_back(future.share());
-            begin += size;
         }
 
         // 完了順を使うと丸めが実行ごとに変わるため、投入順で縮約する。

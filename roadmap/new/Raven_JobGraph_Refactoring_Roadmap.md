@@ -259,7 +259,7 @@ scripts/
 | JG04 | JobGraph静的構築・検証 | P1 | 5前半 | JG02、原則JG03完了 | レビュー待ち |
 | JG05 | DAG Executor・受付・終端 | P1 | 5後半 | JG04 | レビュー待ち |
 | JG06 | 並行・異常・Shutdown検証 | P0 | 1,5 | JG05 | レビュー待ち |
-| JG07 | 既存処理へ段階導入 | P1 | 4 | JG03, JG06 | 未着手 |
+| JG07 | 既存処理へ段階導入 | P1 | 4 | JG03, JG06 | JG07Aレビュー待ち |
 | JG08 | 再利用・Profiler | P2 | 5,7,8 | JG07 | 未着手 |
 | JG09 | 条件付き最適化 | P3 | 6,7,8 | JG08の測定 | 未着手 |
 
@@ -497,6 +497,25 @@ LinuxはWSL未導入で利用できず、TSanとLinux版ASan/UBSanは未実施�
 **共通テスト:** 比較モード、同じ設定/入力/Worker、固定seed、Warm-up、Release計測、境界値と失敗経路。既存テスト（scripts/test-windows-structured-data.ps1、test-windows-advanced-numerical.ps1、test-windows-continuum.ps1等）とmain.cppの対象入口を実行。SPHは既存SelfTests・測定入口を確認して選択する。
 
 **完了条件:** 最低1つの実処理で数値/出力/失敗契約を維持し、代表負荷で比較可能な測定を記録。置換が有効でない対象は旧方式を維持し、保留理由を明記。
+
+### JG07A 実装・採用判断
+
+導入前に [Linux追加検証](https://github.com/kou42/Raven/actions/runs/52338133774) で基準コミット21fccb61のJS01–08とDG01–08を確認した。Ubuntu 24.04、C++23、-O1、-DNDEBUG、-pthread。TSanはGCC 14.2.0、ASan/UBSanはClang 18.1.3で診断なし。初回Clang TSanではテスト用new/deleteとランタイムの重複でリンクに失敗したため、TSanのみGCCに切り替えた。
+
+CpuExecutionMode::JobGraphは明示選択の比較用。Jobsと同じ区画境界で部分和を専用領域へ書き、全区画から依存を受ける縮約Jobが区画順で加算する。停止による受付拒否は全件未実行のため直列に戻す。確保失敗はbad_alloc、実行例外は全頂点の終端後に再送出する。同一PoolのWorkerからは直列実行する。
+
+MSVC x64 Debug / ReleaseでRunCpuExecutionSelfTests、LinearSolverCrossValidationTests、PhysicsNumericalComparisonTestsを確認。桁落ちを含む不均等分割でJobsとビット単位で一致した。検証用コピーで先頭区画に例外を注入し、両経路で残り3区画の完了後に元の例外が伝わり、同じWorkspaceを再利用できることを確認した。
+
+Core i9-10900K、MSVC 14.44、Release、4 Worker。既存の決定的な入力を使用し、各経路5回のウォームアップ後に測定順を交替して100回計測。各値は独立した5回の実行で得た中央値・p95それぞれの中央値（µs）。
+
+| 要素数 | Jobs 中央値 / p95 | JobGraph 中央値 / p95 |
+|---:|---:|---:|
+| 4 | 8.50 / 11.80 | 15.90 / 22.80 |
+| 1,024 | 9.55 / 11.80 | 20.85 / 26.80 |
+| 65,536 | 28.15 / 30.00 | 41.60 / 45.30 |
+| 1,048,576 | 372.00 / 520.40 | 383.30 / 519.10 |
+
+**採用判断:** 既定への採用は見送る。毎回の構築・確保・依存解決を含む経路は小規模入力で時間が増え、大規模入力でも明確な改善を確認できなかった。既存の実行経路を維持し、再利用の評価はJG08で扱う。
 
 ## 16. JG08 — CompiledGraph再利用とProfiler
 
