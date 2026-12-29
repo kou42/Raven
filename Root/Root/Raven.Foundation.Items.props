@@ -12,6 +12,7 @@
     <RavenFoundationSource Include="Raven\Core\Jobs\Graph\JobGraphBuilder.cpp" />
     <RavenFoundationSource Include="Raven\Core\Jobs\Graph\JobGraphExecution.cpp" />
     <RavenFoundationSource Include="Raven\Core\Jobs\Graph\JobGraphExecutor.cpp" />
+    <RavenFoundationSource Include="Raven\Core\Jobs\Graph\JobGraphProfile.cpp" />
     <RavenFoundationSource Include="Raven\Core\Jobs\JobSystem.cpp" />
     <RavenFoundationSource Include="Raven\Core\JsonLexicalReader.cpp" />
     <RavenFoundationSource Include="Raven\Core\JsonParser.cpp" />
@@ -92,6 +93,7 @@
     <RavenFoundationHeader Include="Raven\Core\Jobs\Graph\JobGraphBuilder.h" />
     <RavenFoundationHeader Include="Raven\Core\Jobs\Graph\JobGraphExecution.h" />
     <RavenFoundationHeader Include="Raven\Core\Jobs\Graph\JobGraphExecutor.h" />
+    <RavenFoundationHeader Include="Raven\Core\Jobs\Graph\JobGraphProfile.h" />
     <RavenFoundationHeader Include="Raven\Core\Jobs\Graph\JobGraphBuilder.inl" />
     <RavenFoundationHeader Include="Raven\Core\Jobs\JobSystem.h" />
     <RavenFoundationHeader Include="Raven\Core\Jobs\JobSystem.inl" />

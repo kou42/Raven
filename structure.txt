@@ -428,6 +428,8 @@ D:.
     |   |   |   |   |       JobGraphExecution.h
     |   |   |   |   |       JobGraphExecutor.cpp
     |   |   |   |   |       JobGraphExecutor.h
+    |   |   |   |   |       JobGraphProfile.cpp
+    |   |   |   |   |       JobGraphProfile.h
     |   |   |   |   |
     |   |   |   |   \---Tests
     |   |   |   |           JobSystemSelfTests.cpp
