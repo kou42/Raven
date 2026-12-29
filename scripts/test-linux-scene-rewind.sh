@@ -29,7 +29,7 @@ mapfile -t sources < <(
         Raven/Graph/Core/{AdjacencySnapshot,GraphResult}.cpp Raven/Renderer/RHI/RHIResource.cpp \
         Raven/Renderer/Mesh/{Mesh,PrimitiveMeshFactory}.cpp Raven/Renderer/Mesh/Deformation/*.cpp \
         Raven/Scene/{Components,Entity,Scene,SceneCamera,SceneCameraSystem,SceneGraph,SceneRewindHistory,SceneRewindParticipant,SceneSnapshot,SceneTransformSystem}.cpp \
-        Raven/Scene/Tests/{SceneRewindHistorySelfTests,SceneRewindParticipantSelfTests,SceneSnapshotSelfTests}.cpp
+        Raven/Scene/Tests/{SceneRewindHistorySelfTests,SceneRewindParticipantSelfTests,SceneRewindPhysicsSelfTests,SceneSnapshotSelfTests}.cpp
 )
 compile() {
     local source="$1"

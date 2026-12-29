@@ -10,6 +10,7 @@
 #include "Raven/Physics/Debug/DebugTextOverlay.h"
 #include "Raven/Physics/Debug/PhysicsDebugRenderer.h"
 #include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 
 namespace Raven
 {
@@ -39,7 +40,7 @@ struct JouleHeatingSceneTests;
 //
 // 格子の外周は断熱なので、供給した熱はすべて格子の熱エネルギーになります。
 // GridTemperatureFieldの熱物性は格子内で一様です。このため、低く表示する絶縁体にも導体と同じ値を使います。
-class JouleHeatingScene final : public Scene
+class JouleHeatingScene final : public Scene, public SceneRewindParticipant
 {
 public:
     explicit JouleHeatingScene(Application& application);
@@ -51,7 +52,15 @@ public:
     void OnAfterPhysicsStep() override;
     bool ShouldUpdateSimulation() const override;
 
+    const char* GetRewindName() const override { return "JouleHeatingScene"; }
+    std::unique_ptr<SceneRewindState> CreateRewindState() const override;
+    void CaptureRewindState(SceneRewindState& state) const override;
+    bool CanRestoreRewindState(const SceneRewindState& state) const override;
+    void RestoreRewindState(SceneRewindState& state) noexcept override;
+
 private:
+    class RewindState;
+
     friend struct ph::tests::JouleHeatingSceneTests;
     // 描画Resourceを作らずに物理と操作を確認するSelf Test用です。
     JouleHeatingScene();
@@ -84,5 +93,7 @@ private:
     bool m_IsCurrentEnabled = true;
     ph::PhysicsDebugRenderer m_DebugRenderer;
     ph::DebugTextOverlay m_StatusText;
+    // 他のメンバーより先に解除されるよう、最後に置きます。
+    SceneRewindRegistration m_RewindRegistration = RegisterRewindParticipant(*this);
 };
 }

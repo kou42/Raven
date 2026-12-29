@@ -11,6 +11,7 @@
 #include "Raven/Physics/Debug/PhysicsDebugOverlayFont.h"
 #include "Raven/Physics/Thermal/Debug/ThermalContactScene.h"
 #include "Raven/Physics/Thermal/ThermalWorld.h"
+#include "Raven/Scene/Tests/SceneRewindReplay.h"
 
 namespace Raven::ph::tests
 {
@@ -181,6 +182,30 @@ struct ThermalContactSceneTests
         return Check(maximumDifference < 0.5f, "Reset while lifted resumes conduction") && success;
     }
 
+    static bool RunRewind()
+    {
+        ThermalContactScene scene;
+        scene.CreateBodies({}, {});
+        const auto read = [&scene]()
+        {
+            std::vector<float> values = Capture(scene);
+            values.insert(values.end(), { static_cast<float>(scene.m_StepCount), scene.m_IsLifted == true ? 1.0f : 0.0f });
+            return values;
+        };
+        // 熱接触が切れる前後のどちらへも戻るよう、途中で持ち上げます。
+        const auto press = [&scene](std::size_t frame)
+        {
+            if (frame == 80u)
+            {
+                Press(scene, Key::L);
+            }
+        };
+        const bool success = Check(Raven::tests::IsReproducedAfterRewind(scene, press, read),
+            "Thermal contact is reproduced after a rewind");
+        Raven::tests::PrintSnapshotCost(scene, "thermal_contact");
+        return success;
+    }
+
     static bool RunText()
     {
         ThermalContactScene scene;
@@ -206,6 +231,7 @@ bool RunThermalContactSceneSelfTests()
 {
     bool success = ThermalContactSceneTests::RunHeat();
     success = ThermalContactSceneTests::RunLift() && success;
+    success = ThermalContactSceneTests::RunRewind() && success;
     return ThermalContactSceneTests::RunText() && success;
 }
 }

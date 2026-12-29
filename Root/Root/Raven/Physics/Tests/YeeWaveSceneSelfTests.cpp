@@ -11,6 +11,7 @@
 #include "Raven/Physics/Debug/PhysicsDebugOverlayFont.h"
 #include "Raven/Physics/Electromagnetism/Debug/YeeWaveScene.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
+#include "Raven/Scene/Tests/SceneRewindReplay.h"
 
 namespace Raven::ph::tests
 {
@@ -159,6 +160,52 @@ struct YeeWaveSceneTests
             "Boundary switching returns to periodic") && success;
     }
 
+    static bool RunRewind()
+    {
+        YeeWaveScene scene;
+        scene.ResetField(YeeBoundary::Absorbing);
+        const auto read = [&scene]()
+        {
+            std::vector<double> values{ static_cast<double>(scene.m_StepCount), static_cast<double>(scene.m_Boundary),
+                scene.m_Field->GetTime(), scene.m_Diagnostics.has_value() == true ? scene.m_Diagnostics->m_Energy : -1.0 };
+            for (const YeeField* pField : { &scene.m_Field->GetElectric(), &scene.m_Field->GetMagnetic() })
+            {
+                for (const std::vector<double>& axis : *pField)
+                {
+                    values.insert(values.end(), axis.begin(), axis.end());
+                }
+            }
+            return values;
+        };
+        // 境界を切り替える前へも戻せることを確認するため、途中で切り替えます。
+        const auto press = [&scene](std::size_t frame)
+        {
+            if (frame == 80u)
+            {
+                Press(scene, Key::Tab);
+            }
+        };
+        bool success = Check(Raven::tests::IsReproducedAfterRewind(scene, press, read),
+            "Electromagnetic wave is reproduced after a rewind");
+        Raven::tests::PrintSnapshotCost(scene, "yee_wave");
+
+        scene.m_Geometry = scene.CreateGeometry();
+        scene.UpdateGeometry();
+        SceneSnapshot snapshot;
+        success = Check(snapshot.Capture(scene).IsSucceeded() == true, "Wave is saved") && success;
+        const auto vertices = scene.m_Geometry->GetVertices();
+        Advance(scene, 30);
+        scene.UpdateGeometry();
+        const bool isRestored = snapshot.Restore(scene).IsSucceeded();
+        scene.UpdateGeometry();
+        bool isSameSurface = isRestored == true;
+        for (std::size_t index = 0u; index < vertices.size(); ++index)
+        {
+            isSameSurface = isSameSurface && vertices[index].Position == scene.m_Geometry->GetVertices()[index].Position;
+        }
+        return Check(isSameSurface, "Surface follows the restored wave") && success;
+    }
+
     static bool RunDisplay()
     {
         YeeWaveScene scene;
@@ -204,6 +251,7 @@ bool RunYeeWaveSceneSelfTests()
 {
     bool success = YeeWaveSceneTests::RunPeriodic();
     success = YeeWaveSceneTests::RunBoundaries() && success;
+    success = YeeWaveSceneTests::RunRewind() && success;
     return YeeWaveSceneTests::RunDisplay() && success;
 }
 }

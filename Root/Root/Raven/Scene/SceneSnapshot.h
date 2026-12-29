@@ -19,7 +19,7 @@ enum class SceneSnapshotResult
     Succeeded,
     // コピーできないComponentをSceneが保持しているため、保存できません。
     NonCopyableComponent,
-    // GPU流体・熱・天体・電磁気・連続体、または保存量の観測を使うSceneには対応していません。
+    // GPU流体（熱の計算が参照する場合を含む）、外部の重力Solver、または保存量の観測を使うSceneには対応していません。
     // CPU流体と柔体も、値の持ち主をSceneからたどれない場合は対応していません。
     UnsupportedPhysics,
     // 保存に成功していないSnapshotからは復元できません。
@@ -33,7 +33,9 @@ enum class SceneSnapshotResult
     // 保存後にAnimatorのSkeleton、またはStateMachineのState・Parameter・Transitionの構成が変わりました。
     AnimationChanged,
     // 保存後に、布やゼリーの粒子または拘束の構成が変わりました。
-    DeformationChanged
+    DeformationChanged,
+    // 保存後に、電場・磁場・温度場・格子の熱・連続体の登録、または連続体の構成が変わりました。
+    PhysicsRegistrationChanged
 };
 
 struct SceneSnapshotStatus
@@ -41,7 +43,7 @@ struct SceneSnapshotStatus
     SceneSnapshotResult Result = SceneSnapshotResult::Succeeded;
     // NonCopyableComponentの原因になった型の名前です。type_infoが所有するため解放しません。
     const char* pComponentName = nullptr;
-    // UnsupportedPhysicsの原因になった機能の名前です。文字列リテラルを指します。
+    // UnsupportedPhysics、PhysicsRegistrationChangedの原因になった機能の名前です。文字列リテラルを指します。
     const char* pPhysicsFeatureName = nullptr;
     // ParticipantsChanged、ParticipantRejected、DeformationChangedの原因になったParticipantの名前です。文字列リテラルを指します。
     const char* pParticipantName = nullptr;
@@ -49,7 +51,7 @@ struct SceneSnapshotStatus
     bool IsSucceeded() const { return Result == SceneSnapshotResult::Succeeded; }
 };
 
-// ある時点のEntity表、全Component、World Transformのキャッシュ、剛体物理の状態を保存し、同じSceneへ戻します。
+// ある時点のEntity表、全Component、World Transformのキャッシュ、物理の状態を保存し、同じSceneへ戻します。
 // AnimatorComponentが参照するAnimatorとStateMachineの実行時の値、登録したSceneRewindParticipantの値も含みます。
 // MeshDeformationComponentが参照する布・ゼリー・波の実行時の値も含みます。
 // 復元後に同じ入力と同じ固定ステップを与えると、剛体の計算は元の結果と一致します。

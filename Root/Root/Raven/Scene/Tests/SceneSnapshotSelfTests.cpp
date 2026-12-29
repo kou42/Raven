@@ -1,9 +1,8 @@
 #include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
-#include "Raven/Physics/Astro/CelestialBody.h"
+#include "Raven/Physics/Astro/Gravity/DirectGravitySolver.h"
 #include "Raven/Physics/Collision/BroadPhase.inl"
-#include "Raven/Physics/Electromagnetism/ElectricCharge.h"
+#include "Raven/Physics/Coupling/GridThermalCoupling.h"
 #include "Raven/Physics/SoftBody/SoftBodySolver.h"
-#include "Raven/Physics/Thermal/ThermalComponents.h"
 #include "Raven/Scene/SceneSnapshot.h"
 
 #include <cstring>
@@ -12,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Raven::tests
@@ -345,6 +345,15 @@ void TestSceneUpdateReplay()
     }
 }
 
+std::shared_ptr<ph::GridThermalCoupling> CreateGridThermal()
+{
+    const ph::DenseSDFGrid grid{ { 0.0f, 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f }, { 2u, 2u, 2u } };
+    const std::vector<double> temperatures(grid.GetVoxelCount(), 300.0);
+    auto field = ph::GridTemperatureField::Create(grid, 1000.0, 1.0, temperatures);
+    Require(field.has_value() == true, "the temperature grid is created");
+    return std::make_shared<ph::GridThermalCoupling>(std::move(*field));
+}
+
 void TestUnsupportedPhysics()
 {
     const auto requireRejected = [](const SceneSnapshotStatus& status, const char* pName)
@@ -372,15 +381,19 @@ void TestUnsupportedPhysics()
     requireRejected(snapshot.Capture(scene), "ConservationObservation");
     world.DisableRigidBodyObservation();
 
-    scene.AddComponent<ph::CelestialBodyComponent>(entity.GetIndex());
+    ph::DirectGravitySolver customGravity;
+    ph::AstroWorld& astro = world.GetAstroWorld();
+    astro.SetGravitySolver(&customGravity);
     requireRejected(snapshot.Capture(scene), "Astro");
-    scene.RemoveComponent<ph::CelestialBodyComponent>(entity.GetIndex());
-    scene.AddComponent<ph::ElectricChargeComponent>(entity.GetIndex());
-    requireRejected(snapshot.Capture(scene), "Electromagnetism");
-    scene.RemoveComponent<ph::ElectricChargeComponent>(entity.GetIndex());
-    scene.AddComponent<ph::ThermalBodyComponent>(entity.GetIndex());
+    astro.SetGravitySolver(nullptr);
+
+    // GPUを使わずに判定だけを確認するため、参照しないアドレスを渡します。
+    const auto grid = std::make_shared<int>(0);
+    auto thermal = CreateGridThermal();
+    thermal->SetGPUFluid(std::shared_ptr<ph::GPUGridFluid>(grid, reinterpret_cast<ph::GPUGridFluid*>(grid.get())));
+    world.SetGridThermalCoupling(thermal);
     requireRejected(snapshot.Capture(scene), "Thermal");
-    scene.RemoveComponent<ph::ThermalBodyComponent>(entity.GetIndex());
+    world.SetGridThermalCoupling(nullptr);
     Require(snapshot.Restore(scene).IsSucceeded() == true, "the scene is restored after the features are removed");
 }
 

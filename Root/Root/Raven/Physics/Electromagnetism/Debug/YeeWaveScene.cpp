@@ -203,6 +203,59 @@ double YeeWaveScene::GetMaximumElectric() const
     return maximum;
 }
 
+class YeeWaveScene::RewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override { return std::make_unique<RewindState>(*this); }
+    std::size_t GetAllocatedBytes() const override
+    {
+        std::size_t valueCount = 0u;
+        if (Field.has_value() == true)
+        {
+            for (std::size_t axis = 0u; axis < Field->GetElectric().size(); ++axis)
+            {
+                valueCount += Field->GetElectric()[axis].capacity() + Field->GetMagnetic()[axis].capacity();
+            }
+        }
+        return sizeof(RewindState) + valueCount * sizeof(double);
+    }
+
+    std::optional<ph::YeeFDTD> Field;
+    ph::YeeBoundary Boundary = ph::YeeBoundary::Periodic;
+    std::optional<ph::YeePeriodicDiagnostics> Diagnostics;
+    std::uint64_t StepCount = 0u;
+};
+
+std::unique_ptr<SceneRewindState> YeeWaveScene::CreateRewindState() const
+{
+    return std::make_unique<RewindState>();
+}
+
+void YeeWaveScene::CaptureRewindState(SceneRewindState& state) const
+{
+    RewindState& destination = static_cast<RewindState&>(state);
+    destination.Field = m_Field;
+    destination.Boundary = m_Boundary;
+    destination.Diagnostics = m_Diagnostics;
+    destination.StepCount = m_StepCount;
+}
+
+bool YeeWaveScene::CanRestoreRewindState(const SceneRewindState&) const
+{
+    return true;
+}
+
+void YeeWaveScene::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    RewindState& source = static_cast<RewindState&>(state);
+    static_assert(std::is_nothrow_swappable_v<std::optional<ph::YeeFDTD>>);
+    m_Field.swap(source.Field);
+    m_Boundary = source.Boundary;
+    m_Diagnostics = source.Diagnostics;
+    m_StepCount = source.StepCount;
+    m_IsGeometryDirty = true;
+}
+
 void YeeWaveScene::OnEvent(Event& event)
 {
     Scene::OnEvent(event);

@@ -107,6 +107,9 @@ public:
     }
 
 private:
+    // 巻き戻しのために、Stepを跨いで持ち越すm_AutomaticUsingBarnesHutを保存・復元します。
+    friend class PhysicsWorldState;
+
     bool ShouldUseBarnesHut(std::size_t bodyCount);
     // 登録済み磁場を重ね合わせた磁束密度を返します。
     math::Vec3 EvaluateMagneticField(const math::Vec3& worldPosition) const;

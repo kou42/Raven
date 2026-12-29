@@ -1,5 +1,5 @@
 #include "Raven/Scene/Tests/SceneRewindHistorySelfTests.h"
-#include "Raven/Physics/Electromagnetism/ElectricCharge.h"
+#include "Raven/Physics/Astro/Gravity/DirectGravitySolver.h"
 #include "Raven/Scene/SceneRewindHistory.h"
 
 #include <cstdint>
@@ -212,13 +212,15 @@ void TestByteLimit()
 
 void TestRejection()
 {
+    // 独自の重力Solverは内部状態を写せないため、設定している間は保存も復元も拒否されます。
+    ph::DirectGravitySolver customGravity;
     CountingScene scene;
     Require(scene.EnableRewind(SceneRewindSettings{}) == true, "the rewind is enabled");
     scene.Advance(3);
     // 復元だけが拒否される場合は、Sceneも履歴も変えません。
     Require(scene.RequestRewind(2u) == true, "a frame is requested");
     scene.SetPaused(true);
-    scene.AddComponent<ph::ElectricChargeComponent>(scene.GetCounter().GetIndex());
+    scene.GetPhysicsSimulationWorld().GetAstroWorld().SetGravitySolver(&customGravity);
     scene.Advance(1);
     Require(scene.GetRewindHistory()->GetLastRestoreStatus().Result == SceneSnapshotResult::UnsupportedPhysics,
         "the rejected restore is reported");
@@ -231,7 +233,7 @@ void TestRejection()
     Require(scene.GetRewindHistory()->GetLastCaptureStatus().Result == SceneSnapshotResult::UnsupportedPhysics,
         "the rejected capture is reported");
     Require(GetFrameCount(scene) == 0u, "the history is discarded after a rejected capture");
-    scene.RemoveComponent<ph::ElectricChargeComponent>(scene.GetCounter().GetIndex());
+    scene.GetPhysicsSimulationWorld().GetAstroWorld().SetGravitySolver(nullptr);
     scene.Advance(2);
     Require(GetFrameCount(scene) == 2u, "the history restarts when the scene is supported again");
     Require(scene.RequestRewind(1u) == true, "the restarted history accepts a request");

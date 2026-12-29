@@ -31,6 +31,49 @@ GridThermalCoupling::GridThermalCoupling(GridTemperatureField field) : m_Field(s
 {
 }
 
+std::size_t GridThermalCoupling::RuntimeState::GetAllocatedBytes() const
+{
+    return (m_Temperature.capacity() + m_JouleHeat.capacity() + m_Fuel.capacity()) * sizeof(double)
+        + m_Particles.capacity() * sizeof(GridHeatParticle);
+}
+
+void GridThermalCoupling::CaptureRuntimeState(RuntimeState& state) const
+{
+    const auto temperatures = m_Field.GetTemperatures();
+    state.m_Temperature.assign(temperatures.begin(), temperatures.end());
+    // m_JouleHeatはm_Jouleと格子だけで決まるため、同じ熱源なら前回の写しを使います。
+    if (state.m_Joule != m_Joule || state.m_JouleHeat.size() != m_JouleHeat.size())
+    {
+        state.m_JouleHeat = m_JouleHeat;
+        state.m_Joule = m_Joule;
+    }
+    state.m_JouleGeneration = m_JouleGeneration;
+    state.m_CPUVelocityGeneration = m_CPUVelocityGeneration;
+    state.m_CPUVelocity = m_CPUVelocity;
+    state.m_Particles = m_Particles;
+    state.m_Combustion = m_Combustion;
+    state.m_Fuel = m_Fuel;
+    state.m_LastStatus = m_LastStatus;
+    state.m_LastExchange = m_LastExchange;
+    state.m_LastScheduledCommit = m_LastScheduledCommit;
+}
+
+void GridThermalCoupling::RestoreRuntimeState(RuntimeState& state) noexcept
+{
+    m_Field.SwapTemperatures(state.m_Temperature);
+    m_Joule.swap(state.m_Joule);
+    m_JouleHeat.swap(state.m_JouleHeat);
+    m_JouleGeneration = state.m_JouleGeneration;
+    m_CPUVelocityGeneration = state.m_CPUVelocityGeneration;
+    m_CPUVelocity.swap(state.m_CPUVelocity);
+    m_Particles.swap(state.m_Particles);
+    m_Combustion = state.m_Combustion;
+    m_Fuel.swap(state.m_Fuel);
+    m_LastStatus = state.m_LastStatus;
+    m_LastExchange = state.m_LastExchange;
+    m_LastScheduledCommit = state.m_LastScheduledCommit;
+}
+
 bool GridThermalCoupling::SetJouleHeating(std::shared_ptr<const ElectromagneticPotentialResult> result)
 {
     if (result == m_Joule)

@@ -196,6 +196,44 @@ double JouleHeatingScene::GetStoredHeat() const
     return m_Thermal != nullptr ? m_Thermal->GetField().GetTotalEnergy() - m_InitialEnergy : 0.0;
 }
 
+// 温度と熱源はGridThermalCouplingの写しに含まれるため、画面に表示する集計だけを保存します。
+class JouleHeatingScene::RewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override { return std::make_unique<RewindState>(*this); }
+    std::size_t GetAllocatedBytes() const override { return sizeof(RewindState); }
+
+    double SuppliedHeat = 0.0;
+    uint64_t StepCount = 0u;
+    bool IsCurrentEnabled = true;
+};
+
+std::unique_ptr<SceneRewindState> JouleHeatingScene::CreateRewindState() const
+{
+    return std::make_unique<RewindState>();
+}
+
+void JouleHeatingScene::CaptureRewindState(SceneRewindState& state) const
+{
+    RewindState& destination = static_cast<RewindState&>(state);
+    destination.SuppliedHeat = m_SuppliedHeat;
+    destination.StepCount = m_StepCount;
+    destination.IsCurrentEnabled = m_IsCurrentEnabled;
+}
+
+bool JouleHeatingScene::CanRestoreRewindState(const SceneRewindState&) const
+{
+    return true;
+}
+
+void JouleHeatingScene::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    RewindState& source = static_cast<RewindState&>(state);
+    m_SuppliedHeat = source.SuppliedHeat;
+    m_StepCount = source.StepCount;
+    m_IsCurrentEnabled = source.IsCurrentEnabled;
+}
+
 void JouleHeatingScene::OnEvent(Event& event)
 {
     Scene::OnEvent(event);

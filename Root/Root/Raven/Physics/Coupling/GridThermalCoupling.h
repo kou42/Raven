@@ -34,7 +34,31 @@ struct GridThermalExchange
 class GridThermalCoupling
 {
 public:
+    // 温度、燃料、時刻と、所有する側が設定した熱源・速度場の写しです。
+    struct RuntimeState
+    {
+        std::size_t GetAllocatedBytes() const;
+
+        std::vector<double> m_Temperature;
+        std::shared_ptr<const ElectromagneticPotentialResult> m_Joule;
+        std::vector<double> m_JouleHeat;
+        std::uint64_t m_JouleGeneration = 0;
+        std::uint64_t m_CPUVelocityGeneration = 0;
+        std::shared_ptr<const VectorField> m_CPUVelocity;
+        std::vector<GridHeatParticle> m_Particles;
+        std::optional<GridCombustionModel> m_Combustion;
+        std::vector<double> m_Fuel;
+        GridThermalStepStatus m_LastStatus = GridThermalStepStatus::InvalidInput;
+        GridThermalExchange m_LastExchange;
+        std::optional<GridThermalWorldStamp> m_LastScheduledCommit;
+    };
+
     explicit GridThermalCoupling(GridTemperatureField field);
+    void CaptureRuntimeState(RuntimeState& state) const;
+    // stateは、同じGridThermalCouplingから保存したものだけを渡してください。
+    void RestoreRuntimeState(RuntimeState& state) noexcept;
+    // GPUの流速は過去へ戻せないため、巻き戻しの可否の判定に使います。
+    bool IsUsingGPUFluid() const { return m_UseGPU; }
     bool SetJouleHeating(std::shared_ptr<const ElectromagneticPotentialResult> result);
     void SetFluidVelocity(std::shared_ptr<const VectorField> field);
     void SetGPUFluid(const std::shared_ptr<GPUGridFluid>& fluid);

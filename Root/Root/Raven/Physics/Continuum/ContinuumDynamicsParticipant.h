@@ -10,6 +10,7 @@
 #include "Raven/Physics/Continuum/LinearElasticMaterial.h"
 #include "Raven/Physics/Continuum/LinearElasticStatic.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -109,6 +110,25 @@ struct ContinuumDynamicsOutput
 class ContinuumDynamicsParticipant
 {
 public:
+    // Step を跨いで持ち越す値の写しです。準備した行列と、計測・診断の値は含みません。
+    struct RuntimeState
+    {
+        [[nodiscard]] std::size_t GetAllocatedBytes() const;
+
+        std::uint64_t m_PreparationId = 0;
+        LinearElasticDynamicsState m_Accepted;
+        std::vector<double> m_AcceptedLoad;
+        std::vector<double> m_NextLoad;
+        ContinuumDynamicsStamp m_Stamp;
+        std::optional<ContinuumDynamicsOutput> m_Output;
+    };
+
+    void CaptureRuntimeState(RuntimeState& state) const;
+    // 保存後に Prepare や Reset で系を作り直した場合は false を返します。
+    [[nodiscard]] bool CanRestoreRuntimeState(const RuntimeState& state) const;
+    // CanRestoreRuntimeState が true の場合だけ呼んでください。
+    void RestoreRuntimeState(RuntimeState& state) noexcept;
+
     ContinuumDynamicsParticipant() = default;
     // 登録中なら、World から外れてから破棄されます。
     ~ContinuumDynamicsParticipant();
@@ -167,6 +187,8 @@ private:
 
     ContinuumWorld* m_pWorld = nullptr;
     std::optional<Prepared> m_Prepared;
+    // 準備した系を識別する番号です。別の参加者とも重なりません。0 は未準備です。
+    std::uint64_t m_PreparationId = 0;
     std::uint64_t m_DefinitionGeneration = 0;
     ContinuumDynamicsStamp m_Stamp;
     std::optional<ContinuumDynamicsOutput> m_Output;

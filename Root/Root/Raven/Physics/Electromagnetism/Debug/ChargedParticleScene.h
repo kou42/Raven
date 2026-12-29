@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,7 @@
 #include "Raven/Physics/Electromagnetism/ElectromagneticSystem.h"
 #include "Raven/Physics/Electromagnetism/MagneticField.h"
 #include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 
 namespace Raven
 {
@@ -35,7 +37,7 @@ struct ChargedParticleSceneTests;
 // Space : 一時停止と再開
 //
 // 長さ、時間、電荷、質量は無次元です。粒子同士のクーロン力は無効にし、磁気力だけを扱います。
-class ChargedParticleScene final : public Scene
+class ChargedParticleScene final : public Scene, public SceneRewindParticipant
 {
 public:
     explicit ChargedParticleScene(Application& application);
@@ -47,7 +49,15 @@ public:
     void OnAfterPhysicsStep() override;
     bool ShouldUpdateSimulation() const override;
 
+    const char* GetRewindName() const override { return "ChargedParticleScene"; }
+    std::unique_ptr<SceneRewindState> CreateRewindState() const override;
+    void CaptureRewindState(SceneRewindState& state) const override;
+    bool CanRestoreRewindState(const SceneRewindState& state) const override;
+    void RestoreRewindState(SceneRewindState& state) noexcept override;
+
 private:
+    class RewindState;
+
     friend struct ph::tests::ChargedParticleSceneTests;
     // 描画Resourceを作らずに物理と操作を確認するSelf Test用です。
     ChargedParticleScene();
@@ -92,5 +102,7 @@ private:
     double m_MaximumSpeedChange = 0.0;
     bool m_IsPaused = false;
     ph::DebugTextOverlay m_StatusText;
+    // 他のメンバーより先に解除されるよう、最後に置きます。
+    SceneRewindRegistration m_RewindRegistration = RegisterRewindParticipant(*this);
 };
 }

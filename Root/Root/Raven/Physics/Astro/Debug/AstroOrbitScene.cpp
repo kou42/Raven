@@ -199,6 +199,46 @@ void AstroOrbitScene::ApplyPreset(AstroOrbitPreset preset)
     view.Rotation = { CameraPitch, 0.0f, 0.0f };
 }
 
+class AstroOrbitScene::RewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override { return std::make_unique<RewindState>(*this); }
+    std::size_t GetAllocatedBytes() const override
+    {
+        return sizeof(RewindState) + s_BodyCount * s_TrailCapacity * sizeof(math::Vec3);
+    }
+
+    AstroOrbitPreset Preset = AstroOrbitPreset::StarPlanetMoon;
+    uint64_t StepCount = 0u;
+    ph::DebugTrail Trail{ s_BodyCount, s_TrailCapacity };
+};
+
+std::unique_ptr<SceneRewindState> AstroOrbitScene::CreateRewindState() const
+{
+    return std::make_unique<RewindState>();
+}
+
+void AstroOrbitScene::CaptureRewindState(SceneRewindState& state) const
+{
+    RewindState& destination = static_cast<RewindState&>(state);
+    destination.Preset = m_Preset;
+    destination.StepCount = m_StepCount;
+    destination.Trail = m_Trail;
+}
+
+bool AstroOrbitScene::CanRestoreRewindState(const SceneRewindState& state) const
+{
+    // 軌道ごとに重力定数が違い、Solverの設定は過去へ戻らないため、軌道を切り替える前へは戻しません。
+    return static_cast<const RewindState&>(state).Preset == m_Preset;
+}
+
+void AstroOrbitScene::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    RewindState& source = static_cast<RewindState&>(state);
+    m_StepCount = source.StepCount;
+    std::swap(m_Trail, source.Trail);
+}
+
 void AstroOrbitScene::OnEvent(Event& event)
 {
     Scene::OnEvent(event);

@@ -12,6 +12,7 @@
 #include "Raven/Physics/Debug/PhysicsDebugOverlayFont.h"
 #include "Raven/Physics/Electromagnetism/GridElectromagnetism.h"
 #include "Raven/Physics/Thermal/Debug/JouleHeatingScene.h"
+#include "Raven/Scene/Tests/SceneRewindReplay.h"
 
 namespace Raven::ph::tests
 {
@@ -144,6 +145,39 @@ struct JouleHeatingSceneTests
         return Check(isReadable, "Status text fits and uses only available glyphs") && success;
     }
 
+    static bool RunRewind()
+    {
+        JouleHeatingScene scene;
+        if (Check(scene.InitializeSimulation(), "Rewind scene is solved") == false)
+        {
+            return false;
+        }
+        const auto read = [&scene]()
+        {
+            std::vector<double> values = Capture(scene);
+            values.insert(values.end(), { scene.m_SuppliedHeat, static_cast<double>(scene.m_StepCount),
+                scene.m_IsCurrentEnabled == true ? 1.0 : 0.0 });
+            return values;
+        };
+        // 電流を切る前へ戻した時に、発熱も戻ることを確認します。
+        const auto press = [&scene](std::size_t frame)
+        {
+            if (frame == 80u)
+            {
+                Press(scene, Key::E);
+            }
+        };
+        bool success = Check(Raven::tests::IsReproducedAfterRewind(scene, press, read),
+            "Joule heating is reproduced after a rewind");
+        Raven::tests::PrintSnapshotCost(scene, "joule_heating");
+
+        SceneSnapshot snapshot;
+        success = Check(snapshot.Capture(scene).IsSucceeded() == true, "Joule heating is saved") && success;
+        Press(scene, Key::R);
+        return Check(snapshot.Restore(scene).Result == SceneSnapshotResult::PhysicsRegistrationChanged,
+            "Rewind across a rebuilt temperature grid is rejected") && success;
+    }
+
     static bool RunSlice()
     {
         JouleHeatingScene scene;
@@ -200,7 +234,8 @@ struct JouleHeatingSceneTests
 
 bool RunJouleHeatingSceneSelfTests()
 {
-    const bool success = JouleHeatingSceneTests::RunHeating();
+    bool success = JouleHeatingSceneTests::RunHeating();
+    success = JouleHeatingSceneTests::RunRewind() && success;
     return JouleHeatingSceneTests::RunSlice() && success;
 }
 }

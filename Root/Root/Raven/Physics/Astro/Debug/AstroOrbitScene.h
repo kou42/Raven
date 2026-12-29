@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -10,6 +11,7 @@
 #include "Raven/Physics/Debug/DebugTextOverlay.h"
 #include "Raven/Physics/Debug/DebugTrail.h"
 #include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 
 namespace Raven
 {
@@ -39,7 +41,7 @@ enum class AstroOrbitPreset
 //
 // 長さ、質量、重力定数はScene用の無次元単位です。TransformとRigidBodyがfloatで状態を保持するため、
 // SI単位の天体の値は使いません。軌道はY = 0の平面に置きます。
-class AstroOrbitScene final : public Scene
+class AstroOrbitScene final : public Scene, public SceneRewindParticipant
 {
 public:
     explicit AstroOrbitScene(Application& application);
@@ -51,7 +53,15 @@ public:
     void OnAfterPhysicsStep() override;
     bool ShouldUpdateSimulation() const override;
 
+    const char* GetRewindName() const override { return "AstroOrbitScene"; }
+    std::unique_ptr<SceneRewindState> CreateRewindState() const override;
+    void CaptureRewindState(SceneRewindState& state) const override;
+    bool CanRestoreRewindState(const SceneRewindState& state) const override;
+    void RestoreRewindState(SceneRewindState& state) noexcept override;
+
 private:
+    class RewindState;
+
     friend struct ph::tests::AstroOrbitSceneTests;
     // 描画Resourceを作らずに物理と操作を確認するSelf Test用です。
     AstroOrbitScene();
@@ -80,5 +90,7 @@ private:
     uint64_t m_StepCount = 0u;
     bool m_IsPaused = false;
     ph::DebugTextOverlay m_StatusText;
+    // 他のメンバーより先に解除されるよう、最後に置きます。
+    SceneRewindRegistration m_RewindRegistration = RegisterRewindParticipant(*this);
 };
 }

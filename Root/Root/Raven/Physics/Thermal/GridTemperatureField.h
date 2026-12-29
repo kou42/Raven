@@ -41,6 +41,8 @@ public:
     std::optional<std::size_t> FindCell(const math::Vec3& position) const;
     const DenseSDFGrid& GetGrid() const;
     std::span<const double> GetTemperatures() const;
+    // 保存した温度へ戻すために交換します。セル数が同じ配列だけを渡してください。
+    void SwapTemperatures(std::vector<double>& temperatures) noexcept { m_Temperature.swap(temperatures); }
     double GetTotalEnergy() const;
 
 private:
