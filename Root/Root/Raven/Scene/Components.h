@@ -21,6 +21,7 @@ class Material;
 class MeshDeformationInstance;
 class Animator;
 class AnimatorStateMachine;
+class SceneSnapshot;
 
 struct TagComponent
 {
@@ -246,6 +247,8 @@ struct RigidBodyComponent
 
 private:
     friend class ph::PhysicsWorld;
+    // 通常のコピーでは引き継がない重心モードの状態を、同じSceneの同じEntityへだけ戻します。
+    friend class SceneSnapshot;
 
     // ECS内の移動では登録状態を維持し、コピー/Undoでは実行時opt-inを転写しない。
     struct CenterOfMassRuntimeState

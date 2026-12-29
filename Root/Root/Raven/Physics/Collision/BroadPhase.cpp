@@ -4,6 +4,9 @@
 #include "Raven/Core/CPUProfiler.h"
 #include "Raven/Scene/Scene.h"
 
+#include <type_traits>
+#include <utility>
+
 namespace Raven::ph
 {
 namespace
@@ -21,6 +24,17 @@ bool ContainsSeen(const SetType& seen, uint64_t entityValue)
     return seen.find(entityValue) != seen.end();
 }
 } // namespace
+
+void BroadPhase::Swap(BroadPhase& other) noexcept
+{
+    static_assert(std::is_nothrow_swappable_v<DynamicAABBTree>);
+    std::swap(m_Tree, other.m_Tree);
+    // unordered_mapの移動構築は実装によって確保を行うため、std::swapではなくメンバー関数で交換します。
+    m_Proxies.swap(other.m_Proxies);
+    m_PreviousCenters.swap(other.m_PreviousCenters);
+    m_IgnorePairs.swap(other.m_IgnorePairs);
+    m_LastPairs.swap(other.m_LastPairs);
+}
 
 CollisionIgnorePairKey BroadPhase::MakeIgnorePairKey(Entity a, Entity b)
 {

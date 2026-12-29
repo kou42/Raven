@@ -502,6 +502,8 @@ public:
     const ThermalWorld& GetThermalWorld() const;
 
 private:
+    friend class PhysicsWorldState;
+
     // Rigid Body Stepで確定した最新Transform/ColliderをSoftBody local-spaceへ変換します。
     // SoftBody Step直前に呼ぶことで、同じFixed Step内で最新Rigid状態をCollision Constraintへ渡します。
     // Electromagnetic force評価前にEntity TransformをDipole Fieldへ反映します。

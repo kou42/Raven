@@ -123,6 +123,9 @@ public:
         float maxFraction,
         Callback&& callback);
 
+    // 例外を出さずに全状態を交換します。復元の途中で失敗しないようにするために使います。
+    void Swap(BroadPhase& other) noexcept;
+
     DynamicAABBTree& GetTree() { return m_Tree; }
     const DynamicAABBTree& GetTree() const { return m_Tree; }
 

@@ -1333,6 +1333,8 @@ D:.
     |   |   |   |   PhysicsWorldCapsuleCast.cpp
     |   |   |   |   PhysicsWorldControl.cpp
     |   |   |   |   PhysicsWorldGroundQuery.cpp
+    |   |   |   |   PhysicsWorldState.cpp
+    |   |   |   |   PhysicsWorldState.h
     |   |   |   |   RigidBodyConservation.cpp
     |   |   |   |   RigidBodyConservation.h
     |   |   |   |   RigidBodyDynamics.h

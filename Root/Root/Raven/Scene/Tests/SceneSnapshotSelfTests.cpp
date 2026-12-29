@@ -1,4 +1,8 @@
 #include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
+#include "Raven/Physics/Astro/CelestialBody.h"
+#include "Raven/Physics/Electromagnetism/ElectricCharge.h"
+#include "Raven/Physics/SoftBody/SoftBodySolver.h"
+#include "Raven/Physics/Thermal/ThermalComponents.h"
 #include "Raven/Scene/SceneSnapshot.h"
 
 #include <cstring>
@@ -209,6 +213,32 @@ void TestRejection()
     Require(ReadScene(otherScene) == otherState, "the reused snapshot holds the new scene");
 }
 
+void TestWorkspace()
+{
+    Scene scene;
+    Entity entity = scene.CreateEntity("Saved");
+    auto resource = std::make_shared<int>(1);
+    SceneSnapshot snapshot;
+    SceneSnapshot workspace;
+    Require(snapshot.Capture(scene).IsSucceeded() == true, "the scene is captured");
+    Require(workspace.Capture(scene).IsSucceeded() == true, "the workspace holds another capture");
+    const std::string expected = ReadScene(scene);
+    for (int attempt = 0; attempt < 3; ++attempt)
+    {
+        scene.GetComponent<TagComponent>(entity.GetIndex()).Tag = "Changed";
+        scene.AddComponent<SnapshotSharedComponent>(entity.GetIndex()).Value = resource;
+        Require(snapshot.Restore(scene, workspace).IsSucceeded() == true, "the scene is restored with a workspace");
+        Require(ReadScene(scene) == expected, "the workspace does not change the result");
+        Require(workspace.IsCaptured() == false, "a used workspace cannot be restored");
+        Require(resource.use_count() == 1, "the workspace does not keep discarded components");
+    }
+    Require(snapshot.Restore(scene, snapshot).IsSucceeded() == true, "a snapshot can be passed as its own workspace");
+    Require(snapshot.IsCaptured() == true, "the snapshot is kept");
+    Require(workspace.Capture(scene).IsSucceeded() == true, "a used workspace can capture again");
+    Require(workspace.Restore(scene).IsSucceeded() == true, "the reused workspace is restored");
+    Require(ReadScene(scene) == expected, "the reused workspace holds the state");
+}
+
 void TestCopyFailure()
 {
     Scene scene;
@@ -218,6 +248,10 @@ void TestCopyFailure()
     Require(snapshot.Capture(scene).IsSucceeded() == true, "the throwing component is captured");
     scene.GetComponent<TagComponent>(entity.GetIndex()).Tag = "After";
     scene.GetComponent<SnapshotThrowingComponent>(entity.GetIndex()).Value = 2;
+    // 失敗した復元は、物理の状態も変えません。
+    const math::Vec3 changedGravity{ 0.0f, -1.0f, 0.0f };
+    const math::Vec3 savedGravity = scene.GetPhysicsWorld().GetGravity();
+    scene.GetPhysicsWorld().SetGravity(changedGravity);
     const std::string changed = ReadScene(scene);
 
     const auto throws = [](auto&& action)
@@ -238,13 +272,103 @@ void TestCopyFailure()
     Require(throws([&]() { snapshot.Restore(scene); }) == true, "the copy failure is reported by the restore");
     Require(ReadScene(scene) == changed, "a failed restore keeps the scene");
     Require(scene.GetComponent<SnapshotThrowingComponent>(entity.GetIndex()).Value == 2, "a failed restore keeps values");
+    Require(scene.GetPhysicsWorld().GetGravity() == changedGravity, "a failed restore keeps the physics state");
     Require(scene.GetSnapshotRestoreCount() == 0u, "a failed restore is not counted");
     Require(snapshot.Restore(scene).IsSucceeded() == true, "the snapshot survives a failed restore");
+    Require(scene.GetPhysicsWorld().GetGravity() == savedGravity, "the physics state is restored");
     Require(scene.GetComponent<SnapshotThrowingComponent>(entity.GetIndex()).Value == 1, "the value is restored");
 
     Require(throws([&]() { snapshot.Capture(scene); }) == true, "the copy failure is reported by the capture");
     Require(snapshot.IsCaptured() == false, "a failed capture cannot be restored");
     Require(snapshot.Capture(scene).IsSucceeded() == true, "the snapshot is usable after a failed capture");
+}
+
+// 1フレームの時間が固定ステップの整数倍ではない場合も、端数時間を含めて同じ結果になることを確認します。
+void TestSceneUpdateReplay()
+{
+    constexpr int FrameCount = 40;
+    Scene scene;
+    const float frameTime = scene.GetFixedPhysicsDeltaTime() * 0.7f;
+    Entity body = scene.CreateEntity("Falling");
+    scene.AddComponent<RigidBodyComponent>(body.GetIndex()).SetMass(1.0f);
+    scene.AddComponent<ColliderComponent>(body.GetIndex());
+    scene.OnUpdate(frameTime);
+    scene.OnUpdate(frameTime);
+    SceneSnapshot snapshot;
+    Require(snapshot.Capture(scene).IsSucceeded() == true, "the updated scene is captured");
+    const std::string saved = ReadScene(scene);
+    std::vector<std::string> reference;
+    for (int frame = 0; frame < FrameCount; ++frame)
+    {
+        scene.OnUpdate(frameTime);
+        reference.push_back(ReadScene(scene));
+    }
+    Require(reference.back() != saved, "the body falls");
+    // 端数だけを変えた状態から復元し、偶然の一致を避けます。
+    scene.OnUpdate(frameTime * 0.5f);
+    Require(snapshot.Restore(scene).IsSucceeded() == true, "the updated scene is restored");
+    // 物理の番号と時刻は、剛体の観測が次のStepで記録する値から読みます。
+    const auto readClock = [&scene, body]()
+    {
+        ph::PhysicsSimulationWorld& world = scene.GetPhysicsSimulationWorld();
+        Require(world.EnableRigidBodyObservation(scene, body, 1u) == true, "the observation is enabled");
+        world.StepSimulation(scene, scene.GetFixedPhysicsDeltaTime());
+        const auto interval = world.GetRigidBodyObservation(scene);
+        Require(interval.has_value() == true && interval->m_Before.has_value() == true, "the step is observed");
+        const auto context = interval->m_Before->m_Snapshot.GetStamp().m_Context;
+        world.DisableRigidBodyObservation();
+        return context;
+    };
+    const auto clock = readClock();
+    Require(snapshot.Restore(scene).IsSucceeded() == true, "the updated scene is restored again");
+    const auto repeatedClock = readClock();
+    Require(repeatedClock.m_Tick == clock.m_Tick, "the physics tick is restored");
+    Require(repeatedClock.m_TimeSeconds == clock.m_TimeSeconds, "the physics time is restored");
+    Require(snapshot.Restore(scene).IsSucceeded() == true, "the updated scene is restored for the replay");
+    for (const std::string& expected : reference)
+    {
+        scene.OnUpdate(frameTime);
+        Require(ReadScene(scene) == expected, "the scene update is reproduced frame by frame");
+    }
+}
+
+void TestUnsupportedPhysics()
+{
+    const auto requireRejected = [](const SceneSnapshotStatus& status, const char* pName)
+    {
+        Require(status.Result == SceneSnapshotResult::UnsupportedPhysics, "unsupported physics is rejected");
+        Require(status.pPhysicsFeatureName != nullptr && std::strcmp(status.pPhysicsFeatureName, pName) == 0,
+            "the unsupported physics feature is reported");
+    };
+    Scene scene;
+    Entity entity = scene.CreateEntity("Body");
+    SceneSnapshot snapshot;
+    Require(snapshot.Capture(scene).IsSucceeded() == true, "a rigid body scene is captured");
+
+    ph::SoftBodySolver solver;
+    ph::PhysicsSimulationWorld& world = scene.GetPhysicsSimulationWorld();
+    Require(world.GetSoftBodyWorld().RegisterSolver(solver) == true, "the soft body solver is registered");
+    requireRejected(snapshot.Capture(scene), "SoftBody");
+    scene.GetComponent<TagComponent>(entity.GetIndex()).Tag = "Changed";
+    const std::string changed = ReadScene(scene);
+    requireRejected(snapshot.Restore(scene), "SoftBody");
+    Require(ReadScene(scene) == changed, "a rejected restore keeps the scene");
+    world.GetSoftBodyWorld().UnregisterSolver(solver);
+
+    Require(world.EnableRigidBodyObservation(scene, entity, 1u) == true, "the observation is enabled");
+    requireRejected(snapshot.Capture(scene), "ConservationObservation");
+    world.DisableRigidBodyObservation();
+
+    scene.AddComponent<ph::CelestialBodyComponent>(entity.GetIndex());
+    requireRejected(snapshot.Capture(scene), "Astro");
+    scene.RemoveComponent<ph::CelestialBodyComponent>(entity.GetIndex());
+    scene.AddComponent<ph::ElectricChargeComponent>(entity.GetIndex());
+    requireRejected(snapshot.Capture(scene), "Electromagnetism");
+    scene.RemoveComponent<ph::ElectricChargeComponent>(entity.GetIndex());
+    scene.AddComponent<ph::ThermalBodyComponent>(entity.GetIndex());
+    requireRejected(snapshot.Capture(scene), "Thermal");
+    scene.RemoveComponent<ph::ThermalBodyComponent>(entity.GetIndex());
+    Require(snapshot.Restore(scene).IsSucceeded() == true, "the scene is restored after the features are removed");
 }
 
 void TestHandlesAndSharedReferences()
@@ -384,7 +508,10 @@ void RunSceneSnapshotSelfTests()
     TestEntitiesAndComponents();
     TestHierarchy();
     TestRejection();
+    TestWorkspace();
     TestCopyFailure();
+    TestSceneUpdateReplay();
+    TestUnsupportedPhysics();
     TestHandlesAndSharedReferences();
     TestViewInvalidation();
     TestRandomReplay();
