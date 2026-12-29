@@ -70,6 +70,8 @@ try {
             $stderr = Join-Path $output "$name.stderr.log"
             $process = Start-Process -FilePath (Join-Path $output "$name.exe") -WorkingDirectory $output -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
             try {
+                # Windows PowerShell 5.1では、終了前にHandleを取得しないとExitCodeが空になる。
+                $null = $process.Handle
                 if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
                     $process.Kill()
                     $process.WaitForExit()

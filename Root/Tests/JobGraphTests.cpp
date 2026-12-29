@@ -20,6 +20,7 @@
 #include <random>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 // 独立テスト専用。Worker上でroot終了から次のJob開始までの通常のnewを計測する。
 namespace
@@ -1002,7 +1003,11 @@ void CheckProfile(const Raven::JobGraphProfile& profile, const ReusableDag& dag,
     // 一つのWorkerが同時に二つのJobを実行した記録になっていないことを確認する。
     for (auto& worker : intervals)
     {
-        std::ranges::sort(worker, {}, [](const Interval& interval) { return interval.m_Start; });
+        // 時計の分解能より短いJobは開始と終了が同時刻になる。同じ開始時刻では、長さ0の記録を先に並べる。
+        std::ranges::sort(worker, {}, [](const Interval& interval)
+        {
+            return std::pair{ interval.m_Start, interval.m_Finish };
+        });
         for (std::size_t index = 1; index < worker.size(); ++index)
         {
             Check(worker[index].m_Start >= worker[index - 1].m_Finish, "overlapping worker profile");
