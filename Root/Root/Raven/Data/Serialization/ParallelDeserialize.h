@@ -1,6 +1,8 @@
 #pragma once
 #include "Raven/Data/Serialization/Serialization.h"
 #include "Raven/Core/Jobs/JobSystem.h"
+#include "Raven/Core/Jobs/Graph/JobGraphBuilder.h"
+#include "Raven/Core/Jobs/Graph/JobGraphExecutor.h"
 #include <atomic>
 
 namespace Raven
@@ -14,9 +16,11 @@ struct ArrayReadResult
     SerializationError FirstError;
     std::size_t FailedElements = 0;
     std::size_t FirstFailedIndex = 0;
+    // 受理された変換区間数。Graphの集約Jobは含めない。
     std::size_t SubmittedJobs = 0;
     bool UsedParallel = false;
 };
+enum class ArrayReadBackend { Jobs, JobGraph };
 struct ArrayReadOptions
 {
     // 既定では逐次。対象Adapterと実機の計測から閾値を指定して有効化してください。
@@ -24,6 +28,8 @@ struct ArrayReadOptions
     std::size_t MinElements = 0;
     std::size_t MinTokens = 0;
     const std::atomic<bool>* Cancel = nullptr;
+    // 並列条件を満たした場合だけ使用する。既存の呼び出しはJobsを維持する。
+    ArrayReadBackend Backend = ArrayReadBackend::Jobs;
 };
 
 // 独立した値だけを生成する明示的Adapter用。参照解決・Scene/GPU反映は成功後に呼び出し側で行います。
