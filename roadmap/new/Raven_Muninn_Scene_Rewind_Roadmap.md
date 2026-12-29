@@ -121,7 +121,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 - `SceneGame` は、球の一覧、球を作る乱数、StateMachine検証の時刻を戻し、マウスで掴んだ状態を解除する。乱数は `static` 変数から `SceneGame` のメンバーへ移した。一時停止、画面操作、流体の設定は戻さない。
 - 停止中でも表示が一致するよう、`Scene` は復元の直後に `MeshDeformationSystem::RefreshMeshes()` を呼ぶ。`SceneSnapshot::Restore()` を直接使う場合は呼ばれない。
 - `Root.exe --test-scene-game-rewind` は、通常起動と同じ構成で巻き戻しと再計算の一致を確認する。
-- `BroadPhase` は、衝突候補の作成とProxyの破棄を、ハッシュ表の列挙順ではなく `DynamicAABBTree` のNode番号の順に行う。ハッシュ表の列挙順は複製すると変わり得て、接触を解く順序と計算結果が変わるためである。この変更により、複数の接触がある剛体の計算結果は、変更前と一致しない場合がある。
+- `BroadPhase` は、衝突候補の作成とProxyの破棄を、ハッシュ表の列挙順ではなく `DynamicAABBTree` のNode番号の順に行う。ハッシュ表の列挙順は複製すると変わり得て、接触を解く順序と計算結果が変わるためである。この変更により、複数の接触がある剛体の計算結果は、変更前と一致しない場合がある。MN05Aの番号の小さい順では `Root.exe --test-thermal-demo` が不合格になったため、MN05Bで候補の作成を大きい順に変えた。
 - 対象外: `HumanSkinningDebugLayer` がキー操作で変える骨の角度、流体と柔体の診断用の統計。
 
 ### 4.6 MN05Bの実装

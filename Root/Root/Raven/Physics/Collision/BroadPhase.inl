@@ -64,7 +64,8 @@ void BroadPhase::ComputePairs(Scene& scene, PairContainer& outPairs)
         {
             // Pairの順序は接触を解く順序になり、計算結果に影響します。m_Proxiesの列挙順は複製すると
             // 変わり得るため、巻き戻した後も同じ結果になるよう、複製しても変わらないNode番号の順に調べます。
-            for (uint32_t proxyId = 0u; proxyId < m_Tree.GetNodes().size(); ++proxyId)
+            // 番号の小さい順では、ThermalContactSceneの積んだ箱が落ち着くまでに一度離れるため、大きい順にします。
+            for (uint32_t proxyId = static_cast<uint32_t>(m_Tree.GetNodes().size()); proxyId-- > 0u; )
             {
                 if (m_Tree.IsProxy(proxyId) == false)
                 {
