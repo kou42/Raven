@@ -2,10 +2,14 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
+#include "Raven/Animation/Animator.h"
+#include "Raven/Animation/AnimatorStateMachine.h"
 #include "Raven/Physics/PhysicsWorldState.h"
 #include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 
 namespace Raven
 {
@@ -20,7 +24,13 @@ enum class SceneSnapshotResult
     // 保存に成功していないSnapshotからは復元できません。
     NotCaptured,
     // 保存元とは別のScene、または保存後にOnDestroy()で終了したSceneです。
-    DifferentScene
+    DifferentScene,
+    // 保存後にParticipantが登録または解除されたため、値の一部しか戻せません。
+    ParticipantsChanged,
+    // Participantが、保存した値は現在の構成に合わないと判断しました。
+    ParticipantRejected,
+    // 保存後にAnimatorのSkeleton、またはStateMachineのState・Parameter・Transitionの構成が変わりました。
+    AnimationChanged
 };
 
 struct SceneSnapshotStatus
@@ -30,15 +40,18 @@ struct SceneSnapshotStatus
     const char* pComponentName = nullptr;
     // UnsupportedPhysicsの原因になった機能の名前です。文字列リテラルを指します。
     const char* pPhysicsFeatureName = nullptr;
+    // ParticipantsChangedとParticipantRejectedの原因になったParticipantの名前です。文字列リテラルを指します。
+    const char* pParticipantName = nullptr;
 
     bool IsSucceeded() const { return Result == SceneSnapshotResult::Succeeded; }
 };
 
 // ある時点のEntity表、全Component、World Transformのキャッシュ、剛体物理の状態を保存し、同じSceneへ戻します。
+// AnimatorComponentが参照するAnimatorとStateMachineの実行時の値、登録したSceneRewindParticipantの値も含みます。
 // 復元後に同じ入力と同じ固定ステップを与えると、剛体の計算は元の結果と一致します。
 //
-// 対象外: Layer、派生Sceneのメンバー、Solverの設定、Scene外のSystem（Ragdollやキャラクターの制御など）。
-// shared_ptrを持つComponentは参照だけを保存します。Animatorの再生時刻など、参照先の値は戻りません。
+// 対象外: 登録していないLayerと派生Sceneのメンバー、Solverの設定、Scene外のSystem（Ragdollなど）。
+// Animator以外のshared_ptrは参照だけを保存します。MeshDeformationInstanceなど、参照先の値は戻りません。
 // 保存中は参照先（MeshやMaterialなど）も解放されません。
 //
 // 呼び出しはSceneを更新するThreadで、Scene更新・Viewの走査・Componentの参照を使っていない時点に限ります。
@@ -80,6 +93,28 @@ private:
         bool WasOverwritten = false;
     };
 
+    struct AnimatorRecord
+    {
+        Animator AnimatorState;
+        // StateMachineがない場合は使いません。
+        AnimatorStateMachine::RuntimeState StateMachineState;
+    };
+
+    struct ParticipantRecord
+    {
+        uint64_t Id = 0;
+        const char* pName = nullptr;
+        std::unique_ptr<SceneRewindState> State;
+    };
+
+    void CaptureAnimators(const Scene& scene);
+    void CaptureParticipants(const Scene& scene);
+    // 保存したAnimatorComponentのうち、Animatorを持つものをm_AnimatorRecordsと同じ順に渡します。
+    template<class TFunction>
+    void ForEachSavedAnimator(TFunction&& function) const;
+    SceneSnapshotStatus CheckAnimators() const;
+    SceneSnapshotStatus CheckParticipants(const Scene& scene) const;
+
     // 容量を残したまま、保存したComponentだけを破棄します。
     void ClearComponents();
     static const char* FindUnsupportedPhysics(const Scene& scene);
@@ -95,6 +130,8 @@ private:
     Scene::ComponentStorageMap m_ComponentStorages;
     // 既定値と異なるBodyだけを、Storage内の位置の順に記録します。
     std::vector<CenterOfMassRecord> m_CenterOfMassRecords;
+    std::vector<AnimatorRecord> m_AnimatorRecords;
+    std::vector<ParticipantRecord> m_ParticipantRecords;
     ph::PhysicsWorldState m_PhysicsState;
     float m_PhysicsAccumulator = 0.0f;
 };

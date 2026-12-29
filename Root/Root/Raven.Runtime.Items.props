@@ -271,6 +271,7 @@
     <RavenRuntimeSource Include="Raven\Scene\SceneGraph.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneManager.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneRewindHistory.cpp" />
+    <RavenRuntimeSource Include="Raven\Scene\SceneRewindParticipant.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneSnapshot.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneStreamingController.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneTitle.cpp" />
@@ -615,6 +616,7 @@
     <RavenRuntimeHeader Include="Raven\Scene\SceneGraph.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneManager.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneRewindHistory.h" />
+    <RavenRuntimeHeader Include="Raven\Scene\SceneRewindParticipant.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneSnapshot.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneStreamingController.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneTitle.h" />

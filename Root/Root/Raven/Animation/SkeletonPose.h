@@ -35,6 +35,13 @@ public:
         return m_LocalTransforms.size();
     }
 
+    // 確保済みの領域の概算byte数です。
+    std::size_t GetAllocatedBytes() const
+    {
+        return m_LocalTransforms.capacity() * sizeof(BoneTransform)
+            + m_GlobalTransforms.capacity() * sizeof(math::Mat4);
+    }
+
 private:
     std::vector<BoneTransform> m_LocalTransforms;
     std::vector<math::Mat4> m_GlobalTransforms;

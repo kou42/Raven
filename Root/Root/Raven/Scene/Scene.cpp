@@ -1,6 +1,7 @@
 ﻿#include "Raven/Scene/Scene.h"
 #include "Raven/Scene/SceneGraph.h"
 #include "Raven/Scene/SceneRewindHistory.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 #include "Raven/Core/CPUProfiler.h"
 #include "Raven/Core/Event.h"
 #include "Raven/Diagnostics/DiagnosticMeasurement.h"
@@ -22,6 +23,7 @@ namespace Raven
 Scene::Scene()
 {
     m_EntitySlots.push_back(EntitySlot{});
+    m_RewindParticipants = std::make_shared<SceneRewindParticipantList>();
 }
 
 Scene::~Scene() = default;
@@ -416,6 +418,15 @@ bool Scene::RequestRewind(std::size_t framesAgo)
 const SceneRewindHistory* Scene::GetRewindHistory() const
 {
     return m_RewindHistory.get();
+}
+
+SceneRewindRegistration Scene::RegisterRewindParticipant(SceneRewindParticipant& participant)
+{
+    // 別のSceneの登録とも重ならない番号にし、保存した値を別の型のParticipantへ渡さないようにします。
+    static std::atomic<uint64_t> s_NextId{ 1u };
+    const uint64_t id = s_NextId.fetch_add(1u, std::memory_order_relaxed);
+    m_RewindParticipants->Entries.push_back({ id, &participant });
+    return SceneRewindRegistration(m_RewindParticipants, id);
 }
 
 void Scene::ApplyRewindRequest()

@@ -237,6 +237,11 @@ public:
     // 境界ではResetMovingPlatformTracking()とは別にこの関数も呼びます。
     void ResetCrushTracking();
 
+    // savedの速度・接地・Dash・Moving Platform・Crushの状態へ戻します。
+    // 調整用の設定（ConfigとDashのConfig）は現在の値を維持します。
+    // Moving PlatformのEntityを持つため、savedを保存した時点のSceneへ戻す場合だけ使えます。
+    void RestoreRuntimeState(const CharacterController& saved) noexcept;
+
     // Raven標準Keyboard入力(WASD / Left Shift / Left Ctrl / Space)をDevice非依存入力へ変換します。
     // Dashは標準Player入力でLeft Altへ割り当てます。Input Mapping System導入後は入力変換層だけを置き換えます。
     static CharacterControllerInput ReadDefaultKeyboardInput();

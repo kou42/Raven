@@ -109,6 +109,8 @@ public:
 
     bool IsActive() const { return m_Active; }
     float GetElapsedTime() const { return m_ElapsedTime; }
+    // 確保済みの領域の概算byte数です。
+    std::size_t GetAllocatedBytes() const { return m_Offsets.capacity() * sizeof(BoneOffset); }
 
 private:
     struct BoneOffset

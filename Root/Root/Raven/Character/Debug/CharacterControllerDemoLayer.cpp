@@ -518,6 +518,88 @@ void CharacterControllerDemoLayer::OnUpdate(float deltaTime)
     UpdateOrbitCamera(safeDeltaTime);
 }
 
+class CharacterControllerDemoLayer::RewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override
+    {
+        return std::make_unique<RewindState>(*this);
+    }
+
+    std::size_t GetAllocatedBytes() const override
+    {
+        return sizeof(RewindState) + Locomotion.GetAllocatedBytes();
+    }
+
+    CharacterController Controller{};
+    TransformComponent RootTransform{};
+    CharacterControllerInput ResolvedInput{};
+    CharacterControllerDemoLocomotionRuntime::RewindState Locomotion{};
+    BlendTree1DDebugInfo LocomotionDebugInfo{};
+    float ActualHorizontalSpeed = 0.0f;
+    float CameraYaw = 0.0f;
+    float CameraPitch = 0.0f;
+    bool IsLocomotionAnimationActive = false;
+};
+
+const char* CharacterControllerDemoLayer::GetRewindName() const
+{
+    return "CharacterControllerDemoLayer";
+}
+
+std::unique_ptr<SceneRewindState> CharacterControllerDemoLayer::CreateRewindState() const
+{
+    return std::make_unique<RewindState>();
+}
+
+void CharacterControllerDemoLayer::CaptureRewindState(SceneRewindState& state) const
+{
+    RewindState& destination = static_cast<RewindState&>(state);
+    destination.Controller = m_CharacterController;
+    destination.RootTransform = m_CharacterRootTransform;
+    destination.ResolvedInput = m_ResolvedInput;
+    m_HumanoidLocomotionRuntime.CaptureRewindState(destination.Locomotion);
+    destination.LocomotionDebugInfo = m_HumanoidLocomotionDebugInfo;
+    destination.ActualHorizontalSpeed = m_HumanoidActualHorizontalSpeed;
+    destination.CameraYaw = m_CameraYaw;
+    destination.CameraPitch = m_CameraPitch;
+    destination.IsLocomotionAnimationActive = m_HumanoidLocomotionAnimationActive;
+}
+
+bool CharacterControllerDemoLayer::CanRestoreRewindState(const SceneRewindState& state) const
+{
+    return m_HumanoidLocomotionRuntime.CanRestoreRewindState(static_cast<const RewindState&>(state).Locomotion);
+}
+
+void CharacterControllerDemoLayer::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    RewindState& source = static_cast<RewindState&>(state);
+    m_CharacterController.RestoreRuntimeState(source.Controller);
+    m_CharacterRootTransform = source.RootTransform;
+    m_ResolvedInput = source.ResolvedInput;
+    m_HumanoidLocomotionRuntime.RestoreRewindState(source.Locomotion);
+    m_HumanoidLocomotionDebugInfo = source.LocomotionDebugInfo;
+    m_HumanoidActualHorizontalSpeed = source.ActualHorizontalSpeed;
+    m_CameraYaw = source.CameraYaw;
+    m_CameraPitch = source.CameraPitch;
+    m_HumanoidLocomotionAnimationActive = source.IsLocomotionAnimationActive;
+    // Mouseのドラッグ状態と前回の座標は戻しません。過去の座標を基準にすると、現在の座標との差でCameraが跳ぶためです。
+}
+
+void CharacterControllerDemoLayer::OnSceneRewound(Scene& scene)
+{
+    static_cast<void>(scene);
+    // Meshの変形結果はCaptureの対象外です。停止中でも戻した姿勢を表示できるよう、ここで計算し直します。
+    if (m_HumanoidLocomotionAnimationActive == true)
+    {
+        std::string errorMessage;
+        if (m_HumanoidLocomotionRuntime.ApplyCurrentPose(&errorMessage) == false)
+        {
+            std::cerr << "[CharacterController] 巻き戻し後の姿勢をMeshへ反映できませんでした: " << errorMessage << '\n';
+        }
+    }
+}
+
 bool CharacterControllerDemoLayer::TryInitializeHumanoidVisual()
 {
     if (m_CharacterMaterial == nullptr)

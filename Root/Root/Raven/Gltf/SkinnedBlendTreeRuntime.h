@@ -246,6 +246,33 @@ public:
 
     bool Update(float deltaTime, std::string* errorMessage = nullptr);
 
+    // 実行中に変わる値だけの保存と復元です。Clip、Authored Motion Speedなどの設定は含みません。
+    // 保存後にAttachまたはConfigureをやり直した場合は復元できません。
+    struct RuntimeState
+    {
+        struct Skin
+        {
+            std::size_t SkinIndex = InvalidGltfIndex;
+            // Configure()のたびに作り直されるため、同じ構成かどうかの判定にも使います。
+            std::shared_ptr<BlendTree1D> LocomotionTree;
+            Animator AnimatorInstance;
+            float MovementSpeed = 0.0f;
+            float ReferenceMotionSpeed = 0.0f;
+            float LocomotionPlaybackSpeed = 1.0f;
+            bool OneShotActive = false;
+        };
+        const SkinnedMeshRuntimeAsset* pTargetAsset = nullptr;
+        std::vector<Skin> Skins;
+
+        std::size_t GetAllocatedBytes() const;
+    };
+    void CaptureRuntimeState(RuntimeState& state) const;
+    bool CanRestoreRuntimeState(const RuntimeState& state) const;
+    // 呼び出す前にCanRestoreRuntimeState()を確認してください。stateの内容は失われます。
+    void RestoreRuntimeState(RuntimeState& state) noexcept;
+    // 時間を進めずに、現在の姿勢をMeshへ反映します。復元の直後に、停止中でも表示を合わせるために使います。
+    bool ApplyCurrentPose(std::string* errorMessage = nullptr);
+
 private:
     struct RuntimeClip
     {

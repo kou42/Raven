@@ -4,6 +4,7 @@
 #include "Raven/Physics/RigidSoftCouplingComponent.h"
 #include "Raven/Physics/Thermal/ThermalComponents.h"
 
+#include <algorithm>
 #include <cassert>
 #include <memory>
 #include <type_traits>
@@ -78,6 +79,120 @@ void SceneSnapshot::RestoreCenterOfMass(ComponentStorage<RigidBodyComponent>& st
     }
 }
 
+template<class TFunction>
+void SceneSnapshot::ForEachSavedAnimator(TFunction&& function) const
+{
+    const auto entry = m_ComponentStorages.find(std::type_index(typeid(AnimatorComponent)));
+    if (entry == m_ComponentStorages.end())
+    {
+        return;
+    }
+    std::size_t recordIndex = 0;
+    for (const AnimatorComponent& component : static_cast<const ComponentStorage<AnimatorComponent>&>(*entry->second))
+    {
+        if (component.Instance != nullptr)
+        {
+            function(component, recordIndex);
+            ++recordIndex;
+        }
+    }
+}
+
+void SceneSnapshot::CaptureAnimators(const Scene& scene)
+{
+    // 要素を作り直すと姿勢の配列を毎回確保するため、既存の要素へ上書きし、余った分だけを最後に捨てます。
+    std::size_t recordCount = 0;
+    if (const ComponentStorage<AnimatorComponent>* pAnimators = scene.FindStorage<AnimatorComponent>();
+        pAnimators != nullptr)
+    {
+        for (const AnimatorComponent& component : *pAnimators)
+        {
+            if (component.Instance == nullptr)
+            {
+                continue;
+            }
+            if (recordCount == m_AnimatorRecords.size())
+            {
+                m_AnimatorRecords.emplace_back();
+            }
+            AnimatorRecord& record = m_AnimatorRecords[recordCount];
+            record.AnimatorState = *component.Instance;
+            if (component.StateMachine != nullptr)
+            {
+                component.StateMachine->CaptureRuntimeState(record.StateMachineState);
+            }
+            ++recordCount;
+        }
+    }
+    m_AnimatorRecords.resize(recordCount);
+}
+
+void SceneSnapshot::CaptureParticipants(const Scene& scene)
+{
+    const std::vector<SceneRewindParticipantList::Entry>& entries = scene.m_RewindParticipants->Entries;
+    m_ParticipantRecords.resize(entries.size());
+    for (std::size_t index = 0; index < entries.size(); ++index)
+    {
+        const SceneRewindParticipantList::Entry& entry = entries[index];
+        ParticipantRecord& record = m_ParticipantRecords[index];
+        if (record.Id != entry.Id || record.State == nullptr)
+        {
+            record.State = entry.pParticipant->CreateRewindState();
+            record.Id = entry.Id;
+            record.pName = entry.pParticipant->GetRewindName();
+        }
+        entry.pParticipant->CaptureRewindState(*record.State);
+    }
+}
+
+SceneSnapshotStatus SceneSnapshot::CheckAnimators() const
+{
+    bool isCompatible = true;
+    ForEachSavedAnimator([this, &isCompatible](const AnimatorComponent& component, std::size_t recordIndex)
+    {
+        const AnimatorRecord& record = m_AnimatorRecords[recordIndex];
+        if (component.Instance->GetSkeleton() != record.AnimatorState.GetSkeleton()
+            || (component.StateMachine != nullptr
+                && component.StateMachine->CanRestoreRuntimeState(record.StateMachineState) == false))
+        {
+            isCompatible = false;
+        }
+    });
+    if (isCompatible == false)
+    {
+        return { SceneSnapshotResult::AnimationChanged };
+    }
+    return {};
+}
+
+SceneSnapshotStatus SceneSnapshot::CheckParticipants(const Scene& scene) const
+{
+    const std::vector<SceneRewindParticipantList::Entry>& entries = scene.m_RewindParticipants->Entries;
+    const std::size_t commonCount = std::min(entries.size(), m_ParticipantRecords.size());
+    for (std::size_t index = 0; index < commonCount; ++index)
+    {
+        const ParticipantRecord& record = m_ParticipantRecords[index];
+        if (record.Id != entries[index].Id)
+        {
+            return { SceneSnapshotResult::ParticipantsChanged, nullptr, nullptr, record.pName };
+        }
+        if (entries[index].pParticipant->CanRestoreRewindState(*record.State) == false)
+        {
+            return { SceneSnapshotResult::ParticipantRejected, nullptr, nullptr, record.pName };
+        }
+    }
+    if (m_ParticipantRecords.size() > commonCount)
+    {
+        return { SceneSnapshotResult::ParticipantsChanged, nullptr, nullptr, m_ParticipantRecords[commonCount].pName };
+    }
+    if (entries.size() > commonCount)
+    {
+        return { SceneSnapshotResult::ParticipantsChanged, nullptr, nullptr,
+            entries[commonCount].pParticipant->GetRewindName() };
+    }
+    return {};
+}
+
 SceneSnapshotStatus SceneSnapshot::Capture(const Scene& scene)
 {
     // 以前の保存内容を壊さずに拒否できるよう、コピーを始める前にすべての型を確認します。
@@ -121,6 +236,8 @@ SceneSnapshotStatus SceneSnapshot::Capture(const Scene& scene)
     m_DestroyQueue = scene.m_DestroyQueue;
     m_TransformSystem = scene.m_TransformSystem;
     CaptureCenterOfMass(scene);
+    CaptureAnimators(scene);
+    CaptureParticipants(scene);
     m_PhysicsState.CopyFrom(scene.m_PhysicsWorld);
     m_PhysicsAccumulator = scene.m_PhysicsAccumulator;
     m_SceneLifetimeId = scene.m_SnapshotLifetimeId;
@@ -152,6 +269,14 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene, SceneSnapshot& workspac
     if (const char* pFeatureName = FindUnsupportedPhysics(scene); pFeatureName != nullptr)
     {
         return { SceneSnapshotResult::UnsupportedPhysics, nullptr, pFeatureName };
+    }
+    if (const SceneSnapshotStatus status = CheckAnimators(); status.IsSucceeded() == false)
+    {
+        return status;
+    }
+    if (const SceneSnapshotStatus status = CheckParticipants(scene); status.IsSucceeded() == false)
+    {
+        return status;
     }
 
     // 先にすべてのコピーを作り、最後に例外の出ない交換だけを行います。
@@ -187,9 +312,16 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene, SceneSnapshot& workspac
     workspace.m_TransformSystem = m_TransformSystem;
     workspace.m_PhysicsState = m_PhysicsState;
     SceneTransformSystem previousTransforms;
+    workspace.m_AnimatorRecords = m_AnimatorRecords;
+    workspace.m_ParticipantRecords.reserve(m_ParticipantRecords.size());
+    for (const ParticipantRecord& record : m_ParticipantRecords)
+    {
+        workspace.m_ParticipantRecords.push_back({ record.Id, record.pName, record.State->Clone() });
+    }
 
     // ここから先は失敗しません。Storage自体は置き換えず、中身だけを交換します。
     static_assert(std::is_nothrow_move_assignable_v<SceneTransformSystem>);
+    static_assert(std::is_nothrow_swappable_v<Animator>);
     for (const auto& [type, storage] : scene.m_ComponentStorages)
     {
         storage->SwapContents(*workspace.m_ComponentStorages.find(type)->second);
@@ -203,6 +335,21 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene, SceneSnapshot& workspac
     workspace.m_TransformSystem = std::move(previousTransforms);
     workspace.m_PhysicsState.SwapWith(scene.m_PhysicsWorld);
     scene.m_PhysicsAccumulator = m_PhysicsAccumulator;
+    // Componentが参照するAnimatorは差し替えず、中の値だけを戻します。StateMachineなどが同じAnimatorを参照するためです。
+    ForEachSavedAnimator([&workspace](const AnimatorComponent& component, std::size_t recordIndex)
+    {
+        AnimatorRecord& record = workspace.m_AnimatorRecords[recordIndex];
+        std::swap(*component.Instance, record.AnimatorState);
+        if (component.StateMachine != nullptr)
+        {
+            component.StateMachine->RestoreRuntimeState(record.StateMachineState);
+        }
+    });
+    for (std::size_t index = 0; index < workspace.m_ParticipantRecords.size(); ++index)
+    {
+        scene.m_RewindParticipants->Entries[index].pParticipant->RestoreRewindState(
+            *workspace.m_ParticipantRecords[index].State);
+    }
     ++scene.m_SnapshotRestoreCount;
 
     // 戻す前のComponentは交換が終わってから破棄し、デストラクターへ途中の状態を見せません。
@@ -212,6 +359,9 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene, SceneSnapshot& workspac
 
 void SceneSnapshot::ClearComponents()
 {
+    // AnimatorとParticipantの値も、AnimationClipなどの共有参照を持ちます。
+    m_AnimatorRecords.clear();
+    m_ParticipantRecords.clear();
     for (const auto& entry : m_ComponentStorages)
     {
         entry.second->Clear();
@@ -233,6 +383,16 @@ std::size_t SceneSnapshot::GetAllocatedBytes() const
     {
         byteCount += entry.second->GetAllocatedBytes();
     }
+    byteCount += m_AnimatorRecords.capacity() * sizeof(AnimatorRecord)
+        + m_ParticipantRecords.capacity() * sizeof(ParticipantRecord);
+    for (const AnimatorRecord& record : m_AnimatorRecords)
+    {
+        byteCount += record.AnimatorState.GetAllocatedBytes() + record.StateMachineState.GetAllocatedBytes();
+    }
+    for (const ParticipantRecord& record : m_ParticipantRecords)
+    {
+        byteCount += record.State->GetAllocatedBytes();
+    }
     return byteCount;
 }
 
@@ -246,6 +406,8 @@ void SceneSnapshot::Clear()
     m_TransformSystem.Clear();
     m_ComponentStorages.clear();
     m_CenterOfMassRecords.clear();
+    m_AnimatorRecords.clear();
+    m_ParticipantRecords.clear();
     m_PhysicsState = {};
     m_PhysicsAccumulator = 0.0f;
 }

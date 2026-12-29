@@ -35,6 +35,7 @@ bool AnimatorStateMachine::AddState(
     state.RestartOnEnter = restartOnEnter;
 
     const Name runtimeName = state.RuntimeName;
+    ++m_DefinitionVersion;
     auto inserted = m_States.emplace(std::move(name), std::move(state));
     try
     {
@@ -82,6 +83,7 @@ bool AnimatorStateMachine::AddBlendTreeState(
     state.RestartOnEnter = restartOnEnter;
 
     const Name runtimeName = state.RuntimeName;
+    ++m_DefinitionVersion;
     auto inserted = m_States.emplace(std::move(name), std::move(state));
     try
     {
@@ -136,6 +138,7 @@ bool AnimatorStateMachine::RemoveState(const std::string& name)
         m_Transitions.end());
 
     m_StateLookup.erase(it->second.RuntimeName);
+    ++m_DefinitionVersion;
     m_States.erase(it);
     return true;
 }
@@ -338,6 +341,7 @@ bool AnimatorStateMachine::AddFloatParameter(std::string name, float defaultValu
     parameter.Value = defaultValue;
 
     const Name runtimeName = parameter.RuntimeName;
+    ++m_DefinitionVersion;
     auto inserted = m_Parameters.emplace(std::move(name), std::move(parameter));
     try
     {
@@ -366,6 +370,7 @@ bool AnimatorStateMachine::AddBoolParameter(std::string name, bool defaultValue)
     parameter.Value = defaultValue;
 
     const Name runtimeName = parameter.RuntimeName;
+    ++m_DefinitionVersion;
     auto inserted = m_Parameters.emplace(std::move(name), std::move(parameter));
     try
     {
@@ -394,6 +399,7 @@ bool AnimatorStateMachine::AddTriggerParameter(std::string name)
     parameter.Value = false;
 
     const Name runtimeName = parameter.RuntimeName;
+    ++m_DefinitionVersion;
     auto inserted = m_Parameters.emplace(std::move(name), std::move(parameter));
     try
     {
@@ -446,6 +452,7 @@ bool AnimatorStateMachine::RemoveParameter(const std::string& name)
         m_Transitions.end());
 
     m_ParameterLookup.erase(it->second.RuntimeName);
+    ++m_DefinitionVersion;
     m_Parameters.erase(it);
     return true;
 }
@@ -627,6 +634,7 @@ bool AnimatorStateMachine::AddTransition(AnimatorTransition transition)
         }
     }
 
+    ++m_DefinitionVersion;
     m_Transitions.push_back(std::move(transition));
     return true;
 }
@@ -662,6 +670,46 @@ void AnimatorStateMachine::SyncAnimatorBlendTreeParameters()
             }
         }
     }
+}
+
+void AnimatorStateMachine::CaptureRuntimeState(RuntimeState& state) const
+{
+    state.pOwner = this;
+    state.DefinitionVersion = m_DefinitionVersion;
+    state.ParameterValues.clear();
+    state.ParameterValues.reserve(m_Parameters.size());
+    for (const auto& entry : m_Parameters)
+    {
+        state.ParameterValues.push_back(entry.second.Value);
+    }
+    state.CurrentStateName = m_CurrentStateName;
+    state.PendingStateName = m_PendingStateName;
+    state.QueuedStateName = m_QueuedStateName;
+    state.CurrentStateId = m_CurrentStateId;
+    state.PendingStateId = m_PendingStateId;
+    state.QueuedStateId = m_QueuedStateId;
+}
+
+bool AnimatorStateMachine::CanRestoreRuntimeState(const RuntimeState& state) const
+{
+    return state.pOwner == this && state.DefinitionVersion == m_DefinitionVersion;
+}
+
+void AnimatorStateMachine::RestoreRuntimeState(RuntimeState& state) noexcept
+{
+    assert(CanRestoreRuntimeState(state) == true);
+    std::size_t parameterIndex = 0;
+    for (auto& entry : m_Parameters)
+    {
+        entry.second.Value = state.ParameterValues[parameterIndex];
+        ++parameterIndex;
+    }
+    m_CurrentStateName.swap(state.CurrentStateName);
+    m_PendingStateName.swap(state.PendingStateName);
+    m_QueuedStateName.swap(state.QueuedStateName);
+    m_CurrentStateId = state.CurrentStateId;
+    m_PendingStateId = state.PendingStateId;
+    m_QueuedStateId = state.QueuedStateId;
 }
 
 bool AnimatorStateMachine::EvaluateCondition(const AnimatorCondition& condition) const

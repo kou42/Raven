@@ -863,4 +863,14 @@ bool CharacterController::UpdateLocomotionAnimation(
         errorMessage);
 }
 
+void CharacterController::RestoreRuntimeState(const CharacterController& saved) noexcept
+{
+    const CharacterControllerConfig config = m_Config;
+    CharacterDashAction dashAction = m_DashAction;
+    dashAction.RestoreRuntimeState(saved.m_DashAction);
+    *this = saved;
+    m_Config = config;
+    m_DashAction = dashAction;
+}
+
 } // namespace Raven

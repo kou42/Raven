@@ -89,6 +89,14 @@ public:
         m_StartedThisFrame = false;
     }
 
+    // savedの進行状態へ戻します。調整用の設定（Config）は現在の値を維持します。
+    void RestoreRuntimeState(const CharacterDashAction& saved) noexcept
+    {
+        const CharacterDashActionConfig config = m_Config;
+        *this = saved;
+        m_Config = config;
+    }
+
     bool IsActive() const { return m_Active; }
     bool WasStartedThisFrame() const { return m_StartedThisFrame; }
     float GetRemainingDuration() const { return m_RemainingDuration; }

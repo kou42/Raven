@@ -32,6 +32,7 @@
 #include "Raven/Scene/SceneTitle.h"
 #include "Raven/Scene/Tests/SceneGraphSelfTests.h"
 #include "Raven/Scene/Tests/SceneRewindHistorySelfTests.h"
+#include "Raven/Scene/Tests/SceneRewindParticipantSelfTests.h"
 #include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
 #include "Raven/Scene/Tests/SceneTransformSelfTests.h"
 #include "Raven/Scene/Tests/SceneViewSelfTests.h"
@@ -683,6 +684,12 @@ int main(int argc, char* argv[])
         {
             Raven::tests::RunSceneRewindHistorySelfTests();
             std::cout << "Scene rewind history self-tests passed.\n";
+            return 0;
+        }
+        if (backendArgument == "--test-scene-rewind-participants")
+        {
+            Raven::tests::RunSceneRewindParticipantSelfTests();
+            std::cout << "Scene rewind participant self-tests passed.\n";
             return 0;
         }
         if (backendArgument == "--test-scene-snapshot")

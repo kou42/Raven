@@ -2158,6 +2158,8 @@ D:.
     |   |   |   |   SceneManager.h
     |   |   |   |   SceneRewindHistory.cpp
     |   |   |   |   SceneRewindHistory.h
+    |   |   |   |   SceneRewindParticipant.cpp
+    |   |   |   |   SceneRewindParticipant.h
     |   |   |   |   SceneSnapshot.cpp
     |   |   |   |   SceneSnapshot.h
     |   |   |   |   SceneStreamingController.cpp
@@ -2181,6 +2183,8 @@ D:.
     |   |   |           SceneLifecycleSelfTests.h
     |   |   |           SceneRewindHistorySelfTests.cpp
     |   |   |           SceneRewindHistorySelfTests.h
+    |   |   |           SceneRewindParticipantSelfTests.cpp
+    |   |   |           SceneRewindParticipantSelfTests.h
     |   |   |           SceneRuntimeComparisonTests.cpp
     |   |   |           SceneRuntimeComparisonTests.h
     |   |   |           SceneSnapshotSelfTests.cpp

@@ -395,5 +395,88 @@ const MotionMatcher* SkinnedMotionMatchingRuntime::GetMotionMatcher(std::size_t 
     return &state->Matcher;
 }
 
+std::size_t SkinnedMotionMatchingRuntime::RuntimeState::GetAllocatedBytes() const
+{
+    std::size_t byteCount = Skins.capacity() * sizeof(Skin);
+    for (const Skin& skin : Skins)
+    {
+        byteCount += skin.Matcher.GetAllocatedBytes() + skin.PreviousPose.GetAllocatedBytes()
+            + skin.CurrentPose.GetAllocatedBytes();
+    }
+    return byteCount;
+}
+
+void SkinnedMotionMatchingRuntime::CaptureRuntimeState(RuntimeState& state) const
+{
+    // 要素を作り直さず上書きし、姿勢の配列を再利用します。
+    state.pTargetAsset = m_TargetAsset;
+    state.Skins.resize(m_SkinStates.size());
+    for (std::size_t index = 0u; index < m_SkinStates.size(); ++index)
+    {
+        const SkinState& source = m_SkinStates[index];
+        RuntimeState::Skin& destination = state.Skins[index];
+        destination.SkinIndex = source.SkinIndex;
+        destination.Matcher = source.Matcher;
+        destination.PreviousPose = source.PreviousPose;
+        destination.CurrentPose = source.CurrentPose;
+        destination.HasPoseHistory = source.HasPoseHistory;
+    }
+}
+
+bool SkinnedMotionMatchingRuntime::CanRestoreRuntimeState(const RuntimeState& state) const
+{
+    if (state.pTargetAsset != m_TargetAsset || state.Skins.size() != m_SkinStates.size())
+    {
+        return false;
+    }
+    for (std::size_t index = 0u; index < m_SkinStates.size(); ++index)
+    {
+        const SkinState& current = m_SkinStates[index];
+        const RuntimeState::Skin& saved = state.Skins[index];
+        if (saved.SkinIndex != current.SkinIndex
+            || saved.Matcher.GetDatabase() != current.Matcher.GetDatabase())
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+void SkinnedMotionMatchingRuntime::RestoreRuntimeState(RuntimeState& state) noexcept
+{
+    for (std::size_t index = 0u; index < m_SkinStates.size(); ++index)
+    {
+        SkinState& destination = m_SkinStates[index];
+        RuntimeState::Skin& source = state.Skins[index];
+        destination.Matcher.RestoreRuntimeState(source.Matcher);
+        std::swap(destination.PreviousPose, source.PreviousPose);
+        std::swap(destination.CurrentPose, source.CurrentPose);
+        destination.HasPoseHistory = source.HasPoseHistory;
+    }
+}
+
+bool SkinnedMotionMatchingRuntime::ApplyCurrentPose(std::string* errorMessage)
+{
+    if (errorMessage != nullptr)
+    {
+        errorMessage->clear();
+    }
+    if (m_TargetAsset == nullptr)
+    {
+        return SetError(errorMessage, "SkinnedMeshRuntimeAssetへAttachされていません");
+    }
+    for (const SkinState& state : m_SkinStates)
+    {
+        if (state.Configured == true && state.HasPoseHistory == true)
+        {
+            if (ApplyPoseToSkin(state, state.CurrentPose, errorMessage) == false)
+            {
+                return false;
+            }
+        }
+    }
+    return m_TargetAsset->Update(0.0f, errorMessage);
+}
+
 } // namespace Gltf
 } // namespace Raven

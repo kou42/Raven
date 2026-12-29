@@ -650,7 +650,9 @@
     <ClCompile Include="Raven\Scene\SceneManager.cpp"><Filter>Raven\Scene</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\SceneManager.h"><Filter>Raven\Scene</Filter></ClInclude>
     <ClCompile Include="Raven\Scene\SceneRewindHistory.cpp"><Filter>Raven\Scene</Filter></ClCompile>
+    <ClCompile Include="Raven\Scene\SceneRewindParticipant.cpp"><Filter>Raven\Scene</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\SceneRewindHistory.h"><Filter>Raven\Scene</Filter></ClInclude>
+    <ClInclude Include="Raven\Scene\SceneRewindParticipant.h"><Filter>Raven\Scene</Filter></ClInclude>
     <ClCompile Include="Raven\Scene\SceneSnapshot.cpp"><Filter>Raven\Scene</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\SceneSnapshot.h"><Filter>Raven\Scene</Filter></ClInclude>
     <ClCompile Include="Raven\Scene\SceneStreamingController.cpp"><Filter>Raven\Scene</Filter></ClCompile>

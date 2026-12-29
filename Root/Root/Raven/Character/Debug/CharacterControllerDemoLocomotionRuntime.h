@@ -144,6 +144,27 @@ public:
 
     bool Update(float deltaTime, std::string* errorMessage = nullptr);
 
+    // BlendTreeとMotion Matchingの両方の、実行中に変わる値です。
+    // 保存後にModeを切り替えた場合は、切り替え時に破棄したRuntimeへ戻せないため復元できません。
+    struct RewindState
+    {
+        CharacterLocomotionRuntimeMode Mode = CharacterLocomotionRuntimeMode::BlendTree;
+        std::size_t ConfiguredSkinIndex = Gltf::InvalidGltfIndex;
+        CharacterLocomotionRuntime Selector{};
+        Gltf::SkinnedBlendTreeRuntime::RuntimeState BlendTree{};
+        Gltf::SkinnedMotionMatchingRuntime::RuntimeState MotionMatching{};
+
+        std::size_t GetAllocatedBytes() const
+        {
+            return BlendTree.GetAllocatedBytes() + MotionMatching.GetAllocatedBytes();
+        }
+    };
+    void CaptureRewindState(RewindState& state) const;
+    bool CanRestoreRewindState(const RewindState& state) const;
+    void RestoreRewindState(RewindState& state) noexcept;
+    // 現在のModeの姿勢を、時間を進めずにMeshへ反映します。
+    bool ApplyCurrentPose(std::string* errorMessage = nullptr);
+
 private:
     bool ActivateBlendTree(std::size_t skinIndex, std::string* errorMessage);
     bool ActivateMotionMatching(std::size_t skinIndex, std::string* errorMessage);
