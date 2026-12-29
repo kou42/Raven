@@ -21,13 +21,14 @@ public:
     // 同じ写しへ繰り返し保存すると、確保済みの容量を再利用します。例外が発生した場合の内容は不定です。
     void CopyFrom(const PhysicsSimulationWorld& world);
 
-    // Worldの状態と写しを、例外を出さずに交換します。
+    // Worldの状態と写しを、例外を出さずに交換します。柔体の登録は空にします。
     void SwapWith(PhysicsSimulationWorld& world) noexcept;
 
     // 確保済みの領域の概算byte数です。
     std::size_t GetAllocatedBytes() const;
 
     // 保存に対応していない機能が登録されている場合、その名前を返します。なければnullptrです。
+    // 流体は、粒子の持ち主がSceneへ登録されているか確認する必要があるため、SceneSnapshotが判定します。
     // 一部の領域だけを過去へ戻すと、時刻の異なる状態どうしが力をやり取りするためです。
     static const char* FindUnsupportedFeature(const PhysicsSimulationWorld& world);
 

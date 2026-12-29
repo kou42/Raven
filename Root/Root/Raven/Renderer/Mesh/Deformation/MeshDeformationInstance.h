@@ -36,6 +36,16 @@ public:
         m_Deformer->Update(*m_Mesh, deltaTime);
     }
 
+    void RefreshMesh()
+    {
+        if (m_Mesh == nullptr || m_Deformer == nullptr)
+        {
+            return;
+        }
+
+        m_Deformer->RefreshMesh(*m_Mesh);
+    }
+
     const Ref<Mesh>& GetMesh() const
     {
         return m_Mesh;

@@ -2,7 +2,7 @@
 
 - 作成日: 2026-12-30 (JST)
 - 基準: `master` / `fbf299fbc7b82585bbb5479908ec6f7897759d8e`
-- 承認: 名称「Muninn」とMN00、MN01、MN02、MN03、MN04の開始（2026-12-30、KOICHI）。MN05以降は未承認
+- 承認: 名称「Muninn」とMN00、MN01、MN02、MN03、MN04、MN05Aの開始（2026-12-30、KOICHI）。MN05B以降は未承認
 - 記載区分: 「事実」はコードまたは実測で確認したもの、「提案」は承認前の案、「未確認」は検証していないもの
 
 ## 1. 目的と範囲
@@ -88,7 +88,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 
 - `Root/Root/Raven/Physics/PhysicsWorldState.h` が剛体物理の状態を写し、`SceneSnapshot` が所有する。重心モードの実行時状態と固定ステップの端数時間は `SceneSnapshot` が直接扱う。
 - 前回の接触（`m_PreviousManifolds`）は保存しない。衝突検出が読み取る前に今回の接触で上書きするため、結果に影響しない。2.1の「物理の内部状態」にはMN00の試験で写した前回の接触が含まれている。
-- 流体・柔体・熱・天体・電磁気・連続体、または保存量の観測を使うSceneは、保存と復元の両方で機能名を返して拒否する。対応はMN05で行う。
+- GPU流体・熱・天体・電磁気・連続体、または保存量の観測を使うSceneは、保存と復元の両方で機能名を返して拒否する。柔体とCPU流体はMN05Aで対応した（4.5）。熱・天体・電磁気・連続体の対応はMN05Bで行う。
 - 復元用のコピーは、呼び出し側が渡す作業領域に作れる。同じ作業領域を使い続けると、確保済みの領域を再利用できる。MN03の履歴は、作業領域を1つ所有して使う。
 - `ContactSolverSettings` は調整用の設定として扱い、復元しない。
 - `SceneRewindTests.cpp` は `SceneSnapshot` だけを使う。2.1の「不足した状態では一致しない」ことの確認はMN00の結果として残し、試験からは除いた。
@@ -110,7 +110,18 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 - `AnimatorComponent` が参照するAnimatorとStateMachineは、`SceneSnapshot` が登録なしで扱う。Animatorは差し替えず、中の値だけを戻す。StateMachineは実行中に変わる値だけを保存し、State・Parameter・Transitionを追加または削除した後は、それより前への復元を拒否する。
 - `CharacterControllerDemoLayer` は、移動、Dash、動く床、Cameraの角度、歩行アニメーション（BlendTreeとMotion Matching）を登録する。歩行アニメーションのModeを切り替えた後は、それより前への復元を拒否する。
 - 調整用の設定（速度の設定、Threshold、検索の重みなど）と、Mouseのドラッグ状態は戻さない。
-- 対象外: `SceneGame` が独自に持つ値（MN05で扱う）、`CharacterRagdollRecoveryRuntime`、`MeshDeformationInstance` の内部（波の時刻など）、GPU側のデータ。
+- 対象外: `CharacterRagdollRecoveryRuntime`、GPU側のデータ。`SceneGame` が独自に持つ値と `MeshDeformationInstance` の内部は、MN05Aで対応した（4.5）。
+
+### 4.5 MN05Aの実装
+
+- `MeshDeformer::GetRewindParticipant()` が、布・ゼリー・波の値を保存・復元する窓口を返す。`SceneSnapshot` が `MeshDeformationComponent` からたどるため、登録は不要である。窓口を持たない柔体があるSceneは拒否する。
+- `SoftBodySolver::RuntimeState` は、粒子、Collider、重力、外部加速度を保存する。拘束のLambdaと探索用の表は、Stepの先頭で作り直されるため保存しない。粒子または拘束の構成を変えた後は、それより前への復元を拒否する。
+- 復元すると、`SoftBodyWorld` への登録と剛体との連成の登録は空になる。次の `MeshDeformationSystem::Update()` が作り直す。Componentを介さずに登録された柔体は、値の持ち主がわからないため拒否する。
+- `SceneFluidSimulation` は、CPUで計算している場合だけ粒子を保存する。所有する側が `Scene::RegisterRewindParticipant()` で登録する。未登録の流体とGPU流体は拒否する。
+- `SceneGame` は、球の一覧、球を作る乱数、StateMachine検証の時刻を戻し、マウスで掴んだ状態を解除する。乱数は `static` 変数から `SceneGame` のメンバーへ移した。一時停止、画面操作、流体の設定は戻さない。
+- 停止中でも表示が一致するよう、`Scene` は復元の直後に `MeshDeformationSystem::RefreshMeshes()` を呼ぶ。`SceneSnapshot::Restore()` を直接使う場合は呼ばれない。
+- `Root.exe --test-scene-game-rewind` は、通常起動と同じ構成で巻き戻しと再計算の一致を確認する。
+- 対象外: `HumanSkinningDebugLayer` がキー操作で変える骨の角度、流体と柔体の診断用の統計。
 
 ## 5. マイルストーン
 
@@ -123,7 +134,8 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 | MN02 | 剛体物理の内部状態と重心モード | 60ステップの再計算がビット一致する | 実装済み |
 | MN03 | 履歴、上限、復元要求のAPI、Sceneへの組み込み | 任意のNフレーム前へ戻る。無効時は保存と確保が0回 | 実装済み |
 | MN04 | 参加者の窓口、Animator、キャラクター、Layer | 再生時刻、姿勢、操作状態が戻る | 実装済み |
-| MN05 | ゼリー・布、CPU流体、熱、天体、電磁気、連続体、`SceneGame` が独自に持つ値 | 対象ごとに再計算が一致し、未対応の対象は拒否する | 未承認 |
+| MN05A | ゼリー・布・波、CPU流体、`SceneGame` が独自に持つ値 | 対象ごとに再計算が一致し、未対応の対象は拒否する | 実装済み |
+| MN05B | 熱、天体、電磁気、連続体 | 対象ごとに再計算が一致し、未対応の対象は拒否する | 未承認 |
 | MN06 | デバッグ画面と実演 | 停止、フレーム選択、再開を画面で確認する | 未承認 |
 | MN07 | 容量の削減 | 3章の上限を超えた場合だけ着手する | 条件付き |
 | MN08 | GPU流体 | 必要になった場合だけ着手する | 条件付き |
@@ -132,7 +144,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 
 - 復元するとEntityの世代番号も過去の値に戻る。捨てた未来のHandleと、復元後に作ったEntityのHandleが同じ値になり得る。同じ値になることはMN01の試験で確認した。`Scene::GetSnapshotRestoreCount()` をHandleと一緒に保持すれば区別できる。LayerとEditorへの通知はMN03で組み込んだ（4.3）。
 - 履歴が `shared_ptr` を保持する間、MeshやMaterialは解放されない。復元で捨てたフレームの参照も、次の保存で領域を上書きするまで残る。
-- `SceneGame` の乱数はSceneの外にあり、種が起動ごとに変わる。再計算の一致が必要な場合は、乱数もSceneの状態に含める必要がある。
+- `SceneGame` の乱数の種は起動ごとに変わる。巻き戻した後の再計算は一致するが（4.5）、別の起動との一致は保証しない。
 - 骨を持つAnimatorが多いSceneでは、姿勢の分だけ容量と時間が増える。`SceneRewindTests` の `animated`（65本の骨を持つAnimatorが100体）で計測する。Windows Releaseの5回では、保存のp95が最大 0.152 ms、復元のp95が最大 0.254 msだった。3章の上限は剛体1000体に対する値で、この配置の上限は決めていない。
 
 ### 別件: 物理の一時領域の不足

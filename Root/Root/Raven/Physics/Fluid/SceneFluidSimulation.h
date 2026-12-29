@@ -5,6 +5,7 @@
 #include "Raven/Physics/Fluid/FluidSimulationParticipant.h"
 #include "Raven/Physics/Fluid/GPUGridFluid.h"
 #include "Raven/Physics/Fluid/SPHExecution.h"
+#include "Raven/Scene/SceneRewindParticipant.h"
 
 namespace Raven::ph
 {
@@ -25,7 +26,7 @@ bool PrepareGridFluidShaders(RHIComputePipelineSpecification& sdf, RHIComputePip
 std::optional<SceneFluidSettings> LoadSceneFluidSettings(const std::filesystem::path& path);
 bool SaveSceneFluidSettings(const std::filesystem::path& path, const SceneFluidSettings& settings);
 
-class SceneFluidSimulation final : public FluidSimulationParticipant
+class SceneFluidSimulation final : public FluidSimulationParticipant, public SceneRewindParticipant
 {
 public:
     using Backend = SPHExecution::Backend;
@@ -41,6 +42,14 @@ public:
     void SimulateFluid(float dt) override;
     void SynchronizeFluidOutput() override;
     FluidCouplingBinding* GetFluidCouplingBinding() override;
+
+    // CPUで計算している間だけ窓口を返します。GPU上の粒子は読み戻さないため、過去へ戻せません。
+    SceneRewindParticipant* GetRewindParticipant() override;
+    const char* GetRewindName() const override { return "SceneFluidSimulation"; }
+    std::unique_ptr<SceneRewindState> CreateRewindState() const override;
+    void CaptureRewindState(SceneRewindState& state) const override;
+    bool CanRestoreRewindState(const SceneRewindState& state) const override;
+    void RestoreRewindState(SceneRewindState& state) noexcept override;
     Ref<RHIComputeResource> GetParticleBuffer() const;
     Backend GetBackend() const;
     Reason GetReason() const;

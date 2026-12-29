@@ -154,6 +154,13 @@ void SoftBodyWorld::Clear()
     // RegistryはSolver/Participantを所有しないため、破棄は行わず参照だけを解除します。
     m_Solvers.clear();
     m_SimulationParticipants.clear();
+    m_IsRegisteredFromScene = false;
+}
+
+void SoftBodyWorld::BeginSceneRegistration()
+{
+    Clear();
+    m_IsRegisteredFromScene = true;
 }
 
 void SoftBodyWorld::Step(float fixedDeltaTime)

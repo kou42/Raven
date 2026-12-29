@@ -1,8 +1,8 @@
 #include "Raven/Scene/SceneSnapshot.h"
 #include "Raven/Physics/Astro/CelestialBody.h"
 #include "Raven/Physics/Electromagnetism/ElectricCharge.h"
-#include "Raven/Physics/RigidSoftCouplingComponent.h"
 #include "Raven/Physics/Thermal/ThermalComponents.h"
+#include "Raven/Renderer/Mesh/Deformation/MeshDeformationInstance.h"
 
 #include <algorithm>
 #include <cassert>
@@ -12,6 +12,42 @@
 
 namespace Raven
 {
+
+SceneRewindParticipant* SceneSnapshot::FindDeformationParticipant(const MeshDeformationComponent& component)
+{
+    if (component.Instance == nullptr || component.Instance->GetDeformer() == nullptr)
+    {
+        return nullptr;
+    }
+    return component.Instance->GetDeformer()->GetRewindParticipant();
+}
+
+bool SceneSnapshot::IsFluidSupported(const Scene& scene)
+{
+    const ph::FluidWorld& fluidWorld = scene.m_PhysicsWorld.GetFluidWorld();
+    const std::vector<SceneRewindParticipantList::Entry>& entries = scene.m_RewindParticipants->Entries;
+    std::size_t bindingCount = 0;
+    for (ph::FluidSimulationParticipant* pFluid : fluidWorld.GetRegisteredSimulationParticipants())
+    {
+        const SceneRewindParticipant* pParticipant = pFluid->GetRewindParticipant();
+        const bool isRegistered = std::any_of(entries.begin(), entries.end(),
+            [pParticipant](const SceneRewindParticipantList::Entry& entry)
+            {
+                return entry.pParticipant == pParticipant;
+            });
+        if (pParticipant == nullptr || isRegistered == false)
+        {
+            return false;
+        }
+        if (const ph::FluidCouplingBinding* pBinding = pFluid->GetFluidCouplingBinding();
+            pBinding != nullptr && fluidWorld.ContainsCouplingBinding(*pBinding->Particles) == true)
+        {
+            ++bindingCount;
+        }
+    }
+    // 連成だけを直接登録した粒子は、持ち主がわからないため戻せません。
+    return bindingCount == fluidWorld.GetCouplingBindingCount();
+}
 
 const char* SceneSnapshot::FindUnsupportedPhysics(const Scene& scene)
 {
@@ -32,9 +68,22 @@ const char* SceneSnapshot::FindUnsupportedPhysics(const Scene& scene)
     {
         return "Electromagnetism";
     }
-    if (isUsed.template operator()<ph::RigidSoftCouplingComponent>() == true)
+    if (const ComponentStorage<MeshDeformationComponent>* pDeformations = scene.FindStorage<MeshDeformationComponent>();
+        pDeformations != nullptr)
     {
-        return "SoftBody";
+        for (const MeshDeformationComponent& component : *pDeformations)
+        {
+            MeshDeformer* pDeformer = component.Instance != nullptr ? component.Instance->GetDeformer() : nullptr;
+            if (pDeformer != nullptr && pDeformer->GetRewindParticipant() == nullptr
+                && (pDeformer->GetSoftBodySolver() != nullptr || pDeformer->HasSeparatedSoftBodyUpdate() == true))
+            {
+                return "SoftBody";
+            }
+        }
+    }
+    if (IsFluidSupported(scene) == false)
+    {
+        return "Fluid";
     }
     if (isUsed.template operator()<ph::ThermalBodyComponent, ph::ThermalContactComponent,
         ph::ThermalRigidContactComponent, ph::ThermalConvectionComponent, ph::ThermalRadiationComponent>() == true)
@@ -145,6 +194,49 @@ void SceneSnapshot::CaptureParticipants(const Scene& scene)
     }
 }
 
+void SceneSnapshot::CaptureDeformations(const Scene& scene)
+{
+    std::size_t recordCount = 0;
+    if (const ComponentStorage<MeshDeformationComponent>* pDeformations = scene.FindStorage<MeshDeformationComponent>();
+        pDeformations != nullptr)
+    {
+        for (const MeshDeformationComponent& component : *pDeformations)
+        {
+            const SceneRewindParticipant* pParticipant = FindDeformationParticipant(component);
+            if (pParticipant == nullptr)
+            {
+                continue;
+            }
+            if (recordCount == m_DeformationRecords.size())
+            {
+                m_DeformationRecords.emplace_back();
+            }
+            DeformationRecord& record = m_DeformationRecords[recordCount];
+            if (record.pInstance != component.Instance || record.State == nullptr)
+            {
+                record.State = pParticipant->CreateRewindState();
+                record.pInstance = component.Instance;
+            }
+            pParticipant->CaptureRewindState(*record.State);
+            ++recordCount;
+        }
+    }
+    m_DeformationRecords.resize(recordCount);
+}
+
+SceneSnapshotStatus SceneSnapshot::CheckDeformations() const
+{
+    for (const DeformationRecord& record : m_DeformationRecords)
+    {
+        const SceneRewindParticipant* pParticipant = record.pInstance->GetDeformer()->GetRewindParticipant();
+        if (pParticipant->CanRestoreRewindState(*record.State) == false)
+        {
+            return { SceneSnapshotResult::DeformationChanged, nullptr, nullptr, pParticipant->GetRewindName() };
+        }
+    }
+    return {};
+}
+
 SceneSnapshotStatus SceneSnapshot::CheckAnimators() const
 {
     bool isCompatible = true;
@@ -237,6 +329,7 @@ SceneSnapshotStatus SceneSnapshot::Capture(const Scene& scene)
     m_TransformSystem = scene.m_TransformSystem;
     CaptureCenterOfMass(scene);
     CaptureAnimators(scene);
+    CaptureDeformations(scene);
     CaptureParticipants(scene);
     m_PhysicsState.CopyFrom(scene.m_PhysicsWorld);
     m_PhysicsAccumulator = scene.m_PhysicsAccumulator;
@@ -271,6 +364,10 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene, SceneSnapshot& workspac
         return { SceneSnapshotResult::UnsupportedPhysics, nullptr, pFeatureName };
     }
     if (const SceneSnapshotStatus status = CheckAnimators(); status.IsSucceeded() == false)
+    {
+        return status;
+    }
+    if (const SceneSnapshotStatus status = CheckDeformations(); status.IsSucceeded() == false)
     {
         return status;
     }
@@ -318,6 +415,11 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene, SceneSnapshot& workspac
     {
         workspace.m_ParticipantRecords.push_back({ record.Id, record.pName, record.State->Clone() });
     }
+    workspace.m_DeformationRecords.reserve(m_DeformationRecords.size());
+    for (const DeformationRecord& record : m_DeformationRecords)
+    {
+        workspace.m_DeformationRecords.push_back({ record.pInstance, record.State->Clone() });
+    }
 
     // ここから先は失敗しません。Storage自体は置き換えず、中身だけを交換します。
     static_assert(std::is_nothrow_move_assignable_v<SceneTransformSystem>);
@@ -345,6 +447,10 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene, SceneSnapshot& workspac
             component.StateMachine->RestoreRuntimeState(record.StateMachineState);
         }
     });
+    for (DeformationRecord& record : workspace.m_DeformationRecords)
+    {
+        record.pInstance->GetDeformer()->GetRewindParticipant()->RestoreRewindState(*record.State);
+    }
     for (std::size_t index = 0; index < workspace.m_ParticipantRecords.size(); ++index)
     {
         scene.m_RewindParticipants->Entries[index].pParticipant->RestoreRewindState(
@@ -362,6 +468,7 @@ void SceneSnapshot::ClearComponents()
     // AnimatorとParticipantの値も、AnimationClipなどの共有参照を持ちます。
     m_AnimatorRecords.clear();
     m_ParticipantRecords.clear();
+    m_DeformationRecords.clear();
     for (const auto& entry : m_ComponentStorages)
     {
         entry.second->Clear();
@@ -393,6 +500,11 @@ std::size_t SceneSnapshot::GetAllocatedBytes() const
     {
         byteCount += record.State->GetAllocatedBytes();
     }
+    byteCount += m_DeformationRecords.capacity() * sizeof(DeformationRecord);
+    for (const DeformationRecord& record : m_DeformationRecords)
+    {
+        byteCount += record.State->GetAllocatedBytes();
+    }
     return byteCount;
 }
 
@@ -408,6 +520,7 @@ void SceneSnapshot::Clear()
     m_CenterOfMassRecords.clear();
     m_AnimatorRecords.clear();
     m_ParticipantRecords.clear();
+    m_DeformationRecords.clear();
     m_PhysicsState = {};
     m_PhysicsAccumulator = 0.0f;
 }

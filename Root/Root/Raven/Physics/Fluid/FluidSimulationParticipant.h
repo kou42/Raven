@@ -2,6 +2,11 @@
 
 #include "Raven/Physics/Fluid/FluidCouplingBinding.h"
 
+namespace Raven
+{
+class SceneRewindParticipant;
+}
+
 namespace Raven::ph
 {
 
@@ -27,6 +32,10 @@ public:
     {
         return nullptr;
     }
+
+    // 粒子をSceneと一緒に過去へ戻せる場合に、その窓口を返します。所有する側がSceneへ登録してください。
+    // nullptrの場合、または未登録の場合は、流体だけが未来の状態で残らないようSceneの保存を拒否します。
+    virtual SceneRewindParticipant* GetRewindParticipant() { return nullptr; }
 
     // Simulation参加者がRender EntityやGPU Bufferなど外部出力を持つ場合だけoverrideします。
     // 純粋なPhysics Test Participantは既定no-opのまま利用できます。

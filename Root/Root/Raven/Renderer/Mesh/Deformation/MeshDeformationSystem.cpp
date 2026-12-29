@@ -25,7 +25,7 @@ void MeshDeformationSystem::Update(Scene& scene, float deltaTime)
 
     // Destroy QueueはPhysics後にflushされるため、このframeで登録したSolver / Participant / Bindingは
     // Fixed Stepと、その直後のMesh同期まで有効です。
-    softBodyWorld.Clear();
+    softBodyWorld.BeginSceneRegistration();
     physicsSimulationWorld.ClearRigidSoftSphereColliderBindings();
 
     // Coupling先とDeformerの座標境界はWorldです。無効な階層から非所有Bindingを作りません。
@@ -133,6 +133,17 @@ void MeshDeformationSystem::Update(Scene& scene, float deltaTime)
 
         // Wave/Skeletal/Morph等、Fixed Physics Stepへ参加しないDeformerは従来の可変dt更新を維持します。
         deformation.Instance->Update(deltaTime);
+    }
+}
+
+void MeshDeformationSystem::RefreshMeshes(Scene& scene)
+{
+    for (auto [entity, deformation] : scene.View<MeshDeformationComponent>())
+    {
+        if (deformation.IsValid() == true)
+        {
+            deformation.Instance->RefreshMesh();
+        }
     }
 }
 

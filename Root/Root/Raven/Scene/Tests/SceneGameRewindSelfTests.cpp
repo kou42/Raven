@@ -1,0 +1,255 @@
+#include "Raven/Scene/Tests/SceneGameRewindSelfTests.h"
+#include "Raven/Core/Application.h"
+#include "Raven/Core/KeyCodes.h"
+#include "Raven/Physics/Fluid/SceneFluidSimulation.h"
+#include "Raven/Physics/SoftBody/SoftBodySolver.h"
+#include "Raven/Renderer/Mesh/Deformation/MeshDeformationInstance.h"
+#include "Raven/Renderer/Mesh/Mesh.h"
+#include "Raven/Scene/SceneGame.h"
+#include "Raven/Scene/SceneRewindHistory.h"
+#include "Raven/Scene/SceneSnapshot.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+namespace Raven::tests
+{
+namespace
+{
+constexpr int RecordedFrameCount = 100;
+// 球を作り直すフレームです。前後のどちらへ戻しても、同じ乱数で同じ球ができることを確認します。
+constexpr int RespawnFrame = 60;
+constexpr int WarmUpUpdateCount = 5;
+constexpr int MaximumWaitUpdateCount = 600;
+
+class RewindInput final : public Input
+{
+public:
+    int Frame = 0;
+
+private:
+    bool IsKeyPressedImpl(int keycode) override { return keycode == Key::Space && Frame == RespawnFrame; }
+    bool IsMousePressedImpl(int) override { return false; }
+    std::pair<float, float> GetMousePositionImpl() override { return { 0.0f, 0.0f }; }
+    bool IsGamepadConnectedImpl(int) override { return false; }
+    bool GetGamepadStateImpl(int, GamepadState&) override { return false; }
+};
+
+void Require(bool condition, const std::string& message)
+{
+    if (condition == false)
+    {
+        throw std::runtime_error("Scene game rewind self-test failed: " + message);
+    }
+}
+
+void Append(std::string& bytes, float value)
+{
+    bytes.append(reinterpret_cast<const char*>(&value), sizeof(value));
+}
+
+void Append(std::string& bytes, const math::Vec3& value)
+{
+    Append(bytes, value.x);
+    Append(bytes, value.y);
+    Append(bytes, value.z);
+}
+
+std::string ReadScene(SceneGame& scene)
+{
+    std::string bytes;
+    for (auto [entity, transform] : scene.View<TransformComponent>())
+    {
+        bytes += std::to_string(entity.GetIndex()) + ':';
+        Append(bytes, transform.Position);
+        Append(bytes, transform.Rotation);
+        Append(bytes, transform.Scale);
+    }
+    for (auto [entity, body] : scene.View<RigidBodyComponent>())
+    {
+        Append(bytes, body.LinearVelocity);
+        Append(bytes, body.AngularVelocity);
+    }
+    for (auto [entity, deformation] : scene.View<MeshDeformationComponent>())
+    {
+        if (ph::SoftBodySolver* pSolver = deformation.Instance->GetDeformer()->GetSoftBodySolver(); pSolver != nullptr)
+        {
+            for (const ph::SoftBodyParticle& particle : pSolver->GetParticles())
+            {
+                Append(bytes, particle.Position);
+                Append(bytes, particle.Velocity);
+            }
+        }
+        for (const MeshVertex& vertex : deformation.Instance->GetMesh()->GetGeometry()->GetVertices())
+        {
+            Append(bytes, vertex.Position);
+        }
+    }
+    for (ph::FluidSimulationParticipant* pFluid :
+        scene.GetPhysicsSimulationWorld().GetFluidWorld().GetRegisteredSimulationParticipants())
+    {
+        for (const ph::FluidParticle& particle : *pFluid->GetFluidCouplingBinding()->Particles)
+        {
+            Append(bytes, particle.Position);
+            Append(bytes, particle.Velocity);
+            Append(bytes, particle.Density);
+        }
+    }
+    return bytes;
+}
+
+double GetPercentile(std::vector<double> samples, double fraction)
+{
+    std::sort(samples.begin(), samples.end());
+    return samples[static_cast<std::size_t>(fraction * static_cast<double>(samples.size() - 1u))];
+}
+
+// 保存と復元の時間と、1フレームの容量を出力します。合否には使いません。
+void Measure(SceneGame& scene)
+{
+    using Clock = std::chrono::steady_clock;
+    constexpr int SampleCount = 300;
+    SceneSnapshot snapshot;
+    SceneSnapshot workspace;
+    std::vector<double> captures;
+    std::vector<double> restores;
+    for (int sample = 0; sample <= SampleCount; ++sample)
+    {
+        const Clock::time_point start = Clock::now();
+        Require(snapshot.Capture(scene).IsSucceeded() == true, "a measured frame is captured");
+        const Clock::time_point middle = Clock::now();
+        Require(snapshot.Restore(scene, workspace).IsSucceeded() == true, "a measured frame is restored");
+        const Clock::time_point end = Clock::now();
+        // 最初の1回は領域を確保するため除きます。
+        if (sample > 0)
+        {
+            captures.push_back(std::chrono::duration<double, std::milli>(middle - start).count());
+            restores.push_back(std::chrono::duration<double, std::milli>(end - middle).count());
+        }
+    }
+    std::cout << "measure,scene-game,capture_p50_ms=" << GetPercentile(captures, 0.5)
+              << ",capture_p95_ms=" << GetPercentile(captures, 0.95)
+              << ",restore_p50_ms=" << GetPercentile(restores, 0.5)
+              << ",restore_p95_ms=" << GetPercentile(restores, 0.95)
+              << ",bytes_per_frame=" << snapshot.GetAllocatedBytes() << '\n';
+}
+
+class SceneGameRewindTestLayer final : public Layer
+{
+public:
+    SceneGameRewindTestLayer(Application& application, RewindInput& input, bool& hasPassed)
+        : m_Application(application), m_Input(input), m_HasPassed(hasPassed)
+    {
+    }
+
+    void OnUpdate(float) override
+    {
+        if (m_IsFinished == true)
+        {
+            return;
+        }
+        try
+        {
+            if (IsReady() == true)
+            {
+                m_IsFinished = true;
+                Run(static_cast<SceneGame&>(*m_Application.GetScene()));
+                m_HasPassed = true;
+                std::cout << "[PASS] SceneGame rewind\n";
+            }
+        }
+        catch (const std::exception& error)
+        {
+            m_IsFinished = true;
+            std::cerr << "[FAIL] " << error.what() << '\n';
+        }
+        if (m_IsFinished == true)
+        {
+            m_Application.RequestExit();
+        }
+    }
+
+private:
+    bool IsReady()
+    {
+        auto* pGame = dynamic_cast<SceneGame*>(m_Application.GetScene());
+        Require(pGame != nullptr, "the game scene is active");
+        if (m_UpdateCount == 0)
+        {
+            // 保存済みの設定がGPU流体の場合でも、対応しているCPU流体で試験します。
+            pGame->SetFluidSettings({}, false);
+        }
+        ++m_UpdateCount;
+        Require(m_UpdateCount < MaximumWaitUpdateCount, "the CPU fluid starts");
+        const ph::SceneFluidSimulation* pFluid = pGame->GetFluidSimulation();
+        return m_UpdateCount > WarmUpUpdateCount && pFluid != nullptr
+            && pFluid->GetBackend() == ph::SceneFluidSimulation::Backend::CPU && pFluid->GetStepGeneration() > 0u;
+    }
+
+    std::string Advance(SceneGame& scene, int frame)
+    {
+        // 実時間の長さに左右されないよう、Applicationの更新とは別に固定の時間で進めます。
+        m_Input.Frame = frame;
+        scene.OnUpdate(scene.GetFixedPhysicsDeltaTime());
+        return ReadScene(scene);
+    }
+
+    void Run(SceneGame& scene)
+    {
+        std::size_t deformationCount = 0u;
+        for (auto [entity, deformation] : scene.View<MeshDeformationComponent>())
+        {
+            ++deformationCount;
+        }
+        Require(deformationCount >= 3u, "the cloth, the jelly and the wave are in the scene");
+        Require(scene.EnableRewind(SceneRewindSettings{}) == true, "the rewind is enabled");
+        std::vector<std::string> frames;
+        for (int frame = 0; frame < RecordedFrameCount; ++frame)
+        {
+            frames.push_back(Advance(scene, frame));
+            const SceneSnapshotStatus status = scene.GetRewindHistory()->GetLastCaptureStatus();
+            Require(status.IsSucceeded() == true, "frame " + std::to_string(frame) + " is captured, unsupported="
+                + (status.pPhysicsFeatureName != nullptr ? status.pPhysicsFeatureName : "none"));
+        }
+        Require(frames[RespawnFrame - 1] != frames[RespawnFrame], "the spheres are created again");
+        for (const int framesAgo : { 1, 10, RecordedFrameCount - RespawnFrame - 1, RecordedFrameCount - RespawnFrame,
+            RecordedFrameCount - RespawnFrame + 1, 59 })
+        {
+            Require(scene.RequestRewind(static_cast<std::size_t>(framesAgo)) == true, "a past frame is requested");
+            for (int frame = RecordedFrameCount - framesAgo; frame < RecordedFrameCount; ++frame)
+            {
+                Require(Advance(scene, frame) == frames[static_cast<std::size_t>(frame)], "frame " + std::to_string(frame)
+                    + " is reproduced after rewinding " + std::to_string(framesAgo));
+            }
+        }
+        std::cout << "history,scene-game,frames=" << scene.GetRewindHistory()->GetStatistics().FrameCount
+                  << ",bytes=" << scene.GetRewindHistory()->GetStatistics().ByteCount << '\n';
+        scene.DisableRewind();
+        Measure(scene);
+    }
+
+    Application& m_Application;
+    RewindInput& m_Input;
+    bool& m_HasPassed;
+    int m_UpdateCount = 0;
+    bool m_IsFinished = false;
+};
+}
+
+std::unique_ptr<Input> CreateSceneGameRewindInput()
+{
+    return std::make_unique<RewindInput>();
+}
+
+Scope<Layer> CreateSceneGameRewindTestLayer(Application& application, Input& input, bool& hasPassed)
+{
+    return CreateScope<SceneGameRewindTestLayer>(application, static_cast<RewindInput&>(input), hasPassed);
+}
+}

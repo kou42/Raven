@@ -144,6 +144,60 @@ void SceneFluidSimulation::SetPlaying(bool isPlaying) { m_Settings.m_IsPlaying =
 void SceneFluidSimulation::SetJobSystem(JobSystem* pJobSystem) { m_pJobSystem = pJobSystem; }
 void SceneFluidSimulation::SetOutputCallback(std::function<void()> callback) { m_OutputCallback = std::move(callback); }
 
+namespace
+{
+class FluidRewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override { return std::make_unique<FluidRewindState>(*this); }
+    std::size_t GetAllocatedBytes() const override
+    {
+        return sizeof(FluidRewindState) + Particles.capacity() * sizeof(FluidParticle);
+    }
+
+    SceneFluidSimulation::Backend Backend = SceneFluidSimulation::Backend::None;
+    uint64_t StepGeneration = 0u;
+    // SPHSolverは近傍などをStepごとに作り直すため、粒子だけで以後の計算が一致します。
+    std::vector<FluidParticle> Particles;
+};
+}
+
+SceneRewindParticipant* SceneFluidSimulation::GetRewindParticipant()
+{
+    return m_Backend == Backend::CPU ? this : nullptr;
+}
+
+std::unique_ptr<SceneRewindState> SceneFluidSimulation::CreateRewindState() const
+{
+    return std::make_unique<FluidRewindState>();
+}
+
+void SceneFluidSimulation::CaptureRewindState(SceneRewindState& state) const
+{
+    FluidRewindState& destination = static_cast<FluidRewindState&>(state);
+    destination.Backend = m_Backend;
+    destination.StepGeneration = m_StepGeneration;
+    destination.Particles = m_Particles;
+}
+
+bool SceneFluidSimulation::CanRestoreRewindState(const SceneRewindState& state) const
+{
+    const FluidRewindState& source = static_cast<const FluidRewindState&>(state);
+    if (source.Backend != m_Backend || source.Particles.size() != m_Particles.size())
+    {
+        return false;
+    }
+    // 停止中のGPU流体はWorldに登録されないため保存されます。計算が進んでいなければ、戻す値はありません。
+    return m_Backend != Backend::GPU || source.StepGeneration == m_StepGeneration;
+}
+
+void SceneFluidSimulation::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    FluidRewindState& source = static_cast<FluidRewindState&>(state);
+    m_StepGeneration = source.StepGeneration;
+    m_Particles.swap(source.Particles);
+}
+
 void SceneFluidSimulation::SynchronizeFluidOutput()
 {
     if (m_OutputCallback)

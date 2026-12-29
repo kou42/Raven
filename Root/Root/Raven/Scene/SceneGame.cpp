@@ -40,13 +40,6 @@ namespace Raven
 {
 namespace
 {
-float RandomRange(float minValue, float maxValue)
-{
-    static std::mt19937 generator(std::random_device{}());
-    std::uniform_real_distribution<float> distribution(minValue, maxValue);
-    return distribution(generator);
-}
-
 bool LoadSparseDemoShader(RHIBackend backend, RHIComputePipelineSpecification& shader)
 {
     if (backend == RHIBackend::OpenGL)
@@ -121,6 +114,67 @@ int SceneGame::ComputeOptimizedSpawnCount() const
     count = std::max(count, m_MinSphereCount);
     count = std::min(count, m_MaxSphereCount);
     return count;
+}
+
+class SceneGame::RewindState final : public SceneRewindState
+{
+public:
+    std::unique_ptr<SceneRewindState> Clone() const override
+    {
+        // 索引は球の一覧から作れるため毎フレームは保存せず、確保できる復元前の複製で作ります。
+        auto clone = std::make_unique<RewindState>(*this);
+        clone->SphereBodyIndexByEntity.reserve(SphereBodies.size());
+        for (std::size_t index = 0u; index < SphereBodies.size(); ++index)
+        {
+            clone->SphereBodyIndexByEntity[SphereBodies[index].EntityHandle.GetIndex()] = index;
+        }
+        return clone;
+    }
+    std::size_t GetAllocatedBytes() const override
+    {
+        return sizeof(RewindState) + SphereBodies.capacity() * sizeof(SphereBody);
+    }
+
+    std::vector<SphereBody> SphereBodies;
+    std::unordered_map<EntityID, size_t> SphereBodyIndexByEntity;
+    std::mt19937 RandomGenerator;
+    float AnimationStateMachineTime = 0.0f;
+};
+
+std::unique_ptr<SceneRewindState> SceneGame::CreateRewindState() const
+{
+    return std::make_unique<RewindState>();
+}
+
+void SceneGame::CaptureRewindState(SceneRewindState& state) const
+{
+    RewindState& destination = static_cast<RewindState&>(state);
+    destination.SphereBodies = m_SphereBodies;
+    destination.RandomGenerator = m_RandomGenerator;
+    destination.AnimationStateMachineTime = m_AnimationStateMachineTime;
+}
+
+bool SceneGame::CanRestoreRewindState(const SceneRewindState&) const
+{
+    return true;
+}
+
+void SceneGame::RestoreRewindState(SceneRewindState& state) noexcept
+{
+    RewindState& source = static_cast<RewindState&>(state);
+    m_SphereBodies.swap(source.SphereBodies);
+    m_SphereBodyIndexByEntity.swap(source.SphereBodyIndexByEntity);
+    m_RandomGenerator = source.RandomGenerator;
+    m_AnimationStateMachineTime = source.AnimationStateMachineTime;
+    // 掴んだ位置は捨てた未来の座標なので、離した時に誤った力を加えないよう解除します。
+    m_DraggedEntity = {};
+    m_DragHitPoint = {};
+}
+
+float SceneGame::RandomRange(float minValue, float maxValue)
+{
+    std::uniform_real_distribution<float> distribution(minValue, maxValue);
+    return distribution(m_RandomGenerator);
 }
 
 void SceneGame::SpawnSphereBatch(int count)

@@ -171,11 +171,14 @@ void FluidSPHDemoLayer::OnAttach()
     CreateRenderEntities();
     CreateDemoTank();
     pGame->SetFluidLayer(this);
+    m_RewindRegistration = scene->RegisterRewindParticipant(m_Simulation);
+    m_SnapshotRestoreCount = scene->GetSnapshotRestoreCount();
     ApplySceneSettings(*scene, pGame->GetFluidSettings());
 }
 
 void FluidSPHDemoLayer::OnDetach()
 {
+    m_RewindRegistration.Reset();
     Scene* scene = m_Application.GetScene();
     if (scene != nullptr)
     {
@@ -232,6 +235,12 @@ void FluidSPHDemoLayer::OnUpdate(float deltaTime)
     if (pGame != nullptr && m_ParticlePipeline != nullptr && pGame->GetFluidSettings() != m_Simulation.GetSettings())
     {
         ApplySceneSettings(*pGame, pGame->GetFluidSettings());
+    }
+    if (pGame != nullptr && pGame->GetSnapshotRestoreCount() != m_SnapshotRestoreCount)
+    {
+        // Application所有のLayerには復元の通知が届きません。停止中は流体の出力も更新されないため、ここで表示を合わせます。
+        m_SnapshotRestoreCount = pGame->GetSnapshotRestoreCount();
+        SynchronizeRenderEntities();
     }
 }
 

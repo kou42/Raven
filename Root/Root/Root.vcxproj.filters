@@ -291,8 +291,10 @@
     <ClCompile Include="Raven\Scene\Tests\SceneGraphSelfTests.cpp"><Filter>Raven\Scene\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\Tests\SceneGraphSelfTests.h"><Filter>Raven\Scene\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Scene\Tests\SceneRewindHistorySelfTests.cpp"><Filter>Raven\Scene\Tests</Filter></ClCompile>
+    <ClCompile Include="Raven\Scene\Tests\SceneGameRewindSelfTests.cpp"><Filter>Raven\Scene\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Scene\Tests\SceneRewindParticipantSelfTests.cpp"><Filter>Raven\Scene\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\Tests\SceneRewindHistorySelfTests.h"><Filter>Raven\Scene\Tests</Filter></ClInclude>
+    <ClInclude Include="Raven\Scene\Tests\SceneGameRewindSelfTests.h"><Filter>Raven\Scene\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Scene\Tests\SceneRewindParticipantSelfTests.h"><Filter>Raven\Scene\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Scene\Tests\SceneSnapshotSelfTests.cpp"><Filter>Raven\Scene\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\Tests\SceneSnapshotSelfTests.h"><Filter>Raven\Scene\Tests</Filter></ClInclude>
