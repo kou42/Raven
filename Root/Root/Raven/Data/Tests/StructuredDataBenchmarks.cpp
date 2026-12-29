@@ -42,10 +42,11 @@ void Measure(const std::string& name, const char* stage, std::size_t workers, st
     const auto memory = EndBenchmarkMemory();
     Require(success);
     std::cout << name << ',' << stage << ',' << workers << ',' << elements << ',' << tokens
-        << ",NA," << memory.Allocations << ',' << memory.Bytes << ',' << memory.PeakBytes << '\n';
+        << ",NA," << memory.Allocations << ',' << memory.Bytes << ',' << memory.PeakBytes << ",NA" << '\n';
 #else
     std::vector<double> times;
-    for (int i = 0; i < 7; ++i)
+    constexpr std::size_t samples = 20;
+    for (std::size_t i = 0; i < samples; ++i)
     {
         const auto start = std::chrono::steady_clock::now();
         Require(operation());
@@ -53,8 +54,9 @@ void Measure(const std::string& name, const char* stage, std::size_t workers, st
         times.push_back(std::chrono::duration<double, std::micro>(end - start).count());
     }
     std::sort(times.begin(), times.end());
+    const double median = (times[samples / 2 - 1] + times[samples / 2]) * 0.5;
     std::cout << name << ',' << stage << ',' << workers << ',' << elements << ',' << tokens
-        << ',' << times[times.size() / 2] << ",NA,NA,NA\n";
+        << ',' << median << ",NA,NA,NA," << times[samples * 95 / 100 - 1] << '\n';
 #endif
 }
 bool Decode(DataElement root)
@@ -143,7 +145,7 @@ int RunStructuredDataBenchmarks()
     Require(threaded.Allocations >= 1 && threaded.Bytes >= 4096 && threaded.PeakBytes >= 4096);
     std::cout << "BenchmarkMemory: known peak and cross-thread allocation/free passed\n";
 #endif
-    std::cout << "case,stage,workers,elements,tokens,median_us,allocations,total_bytes,peak_bytes\n" << std::fixed << std::setprecision(3);
+    std::cout << "case,stage,workers,elements,tokens,median_us,allocations,total_bytes,peak_bytes,p95_us\n" << std::fixed << std::setprecision(3);
     JobSystem pool(4);
     Stages("small", Rows(1, 3, false), false, pool);
     Stages("large", Rows(4096, 32, false), false, pool);
@@ -169,22 +171,30 @@ int RunStructuredDataBenchmarks()
                 JobSystem workersPool(workers);
                 ArrayReadOptions options;
                 options.EnableParallel = workers > 1;
-                // 逐次と完全一致することを、時間計測の外でも確認します。
-                std::vector<TestSettings> checked;
-                ArrayReadResult result;
-                Require(DeserializeArray(document.GetRoot(), checked, workersPool, result, options));
-                Require(checked.size() == reference.size());
-                for (std::size_t i = 0; i < checked.size(); ++i)
+                for (const auto backend : {ArrayReadBackend::Jobs, ArrayReadBackend::JobGraph})
                 {
-                    Require(checked[i].Enabled == reference[i].Enabled && checked[i].Label == reference[i].Label
-                        && checked[i].Values == reference[i].Values);
+                    if (workers == 1 && backend == ArrayReadBackend::JobGraph)
+                    {
+                        continue;
+                    }
+                    options.Backend = backend;
+                    // 逐次と完全一致することを、時間計測の外でも確認します。
+                    std::vector<TestSettings> checked;
+                    ArrayReadResult result;
+                    Require(DeserializeArray(document.GetRoot(), checked, workersPool, result, options));
+                    Require(checked.size() == reference.size());
+                    for (std::size_t i = 0; i < checked.size(); ++i)
+                    {
+                        Require(checked[i].Enabled == reference[i].Enabled && checked[i].Label == reference[i].Label
+                            && checked[i].Values == reference[i].Values);
+                    }
+                    Measure(name, backend == ArrayReadBackend::Jobs ? "array" : "job_graph", workers, count, document.GetTokenCount(), [&]()
+                    {
+                        std::vector<TestSettings> output;
+                        const bool success = DeserializeArray(document.GetRoot(), output, workersPool, result, options);
+                        benchmarkSink = output.size(); return success;
+                    });
                 }
-                Measure(name, "array", workers, count, document.GetTokenCount(), [&]()
-                {
-                    std::vector<TestSettings> output;
-                    const bool success = DeserializeArray(document.GetRoot(), output, workersPool, result, options);
-                    benchmarkSink = output.size(); return success;
-                });
             }
             // TestSettingsのこの実測負荷に限定した保守的な切替条件。
             // Adapterの処理量はToken数だけでは決まらないため、汎用APIの既定値にはしません。

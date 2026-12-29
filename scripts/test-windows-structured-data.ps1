@@ -1,5 +1,6 @@
 [CmdletBinding()]
-param([switch]$Benchmark, [switch]$MeasureMemory, [switch]$AllocationTests)
+param([ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug',
+    [switch]$Benchmark, [switch]$MeasureMemory, [switch]$AllocationTests)
 $ErrorActionPreference = 'Stop'
 if ($MeasureMemory -and -not $Benchmark) { throw 'MeasureMemory requires Benchmark.' }
 if ($AllocationTests -and $Benchmark) { throw 'AllocationTests and Benchmark cannot be combined.' }
@@ -32,17 +33,25 @@ $main += 'result |= Raven::Network::Tests::RunControlMessageTests();'
 $main += 'result |= Raven::Network::Tests::RunWindowsTcpTests();'
 $main += 'return result; }'
 Set-Content -LiteralPath (Join-Path $output 'main.cpp') -Value $main -Encoding utf8
-$sources = @('Root/Root/Raven/Core/JsonLexicalReader.cpp', 'Root/Root/Raven/Core/Jobs/JobSystem.cpp')
+$sources = @('Root/Root/Raven/Core/JsonLexicalReader.cpp', 'Root/Root/Raven/Core/Jobs/JobSystem.cpp',
+    'Root/Root/Raven/Core/Jobs/Graph/JobGraphBuilder.cpp',
+    'Root/Root/Raven/Core/Jobs/Graph/JobGraphExecution.cpp',
+    'Root/Root/Raven/Core/Jobs/Graph/JobGraphExecutor.cpp',
+    'Root/Root/Raven/Core/Jobs/Graph/CompiledJobGraph.cpp',
+    'Root/Root/Raven/Graph/Core/AdjacencySnapshot.cpp',
+    'Root/Root/Raven/Graph/Core/GraphResult.cpp')
 $sources += Get-ChildItem (Join-Path $repo 'Root/Root/Raven/Data') -Recurse -Filter '*.cpp' |
     ForEach-Object { '"' + $_.FullName + '"' }
 $sources += Get-ChildItem (Join-Path $repo 'Root/Root/Raven/Network') -Recurse -Filter '*.cpp' |
     ForEach-Object { '"' + $_.FullName + '"' }
-$flags = '/nologo /std:c++17 /utf-8 /EHsc /W4 /IRoot/Root'
+$flags = '/nologo /std:c++latest /utf-8 /EHsc /W4 /DNOMINMAX /IRoot/Root'
 $mainSource = 'artifacts/structured-data/main.cpp'
 if ($Benchmark) {
-    $flags += ' /O2 /DNDEBUG /DRAVEN_DATA_BENCHMARK_MAIN'
+    $flags += ' /DRAVEN_DATA_BENCHMARK_MAIN'
     $mainSource = ''
 }
+if ($Benchmark -or $Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
+else { $flags += ' /Od /D_DEBUG /MDd' }
 if ($MeasureMemory -or $AllocationTests) { $flags += ' /DRAVEN_DATA_BENCHMARK_MEMORY' }
 # Core/Dataの同名Parser・Writerのobj衝突を避けます。専用main以外のmain macroは指定しません。
 $batch = @(

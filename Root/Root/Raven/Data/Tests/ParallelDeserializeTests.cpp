@@ -4,11 +4,13 @@
 #include "Raven/Data/Tests/StructuredDataTestAsset.h"
 #include "Raven/Data/Tests/DataBenchmarkMemory.h"
 #include <iostream>
+#include <latch>
 #include <stdexcept>
 
 namespace Raven { namespace Data { namespace Tests {
 struct CancelValue { int Value = 0; };
 std::atomic<bool>* cancellationForTest = nullptr;
+std::latch* g_pCancellationGate = nullptr;
 }
 template<> struct DataAdapter<Tests::CancelValue>
 {
@@ -17,7 +19,18 @@ template<> struct DataAdapter<Tests::CancelValue>
 bool DataAdapter<Tests::CancelValue>::Read(DataElement input, Tests::CancelValue& output, SerializationContext& context)
 {
     if (DataAdapter<int>::Read(input, output.Value, context) == false) { return false; }
-    if (output.Value == 7) { Tests::cancellationForTest->store(true); }
+    if (output.Value == 7)
+    {
+        Tests::cancellationForTest->store(true);
+        if (Tests::g_pCancellationGate != nullptr)
+        {
+            Tests::g_pCancellationGate->count_down();
+        }
+    }
+    if (output.Value == 9 && Tests::g_pCancellationGate != nullptr)
+    {
+        Tests::g_pCancellationGate->wait();
+    }
     if (output.Value == 9) { throw std::runtime_error("adapter failure"); }
     return true;
 }
@@ -29,14 +42,13 @@ void Check(bool value, const char* text)
     ++checks;
     if (value == false) { ++failures; std::cerr << "FAIL: " << text << '\n'; }
 }
-}
-int RunParallelDeserializeTests()
+void CheckBackend(ArrayReadBackend backend)
 {
-    checks = 0; failures = 0;
     JobSystem pool(4);
     DataDocument document;
     ArrayReadResult result;
     ArrayReadOptions options;
+    options.Backend = backend;
     std::vector<int> output{99};
     Check(JsonParser::Parse("[0,1,2,3,4,5,6,7,8,9,10]", document), "array fixture");
     Check(DeserializeArray(document.GetRoot(), output, pool, result) && result.UsedParallel == false && output[10] == 10, "default sequential");
@@ -97,6 +109,18 @@ int RunParallelDeserializeTests()
         Check(DeserializeArray(document.GetRoot(), cancelOutput, pool, result, options) == false
             && result.Status == ArrayReadStatus::Cancelled && cancelOutput.size() == 1 && cancelOutput[0].Value == 99, "mid read cancellation preserves output");
     }
+    // 両区間の先頭だけを処理する。先行区間の例外は取消の通知を受けてから発生させる。
+    Check(JsonParser::Parse("[9,9,7,9]", document), "controlled cancellation fixture");
+    JobSystem two(2);
+    std::latch gate(1);
+    g_pCancellationGate = &gate;
+    cancel = false;
+    const bool wasRead = DeserializeArray(document.GetRoot(), cancelOutput, two, result, options);
+    g_pCancellationGate = nullptr;
+    Check(wasRead == false && result.Status == ArrayReadStatus::Cancelled &&
+        result.FailedElements == 1 && result.FirstFailedIndex == 0 &&
+        std::string(result.FirstError.Path.data()) == "/0" && cancelOutput[0].Value == 99,
+        "cancelled diagnostics include completed elements only");
     options.Cancel = nullptr;
     Check(JsonParser::Parse("[9,9,9,9]", document), "throw fixture");
     Check(DeserializeArray(document.GetRoot(), cancelOutput, pool, result, options) == false
@@ -120,6 +144,20 @@ int RunParallelDeserializeTests()
     Check(JsonParser::Parse("[4,3,2,1]", document), "recovery fixture");
     Check(DeserializeArray(document.GetRoot(), output, pool, result, options) && output == std::vector<int>({4,3,2,1}), "pool reusable after failures");
     cancellationForTest = nullptr;
+    Check(pool.Stop(), "stop pool");
+    output = {99};
+    Check(DeserializeArray(document.GetRoot(), output, pool, result, options) == false &&
+        result.Status == ArrayReadStatus::ResourceFailure && result.SubmittedJobs == 0 &&
+        result.UsedParallel == false && output == std::vector<int>{99}, "rejection preserves output");
+}
+}
+
+int RunParallelDeserializeTests()
+{
+    checks = 0;
+    failures = 0;
+    CheckBackend(ArrayReadBackend::Jobs);
+    CheckBackend(ArrayReadBackend::JobGraph);
     std::cout << "ParallelDeserialize: " << checks << " checks, " << failures << " failures\n";
     return failures == 0 ? 0 : 1;
 }

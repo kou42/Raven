@@ -49,8 +49,6 @@ bool DeserializeArray(DataElement input, std::vector<T>& output, JobSystem& pool
         // 要素ごとのJob/診断領域は作りません。連続範囲をWorker数までに分け、投入・確保を抑えます。
         const std::size_t chunksCount = parallel ? (std::min)(static_cast<std::size_t>(count), pool.GetWorkerCount()) : 1;
         std::vector<Chunk> chunks(chunksCount);
-        std::vector<std::future<void>> futures;
-        futures.reserve(parallel ? chunksCount : 0);
         DataElement child = input.GetFirstChild();
         std::size_t offset = 0;
         for (std::size_t c = 0; c < chunksCount; ++c)
@@ -91,9 +89,81 @@ bool DeserializeArray(DataElement input, std::vector<T>& output, JobSystem& pool
                 element = element.GetNextSibling();
             }
         };
-        bool resourceFailure = false;
-        if (parallel)
+        // 完了順に依存せず、区間順に最小indexの診断を選ぶ。
+        const auto aggregate = [&]
         {
+            for (const Chunk& chunk : chunks)
+            {
+                if (chunk.Failures != 0)
+                {
+                    if (result.FailedElements == 0)
+                    {
+                        result.FirstFailedIndex = chunk.First;
+                        result.FirstError = chunk.Error;
+                    }
+                    result.FailedElements += chunk.Failures;
+                }
+            }
+        };
+        // 同一PoolのWorkerからの同期待機は拒否されるため、借用を公開する前に止める。
+        if (parallel && pool.IsWorkerThread())
+        {
+            result.Status = ArrayReadStatus::ResourceFailure;
+            return false;
+        }
+        bool resourceFailure = false;
+        if (parallel && options.Backend == ArrayReadBackend::JobGraph)
+        {
+            JobGraphBuilder builder;
+            const auto reduction = builder.AddJob("ArrayDiagnostics", aggregate);
+            if (reduction.HasValue() == false)
+            {
+                result.Status = ArrayReadStatus::ResourceFailure;
+                return false;
+            }
+            for (Chunk& chunk : chunks)
+            {
+                const auto job = builder.AddJob("ArrayChunk", [&convert, target = &chunk]() { convert(*target); });
+                if (job.HasValue() == false ||
+                    builder.AddDependency(job.GetValue(), reduction.GetValue()).HasValue() == false)
+                {
+                    result.Status = ArrayReadStatus::ResourceFailure;
+                    return false;
+                }
+            }
+            auto graph = std::move(builder).Compile();
+            if (graph.HasValue() == false)
+            {
+                result.Status = ArrayReadStatus::ResourceFailure;
+                return false;
+            }
+            auto run = JobGraphExecutor(pool).Execute(std::move(graph.GetValue()));
+            if (run.HasValue() == false)
+            {
+                result.Status = ArrayReadStatus::ResourceFailure;
+                return false;
+            }
+            result.SubmittedJobs = chunksCount;
+            result.UsedParallel = true;
+            // 全区間の終端まで候補とDocumentの借用を保つ。失敗した区間がある場合は
+            // 集約JobがSkippedになるため、完了済みの診断を呼び出し側で回収する。
+            const auto completed = run.GetValue().Wait();
+            if (completed.HasValue() == false)
+            {
+                result.Status = ArrayReadStatus::ResourceFailure;
+                return false;
+            }
+            const auto summary = run.GetValue().GetSummary();
+            if (summary.GetValue().m_Failed != 0)
+            {
+                aggregate();
+                resourceFailure = true;
+            }
+        }
+        else if (parallel)
+        {
+            std::vector<std::future<void>> futures;
+            futures.reserve(chunksCount);
             // Submit途中で例外が出ても、既に投入したJobは必ず待ちます。
             // candidate/chunks/Document参照を先に破棄するとWorkerが解放済み領域へ触れるためです。
             try
@@ -115,18 +185,13 @@ bool DeserializeArray(DataElement input, std::vector<T>& output, JobSystem& pool
                 }
             }
         }
-        else { convert(chunks.front()); }
-        for (const Chunk& chunk : chunks)
+        else
         {
-            if (chunk.Failures != 0)
-            {
-                if (result.FailedElements == 0)
-                {
-                    result.FirstFailedIndex = chunk.First;
-                    result.FirstError = chunk.Error;
-                }
-                result.FailedElements += chunk.Failures;
-            }
+            convert(chunks.front());
+        }
+        if (parallel == false || options.Backend != ArrayReadBackend::JobGraph)
+        {
+            aggregate();
         }
         if (resourceFailure) { result.Status = ArrayReadStatus::ResourceFailure; return false; }
         if (cancelled() || observedCancellation.load(std::memory_order_relaxed))
