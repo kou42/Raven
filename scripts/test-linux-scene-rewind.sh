@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Muninn（Scene状態の巻き戻し）の一致試験を clang++ でビルドし、試験と計測を実行します。
+# 使い方: scripts/test-linux-scene-rewind.sh [Debug|Release]
+set -euo pipefail
+
+configuration="${1:-Release}"
+case "$configuration" in
+    Debug) flags=(-O0 -g) ;;
+    Release) flags=(-O2 -DNDEBUG) ;;
+    *) echo "Usage: $0 [Debug|Release]" >&2; exit 2 ;;
+esac
+
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+output="$repo/artifacts/scene-rewind/linux-$configuration"
+mkdir -p "$output"
+cd "$repo/Root/Root"
+
+# 物理とSceneに必要な範囲だけを選びます。PoolAllocator.cppは試験で使わず、clang 18とlibstdc++の組では
+# std::unique_ptr<std::byte, AlignedDeleter> の初期化がエラーになるため除きます。
+mapfile -t sources < <(
+    find Raven/Physics Raven/Core/Memory Raven/Core/Jobs Raven/Core/Containers Raven/Diagnostics Raven/Math -name '*.cpp' |
+        grep -vE '/(Debug|Tests|Windows)/|GPU|Windows|PoolAllocator' | sort
+    printf '%s\n' Raven/Core/CPUProfiler.cpp \
+        Raven/Scene/{Components,Entity,Scene,SceneCamera,SceneGraph,SceneTransformSystem}.cpp
+)
+compile() {
+    local source="$1"
+    shift
+    clang++ -std=c++23 "$@" -I. -c "$source" -o "$OUTPUT/$(echo "$source" | tr '/.' '__').o"
+}
+export -f compile
+export OUTPUT="$output"
+rm -f "$output"/*.o
+printf '%s\0' "${sources[@]}" ../Tests/SceneRewindTests.cpp |
+    xargs -0 -P "$(nproc)" -I{} bash -c 'compile "$@"' _ {} "${flags[@]}" 2> "$output/build.log" ||
+    { grep -m 10 'error' "$output/build.log" >&2; exit 1; }
+
+# SceneはRendererなどWindows専用のモジュールも参照します。試験ではその関数を呼ばないため、未解決のままリンクします。
+clang++ "$output"/*.o -o "$output/SceneRewindTests" -pthread -no-pie -Wl,--unresolved-symbols=ignore-all
+"$output/SceneRewindTests" --measure | tee "$output/results.log"

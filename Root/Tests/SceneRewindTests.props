@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- scripts/test-windows-scene-rewind.ps1 が ForceImportBeforeCppTargets で読み込みます。 -->
+  <!-- Root.vcxproj を変更せず、Root のビルドだけエントリーポイントを試験へ差し替えます。 -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)'=='Root'">
+    <TargetName>SceneRewindTests</TargetName>
+    <!-- 通常の Root.exe の中間生成物と混ざらないように分けます。 -->
+    <IntDir>$(Platform)\$(Configuration)\SceneRewindTests\</IntDir>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)'=='Root'">
+    <ClCompile Remove="main.cpp" />
+    <ClCompile Include="$(MSBuildThisFileDirectory)SceneRewindTests.cpp" />
+  </ItemGroup>
+</Project>
