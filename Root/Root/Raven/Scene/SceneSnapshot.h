@@ -62,6 +62,9 @@ public:
 
     bool IsCaptured() const;
 
+    // 確保済みの領域の概算byte数です。文字列など、要素がさらに確保した領域は含みません。
+    std::size_t GetAllocatedBytes() const;
+
     // 保存内容と、それが保持する共有参照を解放します。
     void Clear();
 

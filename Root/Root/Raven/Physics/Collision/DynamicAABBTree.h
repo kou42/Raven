@@ -154,6 +154,12 @@ public:
         }
     }
 
+    // 確保済みの領域の概算byte数です。
+    std::size_t GetAllocatedBytes() const
+    {
+        return m_Nodes.capacity() * sizeof(DynamicAABBTreeNode) + m_FreeList.capacity() * sizeof(uint32_t);
+    }
+
 private:
     bool IsAllocated(uint32_t nodeId) const;
 

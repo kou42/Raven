@@ -592,6 +592,15 @@ void SceneTransformSystem::Clear()
     m_InvalidWorlds.clear();
     m_RecomputationCount = 0;
 }
+std::size_t SceneTransformSystem::GetAllocatedBytes() const
+{
+    // unordered系のNodeの大きさは実装で異なるため、要素とPointer 2つ分として見積もります。
+    constexpr std::size_t NodeOverhead = 2u * sizeof(void*);
+    return m_Worlds.size() * (sizeof(decltype(m_Worlds)::value_type) + NodeOverhead)
+        + m_Worlds.bucket_count() * sizeof(void*)
+        + m_InvalidWorlds.size() * (sizeof(uint64_t) + NodeOverhead)
+        + m_InvalidWorlds.bucket_count() * sizeof(void*);
+}
 uint64_t SceneTransformSystem::GetRecomputationCount() const
 {
     return m_RecomputationCount;

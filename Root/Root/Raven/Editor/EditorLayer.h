@@ -102,6 +102,9 @@ private:
     // GPU/UIをAttachしないCPU回帰でも、同じ解除処理を検証できるようにします。
     EditorLayer();
     void ValidateSelectedEntity(Scene* activeScene);
+    // Sceneが過去の状態へ戻った場合に、戻る前のEntityへの参照とUndo履歴を捨てます。
+    void DiscardReferencesAfterRewind(Scene* activeScene);
+    void ClearSceneReferences();
 
     // Raven UI Editor shellはEditorLayerだけが所有し、Applicationには具体的なPanelを知らせません。
     // Panel WidgetはDock TabのContentへ移しますが、Panel classのRuntime Snapshot/編集中状態は
@@ -181,6 +184,9 @@ private:
     // Inspectorはこの同じEntityを受け取り、さらにScene ViewのSelection表示やGizmoも
     // 同じ選択Entityを利用することでEditor全体の選択状態を一元化できます。
     Entity m_SelectedEntity{};
+    // 最後に確認したSceneと復元回数です。Sceneはアドレスの比較だけに使い、参照先へは触れません。
+    const Scene* m_pObservedScene = nullptr;
+    std::uint64_t m_ObservedRestoreCount = 0u;
 
     // ========================================================================
     // Editor Panels

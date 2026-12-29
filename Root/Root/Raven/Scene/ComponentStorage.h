@@ -47,6 +47,8 @@ public:
     virtual void CopyContentsFrom(const IComponentStorage& source) = 0;
     // 例外を出さずに中身だけを交換します。Storageのアドレスは変わりません。
     virtual void SwapContents(IComponentStorage& other) noexcept = 0;
+    // 確保済みの領域の概算byte数です。文字列など、要素がさらに確保した領域は含みません。
+    virtual std::size_t GetAllocatedBytes() const = 0;
 #ifndef NDEBUG
     virtual uint64_t GetStructuralVersion() const = 0;
 #endif
@@ -135,6 +137,8 @@ public:
     void CopyContentsFrom(const IComponentStorage& source) override;
 
     void SwapContents(IComponentStorage& other) noexcept override;
+
+    std::size_t GetAllocatedBytes() const override;
 #ifndef NDEBUG
     uint64_t GetStructuralVersion() const override;
 #endif

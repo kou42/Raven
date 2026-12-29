@@ -30,6 +30,11 @@ public:
     // 安全に解除してから、新Scene向け状態を再構築するために使用します。
     virtual void OnActiveSceneChanging(Scene* scene) { static_cast<void>(scene); }
     virtual void OnActiveSceneChanged(Scene* scene) { static_cast<void>(scene); }
+
+    // 所属するSceneが過去の状態へ戻った直後に、Sceneの更新より先に呼ばれます。
+    // 保持しているEntityは、戻る前の別のEntityを指す場合があります。ここで捨てるか取得し直してください。
+    // Application所有のLayerには届きません。Scene::GetSnapshotRestoreCount()の変化で判定します。
+    virtual void OnSceneRewound(Scene& scene) { static_cast<void>(scene); }
     //virtual void OnUpdate() {}
     virtual void OnRender() {}
 

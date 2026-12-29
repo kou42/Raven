@@ -1,5 +1,6 @@
 ﻿#include "Raven/Scene/Scene.h"
 #include "Raven/Scene/SceneGraph.h"
+#include "Raven/Scene/SceneRewindHistory.h"
 #include "Raven/Core/CPUProfiler.h"
 #include "Raven/Core/Event.h"
 #include "Raven/Diagnostics/DiagnosticMeasurement.h"
@@ -22,6 +23,8 @@ Scene::Scene()
 {
     m_EntitySlots.push_back(EntitySlot{});
 }
+
+Scene::~Scene() = default;
 
 uint64_t Scene::CreateSnapshotLifetimeId()
 {
@@ -320,6 +323,8 @@ void Scene::OnDestroy()
     ++m_ViewLifetimeVersion;
 #endif
     m_ComponentStorages.clear();
+    // 履歴が共有参照でGPU Resourceを保持し続けないよう、Sceneの終了と同時に解放します。
+    DisableRewind();
     m_SnapshotLifetimeId = CreateSnapshotLifetimeId();
     m_TransformSystem.Clear();
 
@@ -331,6 +336,9 @@ void Scene::OnDestroy()
 void Scene::OnUpdate(float dt)
 {
     Diagnostics::ProfiledTraceScope trace("Scene.Update", Diagnostics::DiagnosticCategory::Runtime);
+
+    // 入力やGame Logicが過去と未来の状態を混ぜて読まないよう、更新の前に戻します。
+    ApplyRewindRequest();
 
     // Scene全体だけでなく主要System単位でもScopeを分けます。
     // 後でJob System化する際に「どのSystemを先に並列化すべきか」をFrame単位で判断できます。
@@ -381,6 +389,60 @@ void Scene::OnUpdate(float dt)
         FlushDestroyedEntities();
     }
     EvaluateWorldTransforms();
+    // 途中でreturnした更新は、停止中か不正なTransformのため保存しません。
+    CaptureRewindFrame();
+}
+
+bool Scene::EnableRewind(const SceneRewindSettings& settings)
+{
+    if (settings.MaxFrameCount == 0u || settings.MaxByteCount == 0u)
+    {
+        return false;
+    }
+    m_RewindHistory = std::make_unique<SceneRewindHistory>(settings);
+    return true;
+}
+
+void Scene::DisableRewind()
+{
+    m_RewindHistory.reset();
+}
+
+bool Scene::RequestRewind(std::size_t framesAgo)
+{
+    return m_RewindHistory != nullptr && m_RewindHistory->Request(framesAgo) == true;
+}
+
+const SceneRewindHistory* Scene::GetRewindHistory() const
+{
+    return m_RewindHistory.get();
+}
+
+void Scene::ApplyRewindRequest()
+{
+    if (m_RewindHistory == nullptr || m_RewindHistory->HasRequest() == false)
+    {
+        return;
+    }
+    Diagnostics::ProfiledTraceScope trace("Scene.Rewind.Restore", Diagnostics::DiagnosticCategory::Runtime);
+    if (m_RewindHistory->ApplyRequest(*this) == false)
+    {
+        return;
+    }
+    for (auto& layer : m_layers)
+    {
+        layer->OnSceneRewound(*this);
+    }
+}
+
+void Scene::CaptureRewindFrame()
+{
+    if (m_RewindHistory == nullptr)
+    {
+        return;
+    }
+    Diagnostics::ProfiledTraceScope trace("Scene.Rewind.Capture", Diagnostics::DiagnosticCategory::Runtime);
+    m_RewindHistory->Capture(*this);
 }
 
 void Scene::OnUpdatePhysics(float dt)

@@ -11,6 +11,7 @@
 #include "Raven/Editor/Command/RenameEntityCommand.h"
 #include "Raven/Editor/Panels/InspectorSnapshot.h"
 #include "Raven/Scene/Scene.h"
+#include "Raven/Scene/SceneSnapshot.h"
 
 #include <cassert>
 #include <cmath>
@@ -154,6 +155,34 @@ void RunEditorSceneLifetimeSelfTests()
         editor.ApplyPickedEntityID(pickedID, &pickingScene);
         require(editor.m_SelectedEntity.GetScene() == nullptr, "reject an index outside the picked frame");
         pickingScene.OnDestroy();
+    }
+
+    // Sceneが過去の状態へ戻った場合、同じHandle値の別のEntityを選択・編集しません。
+    {
+        Scene rewoundScene;
+        SceneSnapshot snapshot;
+        require(snapshot.Capture(rewoundScene).IsSucceeded(), "capture Scene before rewind");
+        editor.DiscardReferencesAfterRewind(&rewoundScene);
+        SetEditorCommandHistoryScene(&rewoundScene);
+        Entity discarded = rewoundScene.CreateEntity("Discarded");
+        editor.SetSelectedEntity(discarded);
+        require(ExecuteAndRecordEditorCommand(std::make_unique<RenameEntityCommand>(
+            discarded, "Discarded", "Edited")), "record command before rewind");
+        editor.DiscardReferencesAfterRewind(&rewoundScene);
+        require(editor.m_SelectedEntity == discarded && CanUndoEditorCommand(), "keep state without rewind");
+
+        require(snapshot.Restore(rewoundScene).IsSucceeded(), "rewind Scene");
+        Entity created = rewoundScene.CreateEntity("Created");
+        require(created.GetHandle() == discarded.GetHandle(), "rewind reuses Handle value");
+        editor.DiscardReferencesAfterRewind(&rewoundScene);
+        editor.ValidateSelectedEntity(&rewoundScene);
+        require(editor.m_SelectedEntity.GetScene() == nullptr, "do not select Entity created after rewind");
+        require(CanUndoEditorCommand() == false && UndoEditorCommand() == false, "discard history after rewind");
+        require(created.GetComponent<TagComponent>().Tag == "Created", "do not edit Entity created after rewind");
+        require(ExecuteAndRecordEditorCommand(std::make_unique<RenameEntityCommand>(
+            created, "Created", "Edited")), "edit again after rewind");
+        layer.OnActiveSceneChanging(&rewoundScene);
+        rewoundScene.OnDestroy();
     }
 
     // 別Scene由来ならEntityのbool変換を呼ばずに解除します。

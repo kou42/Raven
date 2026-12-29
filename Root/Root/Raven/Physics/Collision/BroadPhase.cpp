@@ -36,6 +36,19 @@ void BroadPhase::Swap(BroadPhase& other) noexcept
     m_LastPairs.swap(other.m_LastPairs);
 }
 
+std::size_t BroadPhase::GetAllocatedBytes() const
+{
+    // unordered系のNodeの大きさは実装で異なるため、要素とPointer 2つ分として見積もります。
+    const auto estimate = [](const auto& container)
+    {
+        using ValueType = typename std::remove_cvref_t<decltype(container)>::value_type;
+        return container.size() * (sizeof(ValueType) + 2u * sizeof(void*))
+            + container.bucket_count() * sizeof(void*);
+    };
+    return m_Tree.GetAllocatedBytes() + estimate(m_Proxies) + estimate(m_PreviousCenters)
+        + estimate(m_IgnorePairs) + m_LastPairs.capacity() * sizeof(BroadPhasePair);
+}
+
 CollisionIgnorePairKey BroadPhase::MakeIgnorePairKey(Entity a, Entity b)
 {
     uint64_t valueA = a.GetValue();

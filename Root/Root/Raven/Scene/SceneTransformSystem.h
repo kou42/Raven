@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -26,6 +27,8 @@ public:
     void Forget(EntityHandle handle);
     void Clear();
     uint64_t GetRecomputationCount() const;
+    // 確保済みの領域の概算byte数です。
+    std::size_t GetAllocatedBytes() const;
 
 private:
     friend class SceneGraph;

@@ -223,6 +223,19 @@ bool SceneSnapshot::IsCaptured() const
     return m_IsCaptured;
 }
 
+std::size_t SceneSnapshot::GetAllocatedBytes() const
+{
+    std::size_t byteCount = sizeof(SceneSnapshot) + m_EntitySlots.capacity() * sizeof(Scene::EntitySlot)
+        + m_FreeEntityIndices.capacity() * sizeof(EntityIndex) + m_DestroyQueue.capacity() * sizeof(Entity)
+        + m_CenterOfMassRecords.capacity() * sizeof(CenterOfMassRecord)
+        + m_TransformSystem.GetAllocatedBytes() + m_PhysicsState.GetAllocatedBytes();
+    for (const auto& entry : m_ComponentStorages)
+    {
+        byteCount += entry.second->GetAllocatedBytes();
+    }
+    return byteCount;
+}
+
 void SceneSnapshot::Clear()
 {
     m_IsCaptured = false;
