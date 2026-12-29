@@ -28,6 +28,10 @@ class SPHSolver
 public:
     // SoA経路は比較用です。公開粒子配列の順序はどの経路でも維持します。
     enum class ParticleLayout { AoS, SoA, CellSortedSoA, CellSortedAVX2 };
+    // 比較用のCPU実行経路。既存のJobsは呼び出し元も計算に参加する。
+    enum class ExecutionBackend { Jobs, JobGraph };
+    void SetExecutionBackend(ExecutionBackend backend);
+
     explicit SPHSolver(const SPHSettings& settings = SPHSettings{},
         ParticleLayout layout = ParticleLayout::AoS);
 
@@ -161,6 +165,7 @@ private:
 private:
     ParticleLayout m_ParticleLayout;
     ParticleSoA m_ParticleSoA;
+    ExecutionBackend m_ExecutionBackend = ExecutionBackend::Jobs;
     SPHSettings m_Settings{};
     SPHKernel m_Kernel{m_Settings.SmoothingRadius};
     FluidSpatialHashGrid m_SpatialHash;

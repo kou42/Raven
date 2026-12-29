@@ -52,6 +52,7 @@ int RunFluidSPHBenchmark(bool compareCache, bool compareDensity, bool compareCel
         std::size_t m_Workers = workerCount;
         float m_Viscosity = SPHSettings{}.Viscosity;
         SPHSolver::ParticleLayout m_Layout = SPHSolver::ParticleLayout::AoS;
+        SPHSolver::ExecutionBackend m_Backend = SPHSolver::ExecutionBackend::Jobs;
     };
     constexpr std::size_t kilo = 1024u;
     std::vector<CacheConfiguration> configurations = compareCache
@@ -93,6 +94,12 @@ int RunFluidSPHBenchmark(bool compareCache, bool compareDensity, bool compareCel
         for (const std::size_t workers : {0u, 1u, 2u, 4u, 7u})
         {
             configurations.push_back({256u * kilo, false, workers > 0u, 1.0f, 0.0f, workers});
+            if (workers > 0u)
+            {
+                auto graph = configurations.back();
+                graph.m_Backend = SPHSolver::ExecutionBackend::JobGraph;
+                configurations.push_back(graph);
+            }
         }
         // 粘性なしのKernel経路は4 Workerと同じ配置で比較します。
         configurations.push_back({256u * kilo, false, true, 1.0f, 0.0f, 4u, 0.0f});
@@ -140,7 +147,7 @@ int RunFluidSPHBenchmark(bool compareCache, bool compareDensity, bool compareCel
     }
     for (const auto& [particleCount, spacing, isStationary, hasSkewedCluster] : layouts)
     {
-        for (const auto& [cacheLimit, shouldReuseRows, shouldUseJobs, cellSizeScale, verletSkinScale, workers, viscosity, layout] : configurations)
+        for (const auto& [cacheLimit, shouldReuseRows, shouldUseJobs, cellSizeScale, verletSkinScale, workers, viscosity, layout, backend] : configurations)
         {
             if (compareVerlet && spacing > 0.025f && cacheLimit != SPHSettings{}.MaximumCachedNeighbors)
             {
@@ -166,6 +173,7 @@ int RunFluidSPHBenchmark(bool compareCache, bool compareDensity, bool compareCel
             settings.BoundaryEnabled = true;
             settings.BoundaryMaximum = {3.0f, 3.0f, 3.0f};
             SPHSolver solver(settings, layout);
+            solver.SetExecutionBackend(backend);
             std::vector<FluidParticle> initial(particleCount);
             const auto side = static_cast<std::size_t>(std::ceil(std::cbrt(particleCount)));
             for (std::size_t index = 0u; index < particleCount; ++index)
@@ -193,6 +201,35 @@ int RunFluidSPHBenchmark(bool compareCache, bool compareDensity, bool compareCel
             }
 
             std::vector<FluidParticle> particles;
+            // Releaseでも計測外で同じ配置・設定のJobsと照合する。
+            if (backend == SPHSolver::ExecutionBackend::JobGraph)
+            {
+                SPHSolver reference(settings, layout);
+                auto expected = initial;
+                reference.Step(expected, deltaTime, pJobs);
+                particles = initial;
+                solver.Step(particles, deltaTime, pJobs);
+                if (reference.GetLastSubstepCount() != solver.GetLastSubstepCount() ||
+                    reference.GetLastMinimumSubstepDeltaTime() != solver.GetLastMinimumSubstepDeltaTime() ||
+                    reference.WasLastSubstepLimitReached() != solver.WasLastSubstepLimitReached())
+                {
+                    return 1;
+                }
+                for (std::size_t index = 0; index < particles.size(); ++index)
+                {
+                    const auto& actual = particles[index];
+                    const auto& baseline = expected[index];
+                    if (actual.Density != baseline.Density || actual.Pressure != baseline.Pressure ||
+                        (actual.Force - baseline.Force).LengthSq() != 0.0f ||
+                        (actual.Velocity - baseline.Velocity).LengthSq() != 0.0f ||
+                        (actual.Position - baseline.Position).LengthSq() != 0.0f)
+                    {
+                        std::cerr << "SPH graph mismatch at particle " << index << '\n';
+                        return 1;
+                    }
+                }
+                profiler.BeginFrame();
+            }
             std::vector<double> stepMilliseconds;
             stepMilliseconds.reserve(sampleSteps);
             struct Metric
@@ -254,6 +291,7 @@ int RunFluidSPHBenchmark(bool compareCache, bool compareDensity, bool compareCel
                 << ",stationary=" << isStationary
                 << ",skewed=" << hasSkewedCluster << ",viscosity=" << viscosity
                 << ",workers=" << (shouldUseJobs ? workers : 0u)
+                << ",backend=" << (backend == SPHSolver::ExecutionBackend::JobGraph ? "graph" : "jobs")
                 << ",layout=" << static_cast<int>(layout)
                 << ",cell_size_scale=" << cellSizeScale
                 << ",verlet_skin_scale=" << verletSkinScale
@@ -508,7 +546,6 @@ void RunFluidSPHSelfTests()
             particles[index].Position = {2.0f + static_cast<float>(index) * 0.000125f, 0.0f, 0.0f};
         }
         checkParallelStep(particles, false, 1.0, 2.0);
-
         auto expected = particles;
         serialSolver.Step(expected, 1.0e-4f);
         profiler.BeginFrame();
@@ -551,6 +588,19 @@ void RunFluidSPHSelfTests()
             assert((noCache[index].Position - serialNoCache[index].Position).LengthSq() == 0.0f);
             assert((noCache[index].Velocity - serialNoCache[index].Velocity).LengthSq() == 0.0f);
         }
+
+        settings.MaximumCachedNeighbors = SPHSettings{}.MaximumCachedNeighbors;
+        settings.ReuseCompletedNeighborRowsOnOverflow = false;
+        parallelSolver.SetSettings(settings);
+        serialSolver.SetSettings(settings);
+        parallelSolver.SetExecutionBackend(SPHSolver::ExecutionBackend::JobGraph);
+        checkParallelStep(particles, false, 2.0, 3.0);
+        settings.MaximumCachedNeighbors = 1024u * 1024u;
+        parallelSolver.SetSettings(settings);
+        serialSolver.SetSettings(settings);
+        checkParallelStep(particles, true, 2.0, 3.0);
+        jobSystem.Stop();
+        checkParallelStep(particles, true, 0.0, 0.0);
     }
 
     {
@@ -1071,6 +1121,8 @@ void RunFluidSPHSelfTests()
                 2.0f * static_cast<float>(index / 128u)};
         }
         checkStep(particles, 1.0, 1.0, 0.0, &jobSystem);
+        solver.SetExecutionBackend(SPHSolver::ExecutionBackend::JobGraph);
+        checkStep(particles, 1.0, 1.0, 0.0, &jobSystem);
     }
 
     // 前計算と範囲判定済みKernelを、従来の加算順・粘性式から求めた力と比較します。
@@ -1162,32 +1214,36 @@ void RunFluidSPHSelfTests()
 
         for (const std::size_t limit : {32768u, 262144u})
         {
-            settings.MaximumCachedNeighbors = limit;
-            SPHSolver solver(settings);
-            auto actual = initial;
-            profiler.BeginFrame();
-            solver.Step(actual, dt, &jobs);
-            profiler.BeginFrame();
-            const auto readCounter = [&](std::string_view name)
+            for (const auto backend : {SPHSolver::ExecutionBackend::Jobs, SPHSolver::ExecutionBackend::JobGraph})
             {
-                for (const auto& counter : profiler.GetLastFrame().Counters)
+                settings.MaximumCachedNeighbors = limit;
+                SPHSolver solver(settings);
+                solver.SetExecutionBackend(backend);
+                auto actual = initial;
+                profiler.BeginFrame();
+                solver.Step(actual, dt, &jobs);
+                profiler.BeginFrame();
+                const auto readCounter = [&](std::string_view name)
                 {
-                    if (counter.Name == name)
+                    for (const auto& counter : profiler.GetLastFrame().Counters)
                     {
-                        return counter.Value;
+                        if (counter.Name == name)
+                        {
+                            return counter.Value;
+                        }
                     }
+                    return -1.0;
+                };
+                assert(readCounter("Physics.Fluid.SPH.ForceWeightedRangesUsed") == 1.0);
+                assert(readCounter("Physics.Fluid.SPH.ForceNeighborCacheUsed") == (limit == 32768u ? 0.0 : 1.0));
+                for (std::size_t index = 0u; index < actual.size(); ++index)
+                {
+                    assert(actual[index].Density == expected[index].Density);
+                    assert(actual[index].Pressure == expected[index].Pressure);
+                    assert((actual[index].Force - expected[index].Force).LengthSq() == 0.0f);
+                    assert((actual[index].Velocity - expected[index].Velocity).LengthSq() == 0.0f);
+                    assert((actual[index].Position - expected[index].Position).LengthSq() == 0.0f);
                 }
-                return -1.0;
-            };
-            assert(readCounter("Physics.Fluid.SPH.ForceWeightedRangesUsed") == 1.0);
-            assert(readCounter("Physics.Fluid.SPH.ForceNeighborCacheUsed") == (limit == 32768u ? 0.0 : 1.0));
-            for (std::size_t index = 0u; index < actual.size(); ++index)
-            {
-                assert(actual[index].Density == expected[index].Density);
-                assert(actual[index].Pressure == expected[index].Pressure);
-                assert((actual[index].Force - expected[index].Force).LengthSq() == 0.0f);
-                assert((actual[index].Velocity - expected[index].Velocity).LengthSq() == 0.0f);
-                assert((actual[index].Position - expected[index].Position).LengthSq() == 0.0f);
             }
         }
     }
@@ -1215,7 +1271,8 @@ void RunFluidSPHSelfTests()
         {
             return isNear(actual.x, expected.x) && isNear(actual.y, expected.y) && isNear(actual.z, expected.z);
         };
-        const auto checkLayouts = [&](const std::vector<FluidParticle>& source, JobSystem* pJobs)
+        const auto checkLayouts = [&](const std::vector<FluidParticle>& source, JobSystem* pJobs,
+            SPHSolver::ExecutionBackend backend)
         {
             for (const std::size_t limit : {0u, 262144u})
             {
@@ -1226,6 +1283,7 @@ void RunFluidSPHSelfTests()
                 for (const auto layout : {Layout::SoA, Layout::CellSortedSoA, Layout::CellSortedAVX2})
                 {
                     SPHSolver solver(settings, layout);
+                    solver.SetExecutionBackend(backend);
                     auto actual = source;
                     const auto* pData = actual.data();
                     solver.Step(actual, 1.0e-3f, pJobs);
@@ -1242,7 +1300,7 @@ void RunFluidSPHSelfTests()
                 }
             }
         };
-        checkLayouts(initial, nullptr);
+        checkLayouts(initial, nullptr, SPHSolver::ExecutionBackend::Jobs);
 
         JobSystem jobs(2u);
         std::vector<FluidParticle> parallelInput(1031u);
@@ -1251,7 +1309,8 @@ void RunFluidSPHSelfTests()
             parallelInput[index] = initial[index % initial.size()];
             parallelInput[index].Position.z += static_cast<float>(index / initial.size()) * 3.0f;
         }
-        checkLayouts(parallelInput, &jobs);
+        checkLayouts(parallelInput, &jobs, SPHSolver::ExecutionBackend::Jobs);
+        checkLayouts(parallelInput, &jobs, SPHSolver::ExecutionBackend::JobGraph);
     }
 
     // Fluid Particle <-> Sphere Static Collider:

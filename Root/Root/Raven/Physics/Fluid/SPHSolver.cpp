@@ -6,8 +6,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <stdexcept>
 #include <tuple>
+#include <utility>
 
 #if defined(_MSC_VER) && defined(_M_X64)
 #include <immintrin.h>
@@ -15,6 +18,8 @@
 #endif
 
 #include "Raven/Core/CPUProfiler.h"
+#include "Raven/Core/Jobs/Graph/JobGraphBuilder.h"
+#include "Raven/Core/Jobs/Graph/JobGraphExecutor.h"
 #include "Raven/Core/Jobs/JobSystem.h"
 #include "Raven/Diagnostics/DiagnosticMeasurement.h"
 #include "Raven/Math/Math.h"
@@ -26,6 +31,35 @@ namespace ph
 namespace
 {
 constexpr std::size_t SimdWidth = 8u;
+
+// 各区間は独立した書き込み先を持つ。受付前の失敗だけを既存経路へ戻す。
+bool RunRangeGraph(JobSystem& jobs, std::size_t count, const std::function<void(std::size_t)>& compute)
+{
+    JobGraphBuilder builder;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        if (builder.AddJob("SPH range", [&, index] { compute(index); }).HasValue() == false)
+        {
+            return false;
+        }
+    }
+    auto graph = std::move(builder).Compile();
+    if (graph.HasValue() == false)
+    {
+        return false;
+    }
+    auto run = JobGraphExecutor(jobs).Execute(std::move(graph.GetValue()));
+    if (run.HasValue() == false)
+    {
+        return false;
+    }
+    // 借用中の粒子や近傍情報が残らないよう、実行例外も全区間の終端後に伝える。
+    if (run.GetValue().RethrowIfFailed().HasValue() == false)
+    {
+        throw std::logic_error("SPH graph wait failed");
+    }
+    return true;
+}
 
 bool SupportsAVX2()
 {
@@ -286,6 +320,11 @@ std::size_t SPHSolver::ParticleSoA::GetCapacityBytes() const
     return bytes;
 }
 
+void SPHSolver::SetExecutionBackend(ExecutionBackend backend)
+{
+    m_ExecutionBackend = backend;
+}
+
 void SPHSolver::SetSettings(const SPHSettings& settings)
 {
     if (settings.MaximumCachedNeighbors < m_Settings.MaximumCachedNeighbors)
@@ -439,51 +478,62 @@ std::span<const SPHSolver::DensityJobBuffer> SPHSolver::ComputeDensity(
     {
         Diagnostics::ProfiledTraceScope loopTrace("Physics.Fluid.SPH.DensityNeighborLoop",
             Diagnostics::DiagnosticCategory::Physics);
-        std::array<std::future<void>, MaximumWorkerJobs> jobs;
-        for (; jobCount + 1u < rangeCount; ++jobCount)
+        if (rangeCount > 1u && m_ExecutionBackend == ExecutionBackend::JobGraph &&
+            RunRangeGraph(*pJobSystem, rangeCount, [&](std::size_t index)
+            {
+                ComputeDensityRange(particles, ranges[index], forceTerms, search, searchRadius, forceWork);
+            }))
         {
+            jobCount = rangeCount;
+        }
+        else
+        {
+            std::array<std::future<void>, MaximumWorkerJobs> jobs;
+            for (; jobCount + 1u < rangeCount; ++jobCount)
+            {
+                try
+                {
+                    // 位置・Mass・Gridは全Jobで読み取り専用です。各Jobは別々のDensityとBufferを書き込みます。
+                    DensityJobBuffer& buffer = ranges[jobCount];
+                    jobs[jobCount] = pJobSystem->Submit([this, &particles, &buffer, forceTerms, search, searchRadius, forceWork]()
+                    {
+                        ComputeDensityRange(particles, buffer, forceTerms, search, searchRadius, forceWork);
+                    });
+                }
+                catch (...)
+                {
+                    break;
+                }
+                if (jobs[jobCount].valid() == false)
+                {
+                    break;
+                }
+            }
+
             try
             {
-                // 位置・Mass・Gridは全Jobで読み取り専用です。各Jobは別々のDensityとBufferを書き込みます。
-                DensityJobBuffer& buffer = ranges[jobCount];
-                jobs[jobCount] = pJobSystem->Submit([this, &particles, &buffer, forceTerms, search, searchRadius, forceWork]()
+                // 投入に失敗した場合も、まだJobに渡していない範囲を呼び出し元で処理します。
+                for (std::size_t index = jobCount; index < rangeCount; ++index)
                 {
-                    ComputeDensityRange(particles, buffer, forceTerms, search, searchRadius, forceWork);
-                });
+                    ComputeDensityRange(particles, ranges[index], forceTerms, search, searchRadius, forceWork);
+                }
+                for (std::size_t index = 0u; index < jobCount; ++index)
+                {
+                    jobs[index].get();
+                }
             }
             catch (...)
             {
-                break;
-            }
-            if (jobs[jobCount].valid() == false)
-            {
-                break;
-            }
-        }
-
-        try
-        {
-            // 投入に失敗した場合も、まだJobに渡していない範囲を呼び出し元で処理します。
-            for (std::size_t index = jobCount; index < rangeCount; ++index)
-            {
-                ComputeDensityRange(particles, ranges[index], forceTerms, search, searchRadius, forceWork);
-            }
-            for (std::size_t index = 0u; index < jobCount; ++index)
-            {
-                jobs[index].get();
-            }
-        }
-        catch (...)
-        {
-            // 近傍バッファの確保に失敗しても、借用中のJobが残ったまま呼び出し元に戻りません。
-            for (auto& job : jobs)
-            {
-                if (job.valid() == true)
+                // 近傍バッファの確保に失敗しても、借用中のJobが残ったまま呼び出し元に戻りません。
+                for (auto& job : jobs)
                 {
-                    job.wait();
+                    if (job.valid() == true)
+                    {
+                        job.wait();
+                    }
                 }
+                throw;
             }
-            throw;
         }
     }
 
@@ -970,7 +1020,29 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
     RecordSPHCounter("Physics.Fluid.SPH.ForceWeightedRangesUsed", isWeighted ? 1.0 : 0.0);
     const bool shouldMeasureJobs = CPUProfiler::Get().IsEnabled()
         || Diagnostics::IsMeasurementsEnabled();
-    if (jobLimit > 0u)
+    const auto compute = [&](std::size_t begin, std::size_t end)
+    {
+        const auto start = shouldMeasureJobs ? Clock::now() : Clock::time_point{};
+        auto result = ComputeForceRange(particles, begin, end, cachedRanges, usesSoA);
+        if (shouldMeasureJobs == true)
+        {
+            result.m_Milliseconds = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        }
+        return result;
+    };
+    std::array<ForceNeighborCounts, MaximumWorkerJobs + 1u> graphResults{};
+    rangeEnds[jobLimit] = particles.size();
+    const bool usedGraph = jobLimit > 0u && m_ExecutionBackend == ExecutionBackend::JobGraph &&
+        RunRangeGraph(*pJobSystem, jobLimit + 1u, [&](std::size_t index)
+        {
+            const auto begin = index == 0u ? 0u : rangeEnds[index - 1u];
+            graphResults[index] = compute(begin, rangeEnds[index]);
+        });
+    if (usedGraph)
+    {
+        jobCount = jobLimit + 1u;
+    }
+    else if (jobLimit > 0u)
     {
         Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.ForceJobSubmit",
             Diagnostics::DiagnosticCategory::Physics);
@@ -981,19 +1053,10 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
                 // Grid、近傍キャッシュ、前計算済みの項は読取専用です。
                 // Jobは担当粒子のForceだけを書き、近傍粒子のForceは読みません。
                 const std::size_t rangeEnd = rangeEnds[jobCount];
-                jobs[jobCount] = pJobSystem->Submit(
-                    [this, &particles, rangeBegin, rangeEnd, cachedRanges, shouldMeasureJobs, usesSoA]()
-                    {
-                        const auto start = shouldMeasureJobs ? Clock::now() : Clock::time_point{};
-                        ForceNeighborCounts result = ComputeForceRange(
-                            particles, rangeBegin, rangeEnd, cachedRanges, usesSoA);
-                        if (shouldMeasureJobs == true)
-                        {
-                            result.m_Milliseconds =
-                                std::chrono::duration<double, std::milli>(Clock::now() - start).count();
-                        }
-                        return result;
-                    });
+                jobs[jobCount] = pJobSystem->Submit([&compute, rangeBegin, rangeEnd]()
+                {
+                    return compute(rangeBegin, rangeEnd);
+                });
             }
             catch (...)
             {
@@ -1015,9 +1078,11 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
     double maximumJobMilliseconds = 0.0;
     try
     {
-        counts = ComputeForceRange(
-            particles, rangeBegin, particles.size(), cachedRanges, usesSoA);
-        minimumRangeCandidates = counts.m_Candidates;
+        if (usedGraph == false)
+        {
+            counts = ComputeForceRange(particles, rangeBegin, particles.size(), cachedRanges, usesSoA);
+        }
+        minimumRangeCandidates = usedGraph ? std::numeric_limits<uint64_t>::max() : counts.m_Candidates;
         maximumRangeCandidates = counts.m_Candidates;
         // 積分でPositionとVelocityを書き換える前に、借用中のJobをすべて完了させます。
         if (jobCount > 0u)
@@ -1026,7 +1091,7 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
                 Diagnostics::DiagnosticCategory::Physics);
             for (std::size_t index = 0u; index < jobCount; ++index)
             {
-                const ForceNeighborCounts jobCounts = jobs[index].get();
+                const ForceNeighborCounts jobCounts = usedGraph ? graphResults[index] : jobs[index].get();
                 minimumRangeCandidates = std::min(minimumRangeCandidates, jobCounts.m_Candidates);
                 maximumRangeCandidates = std::max(maximumRangeCandidates, jobCounts.m_Candidates);
                 counts.m_Candidates += jobCounts.m_Candidates;
@@ -1040,7 +1105,7 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
     {
         // 呼び出し元の計算やgetが失敗しても、粒子と近傍キャッシュの借用が終わるまで戻らない。
         // 残りはwaitだけで回収し、後続の例外で最初の失敗を上書きしない。
-        for (std::size_t index = 0u; index < jobCount; ++index)
+        for (std::size_t index = 0u; index < jobs.size(); ++index)
         {
             if (jobs[index].valid() == true)
             {
@@ -1050,7 +1115,7 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
         throw;
     }
 
-    // Workerは計測値をfutureで返し、共有Profilerへの登録は同期後に行います。
+    // Workerは区間別の計測値を返し、共有Profilerへの登録は同期後に行います。
     if (jobCount > 0u && shouldMeasureJobs == true)
     {
         RecordSPHCounter("Physics.Fluid.SPH.ForceRangeMinCandidateCount", static_cast<double>(minimumRangeCandidates));
@@ -1496,6 +1561,11 @@ void SPHSolver::Step(std::vector<FluidParticle>& particles, float deltaTime, Job
         return;
     }
 
+    if (pJobSystem != nullptr && m_ExecutionBackend == ExecutionBackend::JobGraph && pJobSystem->IsWorkerThread())
+    {
+        // 同一Poolの待機は禁止。借用を公開する前に直列へ切り替える。
+        pJobSystem = nullptr;
+    }
     ParticleStatistics statistics;
     if (m_Settings.StableTimeStepEnabled == false)
     {
