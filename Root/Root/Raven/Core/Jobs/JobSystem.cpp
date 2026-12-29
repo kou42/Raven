@@ -164,7 +164,9 @@ bool JobSystem::AdmitGraph(const std::shared_ptr<JobGraphExecution>& execution)
 #endif
             execution->m_RegistryEntry = m_Runs.insert(m_Runs.end(), execution);
             execution->PublishRoots(*this);
-            m_Condition.notify_all();
+            // 受付ではロックを保持したまま通知する。ロック外へ移すと小さなJobの時間は縮むが、
+            // 実行可能なJobが2 msを超えて残る実行が増えた（JG09の計測）。
+            WakeWorkers(execution->m_Topology->m_Roots.size(), m_WaitingWorkers);
             return true;
         }
     }
@@ -191,6 +193,23 @@ void JobSystem::EnqueueGraphNode(JobGraphReadyNode& node)
     RecordQueuedJob();
 }
 
+void JobSystem::WakeWorkers(std::size_t requestedCount, std::size_t waitingCount)
+{
+    if (requestedCount >= waitingCount)
+    {
+        // 個別に通知すると、呼び出し元が途中で実行権を失った間、残りのWorkerが眠り続ける。
+        if (waitingCount != 0)
+        {
+            m_Condition.notify_all();
+        }
+        return;
+    }
+    for (std::size_t index = 0; index < requestedCount; ++index)
+    {
+        m_Condition.notify_one();
+    }
+}
+
 bool JobSystem::CanExit() const noexcept
 {
     return m_State == State::Draining && m_Jobs.empty() && m_pReadyHead == nullptr &&
@@ -215,10 +234,12 @@ void JobSystem::WorkerLoop(std::size_t workerIndex)
         Clock::time_point started;
         {
             std::unique_lock<std::mutex> lock(m_Mutex);
+            ++m_WaitingWorkers;
             m_Condition.wait(lock, [this]()
             {
                 return !m_Jobs.empty() || m_pReadyHead != nullptr || CanExit();
             });
+            --m_WaitingWorkers;
 
             if (CanExit())
             {
@@ -270,6 +291,9 @@ void JobSystem::WorkerLoop(std::size_t workerIndex)
         }
         const auto finished = m_IsTimingEnabled ? Clock::now() : Clock::time_point{};
         bool isComplete = false;
+        bool canExit = false;
+        std::size_t wakeCount = 0;
+        std::size_t waitingCount = 0;
         {
             std::lock_guard<std::mutex> lock(m_Mutex);
             --m_Statistics.m_Active;
@@ -281,7 +305,10 @@ void JobSystem::WorkerLoop(std::size_t workerIndex)
             }
             if (execution != nullptr)
             {
-                execution->Finish(*this, index, failure);
+                const std::size_t publishedCount = execution->Finish(*this, index, failure);
+                // このWorkerは眠る前に必ずQueueを確認し、1件を引き受ける。残りの件数だけを起こす。
+                // 通常Jobを先に取った場合も、そのJobの投入時に通知したWorkerがGraphのJobを引き受ける。
+                wakeCount = publishedCount > 1 ? publishedCount - 1 : 0;
                 isComplete = execution->m_Remaining == 0;
                 if (isComplete == true)
                 {
@@ -289,11 +316,12 @@ void JobSystem::WorkerLoop(std::size_t workerIndex)
                     m_Runs.erase(execution->m_RegistryEntry);
                 }
             }
-            if ((execution != nullptr && m_pReadyHead != nullptr) || CanExit())
-            {
-                m_Condition.notify_all();
-            }
+            canExit = CanExit();
+            waitingCount = m_WaitingWorkers;
         }
+        // 起こしたWorkerが同じmutexで直ちに止まらないよう、ロックの解放後に通知する。
+        // 停止時は公開済みの仕事がなく、待機中の全Workerを終了させる。
+        WakeWorkers(canExit ? waitingCount : wakeCount, waitingCount);
         if (isComplete == true)
         {
             execution->PublishCompletion();

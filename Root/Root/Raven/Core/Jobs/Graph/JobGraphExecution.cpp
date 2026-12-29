@@ -145,7 +145,7 @@ std::exception_ptr JobGraphExecution::Invoke(std::size_t index, std::size_t work
     return failure;
 }
 
-void JobGraphExecution::Finish(JobSystem& jobs, std::size_t index, std::exception_ptr& failure)
+std::size_t JobGraphExecution::Finish(JobSystem& jobs, std::size_t index, std::exception_ptr& failure)
 {
     auto& nodes = m_Binding->m_Nodes;
     auto& skipStack = m_Binding->m_SkipStack;
@@ -170,6 +170,7 @@ void JobGraphExecution::Finish(JobSystem& jobs, std::size_t index, std::exceptio
     }
 
     // 深い失敗連鎖でも再帰を使わない。各頂点が積まれるのは一度だけ。
+    std::size_t publishedCount = 0;
     skipStack.push_back(index);
     while (skipStack.empty() == false)
     {
@@ -197,9 +198,11 @@ void JobGraphExecution::Finish(JobSystem& jobs, std::size_t index, std::exceptio
             else
             {
                 PublishReady(jobs, successor);
+                ++publishedCount;
             }
         }
     }
+    return publishedCount;
 }
 
 void JobGraphExecution::PublishCompletion() noexcept

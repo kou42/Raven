@@ -6,6 +6,7 @@
 #include <atomic>
 #include <barrier>
 #include <chrono>
+#include <condition_variable>
 #include <latch>
 #include <limits>
 #include <numeric>
@@ -15,6 +16,7 @@
 #include <new>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <stdexcept>
 #include <type_traits>
@@ -1303,6 +1305,112 @@ void TestWarmAllocations()
     Check(MeasureWarmAllocations(executor, 4096, true) == profiled && profiled > small, "warm profile allocation");
 }
 
+// OPT01: 公開した件数に見合うWorkerを起こすことを、同時に実行しなければ進めないJobで検査する。
+class Rendezvous
+{
+public:
+    explicit Rendezvous(std::size_t expected)
+        : m_Remaining(expected)
+    {
+    }
+
+    // 起こし忘れがあるとWorkerが足りず、全員は揃わない。永久待機にせず、試験の失敗として報告する。
+    void Arrive()
+    {
+        std::unique_lock<std::mutex> lock(m_Mutex);
+        --m_Remaining;
+        if (m_Remaining == 0)
+        {
+            m_Condition.notify_all();
+            return;
+        }
+        const bool isComplete = m_Condition.wait_for(lock, std::chrono::seconds(20), [this] { return m_Remaining == 0; });
+        Check(isComplete, "idle worker was not woken");
+    }
+
+private:
+    std::mutex m_Mutex;
+    std::condition_variable m_Condition;
+    std::size_t m_Remaining;
+};
+
+void TestWorkerWakeup()
+{
+    constexpr std::size_t workers = 4;
+    constexpr std::size_t repeats = 200;
+    Raven::JobSystem jobs(workers);
+    Executor executor(jobs);
+    const auto addFan = [](Builder& builder, std::size_t count, const std::function<void()>& function)
+    {
+        const auto root = builder.AddJob("root", [] {}).GetValue();
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const auto child = builder.AddJob("child", function).GetValue();
+            Check(builder.AddDependency(root, child).HasValue(), "fan edge");
+        }
+    };
+    for (std::size_t repeat = 0; repeat < repeats; ++repeat)
+    {
+        // rootsの公開で全Workerが動く。
+        Rendezvous roots(workers);
+        Builder independent;
+        for (std::size_t index = 0; index < workers; ++index)
+        {
+            Check(independent.AddJob("root", [&] { roots.Arrive(); }).HasValue(), "independent root");
+        }
+        auto rootRun = Execute(executor, independent);
+        Check(rootRun.RethrowIfFailed().HasValue(), "root wakeup");
+
+        // 後続の公開では、公開したWorker自身と、起こした3 Workerが揃う。
+        Rendezvous successors(workers);
+        Builder fan;
+        addFan(fan, workers, [&] { successors.Arrive(); });
+        auto fanRun = Execute(executor, fan);
+        Check(fanRun.RethrowIfFailed().HasValue(), "successor wakeup");
+
+        // 通常Jobと二つのGraphを同時に投入しても、仕事を残したままWorkerが眠らない。
+        Rendezvous mixed(workers);
+        Builder first;
+        Builder second;
+        addFan(first, 1, [&] { mixed.Arrive(); });
+        addFan(second, 2, [&] { mixed.Arrive(); });
+        auto firstRun = Execute(executor, first);
+        auto submitted = jobs.Submit([&] { mixed.Arrive(); });
+        auto secondRun = Execute(executor, second);
+        submitted.get();
+        Check(firstRun.RethrowIfFailed().HasValue() && secondRun.RethrowIfFailed().HasValue(), "mixed wakeup");
+    }
+
+    // 停止開始後に公開した後続でも、待機中のWorkerを起こす。
+    std::latch started(1);
+    std::latch release(1);
+    Rendezvous draining(workers);
+    Builder builder;
+    const auto root = builder.AddJob("root", [&]
+    {
+        started.count_down();
+        release.wait();
+    }).GetValue();
+    for (std::size_t index = 0; index < workers; ++index)
+    {
+        const auto child = builder.AddJob("child", [&] { draining.Arrive(); }).GetValue();
+        Check(builder.AddDependency(root, child).HasValue(), "draining edge");
+    }
+    auto run = Execute(executor, builder);
+    started.wait();
+    std::jthread unblock([&]
+    {
+        while (jobs.IsStopping() == false)
+        {
+            std::this_thread::yield();
+        }
+        release.count_down();
+    });
+    Check(jobs.Stop(), "wakeup stop");
+    Check(run.RethrowIfFailed().HasValue(), "draining wakeup");
+    CheckPoolDrained(jobs, repeats * (4 + 5 + 2 + 3 + 1) + 5);
+}
+
 }
 
 int main()
@@ -1333,6 +1441,8 @@ int main()
         TestProfileTimesAndExport();
         TestWarmAllocations();
         std::cout << "DG09 passed" << std::endl;
+        TestWorkerWakeup();
+        std::cout << "OPT01 passed" << std::endl;
     }
     catch (const std::exception& error)
     {

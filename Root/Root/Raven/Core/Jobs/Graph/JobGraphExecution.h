@@ -78,7 +78,8 @@ private:
     void PublishRoots(JobSystem& jobs);
     void PublishReady(JobSystem& jobs, std::size_t index);
     std::exception_ptr Invoke(std::size_t index, std::size_t workerIndex) noexcept;
-    void Finish(JobSystem& jobs, std::size_t index, std::exception_ptr& failure);
+    // 実行可能として新しく公開した後続の件数を返す。
+    std::size_t Finish(JobSystem& jobs, std::size_t index, std::exception_ptr& failure);
     void PublishCompletion() noexcept;
 
     // 所属判定用の識別子。完了後にPoolを参照しない。
