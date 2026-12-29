@@ -55,7 +55,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 | 既定の履歴 | 60フレーム | 60 fpsで1秒分 |
 | 履歴の容量上限 | 128 MiB / Scene | 1000体の60フレーム分は約76 MiB |
 | 保存の時間 | 1000体で p95 0.25 ms以下 | 実測の最大は 0.157 ms |
-| 復元の時間 | 1000体で p95 0.25 ms以下 | 実測の最大は 0.131 ms |
+| 復元の時間 | 1000体で p95 0.25 ms以下 | 実測の最大は 0.161 ms（MN04、Windows Release、5回） |
 | 定常時の確保 | 1回の保存につき0回 | 実測は0回 |
 
 時間は2.2と同じPCのReleaseで判定する。フレーム数と容量のどちらかの上限に達したら、古い履歴から捨てる。
@@ -133,7 +133,7 @@ GPU流体、布、Animator、CharacterController、熱・天体・電磁気・�
 - 復元するとEntityの世代番号も過去の値に戻る。捨てた未来のHandleと、復元後に作ったEntityのHandleが同じ値になり得る。同じ値になることはMN01の試験で確認した。`Scene::GetSnapshotRestoreCount()` をHandleと一緒に保持すれば区別できる。LayerとEditorへの通知はMN03で組み込んだ（4.3）。
 - 履歴が `shared_ptr` を保持する間、MeshやMaterialは解放されない。復元で捨てたフレームの参照も、次の保存で領域を上書きするまで残る。
 - `SceneGame` の乱数はSceneの外にあり、種が起動ごとに変わる。再計算の一致が必要な場合は、乱数もSceneの状態に含める必要がある。
-- 骨を持つAnimatorが多いSceneでは、姿勢の分だけ容量と時間が増える。`SceneRewindTests` の `animated`（65本の骨を持つAnimatorが100体）で計測する。
+- 骨を持つAnimatorが多いSceneでは、姿勢の分だけ容量と時間が増える。`SceneRewindTests` の `animated`（65本の骨を持つAnimatorが100体）で計測する。Windows Releaseの5回では、保存のp95が最大 0.152 ms、復元のp95が最大 0.254 msだった。3章の上限は剛体1000体に対する値で、この配置の上限は決めていない。
 
 ### 別件: 物理の一時領域の不足
 
