@@ -1411,6 +1411,97 @@ void TestWorkerWakeup()
     CheckPoolDrained(jobs, repeats * (4 + 5 + 2 + 3 + 1) + 5);
 }
 
+// OPT02: WorkerはGraphのJobの終端処理のロックを、次の仕事の取得まで保持する。その間にユーザーのデストラクタを
+// 動かすと、Poolを使うデストラクタが停止する。破棄中に別スレッドからロックを取れることを検査する。
+class DestructionProbe
+{
+public:
+    explicit DestructionProbe(Raven::JobSystem& jobs)
+        : m_Jobs(jobs)
+    {
+    }
+
+    // 所有権を共有するcaptureまたは例外が破棄されたとき、deleterで検査する。
+    std::shared_ptr<int> Create()
+    {
+        return std::shared_ptr<int>(new int(0), [this](int* pValue)
+        {
+            delete pValue;
+            auto pAcquired = std::make_shared<std::promise<void>>();
+            auto acquired = pAcquired->get_future();
+            // デストラクタ内でjoinするとロック保持時に戻れないため、スレッドは検査側が所有する。
+            m_Threads.emplace_back([this, pAcquired]
+            {
+                m_Jobs.GetStatistics();
+                pAcquired->set_value();
+            });
+            if (acquired.wait_for(std::chrono::seconds(5)) == std::future_status::ready &&
+                m_Jobs.IsWorkerThread() == true)
+            {
+                ++m_UnlockedCount;
+            }
+        });
+    }
+
+    // Workerが1本のPoolを停止した後に呼ぶ。
+    std::size_t GetUnlockedCount() const
+    {
+        return m_UnlockedCount;
+    }
+
+private:
+    Raven::JobSystem& m_Jobs;
+    std::size_t m_UnlockedCount = 0;
+    std::vector<std::jthread> m_Threads;
+};
+
+struct ProbeError : std::runtime_error
+{
+    explicit ProbeError(std::shared_ptr<int> pProbe)
+        : std::runtime_error("probe")
+        , m_pProbe(std::move(pProbe))
+    {
+    }
+
+    std::shared_ptr<int> m_pProbe;
+};
+
+void TestDestructionOutsideLock()
+{
+    Raven::JobSystem jobs(1);
+    Executor executor(jobs);
+    DestructionProbe probe(jobs);
+    std::latch release(1);
+    auto gate = jobs.Submit([&] { release.wait(); });
+
+    // futureを先に手放し、captureをWorkerで破棄させる。Graphと交互に実行し、両方の経路を通す。
+    constexpr std::size_t submittedCount = 3;
+    for (std::size_t index = 0; index < submittedCount; ++index)
+    {
+        (void)jobs.Submit([pProbe = probe.Create()] {});
+    }
+
+    // 小さい番号の失敗を後に実行し、保存済みの例外を差し替える。最後の失敗は保存されずに破棄される。
+    Builder builder;
+    const auto first = builder.AddJob("first", [&] { throw ProbeError(nullptr); }).GetValue();
+    Check(builder.AddJob("replaced", [&] { throw ProbeError(probe.Create()); }).HasValue(), "probe job");
+    const auto between = builder.AddJob("between", [] {}).GetValue();
+    const auto last = builder.AddJob("last", [&] { throw ProbeError(probe.Create()); }).GetValue();
+    const auto tail = builder.AddJob("tail", [] {}).GetValue();
+    Check(builder.AddDependency(between, first).HasValue() && builder.AddDependency(between, last).HasValue() &&
+        builder.AddDependency(between, tail).HasValue(), "probe edge");
+    auto run = Execute(executor, builder);
+    (void)jobs.Submit([] {});
+    release.count_down();
+    gate.get();
+    Check(run.Wait().HasValue(), "probe wait");
+    const auto summary = run.GetSummary().GetValue();
+    Check(summary.m_Failed == 3 && summary.m_Completed == 2, "probe summary");
+    Check(jobs.Stop(), "probe stop");
+    Check(probe.GetUnlockedCount() == submittedCount + 2, "user destruction under pool lock");
+    CheckPoolDrained(jobs, 1 + submittedCount + 5 + 1);
+}
+
 }
 
 int main()
@@ -1443,6 +1534,8 @@ int main()
         std::cout << "DG09 passed" << std::endl;
         TestWorkerWakeup();
         std::cout << "OPT01 passed" << std::endl;
+        TestDestructionOutsideLock();
+        std::cout << "OPT02 passed" << std::endl;
     }
     catch (const std::exception& error)
     {

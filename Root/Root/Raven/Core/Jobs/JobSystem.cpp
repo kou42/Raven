@@ -226,58 +226,71 @@ bool JobSystem::IsStopping() const
 void JobSystem::WorkerLoop(std::size_t workerIndex)
 {
     g_pWorkerPool = this;
+    // GraphのJobでは、終端処理のロックを次の仕事の取得まで保持し、1 Jobあたりのロック取得を1回にする。
+    // ユーザー処理、captureと例外の破棄、完了の公開は、必ずロックを解放してから行う。
+    std::unique_lock<std::mutex> lock(m_Mutex, std::defer_lock);
+    // 直前の終端処理で決めた通知。次の仕事を取り、ロックを解放した後に送る。
+    std::size_t wakeCount = 0;
+    std::size_t waitingCount = 0;
     for (;;)
     {
         Job job;
         std::shared_ptr<JobGraphExecution> execution;
         std::size_t index = 0;
         Clock::time_point started;
+        if (lock.owns_lock() == false)
         {
-            std::unique_lock<std::mutex> lock(m_Mutex);
-            ++m_WaitingWorkers;
-            m_Condition.wait(lock, [this]()
-            {
-                return !m_Jobs.empty() || m_pReadyHead != nullptr || CanExit();
-            });
-            --m_WaitingWorkers;
-
-            if (CanExit())
-            {
-                g_pWorkerPool = nullptr;
-                return;
-            }
-
-            // 両方に仕事がある場合は交互に選択し、通常Job間のFIFOを維持する。
-            if (m_pReadyHead != nullptr && (m_Jobs.empty() || m_PreferGraph))
-            {
-                JobGraphReadyNode* pReady = m_pReadyHead;
-                m_pReadyHead = pReady->m_pNext;
-                if (m_pReadyHead == nullptr)
-                {
-                    m_pReadyTail = nullptr;
-                }
-                execution = *pReady->m_pExecution->m_RegistryEntry;
-                index = pReady->m_Index;
-                execution->m_Binding->m_Nodes[index].m_State = JobGraphExecution::State::Running;
-                job.m_QueuedAt = pReady->m_QueuedAt;
-                m_PreferGraph = false;
-            }
-            else
-            {
-                job = std::move(m_Jobs.front());
-                m_Jobs.pop();
-                m_PreferGraph = true;
-            }
-            --m_Statistics.m_Pending;
-            ++m_Statistics.m_Active;
-            ++m_Statistics.m_Started;
-            if (m_IsTimingEnabled == true)
-            {
-                started = Clock::now();
-                m_Statistics.m_TotalWait += std::chrono::duration_cast<std::chrono::nanoseconds>(
-                    started - job.m_QueuedAt);
-            }
+            lock.lock();
         }
+        ++m_WaitingWorkers;
+        m_Condition.wait(lock, [this]()
+        {
+            return !m_Jobs.empty() || m_pReadyHead != nullptr || CanExit();
+        });
+        --m_WaitingWorkers;
+
+        if (CanExit())
+        {
+            g_pWorkerPool = nullptr;
+            return;
+        }
+
+        // 両方に仕事がある場合は交互に選択し、通常Job間のFIFOを維持する。
+        if (m_pReadyHead != nullptr && (m_Jobs.empty() || m_PreferGraph))
+        {
+            JobGraphReadyNode* pReady = m_pReadyHead;
+            m_pReadyHead = pReady->m_pNext;
+            if (m_pReadyHead == nullptr)
+            {
+                m_pReadyTail = nullptr;
+            }
+            execution = *pReady->m_pExecution->m_RegistryEntry;
+            index = pReady->m_Index;
+            execution->m_Binding->m_Nodes[index].m_State = JobGraphExecution::State::Running;
+            job.m_QueuedAt = pReady->m_QueuedAt;
+            m_PreferGraph = false;
+        }
+        else
+        {
+            job = std::move(m_Jobs.front());
+            m_Jobs.pop();
+            m_PreferGraph = true;
+        }
+        --m_Statistics.m_Pending;
+        ++m_Statistics.m_Active;
+        ++m_Statistics.m_Started;
+        if (m_IsTimingEnabled == true)
+        {
+            started = Clock::now();
+            m_Statistics.m_TotalWait += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                started - job.m_QueuedAt);
+        }
+        lock.unlock();
+
+        // 起こしたWorkerが同じmutexで直ちに止まらないよう、ロックの解放後に通知する。
+        // 通知が残るのは後続を2件以上公開した直後だけで、Queueに仕事があるため上の待機では眠らない。
+        WakeWorkers(wakeCount, waitingCount);
+        wakeCount = 0;
 
         // ユーザー処理中はPoolのロックを保持しない。
         std::exception_ptr failure;
@@ -290,38 +303,44 @@ void JobSystem::WorkerLoop(std::size_t workerIndex)
             job.m_Function();
         }
         const auto finished = m_IsTimingEnabled ? Clock::now() : Clock::time_point{};
-        bool isComplete = false;
-        bool canExit = false;
-        std::size_t wakeCount = 0;
-        std::size_t waitingCount = 0;
+
+        lock.lock();
+        --m_Statistics.m_Active;
+        ++m_Statistics.m_Finished;
+        if (m_IsTimingEnabled == true)
         {
-            std::lock_guard<std::mutex> lock(m_Mutex);
-            --m_Statistics.m_Active;
-            ++m_Statistics.m_Finished;
-            if (m_IsTimingEnabled == true)
-            {
-                m_Statistics.m_TotalExecution += std::chrono::duration_cast<std::chrono::nanoseconds>(
-                    finished - started);
-            }
-            if (execution != nullptr)
-            {
-                const std::size_t publishedCount = execution->Finish(*this, index, failure);
-                // このWorkerは眠る前に必ずQueueを確認し、1件を引き受ける。残りの件数だけを起こす。
-                // 通常Jobを先に取った場合も、そのJobの投入時に通知したWorkerがGraphのJobを引き受ける。
-                wakeCount = publishedCount > 1 ? publishedCount - 1 : 0;
-                isComplete = execution->m_Remaining == 0;
-                if (isComplete == true)
-                {
-                    // Workerのローカル所有権で、通知までrunの寿命を保証する。
-                    m_Runs.erase(execution->m_RegistryEntry);
-                }
-            }
-            canExit = CanExit();
-            waitingCount = m_WaitingWorkers;
+            m_Statistics.m_TotalExecution += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                finished - started);
         }
-        // 起こしたWorkerが同じmutexで直ちに止まらないよう、ロックの解放後に通知する。
-        // 停止時は公開済みの仕事がなく、待機中の全Workerを終了させる。
-        WakeWorkers(canExit ? waitingCount : wakeCount, waitingCount);
+        bool isComplete = false;
+        if (execution != nullptr)
+        {
+            const std::size_t publishedCount = execution->Finish(*this, index, failure);
+            // このWorkerは続けて1件を引き受けるため、残りの件数だけを起こす。
+            // 通常Jobを先に取った場合も、そのJobの投入時に通知したWorkerがGraphのJobを引き受ける。
+            wakeCount = publishedCount > 1 ? publishedCount - 1 : 0;
+            isComplete = execution->m_Remaining == 0;
+            if (isComplete == true)
+            {
+                // Workerのローカル所有権で、通知までrunの寿命を保証する。
+                m_Runs.erase(execution->m_RegistryEntry);
+            }
+        }
+        waitingCount = m_WaitingWorkers;
+        const bool canExit = CanExit();
+        if (execution != nullptr && isComplete == false && canExit == false && failure == nullptr)
+        {
+            // 通常Jobはcaptureの破棄が残る。計測でも改善がなかったため、ロックを解放する経路を維持する。
+            // 未完了のrunはregistryも所有しているため、ロック中にローカル所有権を手放しても破棄されない。
+            continue;
+        }
+        lock.unlock();
+
+        if (canExit == true)
+        {
+            // 停止時は公開済みの仕事がなく、待機中の全Workerを終了させる。
+            WakeWorkers(waitingCount, waitingCount);
+        }
         if (isComplete == true)
         {
             execution->PublishCompletion();
