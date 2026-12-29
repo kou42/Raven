@@ -10,6 +10,7 @@
 #include "Raven/Scene/SceneSnapshot.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <iostream>
@@ -62,20 +63,28 @@ void Append(std::string& bytes, const math::Vec3& value)
     Append(bytes, value.z);
 }
 
-std::string ReadScene(SceneGame& scene)
+// 一致しない場合に対象を特定できるよう、種類ごとに分けて読みます。
+constexpr std::array<const char*, 4u> StateNames = { "transforms", "rigid bodies", "deformations", "fluids" };
+using SceneValues = std::array<std::string, StateNames.size()>;
+
+SceneValues ReadScene(SceneGame& scene)
 {
-    std::string bytes;
+    SceneValues values;
+    std::string& transforms = values[0];
+    std::string& bodies = values[1];
+    std::string& deformations = values[2];
+    std::string& fluids = values[3];
     for (auto [entity, transform] : scene.View<TransformComponent>())
     {
-        bytes += std::to_string(entity.GetIndex()) + ':';
-        Append(bytes, transform.Position);
-        Append(bytes, transform.Rotation);
-        Append(bytes, transform.Scale);
+        transforms += std::to_string(entity.GetIndex()) + ':';
+        Append(transforms, transform.Position);
+        Append(transforms, transform.Rotation);
+        Append(transforms, transform.Scale);
     }
     for (auto [entity, body] : scene.View<RigidBodyComponent>())
     {
-        Append(bytes, body.LinearVelocity);
-        Append(bytes, body.AngularVelocity);
+        Append(bodies, body.LinearVelocity);
+        Append(bodies, body.AngularVelocity);
     }
     for (auto [entity, deformation] : scene.View<MeshDeformationComponent>())
     {
@@ -83,13 +92,13 @@ std::string ReadScene(SceneGame& scene)
         {
             for (const ph::SoftBodyParticle& particle : pSolver->GetParticles())
             {
-                Append(bytes, particle.Position);
-                Append(bytes, particle.Velocity);
+                Append(deformations, particle.Position);
+                Append(deformations, particle.Velocity);
             }
         }
         for (const MeshVertex& vertex : deformation.Instance->GetMesh()->GetGeometry()->GetVertices())
         {
-            Append(bytes, vertex.Position);
+            Append(deformations, vertex.Position);
         }
     }
     for (ph::FluidSimulationParticipant* pFluid :
@@ -97,12 +106,25 @@ std::string ReadScene(SceneGame& scene)
     {
         for (const ph::FluidParticle& particle : *pFluid->GetFluidCouplingBinding()->Particles)
         {
-            Append(bytes, particle.Position);
-            Append(bytes, particle.Velocity);
-            Append(bytes, particle.Density);
+            Append(fluids, particle.Position);
+            Append(fluids, particle.Velocity);
+            Append(fluids, particle.Density);
         }
     }
-    return bytes;
+    return values;
+}
+
+std::string GetDifference(const SceneValues& left, const SceneValues& right)
+{
+    std::string names;
+    for (std::size_t index = 0u; index < StateNames.size(); ++index)
+    {
+        if (left[index] != right[index])
+        {
+            names += std::string(names.empty() == true ? "" : ", ") + StateNames[index];
+        }
+    }
+    return names;
 }
 
 double GetPercentile(std::vector<double> samples, double fraction)
@@ -193,7 +215,7 @@ private:
             && pFluid->GetBackend() == ph::SceneFluidSimulation::Backend::CPU && pFluid->GetStepGeneration() > 0u;
     }
 
-    std::string Advance(SceneGame& scene, int frame)
+    SceneValues Advance(SceneGame& scene, int frame)
     {
         // 実時間の長さに左右されないよう、Applicationの更新とは別に固定の時間で進めます。
         m_Input.Frame = frame;
@@ -210,7 +232,7 @@ private:
         }
         Require(deformationCount >= 3u, "the cloth, the jelly and the wave are in the scene");
         Require(scene.EnableRewind(SceneRewindSettings{}) == true, "the rewind is enabled");
-        std::vector<std::string> frames;
+        std::vector<SceneValues> frames;
         for (int frame = 0; frame < RecordedFrameCount; ++frame)
         {
             frames.push_back(Advance(scene, frame));
@@ -225,8 +247,9 @@ private:
             Require(scene.RequestRewind(static_cast<std::size_t>(framesAgo)) == true, "a past frame is requested");
             for (int frame = RecordedFrameCount - framesAgo; frame < RecordedFrameCount; ++frame)
             {
-                Require(Advance(scene, frame) == frames[static_cast<std::size_t>(frame)], "frame " + std::to_string(frame)
-                    + " is reproduced after rewinding " + std::to_string(framesAgo));
+                const std::string difference = GetDifference(Advance(scene, frame), frames[static_cast<std::size_t>(frame)]);
+                Require(difference.empty() == true, "frame " + std::to_string(frame) + " is reproduced after rewinding "
+                    + std::to_string(framesAgo) + ", different=" + difference);
             }
         }
         std::cout << "history,scene-game,frames=" << scene.GetRewindHistory()->GetStatistics().FrameCount
