@@ -24,6 +24,7 @@ if ($Configuration -eq 'Debug') {
 $executionSources = (@(
     'Core\Jobs\Graph\JobGraphExecution.cpp',
     'Core\Jobs\Graph\JobGraphExecutor.cpp',
+    'Core\Jobs\Graph\JobGraphProfile.cpp',
     'Core\Jobs\Graph\CompiledJobGraph.cpp',
     'Graph\Core\AdjacencySnapshot.cpp',
     'Graph\Core\GraphResult.cpp'
@@ -40,6 +41,9 @@ $batch = @(
     "cl $flags /DRAVEN_JOB_SYSTEM_TESTS /I`"$repo\Root\Root`" $sources $executionSources /Fe:JobSystemTests.exe > build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     "cl $flags /DRAVEN_JOB_GRAPH_TESTS /I`"$repo\Root\Root`" `"$repo\Root\Tests\JobGraphTests.cpp`" $graphSources $executionSources /Fe:JobGraphTests.exe >> build.log 2>&1"
+    'if errorlevel 1 exit /b %errorlevel%'
+    # 時間を読むのはRelease。他の構成でも結果の一致を確認する。
+    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\JobGraphBenchmarks.cpp`" `"$repo\Root\Root\Raven\Physics\Numerical\Execution\CPU\CpuDotProduct.cpp`" $graphSources $executionSources /Fe:JobGraphBenchmarks.exe >> build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
     'exit /b %errorlevel%'
 )
@@ -61,7 +65,7 @@ try {
         if ($Configuration -eq 'Asan') {
             $env:Path = (Get-Content -LiteralPath 'compiler-path.txt' -Raw).Trim()
         }
-        foreach ($name in @('JobSystemTests', 'JobGraphTests')) {
+        foreach ($name in @('JobSystemTests', 'JobGraphTests', 'JobGraphBenchmarks')) {
             $stdout = Join-Path $output "$name.stdout.log"
             $stderr = Join-Path $output "$name.stderr.log"
             $process = Start-Process -FilePath (Join-Path $output "$name.exe") -WorkingDirectory $output -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr

@@ -1,0 +1,460 @@
+// JobGraph改修 JG08 の計測。
+//
+// - rebuild: 登録・Compile・一回限りのExecuteを毎回行う。reuse: 同じGraphを再実行する。
+//   profile: reuseと同じ処理で、頂点ごとの記録を有効にする。
+// - 時間は登録開始（reuse / profileではExecute開始）からWaitの復帰まで。3方式の測定順は毎回入れ替える。
+// - 内訳はprofile方式の記録による。buildはrebuild方式での登録時間、notifyは全終端からWaitの復帰まで。
+//   notifyにはprofileの完了時刻以後のcapture解放と、待機スレッドの起床を含む。
+// - 割当は時間計測と別の試行で、全スレッドのoperator newの回数と要求バイト数を数える。
+//   newの置換はこの実行ファイルだけに限る。
+// 時間は環境に依存する参考値で、合否には使わない。結果の一致だけをCheckで検査する。
+#include "Raven/Core/Jobs/Graph/JobGraphBuilder.h"
+#include "Raven/Core/Jobs/Graph/JobGraphExecutor.h"
+#include "Raven/Core/Jobs/JobSystem.h"
+#include "Raven/Physics/Numerical/Execution/CPU/CpuDotProduct.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <new>
+#include <numeric>
+#include <random>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+std::atomic<bool> g_IsCounting = false;
+std::atomic<std::size_t> g_AllocationCount = 0;
+std::atomic<std::size_t> g_AllocationBytes = 0;
+}
+
+void* operator new(std::size_t size)
+{
+    if (g_IsCounting.load(std::memory_order_relaxed) == true)
+    {
+        g_AllocationCount.fetch_add(1, std::memory_order_relaxed);
+        g_AllocationBytes.fetch_add(size, std::memory_order_relaxed);
+    }
+    if (void* pMemory = std::malloc(std::max<std::size_t>(size, 1)))
+    {
+        return pMemory;
+    }
+    throw std::bad_alloc();
+}
+
+void operator delete(void* pMemory) noexcept
+{
+    std::free(pMemory);
+}
+
+void operator delete(void* pMemory, std::size_t) noexcept
+{
+    std::free(pMemory);
+}
+
+namespace
+{
+namespace Numerical = Raven::ph::numerical;
+using Clock = std::chrono::steady_clock;
+
+void Check(bool passed, const char* message)
+{
+    if (passed == false)
+    {
+        throw std::runtime_error(message);
+    }
+}
+
+double ToMicroseconds(Clock::duration duration)
+{
+    return std::chrono::duration<double, std::micro>(duration).count();
+}
+
+double GetPercentile(std::vector<double> samples, double ratio)
+{
+    std::ranges::sort(samples);
+    return samples[static_cast<std::size_t>(ratio * static_cast<double>(samples.size() - 1))];
+}
+
+struct AllocationCount
+{
+    std::size_t m_Count;
+    std::size_t m_Bytes;
+};
+
+template<typename TFunction>
+AllocationCount CountAllocations(TFunction&& function)
+{
+    g_AllocationCount = 0;
+    g_AllocationBytes = 0;
+    g_IsCounting = true;
+    function();
+    g_IsCounting = false;
+    return { g_AllocationCount.load(), g_AllocationBytes.load() };
+}
+
+struct Shape
+{
+    const char* m_pName;
+    std::vector<std::vector<std::size_t>> m_Parents;
+};
+
+std::vector<Shape> CreateShapes(std::size_t count)
+{
+    Shape chain{ "chain", std::vector<std::vector<std::size_t>>(count) };
+    Shape wide{ "wide", std::vector<std::vector<std::size_t>>(count) };
+    Shape reduction{ "reduction", std::vector<std::vector<std::size_t>>(count) };
+    Shape sparse{ "sparse", std::vector<std::vector<std::size_t>>(count) };
+    std::mt19937 random(20261229);
+    for (std::size_t index = 1; index < count; ++index)
+    {
+        chain.m_Parents[index].push_back(index - 1);
+        // 先頭から分岐し、末尾で合流する。
+        if (index + 1 < count)
+        {
+            reduction.m_Parents[index].push_back(0);
+            reduction.m_Parents[count - 1].push_back(index);
+        }
+        for (std::size_t parent = 0; parent < index; ++parent)
+        {
+            if (random() % 64 == 0)
+            {
+                sparse.m_Parents[index].push_back(parent);
+            }
+        }
+    }
+    return { std::move(chain), std::move(wide), std::move(reduction), std::move(sparse) };
+}
+
+std::uint64_t Compute(std::uint64_t value, std::size_t iterations)
+{
+    for (std::size_t index = 0; index < iterations; ++index)
+    {
+        value = value * 6364136223846793005ull + 1442695040888963407ull;
+        value ^= value >> 29u;
+    }
+    return value;
+}
+
+struct Workload
+{
+    const Shape& m_Shape;
+    std::size_t m_Iterations;
+    std::vector<std::uint64_t> m_Values;
+
+    void Run(std::size_t index)
+    {
+        std::uint64_t value = index + 1;
+        for (const auto parent : m_Shape.m_Parents[index])
+        {
+            value += m_Values[parent];
+        }
+        m_Values[index] = Compute(value, m_Iterations);
+    }
+};
+
+void RegisterGraph(Raven::JobGraphBuilder& builder, Workload& workload)
+{
+    const auto count = workload.m_Shape.m_Parents.size();
+    std::vector<Raven::JobGraphNodeHandle> handles;
+    handles.reserve(count);
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        handles.push_back(builder.AddJob("job", [&workload, index] { workload.Run(index); }).GetValue());
+        for (const auto parent : workload.m_Shape.m_Parents[index])
+        {
+            Check(builder.AddDependency(handles[parent], handles[index]).HasValue(), "dependency");
+        }
+    }
+}
+
+void Finish(const Raven::JobResult<Raven::JobGraphRunHandle>& run)
+{
+    Check(run.HasValue() && run.GetValue().RethrowIfFailed().HasValue(), "run");
+}
+
+void MeasureShape(Raven::JobSystem& jobs, const Shape& shape, const char* pGrain, std::size_t iterations,
+    std::size_t samples)
+{
+    Raven::JobGraphExecutor executor(jobs);
+    const auto count = shape.m_Parents.size();
+    Workload workload{ shape, iterations, std::vector<std::uint64_t>(count) };
+    std::vector<double> serial;
+    for (std::size_t sample = 0; sample < samples; ++sample)
+    {
+        const auto started = Clock::now();
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            workload.Run(index);
+        }
+        serial.push_back(ToMicroseconds(Clock::now() - started));
+    }
+    const auto expected = workload.m_Values;
+
+    Raven::JobGraphBuilder reusableBuilder;
+    RegisterGraph(reusableBuilder, workload);
+    auto graph = std::move(reusableBuilder).Compile().GetValue();
+    double buildTime = 0.0;
+    Raven::JobGraphProfile profile;
+    double notifyTime = 0.0;
+    const auto runMode = [&](std::size_t mode)
+    {
+        const auto started = Clock::now();
+        if (mode == 0)
+        {
+            Raven::JobGraphBuilder builder;
+            RegisterGraph(builder, workload);
+            buildTime = ToMicroseconds(Clock::now() - started);
+            auto compiled = std::move(builder).Compile().GetValue();
+            Finish(executor.Execute(std::move(compiled)));
+            return ToMicroseconds(Clock::now() - started);
+        }
+        const auto run = executor.Execute(graph, { mode == 2 });
+        Finish(run);
+        const auto elapsed = Clock::now() - started;
+        if (mode == 2)
+        {
+            profile = run.GetValue().GetProfile().GetValue();
+            notifyTime = ToMicroseconds(elapsed - profile.m_PrepareTime - profile.m_Makespan);
+        }
+        return ToMicroseconds(elapsed);
+    };
+
+    constexpr std::size_t modeCount = 3;
+    constexpr std::size_t warmup = 5;
+    constexpr std::array<const char*, modeCount> names{ "rebuild", "reuse", "profile" };
+    std::array<std::vector<double>, modeCount> times;
+    enum Part { Build, Compile, Prepare, FirstStart, QueueWait, Execution, Makespan, Notify, Utilization, PartCount };
+    std::array<std::vector<double>, PartCount> parts;
+    for (std::size_t sample = 0; sample < samples + warmup; ++sample)
+    {
+        for (std::size_t order = 0; order < modeCount; ++order)
+        {
+            const auto mode = (sample + order) % modeCount;
+            std::ranges::fill(workload.m_Values, 0);
+            const double elapsed = runMode(mode);
+            Check(workload.m_Values == expected, "graph result differs from serial");
+            if (sample < warmup)
+            {
+                continue;
+            }
+            times[mode].push_back(elapsed);
+            if (mode == 0)
+            {
+                parts[Build].push_back(buildTime);
+            }
+            if (mode == 2)
+            {
+                double queueWait = 0.0;
+                auto firstStart = std::chrono::nanoseconds::max();
+                for (const auto& node : profile.m_Nodes)
+                {
+                    queueWait += ToMicroseconds(node.GetQueueWait());
+                    firstStart = std::min(firstStart, node.m_StartedAt);
+                }
+                parts[Compile].push_back(ToMicroseconds(profile.m_CompileTime));
+                parts[Prepare].push_back(ToMicroseconds(profile.m_PrepareTime));
+                parts[FirstStart].push_back(ToMicroseconds(firstStart));
+                parts[QueueWait].push_back(queueWait / static_cast<double>(count));
+                parts[Execution].push_back(ToMicroseconds(profile.GetTotalExecutionTime()) / static_cast<double>(count));
+                parts[Makespan].push_back(ToMicroseconds(profile.m_Makespan));
+                parts[Notify].push_back(notifyTime);
+                parts[Utilization].push_back(100.0 * profile.GetWorkerUtilization());
+            }
+        }
+    }
+
+    std::printf("%s %s V=%zu A=%zu workers=%zu serial_us=%.2f\n", shape.m_pName, pGrain, count,
+        profile.m_ArcCount, jobs.GetWorkerCount(), GetPercentile(serial, 0.5));
+    for (std::size_t mode = 0; mode < modeCount; ++mode)
+    {
+        const auto allocations = CountAllocations([&]
+        {
+            if (mode == 0)
+            {
+                Raven::JobGraphBuilder builder;
+                RegisterGraph(builder, workload);
+                Finish(executor.Execute(std::move(builder).Compile().GetValue()));
+            }
+            else
+            {
+                Finish(executor.Execute(graph, { mode == 2 }));
+            }
+        });
+        std::printf("  %-8s median_us=%.2f p95_us=%.2f alloc=%zu bytes=%zu\n", names[mode],
+            GetPercentile(times[mode], 0.5), GetPercentile(times[mode], 0.95), allocations.m_Count, allocations.m_Bytes);
+    }
+    const auto median = [&](Part part) { return GetPercentile(parts[part], 0.5); };
+    std::printf("  parts_us build=%.2f compile=%.2f prepare=%.2f first_start=%.2f queue_per_job=%.3f"
+        " run_per_job=%.3f makespan=%.2f notify=%.2f utilization=%.1f%%\n",
+        median(Build), median(Compile), median(Prepare), median(FirstStart), median(QueueWait),
+        median(Execution), median(Makespan), median(Notify), median(Utilization));
+    std::fflush(stdout);
+}
+
+// CpuDotProductのJobGraph経路と同じ区画・縮約順で、Graphだけを再利用する比較用の実装。
+class ReusableDot
+{
+public:
+    ReusableDot(Raven::JobSystem& jobs, const std::vector<double>& left, const std::vector<double>& right)
+        : m_Executor(jobs)
+        , m_Partials(std::min(left.size(), jobs.GetWorkerCount()))
+        , m_Graph(BuildGraph(left, right))
+    {
+    }
+
+    double Run()
+    {
+        Finish(m_Executor.Execute(m_Graph));
+        return m_Sum;
+    }
+
+private:
+    Raven::CompiledJobGraph BuildGraph(const std::vector<double>& left, const std::vector<double>& right)
+    {
+        Raven::JobGraphBuilder builder;
+        const auto reduction = builder.AddJob("DotReduction", [this]
+        {
+            m_Sum = std::accumulate(m_Partials.begin(), m_Partials.end(), 0.0);
+        }).GetValue();
+        const auto baseSize = left.size() / m_Partials.size();
+        const auto remainder = left.size() % m_Partials.size();
+        std::size_t begin = 0;
+        for (std::size_t index = 0; index < m_Partials.size(); ++index)
+        {
+            const auto end = begin + baseSize + (index < remainder ? 1u : 0u);
+            const auto partial = builder.AddJob("DotPartial", [this, &left, &right, begin, end, index]
+            {
+                double sum = 0.0;
+                for (std::size_t element = begin; element < end; ++element)
+                {
+                    sum += left[element] * right[element];
+                }
+                m_Partials[index] = sum;
+            }).GetValue();
+            Check(builder.AddDependency(partial, reduction).HasValue(), "dot dependency");
+            begin = end;
+        }
+        return std::move(builder).Compile().GetValue();
+    }
+
+    Raven::JobGraphExecutor m_Executor;
+    std::vector<double> m_Partials;
+    double m_Sum = 0.0;
+    Raven::CompiledJobGraph m_Graph;
+};
+
+void MeasureDot(Raven::JobSystem& jobs, std::size_t count)
+{
+    std::vector<double> left(count);
+    std::vector<double> right(count);
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        left[index] = 1.0 + static_cast<double>(index % 97) * 0.01;
+        right[index] = 1.0 - static_cast<double>(index % 89) * 0.02;
+    }
+    Numerical::DotWorkspace workspace;
+    ReusableDot reusable(jobs, left, right);
+    const auto runMode = [&](std::size_t mode)
+    {
+        switch (mode)
+        {
+        case 0:
+            return Numerical::DotProduct(left, right, { Numerical::CpuExecutionMode::Serial, nullptr }, workspace);
+        case 1:
+            return Numerical::DotProduct(left, right, { Numerical::CpuExecutionMode::Jobs, &jobs }, workspace);
+        case 2:
+            return Numerical::DotProduct(left, right, { Numerical::CpuExecutionMode::JobGraph, &jobs }, workspace);
+        default:
+            return reusable.Run();
+        }
+    };
+    constexpr std::size_t modeCount = 4;
+    constexpr std::size_t samples = 100;
+    constexpr std::size_t warmup = 5;
+    constexpr std::array<const char*, modeCount> names{ "serial", "jobs", "jobgraph", "reuse" };
+    std::array<std::vector<double>, modeCount> times;
+    const double expected = runMode(1);
+    for (std::size_t sample = 0; sample < samples + warmup; ++sample)
+    {
+        for (std::size_t order = 0; order < modeCount; ++order)
+        {
+            const auto mode = (sample + order) % modeCount;
+            const auto started = Clock::now();
+            const double result = runMode(mode);
+            const double elapsed = ToMicroseconds(Clock::now() - started);
+            // 直列は区画ごとに縮約しないため、丸めが異なる。並列の3経路はビット単位で一致する。
+            Check(mode == 0 || result == expected, "dot result");
+            if (sample >= warmup)
+            {
+                times[mode].push_back(elapsed);
+            }
+        }
+    }
+    std::printf("dot N=%zu workers=%zu\n", count, jobs.GetWorkerCount());
+    for (std::size_t mode = 0; mode < modeCount; ++mode)
+    {
+        const auto allocations = CountAllocations([&] { static_cast<void>(runMode(mode)); });
+        std::printf("  %-8s median_us=%.2f p95_us=%.2f alloc=%zu bytes=%zu\n", names[mode],
+            GetPercentile(times[mode], 0.5), GetPercentile(times[mode], 0.95), allocations.m_Count, allocations.m_Bytes);
+    }
+    std::fflush(stdout);
+}
+
+void WriteSnapshot(Raven::JobSystem& jobs, const Shape& shape, const std::string& prefix)
+{
+    Workload workload{ shape, 4000, std::vector<std::uint64_t>(shape.m_Parents.size()) };
+    Raven::JobGraphBuilder builder;
+    RegisterGraph(builder, workload);
+    auto graph = std::move(builder).Compile().GetValue();
+    const auto run = Raven::JobGraphExecutor(jobs).Execute(graph, { true });
+    Finish(run);
+    const auto profile = run.GetValue().GetProfile().GetValue();
+    std::ofstream dot(prefix + ".dot", std::ios::binary);
+    dot << Raven::ToDot(profile);
+    std::ofstream json(prefix + ".json", std::ios::binary);
+    json << Raven::ToJson(profile);
+    dot.close();
+    json.close();
+    Check(dot.good() && json.good(), "snapshot output");
+}
+}
+
+// 引数: [Worker数（既定4）] [DOT / JSONの出力先（拡張子なし、省略時は出力しない）]
+int main(int argumentCount, char** pArguments)
+{
+    try
+    {
+        const std::size_t workers = argumentCount > 1 ? std::stoul(pArguments[1]) : 4u;
+        Raven::JobSystem jobs(workers);
+        for (const auto& shape : CreateShapes(256))
+        {
+            MeasureShape(jobs, shape, "micro", 0, 200);
+            MeasureShape(jobs, shape, "medium", 4000, 100);
+            MeasureShape(jobs, shape, "large", 40000, 40);
+        }
+        for (const std::size_t count : { 4u, 1024u, 65536u, 1048576u })
+        {
+            MeasureDot(jobs, count);
+        }
+        if (argumentCount > 2)
+        {
+            WriteSnapshot(jobs, CreateShapes(16)[2], pArguments[2]);
+        }
+        Check(jobs.Stop(), "stop");
+        std::puts("JobGraphBenchmarks passed");
+        return 0;
+    }
+    catch (const std::exception& error)
+    {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    }
+}
