@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
+#include "Raven/Physics/PhysicsWorldState.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven
@@ -13,6 +15,8 @@ enum class SceneSnapshotResult
     Succeeded,
     // コピーできないComponentをSceneが保持しているため、保存できません。
     NonCopyableComponent,
+    // 流体・柔体・熱・天体・電磁気・連続体、または保存量の観測を使うSceneには対応していません。
+    UnsupportedPhysics,
     // 保存に成功していないSnapshotからは復元できません。
     NotCaptured,
     // 保存元とは別のScene、または保存後にOnDestroy()で終了したSceneです。
@@ -24,14 +28,16 @@ struct SceneSnapshotStatus
     SceneSnapshotResult Result = SceneSnapshotResult::Succeeded;
     // NonCopyableComponentの原因になった型の名前です。type_infoが所有するため解放しません。
     const char* pComponentName = nullptr;
+    // UnsupportedPhysicsの原因になった機能の名前です。文字列リテラルを指します。
+    const char* pPhysicsFeatureName = nullptr;
 
     bool IsSucceeded() const { return Result == SceneSnapshotResult::Succeeded; }
 };
 
-// ある時点のEntity表、全Component、World Transformのキャッシュを保存し、同じSceneへ戻します。
+// ある時点のEntity表、全Component、World Transformのキャッシュ、剛体物理の状態を保存し、同じSceneへ戻します。
+// 復元後に同じ入力と同じ固定ステップを与えると、剛体の計算は元の結果と一致します。
 //
-// 対象外: PhysicsWorldの接触・関節・重心モード、固定ステップの端数時間、Layer、派生Sceneのメンバー。
-// 物理を使うSceneでは、このクラスだけを復元しても以後の計算は保存時と一致しません。
+// 対象外: Layer、派生Sceneのメンバー、Solverの設定、Scene外のSystem（Ragdollやキャラクターの制御など）。
 // shared_ptrを持つComponentは参照だけを保存します。Animatorの再生時刻など、参照先の値は戻りません。
 // 保存中は参照先（MeshやMaterialなど）も解放されません。
 //
@@ -46,6 +52,7 @@ public:
 
     // 拒否した場合と例外が発生した場合は、Sceneを一切変更しません。
     // 成功するとScene::GetSnapshotRestoreCount()が1増えます。
+    // 復元先のSceneが対応外の物理機能を使い始めていた場合も拒否します。
     SceneSnapshotStatus Restore(Scene& scene) const;
 
     bool IsCaptured() const;
@@ -54,6 +61,21 @@ public:
     void Clear();
 
 private:
+    // RigidBodyComponentのコピーが意図的に引き継がない、重心モードの実行時状態です。
+    struct CenterOfMassRecord
+    {
+        std::size_t BodyIndex = 0;
+        ph::CenterOfMassMode Mode = ph::CenterOfMassMode::LegacyOrigin;
+        const Scene* pScene = nullptr;
+        EntityHandle Entity;
+        bool IsBlocked = false;
+        bool WasOverwritten = false;
+    };
+
+    static const char* FindUnsupportedPhysics(const Scene& scene);
+    void CaptureCenterOfMass(const Scene& scene);
+    void RestoreCenterOfMass(ComponentStorage<RigidBodyComponent>& storage) const;
+
     bool m_IsCaptured = false;
     uint64_t m_SceneLifetimeId = 0;
     std::vector<Scene::EntitySlot> m_EntitySlots;
@@ -61,6 +83,10 @@ private:
     std::vector<Entity> m_DestroyQueue;
     SceneTransformSystem m_TransformSystem;
     Scene::ComponentStorageMap m_ComponentStorages;
+    // 既定値と異なるBodyだけを、Storage内の位置の順に記録します。
+    std::vector<CenterOfMassRecord> m_CenterOfMassRecords;
+    ph::PhysicsWorldState m_PhysicsState;
+    float m_PhysicsAccumulator = 0.0f;
 };
 
 }

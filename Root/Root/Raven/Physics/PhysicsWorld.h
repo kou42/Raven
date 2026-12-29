@@ -274,6 +274,9 @@ public:
     const std::vector<BroadPhasePair>& GetBroadPhasePairs() const { return m_BroadPhase.GetLastPairs(); }
 
 private:
+    // SceneSnapshotが使う状態の写しです。Step間で保持する値を追加した場合は、写しの対象にするか確認してください。
+    friend class PhysicsWorldState;
+
     // Step内部フェーズ。順序を変えると挙動が変わるため責務を分離しています。
     struct CenterOfMassEnrollment
     {

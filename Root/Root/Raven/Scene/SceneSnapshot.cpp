@@ -1,4 +1,8 @@
 #include "Raven/Scene/SceneSnapshot.h"
+#include "Raven/Physics/Astro/CelestialBody.h"
+#include "Raven/Physics/Electromagnetism/ElectricCharge.h"
+#include "Raven/Physics/RigidSoftCouplingComponent.h"
+#include "Raven/Physics/Thermal/ThermalComponents.h"
 
 #include <cassert>
 #include <memory>
@@ -7,6 +11,72 @@
 
 namespace Raven
 {
+
+const char* SceneSnapshot::FindUnsupportedPhysics(const Scene& scene)
+{
+    // 登録を持たずComponentだけで動く領域は、Storageの中身で判定します。
+    const auto isUsed = [&scene]<class... TComponents>()
+    {
+        const auto hasComponent = [](const IComponentStorage* pStorage)
+        {
+            return pStorage != nullptr && pStorage->Empty() == false;
+        };
+        return (hasComponent(scene.FindStorage<TComponents>()) || ...);
+    };
+    if (isUsed.template operator()<ph::CelestialBodyComponent>() == true)
+    {
+        return "Astro";
+    }
+    if (isUsed.template operator()<ph::ElectricChargeComponent>() == true)
+    {
+        return "Electromagnetism";
+    }
+    if (isUsed.template operator()<ph::RigidSoftCouplingComponent>() == true)
+    {
+        return "SoftBody";
+    }
+    if (isUsed.template operator()<ph::ThermalBodyComponent, ph::ThermalContactComponent,
+        ph::ThermalRigidContactComponent, ph::ThermalConvectionComponent, ph::ThermalRadiationComponent>() == true)
+    {
+        return "Thermal";
+    }
+    return ph::PhysicsWorldState::FindUnsupportedFeature(scene.m_PhysicsWorld);
+}
+
+void SceneSnapshot::CaptureCenterOfMass(const Scene& scene)
+{
+    m_CenterOfMassRecords.clear();
+    const ComponentStorage<RigidBodyComponent>* pBodies = scene.FindStorage<RigidBodyComponent>();
+    if (pBodies == nullptr)
+    {
+        return;
+    }
+    std::size_t bodyIndex = 0;
+    for (const RigidBodyComponent& body : *pBodies)
+    {
+        const auto& state = body.m_CenterOfMass;
+        if (state.m_Mode != ph::CenterOfMassMode::LegacyOrigin || state.m_IsBlocked == true
+            || state.m_WasOverwritten == true)
+        {
+            m_CenterOfMassRecords.push_back({ bodyIndex, state.m_Mode, state.m_pScene, state.m_Entity,
+                state.m_IsBlocked, state.m_WasOverwritten });
+        }
+        ++bodyIndex;
+    }
+}
+
+void SceneSnapshot::RestoreCenterOfMass(ComponentStorage<RigidBodyComponent>& storage) const
+{
+    for (const CenterOfMassRecord& record : m_CenterOfMassRecords)
+    {
+        auto& state = storage.GetByIndex(record.BodyIndex).m_CenterOfMass;
+        state.m_Mode = record.Mode;
+        state.m_pScene = record.pScene;
+        state.m_Entity = record.Entity;
+        state.m_IsBlocked = record.IsBlocked;
+        state.m_WasOverwritten = record.WasOverwritten;
+    }
+}
 
 SceneSnapshotStatus SceneSnapshot::Capture(const Scene& scene)
 {
@@ -18,6 +88,11 @@ SceneSnapshotStatus SceneSnapshot::Capture(const Scene& scene)
         {
             return { SceneSnapshotResult::NonCopyableComponent, type.name() };
         }
+    }
+
+    if (const char* pFeatureName = FindUnsupportedPhysics(scene); pFeatureName != nullptr)
+    {
+        return { SceneSnapshotResult::UnsupportedPhysics, nullptr, pFeatureName };
     }
 
     // 途中で例外が発生した場合に、混在した状態を復元させないようにします。
@@ -45,6 +120,9 @@ SceneSnapshotStatus SceneSnapshot::Capture(const Scene& scene)
     m_FreeEntityIndices = scene.m_FreeEntityIndices;
     m_DestroyQueue = scene.m_DestroyQueue;
     m_TransformSystem = scene.m_TransformSystem;
+    CaptureCenterOfMass(scene);
+    m_PhysicsState.CopyFrom(scene.m_PhysicsWorld);
+    m_PhysicsAccumulator = scene.m_PhysicsAccumulator;
     m_SceneLifetimeId = scene.m_SnapshotLifetimeId;
     m_IsCaptured = true;
     return {};
@@ -59,6 +137,11 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene) const
     if (m_SceneLifetimeId != scene.m_SnapshotLifetimeId)
     {
         return { SceneSnapshotResult::DifferentScene };
+    }
+
+    if (const char* pFeatureName = FindUnsupportedPhysics(scene); pFeatureName != nullptr)
+    {
+        return { SceneSnapshotResult::UnsupportedPhysics, nullptr, pFeatureName };
     }
 
     // 先にすべてのコピーを作り、最後に例外の出ない交換だけを行います。
@@ -78,6 +161,10 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene) const
         if (saved != m_ComponentStorages.end() && saved->second->Empty() == false)
         {
             staged.Contents->CopyContentsFrom(*saved->second);
+            if (type == std::type_index(typeid(RigidBodyComponent)))
+            {
+                RestoreCenterOfMass(static_cast<ComponentStorage<RigidBodyComponent>&>(*staged.Contents));
+            }
         }
         stagedStorages.push_back(std::move(staged));
     }
@@ -87,6 +174,7 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene) const
     std::vector<EntityIndex> freeEntityIndices = m_FreeEntityIndices;
     std::vector<Entity> destroyQueue = m_DestroyQueue;
     SceneTransformSystem transformSystem = m_TransformSystem;
+    ph::PhysicsWorldState physicsState = m_PhysicsState;
 
     // ここから先は失敗しません。Storage自体は置き換えず、中身だけを交換します。
     // 戻す前のComponentは関数の終了時に破棄されるため、デストラクターが途中の状態を見ることはありません。
@@ -99,6 +187,8 @@ SceneSnapshotStatus SceneSnapshot::Restore(Scene& scene) const
     scene.m_FreeEntityIndices.swap(freeEntityIndices);
     scene.m_DestroyQueue.swap(destroyQueue);
     scene.m_TransformSystem = std::move(transformSystem);
+    physicsState.SwapWith(scene.m_PhysicsWorld);
+    scene.m_PhysicsAccumulator = m_PhysicsAccumulator;
     ++scene.m_SnapshotRestoreCount;
     return {};
 }
@@ -117,6 +207,9 @@ void SceneSnapshot::Clear()
     m_DestroyQueue.clear();
     m_TransformSystem.Clear();
     m_ComponentStorages.clear();
+    m_CenterOfMassRecords.clear();
+    m_PhysicsState = {};
+    m_PhysicsAccumulator = 0.0f;
 }
 
 }

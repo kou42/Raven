@@ -507,6 +507,8 @@
     <ClInclude Include="Raven\Physics\CenterOfMassIntegration.h"><Filter>Raven\Physics</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\ConservationObservationController.h"><Filter>Raven\Physics</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\PhysicsWorld.h"><Filter>Raven\Physics</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\PhysicsWorldState.cpp"><Filter>Raven\Physics</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\PhysicsWorldState.h"><Filter>Raven\Physics</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\PhysicsWorldCapsuleCast.cpp"><Filter>Raven\Physics</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\PhysicsWorldControl.cpp"><Filter>Raven\Physics</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\PhysicsWorldGroundQuery.cpp"><Filter>Raven\Physics</Filter></ClCompile>
