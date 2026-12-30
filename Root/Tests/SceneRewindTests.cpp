@@ -7,6 +7,7 @@
 #include "Raven/Scene/SceneRewindHistory.h"
 #include "Raven/Scene/SceneSnapshot.h"
 #include "Raven/Scene/Tests/SceneRewindHistorySelfTests.h"
+#include "Raven/Editor/Tests/RewindRavenPanelSelfTests.h"
 #include "Raven/Scene/Tests/SceneRewindParticipantSelfTests.h"
 #include "Raven/Scene/Tests/SceneRewindPhysicsSelfTests.h"
 #include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
@@ -662,6 +663,7 @@ int main(int argc, char** argv)
         Raven::tests::RunSceneRewindHistorySelfTests();
         Raven::tests::RunSceneRewindParticipantSelfTests();
         Raven::tests::RunSceneRewindPhysicsSelfTests();
+        Raven::tests::RunRewindRavenPanelSelfTests();
         TestReplay(stacked);
         TestReplay(centerOfMass);
         TestReplay(jointed);

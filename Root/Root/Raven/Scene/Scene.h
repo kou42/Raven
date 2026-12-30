@@ -135,6 +135,16 @@ public:
     // 次のOnUpdate()の先頭で、framesAgoフレーム前の状態へ戻します。0は最後に保存した状態です。
     // 無効の場合と、履歴に残っていない場合はfalseを返します。
     bool RequestRewind(std::size_t framesAgo);
+    // 次のOnUpdate()から確認モードに入り、framesAgoフレーム前を表示します。別のフレームへ何度でも移れます。
+    // 確認中はゲーム処理、アニメーション、物理、Sceneが所有するLayerの更新と、状態の保存を止めます。描画は続きます。
+    // 無効の場合と、履歴に残っていない場合はfalseを返します。
+    bool RequestRewindPreview(std::size_t framesAgo);
+    // 確認中のフレームから更新を再開します。それより後の履歴は捨てます。確認モードでない場合はfalseを返します。
+    bool ResumeFromRewindPreview();
+    // 最後に保存した状態へ戻して更新を再開します。履歴は捨てません。確認モードでない場合はfalseを返します。
+    bool CancelRewindPreview();
+    // 確認モードの間はtrueです。キー入力でSceneの状態を変えるLayerは、この間は処理しないでください。
+    bool IsRewindPreviewing() const;
     // 無効の場合はnullptrです。保存量や拒否された理由の確認に使います。
     const SceneRewindHistory* GetRewindHistory() const;
     // Layerなどが独自に持つ値も、このSceneと一緒に保存・復元します。参照先は戻り値より長く生存させてください。

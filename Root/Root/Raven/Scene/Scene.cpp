@@ -342,6 +342,14 @@ void Scene::OnUpdate(float dt)
 
     // 入力やGame Logicが過去と未来の状態を混ぜて読まないよう、更新の前に戻します。
     ApplyRewindRequest();
+    if (IsRewindPreviewing() == true)
+    {
+        // 表示中のフレームを変えないよう更新を止めます。Editorの編集だけは停止中と同じように反映します。
+        Diagnostics::ProfiledTraceScope trace("Scene.DestroyQueue", Diagnostics::DiagnosticCategory::Runtime);
+        FlushDestroyedEntities();
+        EvaluateWorldTransforms();
+        return;
+    }
 
     // Scene全体だけでなく主要System単位でもScopeを分けます。
     // 後でJob System化する際に「どのSystemを先に並列化すべきか」をFrame単位で判断できます。
@@ -414,6 +422,26 @@ void Scene::DisableRewind()
 bool Scene::RequestRewind(std::size_t framesAgo)
 {
     return m_RewindHistory != nullptr && m_RewindHistory->Request(framesAgo) == true;
+}
+
+bool Scene::RequestRewindPreview(std::size_t framesAgo)
+{
+    return m_RewindHistory != nullptr && m_RewindHistory->RequestPreview(framesAgo) == true;
+}
+
+bool Scene::ResumeFromRewindPreview()
+{
+    return m_RewindHistory != nullptr && m_RewindHistory->RequestResume() == true;
+}
+
+bool Scene::CancelRewindPreview()
+{
+    return m_RewindHistory != nullptr && m_RewindHistory->RequestCancel() == true;
+}
+
+bool Scene::IsRewindPreviewing() const
+{
+    return m_RewindHistory != nullptr && m_RewindHistory->GetPreviewedFramesAgo().has_value() == true;
 }
 
 const SceneRewindHistory* Scene::GetRewindHistory() const

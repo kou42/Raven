@@ -44,6 +44,7 @@
     <RavenRootSource Include="Raven\Editor\Tests\EditorEntityCommandSelfTests.cpp" />
     <RavenRootSource Include="Raven\Editor\Tests\EditorViewportGeometrySelfTests.cpp" />
     <RavenRootSource Include="Raven\Editor\Tests\InspectorSnapshotSelfTests.cpp" />
+    <RavenRootSource Include="Raven\Editor\Tests\RewindRavenPanelSelfTests.cpp" />
     <RavenRootSource Include="Raven\Gltf\Tests\GltfAccessorSelfTests.cpp" />
     <RavenRootSource Include="Raven\Gltf\Tests\GltfNodeHierarchySelfTests.cpp" />
     <RavenRootSource Include="Raven\Gltf\Tests\GltfSkinAccessorSelfTests.cpp" />
@@ -147,6 +148,7 @@
     <RavenRootHeader Include="Raven\Editor\Tests\EditorEntityCommandSelfTests.h" />
     <RavenRootHeader Include="Raven\Editor\Tests\EditorViewportGeometrySelfTests.h" />
     <RavenRootHeader Include="Raven\Editor\Tests\InspectorSnapshotSelfTests.h" />
+    <RavenRootHeader Include="Raven\Editor\Tests\RewindRavenPanelSelfTests.h" />
     <RavenRootHeader Include="Raven\Gltf\Tests\GltfAccessorSelfTests.h" />
     <RavenRootHeader Include="Raven\Gltf\Tests\GltfNodeHierarchySelfTests.h" />
     <RavenRootHeader Include="Raven\Gltf\Tests\GltfSkinAccessorSelfTests.h" />

@@ -72,7 +72,13 @@
     <ClCompile Include="Raven\Editor\Tests\InspectorSnapshotSelfTests.cpp">
       <Filter>Raven\Editor\Tests</Filter>
     </ClCompile>
+    <ClCompile Include="Raven\Editor\Tests\RewindRavenPanelSelfTests.cpp">
+      <Filter>Raven\Editor\Tests</Filter>
+    </ClCompile>
     <ClInclude Include="Raven\Editor\Tests\InspectorSnapshotSelfTests.h">
+      <Filter>Raven\Editor\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="Raven\Editor\Tests\RewindRavenPanelSelfTests.h">
       <Filter>Raven\Editor\Tests</Filter>
     </ClInclude>
     <ClCompile Include="Raven\Editor\Tests\EditorViewportGeometrySelfTests.cpp">

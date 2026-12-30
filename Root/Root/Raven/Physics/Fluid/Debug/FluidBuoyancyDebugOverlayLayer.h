@@ -72,7 +72,10 @@ public:
         const bool resetKeyPressed = Input::IsKeyPressed(Key::R);
         const bool resetRequested = resetKeyPressed == true && m_WasResetKeyPressed == false;
         m_WasResetKeyPressed = resetKeyPressed;
-        if (resetRequested == true)
+        const Scene* pScene = m_Application.GetScene();
+        // 巻き戻しの確認中は、表示中のフレームを変えないようキー入力を無視します。
+        const bool isPreviewing = pScene != nullptr && pScene->IsRewindPreviewing() == true;
+        if (resetRequested == true && isPreviewing == false)
         {
             ResetTestBodies();
             ResetMeasurement();

@@ -22,7 +22,8 @@ enum class EditorDockTabId : std::uint64_t
     Inspector = 1004u,
     Statistics = 1005u,
     AnimationDebug = 1006u,
-    Diagnostics = 1007u
+    Diagnostics = 1007u,
+    Rewind = 1008u
 };
 
 enum class EditorDockLayoutSource

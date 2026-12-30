@@ -648,6 +648,8 @@ D:.
     |   |   |   |       InspectorRavenPanel.h
     |   |   |   |       InspectorSnapshot.cpp
     |   |   |   |       InspectorSnapshot.h
+    |   |   |   |       RewindRavenPanel.cpp
+    |   |   |   |       RewindRavenPanel.h
     |   |   |   |       SceneHierarchyRavenPanel.cpp
     |   |   |   |       SceneHierarchyRavenPanel.h
     |   |   |   |       SceneHierarchySnapshot.cpp
@@ -669,6 +671,8 @@ D:.
     |   |   |           EditorViewportGeometrySelfTests.h
     |   |   |           InspectorSnapshotSelfTests.cpp
     |   |   |           InspectorSnapshotSelfTests.h
+    |   |   |           RewindRavenPanelSelfTests.cpp
+    |   |   |           RewindRavenPanelSelfTests.h
     |   |   |
     |   |   +---Geometry
     |   |   |   +---Advanced

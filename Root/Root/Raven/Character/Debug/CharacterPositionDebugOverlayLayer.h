@@ -119,7 +119,10 @@ public:
         const bool pressed = Input::IsKeyPressed(Key::F);
         const bool requested = pressed == true && m_WasTeleportKeyPressed == false;
         m_WasTeleportKeyPressed = pressed;
-        if (requested == true)
+        const Scene* pScene = m_Application->GetScene();
+        // 巻き戻しの確認中は、表示中のフレームを変えないようキー入力を無視します。
+        const bool isPreviewing = pScene != nullptr && pScene->IsRewindPreviewing() == true;
+        if (requested == true && isPreviewing == false)
         {
             TeleportToDebugTarget();
         }

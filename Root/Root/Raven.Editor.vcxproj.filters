@@ -48,6 +48,8 @@
     <ClInclude Include="Raven\Editor\Panels\DiagnosticsRavenPanel.h"><Filter>Raven\Editor\Panels</Filter></ClInclude>
     <ClCompile Include="Raven\Editor\Panels\DiagnosticsViewModel.cpp"><Filter>Raven\Editor\Panels</Filter></ClCompile>
     <ClInclude Include="Raven\Editor\Panels\DiagnosticsViewModel.h"><Filter>Raven\Editor\Panels</Filter></ClInclude>
+    <ClCompile Include="Raven\Editor\Panels\RewindRavenPanel.cpp"><Filter>Raven\Editor\Panels</Filter></ClCompile>
+    <ClInclude Include="Raven\Editor\Panels\RewindRavenPanel.h"><Filter>Raven\Editor\Panels</Filter></ClInclude>
     <ClCompile Include="Raven\Editor\Panels\EditorViewportRavenPanel.cpp"><Filter>Raven\Editor\Panels</Filter></ClCompile>
     <ClInclude Include="Raven\Editor\Panels\EditorViewportRavenPanel.h"><Filter>Raven\Editor\Panels</Filter></ClInclude>
     <ClCompile Include="Raven\Editor\Panels\InspectorController.cpp"><Filter>Raven\Editor\Panels</Filter></ClCompile>

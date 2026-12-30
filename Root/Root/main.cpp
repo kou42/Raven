@@ -103,6 +103,7 @@
 #include "Raven/Editor/Tests/EditorEntityCommandSelfTests.h"
 #include "Raven/Editor/Tests/EditorViewportGeometrySelfTests.h"
 #include "Raven/Editor/Tests/InspectorSnapshotSelfTests.h"
+#include "Raven/Editor/Tests/RewindRavenPanelSelfTests.h"
 #include "Raven/Scene/Tests/SceneLifecycleSelfTests.h"
 #include "Raven/Animation/Tests/BlendTreeRuntimeSelfTests.h"
 #include "Raven/Animation/Tests/PoseInertializerSelfTests.h"
@@ -725,6 +726,12 @@ int main(int argc, char* argv[])
             Raven::tests::RunEditorEntityCommandSelfTests();
             Raven::tests::RunInspectorSnapshotSelfTests();
             std::cout << "Editor entity command self-tests passed.\n";
+            return 0;
+        }
+        if (backendArgument == "--test-rewind-panel")
+        {
+            Raven::tests::RunRewindRavenPanelSelfTests();
+            std::cout << "Rewind panel self-tests passed.\n";
             return 0;
         }
         if (backendArgument == "--test-editor-viewport")
