@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <optional>
 #include <utility>
 
 namespace Raven::lab
@@ -38,8 +39,10 @@ std::uint64_t ToTabValue(LabDockTabId id)
 
 LabLayer::LabLayer(Application& application)
     : m_Application(application)
-    , m_InspectorPanel(m_Session)
-    , m_ResultsPanel(m_Session)
+    , m_Runner(m_Session)
+    , m_GeometryPanel(m_Session, m_Runner)
+    , m_InspectorPanel(m_Session, m_Runner)
+    , m_ResultsPanel(m_Session, m_Runner)
     , m_DockLayoutPath(LabDockLayoutFileName)
 {
 }
@@ -117,6 +120,14 @@ void LabLayer::OnRavenUIRender(float dt)
     {
         return;
     }
+    // 点の移動中は計算せず、確定した入力だけを使います。
+    m_Runner.Update();
+    m_GeometryPanel.Synchronize();
+    if (std::optional<LabCanvasOverlay> overlay = m_GeometryPanel.TakeChangedOverlay(); overlay.has_value() == true)
+    {
+        m_pCanvas->SetOverlay(std::move(*overlay));
+        m_ResultsPanel.ShowNearestPoint(m_GeometryPanel.GetQueryPosition(), m_GeometryPanel.GetNearestPointId());
+    }
     m_pCanvas->Synchronize();
     m_InspectorPanel.Synchronize();
     m_ResultsPanel.Synchronize();
@@ -158,6 +169,7 @@ Scope<UIElement> LabLayer::CreateTabContent(LabDockTabId id)
     {
         auto canvas = CreateScope<LabCanvas2D>(m_Session, font);
         m_pCanvas = canvas.get();
+        m_pCanvas->SetOnQuery([this](const math::DVec2& position) { m_GeometryPanel.SetQueryPosition(position); });
         content = std::move(canvas);
         break;
     }
@@ -166,6 +178,14 @@ Scope<UIElement> LabLayer::CreateTabContent(LabDockTabId id)
         break;
     case LabDockTabId::Results:
         content = m_ResultsPanel.Create(font);
+        break;
+    case LabDockTabId::Geometry:
+        m_GeometryPanel.SetOnFitRequested([this]() { m_pCanvas->RequestFit(); });
+        m_GeometryPanel.SetOnCompareRequested([this]()
+            {
+                m_ResultsPanel.ShowComparison(CompareGeometryLabMethods(m_Session.GetInput()));
+            });
+        content = m_GeometryPanel.Create(font);
         break;
     }
     if (content != nullptr)
@@ -222,6 +242,7 @@ Scope<UIElement> LabLayer::CreateToolbar()
     };
     m_pSelectButton = addButton("Select", 74.0f, [this]() { SelectTool(LabCanvasTool::Select); });
     m_pAddButton = addButton("Add point", 96.0f, [this]() { SelectTool(LabCanvasTool::AddPoint); });
+    m_pQueryButton = addButton("Nearest", 84.0f, [this]() { SelectTool(LabCanvasTool::Query); });
     addButton("Delete", 74.0f, [this]() { RemoveSelectedPoint(); });
     addButton("Undo", 64.0f, [this]() { m_Session.Undo(); });
     addButton("Redo", 64.0f, [this]() { m_Session.Redo(); });
@@ -264,6 +285,18 @@ bool LabLayer::RestoreDockLayout()
         {
             m_HiddenTabs[ToTabValue(id)] = HiddenTab{ m_pHiddenHost->AddChild(CreateTabContent(id)), 0u };
         }
+    }
+    // Geometryがなかった版で保存した配置でも、計算の操作が見えるようにします。
+    if (IsTabVisible(LabDockTabId::Geometry) == false)
+    {
+        for (const UIDockTabRecord& record : m_pDockSpace->SaveSnapshot().Tabs)
+        {
+            if (record.Tab.Id == ToTabValue(LabDockTabId::Inspector))
+            {
+                m_HiddenTabs[ToTabValue(LabDockTabId::Geometry)].m_ReturnLeafId = record.LeafId;
+            }
+        }
+        ShowTab(LabDockTabId::Geometry);
     }
     return true;
 }
@@ -339,6 +372,11 @@ void LabLayer::SelectTool(LabCanvasTool tool)
     m_pCanvas->SetTool(tool);
     m_pSelectButton->SetNormalColor(tool == LabCanvasTool::Select ? ActiveButtonColor : ButtonColor);
     m_pAddButton->SetNormalColor(tool == LabCanvasTool::AddPoint ? ActiveButtonColor : ButtonColor);
+    m_pQueryButton->SetNormalColor(tool == LabCanvasTool::Query ? ActiveButtonColor : ButtonColor);
+    if (tool != LabCanvasTool::Query)
+    {
+        m_GeometryPanel.SetQueryPosition(std::nullopt);
+    }
 }
 
 void LabLayer::RemoveSelectedPoint()
@@ -365,6 +403,7 @@ void LabLayer::UpdateGeometry()
 
 void LabLayer::ReleaseWidgets()
 {
+    m_GeometryPanel.Reset();
     m_InspectorPanel.Reset();
     m_ResultsPanel.Reset();
     m_HiddenTabs.clear();
@@ -376,6 +415,7 @@ void LabLayer::ReleaseWidgets()
     m_pCanvas = nullptr;
     m_pSelectButton = nullptr;
     m_pAddButton = nullptr;
+    m_pQueryButton = nullptr;
 }
 
 }

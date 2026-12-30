@@ -29,6 +29,9 @@ const math::Vec4 BackgroundColor(0.075f, 0.085f, 0.105f, 1.0f);
 const math::Vec4 GridColor(0.145f, 0.16f, 0.195f, 1.0f);
 const math::Vec4 AxisColor(0.32f, 0.36f, 0.44f, 1.0f);
 const math::Vec4 PointColor(0.35f, 0.72f, 1.0f, 1.0f);
+const math::Vec4 TeamAPointColor(1.0f, 0.38f, 0.36f, 1.0f);
+const math::Vec4 TeamBPointColor(0.30f, 0.85f, 0.52f, 1.0f);
+const math::Vec4 RegionColor(0.62f, 0.68f, 0.78f, 1.0f);
 const math::Vec4 SelectedPointColor(1.0f, 0.72f, 0.25f, 1.0f);
 const math::Vec4 MoveGuideColor(1.0f, 0.72f, 0.25f, 0.65f);
 const math::Vec4 GridTextColor(0.55f, 0.60f, 0.69f, 1.0f);
@@ -42,6 +45,20 @@ math::DVec2 ToDouble(const math::Vec2& value)
 math::Vec2 ToScreen(const math::DVec2& canvasPosition, const math::Vec2& origin)
 {
     return math::Vec2(origin.x + static_cast<float>(canvasPosition.x), origin.y + static_cast<float>(canvasPosition.y));
+}
+
+const math::Vec4& GetPointColor(LabTeam team)
+{
+    switch (team)
+    {
+    case LabTeam::A:
+        return TeamAPointColor;
+    case LabTeam::B:
+        return TeamBPointColor;
+    case LabTeam::None:
+        break;
+    }
+    return PointColor;
 }
 
 double GetDistance(const math::DVec2& a, const math::DVec2& b)
@@ -109,8 +126,12 @@ protected:
         {
             DrawLine(drawList, absolutePosition, transform, line);
         }
-
         const LabSession& session = m_Canvas.m_Session;
+        DrawRegion(drawList, absolutePosition, transform, session.GetInput().m_Region);
+        for (const LabCanvasMarker& marker : m_Canvas.m_Overlay.m_Markers)
+        {
+            DrawPoint(drawList, absolutePosition, transform, marker.m_Position, marker.m_Radius, marker.m_Color);
+        }
         for (const LabPoint& point : session.GetInput().m_Points)
         {
             const math::DVec2 displayed = session.GetDisplayPosition(point);
@@ -122,7 +143,7 @@ protected:
             }
             if (isSelected == false)
             {
-                DrawPoint(drawList, absolutePosition, transform, displayed, PointRadius, PointColor);
+                DrawPoint(drawList, absolutePosition, transform, displayed, PointRadius, GetPointColor(point.m_Team));
             }
         }
         // 重なった点の中でも選択中の点が見えるように、最後に描きます。
@@ -130,7 +151,7 @@ protected:
         {
             const math::DVec2 displayed = session.GetDisplayPosition(*pSelected);
             DrawPoint(drawList, absolutePosition, transform, displayed, SelectedPointRadius, SelectedPointColor);
-            DrawPoint(drawList, absolutePosition, transform, displayed, PointRadius - 2.0, BackgroundColor);
+            DrawPoint(drawList, absolutePosition, transform, displayed, PointRadius, GetPointColor(pSelected->m_Team));
         }
     }
 
@@ -165,6 +186,17 @@ private:
                     }
                 });
         }
+    }
+
+    void DrawRegion(UIDrawList& drawList, const math::Vec2& origin, const LabCanvasTransform& transform,
+        const LabRegion& region) const
+    {
+        const math::DVec2 lowerRight(region.m_Maximum.x, region.m_Minimum.y);
+        const math::DVec2 upperLeft(region.m_Minimum.x, region.m_Maximum.y);
+        DrawLine(drawList, origin, transform, LabCanvasLine{ region.m_Minimum, lowerRight, RegionColor });
+        DrawLine(drawList, origin, transform, LabCanvasLine{ lowerRight, region.m_Maximum, RegionColor });
+        DrawLine(drawList, origin, transform, LabCanvasLine{ region.m_Maximum, upperLeft, RegionColor });
+        DrawLine(drawList, origin, transform, LabCanvasLine{ upperLeft, region.m_Minimum, RegionColor });
     }
 
     void DrawPolygon(UIDrawList& drawList, const math::Vec2& origin, const LabCanvasTransform& transform,
@@ -231,7 +263,7 @@ private:
     const LabCanvas2D& m_Canvas;
 };
 
-// 目盛りの値と点のIDを描きます。文字はTextureを参照するため、描画命令の再利用の対象外です。
+// 目盛りの値、計算結果の値、点のIDを描きます。文字はTextureを参照するため、描画命令の再利用の対象外です。
 class LabCanvas2D::LabelLayer final : public UIElement
 {
 public:
@@ -267,6 +299,14 @@ protected:
                     DrawText(drawList, absolutePosition, math::DVec2(4.0, y - 4.0), FormatNumber(value), GridTextColor);
                 }
             });
+        for (const LabCanvasText& text : m_Canvas.m_Overlay.m_Texts)
+        {
+            const math::DVec2 position = transform.ToCanvas(text.m_Position);
+            if (IsVisibleOnCanvas(position, size, 0.0) == true)
+            {
+                DrawText(drawList, absolutePosition, math::DVec2(position.x + 8.0, position.y + 16.0), text.m_Text, text.m_Color);
+            }
+        }
         const LabSession& session = m_Canvas.m_Session;
         for (const LabPoint& point : session.GetInput().m_Points)
         {
@@ -332,7 +372,7 @@ void LabCanvas2D::Synchronize()
     if (m_IsFitPending == true && GetSize().x > 0.0f && GetSize().y > 0.0f)
     {
         m_IsFitPending = false;
-        FitToPoints();
+        FitToRegion();
     }
     if (m_DrawnChangeSerial != m_Session.GetChangeSerial())
     {
@@ -430,6 +470,14 @@ LabPointId LabCanvas2D::FindPointAt(const math::DVec2& canvasPosition) const
 void LabCanvas2D::OnLeftButtonDown(const math::DVec2& canvasPosition, UIMouseEvent& event)
 {
     const LabCanvasTransform transform = GetTransform();
+    if (m_Tool == LabCanvasTool::Query)
+    {
+        if (m_OnQuery != nullptr)
+        {
+            m_OnQuery(transform.ToMath(canvasPosition));
+        }
+        return;
+    }
     const LabPointId pointId = FindPointAt(canvasPosition);
     if (pointId.IsValid() == false)
     {
@@ -498,27 +546,14 @@ void LabCanvas2D::FinishInteraction(UIContext* pContext, bool isCancelled)
     }
 }
 
-void LabCanvas2D::FitToPoints()
+void LabCanvas2D::FitToRegion()
 {
-    const std::vector<LabPoint>& points = m_Session.GetInput().m_Points;
+    // 点は領域の中にだけ置けるため、領域を合わせればすべての点が見えます。
+    const LabRegion& region = m_Session.GetInput().m_Region;
     LabCanvasTransform transform = GetTransform();
-    if (points.empty() == true)
-    {
-        if (transform.SetView(math::DVec2(0.0, 0.0), transform.GetPixelsPerUnit()) == true)
-        {
-            SetTransform(transform);
-        }
-        return;
-    }
-    math::DVec2 minimum = points.front().m_Position;
-    math::DVec2 maximum = minimum;
-    for (const LabPoint& point : points)
-    {
-        minimum = math::DVec2(std::min(minimum.x, point.m_Position.x), std::min(minimum.y, point.m_Position.y));
-        maximum = math::DVec2(std::max(maximum.x, point.m_Position.x), std::max(maximum.y, point.m_Position.y));
-    }
     // 余白を取れないほど小さい場合は、余白なしで合わせます。
-    if (transform.Fit(minimum, maximum, FitMargin) == true || transform.Fit(minimum, maximum, 0.0) == true)
+    if (transform.Fit(region.m_Minimum, region.m_Maximum, FitMargin) == true
+        || transform.Fit(region.m_Minimum, region.m_Maximum, 0.0) == true)
     {
         SetTransform(transform);
     }

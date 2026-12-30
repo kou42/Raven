@@ -17,19 +17,21 @@ enum class LabDockTabId : std::uint64_t
 {
     Canvas = 2001u,
     Inspector = 2002u,
-    Results = 2003u
+    Results = 2003u,
+    Geometry = 2004u
 };
 
 inline constexpr LabDockTabId LabDockTabIds[] =
 {
     LabDockTabId::Canvas,
     LabDockTabId::Inspector,
-    LabDockTabId::Results
+    LabDockTabId::Results,
+    LabDockTabId::Geometry
 };
 
 const char* GetLabDockTabTitle(LabDockTabId id);
 
-// 左にCanvas、右にInspector、下にResultsを置く既定の配置です。
+// 左にCanvas、右の上下にInspectorとGeometry、下にResultsを置く既定の配置です。
 UIDockSpaceSnapshot CreateDefaultLabDockLayout();
 
 // Labが知っているTabだけで構成され、重複がない場合にtrueを返します。

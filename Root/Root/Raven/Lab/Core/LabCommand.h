@@ -2,6 +2,7 @@
 
 #include "Raven/Math/MathVector.h"
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -17,18 +18,66 @@ struct LabPointId
     bool operator==(const LabPointId&) const = default;
 };
 
+// 点の所属です。保存データにも使うため、既存の値の変更と再利用は行いません。
+enum class LabTeam : std::uint64_t
+{
+    None = 0u,
+    A = 1u,
+    B = 2u
+};
+
+inline constexpr std::array<LabTeam, 3> LabTeams{ LabTeam::None, LabTeam::A, LabTeam::B };
+
+const char* ToString(LabTeam team);
+
+// 点の計算に使う方式です。保存データにも使うため、既存の値の変更と再利用は行いません。
+enum class LabGeometryMethod : std::uint64_t
+{
+    BowyerWatson = 1u,
+    LawsonFlip = 2u,
+    DivideConquer = 3u,
+    BruteForceVoronoi = 4u,
+    FortuneVoronoi = 5u
+};
+
+inline constexpr std::array<LabGeometryMethod, 5> LabGeometryMethods
+{
+    LabGeometryMethod::BowyerWatson,
+    LabGeometryMethod::LawsonFlip,
+    LabGeometryMethod::DivideConquer,
+    LabGeometryMethod::BruteForceVoronoi,
+    LabGeometryMethod::FortuneVoronoi
+};
+
+const char* ToString(LabGeometryMethod method);
+
 struct LabPoint
 {
     LabPointId m_Id;
-    // 数学座標です。Xは右、Yは上が正です。
+    // 数学座標です。Xは右、Yは上が正です。長さの単位はメートルです。
     math::DVec2 m_Position;
+    LabTeam m_Team = LabTeam::None;
 
     bool operator==(const LabPoint&) const = default;
+};
+
+// 計算の対象にする矩形の領域です。境界上の点を含みます。
+struct LabRegion
+{
+    math::DVec2 m_Minimum{ -60.0, -40.0 };
+    math::DVec2 m_Maximum{ 60.0, 40.0 };
+
+    bool Contains(const math::DVec2& position) const;
+    bool operator==(const LabRegion&) const = default;
 };
 
 struct LabInput
 {
     std::vector<LabPoint> m_Points;
+    LabRegion m_Region;
+    // 点の生成と挿入順序に使う乱数の種です。
+    std::uint64_t m_Seed = 0u;
+    LabGeometryMethod m_Method = LabGeometryMethod::BowyerWatson;
 
     const LabPoint* Find(LabPointId id) const;
     bool operator==(const LabInput&) const = default;
@@ -39,6 +88,10 @@ enum class LabCommandType
     AddPoint,
     MovePoint,
     RemovePoint,
+    SetTeam,
+    SetRegion,
+    SetMethod,
+    LoadExample,
     Reset,
     ReplaceInput
 };

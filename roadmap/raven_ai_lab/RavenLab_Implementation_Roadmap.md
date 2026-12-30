@@ -339,6 +339,40 @@ struct GeometryLabResult
 **テスト:** JSON→再読込→再計算一致、未知version/破損/負容量の拒否、Unicode/特殊文字、SVG構文・座標変換、CSV列とセルID、既存Voronoi/Weighted/Sampling回帰、100点ドラッグと描画。
 **完了条件:** 既存Windows Debug/Releaseに加え、実機でGeometry編集→エクスポート→再読込を実施。目標（提案）: Releaseで最大100点の計算+Snapshot p95 5ms以内、フレーム全体p95 16.7ms以内を基準PCで測定。超過時はプロファイルで区間を特定し、UI頻度制限/Jobを検討。達成数値の実測を記録し、未達の場合は制約と次PRを報告。**ここが最初の実用版の完了点。**
 
+**RL02A・RL02B 実装記録（2026-12-30 JST、実装済み・実マウスでの操作確認待ち）:**
+- 右側のGeometryタブで、計算方式、表示する図形、例題、ランダム点、領域、ファイルを操作する。このタブがない配置を保存していた場合も、起動時に自動で表示する。
+- 領域外の点は追加も移動も拒否する。重複した点は入力に残し、結果をPartialとして、面積を二重に数えない。点の移動中は再計算せず、前回の入力の結果を暗く表示する。
+- 保存先は作業フォルダの `RavenLab`。`*.ravenlab.json`（schemaVersion 1）、CSV、SVGを書き出す。既存ファイルへの上書きは、続けてもう一度押したときだけ行う。
+- 比較の基準は、全点を比べるVoronoi。辺はBowyer-Watsonとの差を数える。Fortuneは近似と表示し、基準には使わない。
+- GeometryDebugSvgはDebugGeometry専用のため使わず、LabSvgWriterを追加した。
+- 範囲外のまま: 凸多角形の領域編集、点の動的更新、Power Diagram、PoissonDisk、CVT、コマンドライン実行。
+
+| 確認項目 | 環境 | 結果 |
+|---|---|---|
+| LabCoreTests / LabGeometryTests / LabExportTests | Linux、g++（C++23、警告をエラー扱い）、ASan+UBSan | 2416件 / 850600件 / 738件、失敗0 |
+| GeometryDelaunayTests / GeometryVoronoiTests / GeometryConvexHullTests | Linux、g++のASan+UBSan | 成功 |
+| 例題、計算方式の切替、点の移動、チームの変更、領域外の拒否、最近傍、比較、保存、上書き確認、読込、CSV、SVG、RL01の配置からの移行、終了 | Linux、検証専用のWindow実装とフォント指定、仮想画面、OpenGL 4.5（llvmpipe） | 目視で確認 |
+| Rootのx64 Debug/Releaseビルド | Windows実機（Core i9-10900K、MSVC 14.44） | 両構成とも成功。Raven/Labの警告0件 |
+| test-windows-lab.ps1 | 同上、Debug/Release | 両構成とも2416件 / 850600件 / 738件、失敗0 |
+| test-windows-ui.ps1 -SkipBootstrap | 同上、Debug | 終了コード0 |
+| GeometryDelaunayTests / GeometryVoronoiTests / GeometryConvexHullTests | 同上、Release | 成功 |
+| `--lab` の表示、RL01の配置からの移行、Pitch 22、方式の比較、読込 | 同上、Debug/Release、3840×2160・150%、ウィンドウメッセージでクリック | 確認 |
+| 保存、上書きの確認表示、CSV、SVG | 同上、Release | 確認 |
+| 実マウスでの操作、点のドラッグ、Nearest、Undo/Redo、図形の表示切替、100%表示 | Windows実機 | 未実施 |
+
+性能（Windows実機、Release、固定種のランダム点、予熱50回の後に1000回、p50 / p95、単位ms）:
+
+| 点数 | 計算 | 結果の作成 | 計算+結果 | 図形の作成 | 描画リスト（文字を除く） |
+|---|---|---|---|---|---|
+| 10 | 0.027 / 0.028 | 0.007 / 0.007 | 0.034 / 0.036 | 0.003 / 0.003 | 0.024 / 0.024 |
+| 22 | 0.071 / 0.076 | 0.018 / 0.022 | 0.089 / 0.096 | 0.005 / 0.006 | 0.053 / 0.053 |
+| 50 | 0.193 / 0.204 | 0.050 / 0.058 | 0.243 / 0.261 | 0.014 / 0.015 | 0.126 / 0.131 |
+| 100 | 0.403 / 0.422 | 0.105 / 0.119 | 0.509 / 0.536 | 0.032 / 0.034 | 0.257 / 0.262 |
+
+- 計算方式はBowyer-Watson。100点の計算+結果のp95は、最も長い全点比較のVoronoiで1.660 msであり、5つの方式とも目標の5 ms以内。
+- フレーム間隔（垂直同期あり、100点の静止表示、1005フレーム）はp50 16.67 ms、p95 17.07 msで、目標の16.7 ms以内は未達。更新とUI描画の計測区間の合計はp95 4.29 ms。点の移動中は未計測。
+- 100点を生成した直後の1回は、計算2.999 ms、結果の作成0.930 msだった。原因は未調査。
+
 ### RL03 — 計算器モジュール（Mass Properties / Tensor / Rotation）
 
 **依存:** RL02B共通I/O。**対象:** Lab/Calculators/{MassPropertiesLab,TensorLab,RotationLab}、各Panel、Root/Tests/LabCalculatorTests.cpp。再利用: PrimitiveMassProperties、CompositeMassProperties、RotateInertia、ShiftInertiaFromCenter、TensorInvariants/Decomposition、MathQuaternion/MathMatrix/Rotation（実際の座標規約は実装直前に照合）。

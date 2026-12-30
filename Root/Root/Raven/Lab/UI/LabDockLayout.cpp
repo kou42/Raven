@@ -16,6 +16,8 @@ constexpr std::uint64_t UpperSplitId = 2u;
 constexpr std::uint64_t CanvasLeafId = 3u;
 constexpr std::uint64_t InspectorLeafId = 4u;
 constexpr std::uint64_t ResultsLeafId = 5u;
+constexpr std::uint64_t RightSplitId = 6u;
+constexpr std::uint64_t GeometryLeafId = 7u;
 
 UIDockTabRecord CreateTabRecord(std::uint64_t leafId, LabDockTabId id)
 {
@@ -55,6 +57,8 @@ const char* GetLabDockTabTitle(LabDockTabId id)
         return "Inspector";
     case LabDockTabId::Results:
         return "Results";
+    case LabDockTabId::Geometry:
+        return "Geometry";
     }
     return "Lab Panel";
 }
@@ -68,19 +72,23 @@ UIDockSpaceSnapshot CreateDefaultLabDockLayout()
         { RootSplitId, UIDockNodeKind::Split, UIDockSplitAxis::Vertical, 0.76f, 0u },
         { UpperSplitId, UIDockNodeKind::Split, UIDockSplitAxis::Horizontal, 0.76f, 1u },
         { CanvasLeafId, UIDockNodeKind::Tabs, UIDockSplitAxis::Horizontal, 0.5f, 2u },
-        { InspectorLeafId, UIDockNodeKind::Tabs, UIDockSplitAxis::Horizontal, 0.5f, 2u },
+        { RightSplitId, UIDockNodeKind::Split, UIDockSplitAxis::Vertical, 0.42f, 2u },
+        { InspectorLeafId, UIDockNodeKind::Tabs, UIDockSplitAxis::Horizontal, 0.5f, 3u },
+        { GeometryLeafId, UIDockNodeKind::Tabs, UIDockSplitAxis::Horizontal, 0.5f, 3u },
         { ResultsLeafId, UIDockNodeKind::Tabs, UIDockSplitAxis::Horizontal, 0.5f, 1u }
     };
     snapshot.Tabs =
     {
         CreateTabRecord(CanvasLeafId, LabDockTabId::Canvas),
         CreateTabRecord(InspectorLeafId, LabDockTabId::Inspector),
+        CreateTabRecord(GeometryLeafId, LabDockTabId::Geometry),
         CreateTabRecord(ResultsLeafId, LabDockTabId::Results)
     };
     snapshot.Selections =
     {
         { CanvasLeafId, static_cast<std::uint64_t>(LabDockTabId::Canvas) },
         { InspectorLeafId, static_cast<std::uint64_t>(LabDockTabId::Inspector) },
+        { GeometryLeafId, static_cast<std::uint64_t>(LabDockTabId::Geometry) },
         { ResultsLeafId, static_cast<std::uint64_t>(LabDockTabId::Results) }
     };
     return snapshot;

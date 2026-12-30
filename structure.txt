@@ -912,6 +912,28 @@ D:.
     |   |   |   |       LabToolDescriptor.h
     |   |   |   |       LabToolId.h
     |   |   |   |
+    |   |   |   +---Geometry
+    |   |   |   |       GeometryLabAdapter.cpp
+    |   |   |   |       GeometryLabAdapter.h
+    |   |   |   |       GeometryLabComparison.cpp
+    |   |   |   |       GeometryLabComparison.h
+    |   |   |   |       GeometryLabExport.cpp
+    |   |   |   |       GeometryLabExport.h
+    |   |   |   |       GeometryLabInput.cpp
+    |   |   |   |       GeometryLabInput.h
+    |   |   |   |       GeometryLabPresets.cpp
+    |   |   |   |       GeometryLabPresets.h
+    |   |   |   |       GeometryLabResult.cpp
+    |   |   |   |       GeometryLabResult.h
+    |   |   |   |
+    |   |   |   +---IO
+    |   |   |   |       LabCsvWriter.cpp
+    |   |   |   |       LabCsvWriter.h
+    |   |   |   |       LabSessionSerializer.cpp
+    |   |   |   |       LabSessionSerializer.h
+    |   |   |   |       LabSvgWriter.cpp
+    |   |   |   |       LabSvgWriter.h
+    |   |   |   |
     |   |   |   \---UI
     |   |   |       |   LabCanvas2D.cpp
     |   |   |       |   LabCanvas2D.h
@@ -921,6 +943,8 @@ D:.
     |   |   |       |   LabLayer.h
     |   |   |       |
     |   |   |       \---Panels
+    |   |   |               GeometryLabPanel.cpp
+    |   |   |               GeometryLabPanel.h
     |   |   |               LabInspectorPanel.cpp
     |   |   |               LabInspectorPanel.h
     |   |   |               LabResultsPanel.cpp
