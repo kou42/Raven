@@ -31,6 +31,16 @@
     <RavenEditorSource Include="Raven\Editor\Panels\StatisticsRavenPanel.cpp" />
     <RavenEditorSource Include="Raven\Editor\Panels\StatisticsSnapshot.cpp" />
     <RavenEditorSource Include="Raven\Editor\Panels\StatisticsUISnapshot.cpp" />
+    <RavenEditorSource Include="Raven\Lab\Core\LabCanvasTransform.cpp" />
+    <RavenEditorSource Include="Raven\Lab\Core\LabCommand.cpp" />
+    <RavenEditorSource Include="Raven\Lab\Core\LabSession.cpp" />
+    <RavenEditorSource Include="Raven\Lab\Core\LabStatus.cpp" />
+    <RavenEditorSource Include="Raven\Lab\Core\LabToolDescriptor.cpp" />
+    <RavenEditorSource Include="Raven\Lab\UI\LabCanvas2D.cpp" />
+    <RavenEditorSource Include="Raven\Lab\UI\LabDockLayout.cpp" />
+    <RavenEditorSource Include="Raven\Lab\UI\LabLayer.cpp" />
+    <RavenEditorSource Include="Raven\Lab\UI\Panels\LabInspectorPanel.cpp" />
+    <RavenEditorSource Include="Raven\Lab\UI\Panels\LabResultsPanel.cpp" />
     <RavenEditorHeader Include="Raven\Editor\Command\CreateEntityCommand.h" />
     <RavenEditorHeader Include="Raven\Editor\Command\DataDocumentEditCommand.h" />
     <RavenEditorHeader Include="Raven\Editor\Command\DeleteEntityCommand.h" />
@@ -62,6 +72,19 @@
     <RavenEditorHeader Include="Raven\Editor\Panels\StatisticsActions.h" />
     <RavenEditorHeader Include="Raven\Editor\Panels\StatisticsRavenPanel.h" />
     <RavenEditorHeader Include="Raven\Editor\Panels\StatisticsSnapshot.h" />
+    <RavenEditorHeader Include="Raven\Lab\Core\LabCanvasTransform.h" />
+    <RavenEditorHeader Include="Raven\Lab\Core\LabCommand.h" />
+    <RavenEditorHeader Include="Raven\Lab\Core\LabResultSnapshot.h" />
+    <RavenEditorHeader Include="Raven\Lab\Core\LabRunMetadata.h" />
+    <RavenEditorHeader Include="Raven\Lab\Core\LabSession.h" />
+    <RavenEditorHeader Include="Raven\Lab\Core\LabStatus.h" />
+    <RavenEditorHeader Include="Raven\Lab\Core\LabToolDescriptor.h" />
+    <RavenEditorHeader Include="Raven\Lab\Core\LabToolId.h" />
+    <RavenEditorHeader Include="Raven\Lab\UI\LabCanvas2D.h" />
+    <RavenEditorHeader Include="Raven\Lab\UI\LabDockLayout.h" />
+    <RavenEditorHeader Include="Raven\Lab\UI\LabLayer.h" />
+    <RavenEditorHeader Include="Raven\Lab\UI\Panels\LabInspectorPanel.h" />
+    <RavenEditorHeader Include="Raven\Lab\UI\Panels\LabResultsPanel.h" />
     <RavenEditorInline Include="Raven\Editor\Command\DeleteEntityCommand.inl" />
   </ItemGroup>
 </Project>

@@ -5,6 +5,10 @@
     <Filter Include="Raven\Editor" />
     <Filter Include="Raven\Editor\Command" />
     <Filter Include="Raven\Editor\Panels" />
+    <Filter Include="Raven\Lab" />
+    <Filter Include="Raven\Lab\Core" />
+    <Filter Include="Raven\Lab\UI" />
+    <Filter Include="Raven\Lab\UI\Panels" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Editor\Command\CreateEntityCommand.cpp"><Filter>Raven\Editor\Command</Filter></ClCompile>
@@ -69,5 +73,28 @@
     <ClCompile Include="Raven\Editor\Panels\StatisticsSnapshot.cpp"><Filter>Raven\Editor\Panels</Filter></ClCompile>
     <ClInclude Include="Raven\Editor\Panels\StatisticsSnapshot.h"><Filter>Raven\Editor\Panels</Filter></ClInclude>
     <ClCompile Include="Raven\Editor\Panels\StatisticsUISnapshot.cpp"><Filter>Raven\Editor\Panels</Filter></ClCompile>
+    <ClCompile Include="Raven\Lab\Core\LabCanvasTransform.cpp"><Filter>Raven\Lab\Core</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\Core\LabCanvasTransform.h"><Filter>Raven\Lab\Core</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\Core\LabCommand.cpp"><Filter>Raven\Lab\Core</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\Core\LabCommand.h"><Filter>Raven\Lab\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Lab\Core\LabResultSnapshot.h"><Filter>Raven\Lab\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Lab\Core\LabRunMetadata.h"><Filter>Raven\Lab\Core</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\Core\LabSession.cpp"><Filter>Raven\Lab\Core</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\Core\LabSession.h"><Filter>Raven\Lab\Core</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\Core\LabStatus.cpp"><Filter>Raven\Lab\Core</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\Core\LabStatus.h"><Filter>Raven\Lab\Core</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\Core\LabToolDescriptor.cpp"><Filter>Raven\Lab\Core</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\Core\LabToolDescriptor.h"><Filter>Raven\Lab\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Lab\Core\LabToolId.h"><Filter>Raven\Lab\Core</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\UI\LabCanvas2D.cpp"><Filter>Raven\Lab\UI</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\UI\LabCanvas2D.h"><Filter>Raven\Lab\UI</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\UI\LabDockLayout.cpp"><Filter>Raven\Lab\UI</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\UI\LabDockLayout.h"><Filter>Raven\Lab\UI</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\UI\LabLayer.cpp"><Filter>Raven\Lab\UI</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\UI\LabLayer.h"><Filter>Raven\Lab\UI</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\UI\Panels\LabInspectorPanel.cpp"><Filter>Raven\Lab\UI\Panels</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\UI\Panels\LabInspectorPanel.h"><Filter>Raven\Lab\UI\Panels</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\UI\Panels\LabResultsPanel.cpp"><Filter>Raven\Lab\UI\Panels</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\UI\Panels\LabResultsPanel.h"><Filter>Raven\Lab\UI\Panels</Filter></ClInclude>
   </ItemGroup>
 </Project>

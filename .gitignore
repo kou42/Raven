@@ -61,6 +61,8 @@ Root/Root/Raven/Scene/Debug/*
 /Root.code-workspace
 RavenEditorDock.layout.json
 RavenEditorDock.layout.json.bak
+RavenLabDock.layout.json
+RavenLabDock.layout.json.bak
 RavenSceneGame.fluid.settings
 RavenUIDockDemo.layout.json
 RavenUIDockDemo.layout.json.bak

@@ -896,6 +896,36 @@ D:.
     |   |   |           DepthFirstSearch.h
     |   |   |           DepthFirstSearch.inl
     |   |   |
+    |   |   +---Lab
+    |   |   |   +---Core
+    |   |   |   |       LabCanvasTransform.cpp
+    |   |   |   |       LabCanvasTransform.h
+    |   |   |   |       LabCommand.cpp
+    |   |   |   |       LabCommand.h
+    |   |   |   |       LabResultSnapshot.h
+    |   |   |   |       LabRunMetadata.h
+    |   |   |   |       LabSession.cpp
+    |   |   |   |       LabSession.h
+    |   |   |   |       LabStatus.cpp
+    |   |   |   |       LabStatus.h
+    |   |   |   |       LabToolDescriptor.cpp
+    |   |   |   |       LabToolDescriptor.h
+    |   |   |   |       LabToolId.h
+    |   |   |   |
+    |   |   |   \---UI
+    |   |   |       |   LabCanvas2D.cpp
+    |   |   |       |   LabCanvas2D.h
+    |   |   |       |   LabDockLayout.cpp
+    |   |   |       |   LabDockLayout.h
+    |   |   |       |   LabLayer.cpp
+    |   |   |       |   LabLayer.h
+    |   |   |       |
+    |   |   |       \---Panels
+    |   |   |               LabInspectorPanel.cpp
+    |   |   |               LabInspectorPanel.h
+    |   |   |               LabResultsPanel.cpp
+    |   |   |               LabResultsPanel.h
+    |   |   |
     |   |   +---Math
     |   |   |       Math.cpp
     |   |   |       Math.h

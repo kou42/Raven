@@ -293,6 +293,20 @@ struct GeometryLabResult
 **テスト:** LabCoreTests、既存UI snapshot/入力回帰、通常起動とLab起動、100%/高DPI、resize、Tab閉じ・再開、メモリ/リソース解放。OpenGL実機での点編集を確認。
 **完了条件:** 2D座標変換が往復で許容誤差内、点IDが維持、Undo/redo一致、破損入力拒否、通常Editorレイアウト無変更、Debug/Releaseビルド・CPUテスト成功。GUIの目視確認を実施記録。
 
+**実装記録（2026-12-30 JST、実装済み・Windows検証待ち）:**
+- `Root.exe --lab` で起動する。併用できる引数は `--backend=opengl` と `--diagnostics-*` だけで、それ以外は起動前に拒否する。Application.cppとEditorLayerは変更していない。
+- 配置は `RavenLabDock.layout.json` へ保存し、読めない場合は `.bak`、既定配置の順に復旧する。Editorの配置ファイルは読み書きしない。
+- 上限は点100個、履歴100件、座標の絶対値1e9。入力の保存・再読込はRL02Bの範囲で、終了すると点は残らない。画面の文言は既存Editorと同じ英語。
+- 線・ポリゴンはCanvasの描画口だけを用意した。図形を計算して渡す処理はRL02Aで追加する。
+
+| 確認項目 | 環境 | 結果 |
+|---|---|---|
+| LabCoreTests | Linux、g++とclang++（C++23、警告をエラー扱い）、g++のASan+UBSan | 2377件、失敗0 |
+| `--lab` の起動、点の追加・選択・ドラッグ・削除、Undo/Redo、数値入力、pan/zoom、Fit、Reset、Tabの非表示・再表示、分割線、resize、終了、再起動、破損した配置の復旧 | Linux、clang++（C++20）、検証専用のWindow実装とフォント指定、仮想画面、OpenGL 4.5（llvmpipe） | 目視で確認 |
+| 併用できない引数の拒否 | 同上 | 終了コード1 |
+| Windows Debug/Releaseビルド、test-windows-lab.ps1、test-windows-ui.ps1 | Windows | 未実施 |
+| 実機OpenGLでの操作、100%/高DPI、通常Editor起動 | Windows | 未実施 |
+
 ### RL02A — Geometry Lab MVP / 点群分割
 
 **依存:** RL01。**対象:** Lab/Geometry/{GeometryLabInput,GeometryLabResult,GeometryLabAdapter}、Lab/UI/Panels/GeometryLabPanel、Root/Tests/LabGeometryTests.cpp。再利用: DelaunayTriangulation2D、BoundedVoronoi2D、ConvexHull2D、GeometryResult、VoronoiQueries2D、RobustPredicate。
