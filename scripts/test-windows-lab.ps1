@@ -68,9 +68,10 @@ if ($Benchmark) {
     $libraries = @('Editor', 'Runtime', 'Graphics', 'Audio', 'Network', 'Diagnostics', 'Data', 'Foundation') |
         ForEach-Object { "`"$build\Raven.$_\Raven.$_.lib`"" }
     $systemLibraries = 'glfw3.lib vulkan-1.lib d3d12.lib dxgi.lib d3dcompiler.lib ws2_32.lib opengl32.lib user32.lib gdi32.lib shell32.lib ole32.lib imm32.lib advapi32.lib'
+    # AllocationMeasurement.cppはRoot本体にだけ含まれるため、直接コンパイルします。
     $benchmarkFlags = $flags.Replace('/MTd', '/MDd')
     if ($Configuration -eq 'Release') { $benchmarkFlags += ' /MD' }
-    $batch += "cl $benchmarkFlags /wd4100 /DRAVEN_LAB_CANVAS_BENCHMARK /I`"$project`" /I`"$project\include`" `"$repo\Root\Tests\LabGeometryBenchmarks.cpp`" /Fe:LabGeometryBenchmarks.exe /link /LIBPATH:`"$project\lib`" /LIBPATH:`"%VULKAN_SDK%\Lib`" $($libraries -join ' ') $systemLibraries >> build.log 2>&1"
+    $batch += "cl $benchmarkFlags /wd4100 /DRAVEN_LAB_CANVAS_BENCHMARK /I`"$project`" /I`"$project\include`" `"$repo\Root\Tests\LabGeometryBenchmarks.cpp`" `"$raven\Core\Memory\AllocationMeasurement.cpp`" /Fe:LabGeometryBenchmarks.exe /link /LIBPATH:`"$project\lib`" /LIBPATH:`"%VULKAN_SDK%\Lib`" $($libraries -join ' ') $systemLibraries >> build.log 2>&1"
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
     $batch += 'LabGeometryBenchmarks.exe > benchmarks.csv 2>&1'
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
