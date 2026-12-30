@@ -3,7 +3,9 @@
 #include "Raven/Core/Base.h"
 #include "Raven/Renderer/Layer/Layer.h"
 #include "Raven/Lab/Core/LabSession.h"
+#include "Raven/Lab/Geometry/GeometryLabAdapter.h"
 #include "Raven/Lab/UI/LabDockLayout.h"
+#include "Raven/Lab/UI/Panels/GeometryLabPanel.h"
 #include "Raven/Lab/UI/Panels/LabInspectorPanel.h"
 #include "Raven/Lab/UI/Panels/LabResultsPanel.h"
 
@@ -63,6 +65,9 @@ private:
 
     Application& m_Application;
     LabSession m_Session;
+    // Sessionを参照するため、Sessionの後に宣言します。
+    GeometryLabRunner m_Runner;
+    GeometryLabPanel m_GeometryPanel;
     LabInspectorPanel m_InspectorPanel;
     LabResultsPanel m_ResultsPanel;
     std::string m_DockLayoutPath;
@@ -76,6 +81,7 @@ private:
     LabCanvas2D* m_pCanvas = nullptr;
     UIButton* m_pSelectButton = nullptr;
     UIButton* m_pAddButton = nullptr;
+    UIButton* m_pQueryButton = nullptr;
 };
 
 }

@@ -5,6 +5,9 @@
 #include "Raven/Lab/Core/LabSession.h"
 #include "Raven/UI/Core/UIElement.h"
 
+#include <functional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace Raven
@@ -18,7 +21,9 @@ namespace Raven::lab
 enum class LabCanvasTool
 {
     Select,
-    AddPoint
+    AddPoint,
+    // クリックした位置を通知します。点の選択と編集は行いません。
+    Query
 };
 
 struct LabCanvasLine
@@ -37,11 +42,28 @@ struct LabCanvasPolygon
     math::Vec4 m_Color{ 1.0f, 1.0f, 1.0f, 0.25f };
 };
 
-// 点の上に重ねる図形です。座標は数学座標で指定します。
+struct LabCanvasMarker
+{
+    math::DVec2 m_Position;
+    math::Vec4 m_Color{ 1.0f, 1.0f, 1.0f, 1.0f };
+    // 拡大率によらない画面上の半径です。
+    double m_Radius = 3.0;
+};
+
+struct LabCanvasText
+{
+    math::DVec2 m_Position;
+    std::string m_Text;
+    math::Vec4 m_Color{ 1.0f, 1.0f, 1.0f, 1.0f };
+};
+
+// 点の下に重ねる計算結果の図形です。座標は数学座標で指定します。
 struct LabCanvasOverlay
 {
     std::vector<LabCanvasPolygon> m_Polygons;
     std::vector<LabCanvasLine> m_Lines;
+    std::vector<LabCanvasMarker> m_Markers;
+    std::vector<LabCanvasText> m_Texts;
 };
 
 // LabSessionの点を表示し、マウス操作をSessionへの編集要求に変換するWidgetです。
@@ -55,9 +77,11 @@ public:
 
     void SetTool(LabCanvasTool tool);
     LabCanvasTool GetTool() const { return m_Tool; }
-    // 多角形、線、点の順に重ねて描画します。
+    // 多角形、線、印、点の順に重ねて描画します。
     void SetOverlay(LabCanvasOverlay overlay);
-    // すべての点が見えるように表示範囲を合わせます。大きさが未確定の場合は確定後に行います。
+    // Queryでクリックした位置を数学座標で受け取ります。
+    void SetOnQuery(std::function<void(const math::DVec2&)> handler) { m_OnQuery = std::move(handler); }
+    // 領域の全体が見えるように表示範囲を合わせます。大きさが未確定の場合は確定後に行います。
     void RequestFit() { m_IsFitPending = true; }
     // Sessionや表示範囲が変わった場合だけ再描画を要求します。毎フレーム、UIの描画前に呼びます。
     void Synchronize();
@@ -85,13 +109,14 @@ private:
     void OnLeftButtonDown(const math::DVec2& canvasPosition, UIMouseEvent& event);
     void OnPointerMove(const math::DVec2& canvasPosition);
     void FinishInteraction(UIContext* pContext, bool isCancelled);
-    void FitToPoints();
+    void FitToRegion();
     void SetTransform(const LabCanvasTransform& transform);
     void InvalidateLayers();
 
     LabSession& m_Session;
     LabCanvasTransform m_Transform;
     LabCanvasOverlay m_Overlay;
+    std::function<void(const math::DVec2&)> m_OnQuery;
     LabCanvasTool m_Tool = LabCanvasTool::Select;
     Interaction m_Interaction = Interaction::None;
     LabPointId m_PressedPointId;

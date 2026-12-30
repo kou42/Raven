@@ -7,6 +7,7 @@
     <Filter Include="Raven\Editor\Panels" />
     <Filter Include="Raven\Lab" />
     <Filter Include="Raven\Lab\Core" />
+    <Filter Include="Raven\Lab\Geometry" />
     <Filter Include="Raven\Lab\UI" />
     <Filter Include="Raven\Lab\UI\Panels" />
   </ItemGroup>
@@ -86,12 +87,24 @@
     <ClCompile Include="Raven\Lab\Core\LabToolDescriptor.cpp"><Filter>Raven\Lab\Core</Filter></ClCompile>
     <ClInclude Include="Raven\Lab\Core\LabToolDescriptor.h"><Filter>Raven\Lab\Core</Filter></ClInclude>
     <ClInclude Include="Raven\Lab\Core\LabToolId.h"><Filter>Raven\Lab\Core</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\Geometry\GeometryLabAdapter.cpp"><Filter>Raven\Lab\Geometry</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\Geometry\GeometryLabAdapter.h"><Filter>Raven\Lab\Geometry</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\Geometry\GeometryLabComparison.cpp"><Filter>Raven\Lab\Geometry</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\Geometry\GeometryLabComparison.h"><Filter>Raven\Lab\Geometry</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\Geometry\GeometryLabInput.cpp"><Filter>Raven\Lab\Geometry</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\Geometry\GeometryLabInput.h"><Filter>Raven\Lab\Geometry</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\Geometry\GeometryLabPresets.cpp"><Filter>Raven\Lab\Geometry</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\Geometry\GeometryLabPresets.h"><Filter>Raven\Lab\Geometry</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\Geometry\GeometryLabResult.cpp"><Filter>Raven\Lab\Geometry</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\Geometry\GeometryLabResult.h"><Filter>Raven\Lab\Geometry</Filter></ClInclude>
     <ClCompile Include="Raven\Lab\UI\LabCanvas2D.cpp"><Filter>Raven\Lab\UI</Filter></ClCompile>
     <ClInclude Include="Raven\Lab\UI\LabCanvas2D.h"><Filter>Raven\Lab\UI</Filter></ClInclude>
     <ClCompile Include="Raven\Lab\UI\LabDockLayout.cpp"><Filter>Raven\Lab\UI</Filter></ClCompile>
     <ClInclude Include="Raven\Lab\UI\LabDockLayout.h"><Filter>Raven\Lab\UI</Filter></ClInclude>
     <ClCompile Include="Raven\Lab\UI\LabLayer.cpp"><Filter>Raven\Lab\UI</Filter></ClCompile>
     <ClInclude Include="Raven\Lab\UI\LabLayer.h"><Filter>Raven\Lab\UI</Filter></ClInclude>
+    <ClCompile Include="Raven\Lab\UI\Panels\GeometryLabPanel.cpp"><Filter>Raven\Lab\UI\Panels</Filter></ClCompile>
+    <ClInclude Include="Raven\Lab\UI\Panels\GeometryLabPanel.h"><Filter>Raven\Lab\UI\Panels</Filter></ClInclude>
     <ClCompile Include="Raven\Lab\UI\Panels\LabInspectorPanel.cpp"><Filter>Raven\Lab\UI\Panels</Filter></ClCompile>
     <ClInclude Include="Raven\Lab\UI\Panels\LabInspectorPanel.h"><Filter>Raven\Lab\UI\Panels</Filter></ClInclude>
     <ClCompile Include="Raven\Lab\UI\Panels\LabResultsPanel.cpp"><Filter>Raven\Lab\UI\Panels</Filter></ClCompile>

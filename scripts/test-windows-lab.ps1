@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
 )
-# Lab/CoreをUI、Application、GPUとリンクせずに検証します。
+# Labの入力、計算、出力をUI、Application、GPUとリンクせずに検証します。
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -15,17 +15,42 @@ New-Item -ItemType Directory -Force -Path $output | Out-Null
 $flags = '/nologo /std:c++latest /utf-8 /EHsc /W4 /WX /permissive- /DNOMINMAX'
 if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
 else { $flags += ' /Od /Zi /MTd /D_DEBUG' }
-$sources = (Get-ChildItem -LiteralPath (Join-Path $repo 'Root\Root\Raven\Lab\Core') -Filter *.cpp -File |
-    ForEach-Object { "`"$($_.FullName)`"" }) -join ' '
+$raven = Join-Path $repo 'Root\Root\Raven'
+$labSources = Get-ChildItem -LiteralPath @("$raven\Lab\Core", "$raven\Lab\Geometry") -Filter *.cpp -File |
+    ForEach-Object { "`"$($_.FullName)`"" }
+# Lab/Geometryが呼び出す既存の計算です。GUIとGPUを含むものは追加しません。
+$engineSources = @(
+    'Geometry\Core\GeometryResult.cpp'
+    'Geometry\Core\PolygonList.cpp'
+    'Geometry\Topology\HalfEdgeMesh.cpp'
+    'Geometry\Topology\QuadEdgeMesh.cpp'
+    'Geometry\Topology\TopologyConversion.cpp'
+    'Geometry\Topology\TopologyValidation.cpp'
+    'Geometry\Delaunay\TriangleConnectivity2D.cpp'
+    'Geometry\Voronoi\BoundedVoronoi2D.cpp'
+    'Geometry\Voronoi\FortuneVoronoi2D.cpp'
+    'Geometry\Voronoi\VoronoiPolygon2D.cpp'
+    'Geometry\Voronoi\VoronoiQueries2D.cpp'
+    'Math\Precision\RobustPredicate.cpp'
+) | ForEach-Object { "`"$raven\$_`"" }
+$sources = (@($labSources) + $engineSources) -join "`r`n"
+# 参照するファイルが多く、コマンド行の長さの上限を超えるため、応答ファイルで渡します。
+Set-Content -LiteralPath (Join-Path $output 'sources.rsp') -Value $sources -Encoding Unicode
 $batch = @(
     '@echo off'
     "call `"$vcvars`" >nul"
     'if errorlevel 1 exit /b %errorlevel%'
-    "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\LabCoreTests.cpp`" $sources /Fe:LabCoreTests.exe > build.log 2>&1"
+    'if not exist objects mkdir objects'
+    'del /q objects\*.obj 2>nul'
+    "cl $flags /MP /c /I`"$repo\Root\Root`" @sources.rsp /Fo:objects\ /Fd:objects\lab.pdb > build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
-    'LabCoreTests.exe > tests.log 2>&1'
-    'exit /b %errorlevel%'
 )
+foreach ($test in @('LabCoreTests', 'LabGeometryTests')) {
+    $batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\$test.cpp`" objects\*.obj /Fe:$test.exe >> build.log 2>&1"
+    $batch += 'if errorlevel 1 exit /b %errorlevel%'
+    $batch += "$test.exe >> tests.log 2>&1"
+    $batch += 'if errorlevel 1 exit /b %errorlevel%'
+}
 $batchPath = Join-Path $output 'run-tests.cmd'
 Set-Content -LiteralPath $batchPath -Value $batch -Encoding oem
 Remove-Item -LiteralPath (Join-Path $output 'tests.log') -ErrorAction SilentlyContinue

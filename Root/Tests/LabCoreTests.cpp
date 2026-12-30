@@ -14,6 +14,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -38,6 +39,19 @@ void Check(bool passed, int line)
 bool IsNear(const MathDVec2& a, const MathDVec2& b, double tolerance)
 {
     return std::abs(a.x - b.x) <= tolerance && std::abs(a.y - b.y) <= tolerance;
+}
+
+Lab::LabInput MakeInput(std::vector<Lab::LabPoint> points)
+{
+    Lab::LabInput input;
+    input.m_Points = std::move(points);
+    return input;
+}
+
+// 領域の制約を受けずに履歴を検証するための広い領域です。
+Lab::LabRegion MakeWideRegion()
+{
+    return { MathDVec2(-2000.0, -2000.0), MathDVec2(2000.0, 2000.0) };
 }
 
 // 拒否された操作が、入力、選択、履歴、Revisionを変えないことを確認するための写しです。
@@ -119,6 +133,7 @@ void TestUndoRedo()
     Lab::LabSession session;
     std::mt19937 random(42u);
     std::uniform_real_distribution<double> coordinate(-1000.0, 1000.0);
+    CHECK(session.SetRegion(MakeWideRegion()));
     std::vector<Lab::LabInput> states{ session.GetInput() };
     for (int step = 0; step < 80; ++step)
     {
@@ -154,7 +169,11 @@ void TestUndoRedo()
         CHECK(session.GetRevision() > revision);
     }
     CHECK(session.GetInput() == states.front());
+    // 最初に広げた領域も1件の履歴として戻ります。
+    CHECK(session.Undo());
+    CHECK(session.GetInput().m_Region == Lab::LabRegion{});
     CHECK(session.Undo() == false);
+    CHECK(session.Redo());
     for (std::size_t index = 1u; index < states.size(); ++index)
     {
         CHECK(session.Redo());
@@ -170,6 +189,7 @@ void TestUndoRedo()
 
     // 履歴の上限を超えると、最も古いものから捨てます。
     Lab::LabSession limited;
+    CHECK(limited.SetRegion(MakeWideRegion()));
     const Lab::LabPointId id = limited.GetInput().m_Points.front().m_Id;
     for (std::size_t index = 0u; index < Lab::LabSession::s_MaxHistoryCount + 5u; ++index)
     {
@@ -264,17 +284,17 @@ void TestRejection()
         CHECK(session.GetLastStatus() == Lab::LabStatus::InvalidInput);
         CHECK(session.GetLastMessage().empty() == false);
         CHECK(session.MovePoint(id, position) == false);
-        CHECK(session.ReplaceInput(Lab::LabInput{ { Lab::LabPoint{ Lab::LabPointId{ 1u }, position } } }) == false);
+        CHECK(session.ReplaceInput(MakeInput({ Lab::LabPoint{ Lab::LabPointId{ 1u }, position } })) == false);
     }
     CHECK(session.MovePoint(Lab::LabPointId{ 9999u }, MathDVec2(0.0, 0.0)) == false);
     CHECK(session.RemovePoint(Lab::LabPointId{}) == false);
     CHECK(session.SelectPoint(Lab::LabPointId{ 9999u }) == false);
 
     const Lab::LabPoint valid{ Lab::LabPointId{ 5u }, MathDVec2(0.0, 0.0) };
-    CHECK(session.ReplaceInput(Lab::LabInput{ { valid, valid } }) == false);
-    CHECK(session.ReplaceInput(Lab::LabInput{ { Lab::LabPoint{} } }) == false);
-    CHECK(session.ReplaceInput(Lab::LabInput{ { Lab::LabPoint{
-        Lab::LabPointId{ Lab::LabSession::s_MaxPointId + 1u }, MathDVec2(0.0, 0.0) } } }) == false);
+    CHECK(session.ReplaceInput(MakeInput({ valid, valid })) == false);
+    CHECK(session.ReplaceInput(MakeInput({ Lab::LabPoint{} })) == false);
+    CHECK(session.ReplaceInput(MakeInput({ Lab::LabPoint{
+        Lab::LabPointId{ Lab::LabSession::s_MaxPointId + 1u }, MathDVec2(0.0, 0.0) } })) == false);
     Lab::LabInput oversized;
     for (std::uint64_t index = 1u; index <= Lab::LabSession::s_MaxPointCount + 1u; ++index)
     {
@@ -291,13 +311,68 @@ void TestRejection()
     CHECK(Capture(session) == full);
 
     // 置き換えた入力の最大IDより後から採番します。IDを使い切った後の追加とResetは拒否します。
-    CHECK(session.ReplaceInput(Lab::LabInput{ { Lab::LabPoint{ Lab::LabPointId{ 500u }, MathDVec2(0.0, 0.0) } } }));
+    CHECK(session.ReplaceInput(MakeInput({ Lab::LabPoint{ Lab::LabPointId{ 500u }, MathDVec2(0.0, 0.0) } })));
     CHECK(session.AddPoint(MathDVec2(1.0, 0.0)));
     CHECK(session.GetSelectedPointId().m_Value == 501u);
-    CHECK(session.ReplaceInput(Lab::LabInput{ { Lab::LabPoint{
-        Lab::LabPointId{ Lab::LabSession::s_MaxPointId }, MathDVec2(0.0, 0.0) } } }));
+    CHECK(session.ReplaceInput(MakeInput({ Lab::LabPoint{
+        Lab::LabPointId{ Lab::LabSession::s_MaxPointId }, MathDVec2(0.0, 0.0) } })));
     CHECK(session.AddPoint(MathDVec2(1.0, 0.0)) == false);
     CHECK(session.ResetToExample() == false);
+}
+
+void TestRegionTeamAndMethod()
+{
+    Lab::LabSession session;
+    const Lab::LabPoint first = session.GetInput().m_Points.front();
+    const SessionState before = Capture(session);
+
+    // 領域の外への追加と移動は、理由を残して拒否します。境界上は受け付けます。
+    CHECK(session.AddPoint(MathDVec2(60.001, 0.0)) == false);
+    CHECK(session.GetLastMessage() == "Position is outside the region");
+    CHECK(session.MovePoint(first.m_Id, MathDVec2(0.0, -40.001)) == false);
+    CHECK(session.BeginMove(first.m_Id));
+    CHECK(session.UpdateMove(MathDVec2(500.0, 0.0)));
+    CHECK(session.EndMove() == false);
+    CHECK(session.IsMoving() == false && session.GetInput() == before.m_Input);
+    CHECK(session.GetLastStatus() == Lab::LabStatus::InvalidInput);
+    CHECK(session.GetRevision() == before.m_Revision && session.CanUndo() == false);
+    CHECK(session.AddPoint(MathDVec2(60.0, 40.0)));
+    CHECK(session.Undo());
+
+    // 点が外へ出る領域、向きが逆の領域、小さすぎる領域は拒否します。
+    const std::uint64_t revision = session.GetRevision();
+    CHECK(session.SetRegion({ MathDVec2(0.0, 0.0), MathDVec2(60.0, 40.0) }) == false);
+    CHECK(session.SetRegion({ MathDVec2(60.0, 40.0), MathDVec2(-60.0, -40.0) }) == false);
+    CHECK(session.SetRegion({ MathDVec2(-60.0, 0.0), MathDVec2(60.0, 0.0) }) == false);
+    CHECK(session.SetRegion({ MathDVec2(std::numeric_limits<double>::quiet_NaN(), 0.0), MathDVec2(1.0, 1.0) }) == false);
+    CHECK(session.SetPointTeam(first.m_Id, static_cast<Lab::LabTeam>(9u)) == false);
+    CHECK(session.SetPointTeam(Lab::LabPointId{ 9999u }, Lab::LabTeam::A) == false);
+    CHECK(session.SetMethod(static_cast<Lab::LabGeometryMethod>(99u)) == false);
+    CHECK(session.GetRevision() == revision && session.GetInput() == before.m_Input);
+
+    CHECK(session.SetPointTeam(first.m_Id, Lab::LabTeam::B));
+    CHECK(session.GetInput().Find(first.m_Id)->m_Team == Lab::LabTeam::B);
+    CHECK(session.SetMethod(Lab::LabGeometryMethod::LawsonFlip));
+    CHECK(session.GetRevision() == revision + 2u);
+    CHECK(session.Undo() && session.Undo());
+    CHECK(session.GetInput() == before.m_Input);
+
+    // 例題には新しいIDを割り当て、計算方式を引き継ぎます。渡したIDは使いません。
+    CHECK(session.SetMethod(Lab::LabGeometryMethod::DivideConquer));
+    const std::uint64_t largestId = session.GetInput().m_Points.back().m_Id.m_Value;
+    CHECK(session.LoadExample(MakeInput({ first, first })));
+    CHECK(session.GetInput().m_Points.size() == 2u);
+    CHECK(session.GetInput().m_Points[0].m_Id.m_Value > largestId);
+    CHECK(session.GetInput().m_Points[0].m_Id != session.GetInput().m_Points[1].m_Id);
+    CHECK(session.GetInput().m_Method == Lab::LabGeometryMethod::DivideConquer);
+    CHECK(session.LoadExample(MakeInput({ Lab::LabPoint{ {}, MathDVec2(100.0, 0.0) } })) == false);
+
+    // 種はJSONで正確に表せる範囲だけを受け付けます。
+    Lab::LabInput seeded = session.GetInput();
+    seeded.m_Seed = Lab::LabSession::s_MaxSeed;
+    CHECK(session.ReplaceInput(seeded));
+    seeded.m_Seed = Lab::LabSession::s_MaxSeed + 1u;
+    CHECK(session.ReplaceInput(seeded) == false);
 }
 
 void TestResults()
@@ -446,6 +521,7 @@ int main()
         TestUndoRedo();
         TestMove();
         TestRejection();
+        TestRegionTeamAndMethod();
         TestResults();
         TestTransform();
         TestGridAndClipping();
