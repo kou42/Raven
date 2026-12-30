@@ -3,8 +3,19 @@
   <ItemGroup>
     <RavenRuntimeSource Include="Raven\AI\Core\AiStatus.cpp" />
     <RavenRuntimeSource Include="Raven\AI\Core\PolicySchema.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Evaluation\PolicyEvaluator.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Learning\SgdOptimizer.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Learning\TrainConfig.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Learning\Trainer.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Model\Activation.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Model\DenseLayer.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Model\Loss.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Model\MlpModel.cpp" />
     <RavenRuntimeSource Include="Raven\AI\Numerics\TensorShape.cpp" />
     <RavenRuntimeSource Include="Raven\AI\Policy\ActionValidator.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Policy\MlpPolicy.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Policy\ReplayPolicy.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Policy\RulePolicy.cpp" />
     <RavenRuntimeSource Include="Raven\Animation\AnimationClip.cpp" />
     <RavenRuntimeSource Include="Raven\Animation\AnimationSignalBake.cpp" />
     <RavenRuntimeSource Include="Raven\Animation\AnimationRuntimeDebug.cpp" />
@@ -156,6 +167,15 @@
     <RavenRuntimeHeader Include="Raven\AI\Core\Policy.h" />
     <RavenRuntimeHeader Include="Raven\AI\Core\PolicyResult.h" />
     <RavenRuntimeHeader Include="Raven\AI\Core\PolicySchema.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Evaluation\PolicyEvaluator.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Learning\SgdOptimizer.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Learning\TrainConfig.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Learning\Trainer.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Learning\TrainMetrics.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Model\Activation.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Model\DenseLayer.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Model\Loss.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Model\MlpModel.h" />
     <RavenRuntimeHeader Include="Raven\AI\Model\Parameter.h" />
     <RavenRuntimeHeader Include="Raven\AI\Numerics\AiKernels.h" />
     <RavenRuntimeHeader Include="Raven\AI\Numerics\BatchMatrix.h" />
@@ -163,6 +183,9 @@
     <RavenRuntimeHeader Include="Raven\AI\Numerics\StableMath.h" />
     <RavenRuntimeHeader Include="Raven\AI\Numerics\TensorShape.h" />
     <RavenRuntimeHeader Include="Raven\AI\Policy\ActionValidator.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Policy\MlpPolicy.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Policy\ReplayPolicy.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Policy\RulePolicy.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Interpolation\Interpolation.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Interpolation\Interpolation.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Interpolation\GridSampling.h" />
@@ -187,6 +210,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearOperatorConcept.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearPreconditioner.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearSolveTypes.h" />
+    <RavenRuntimeInline Include="Raven\AI\Evaluation\PolicyEvaluator.inl" />
     <RavenRuntimeInline Include="Raven\AI\Numerics\AiKernels.inl" />
     <RavenRuntimeInline Include="Raven\AI\Numerics\BatchMatrix.inl" />
     <RavenRuntimeInline Include="Raven\AI\Numerics\MatrixView.inl" />

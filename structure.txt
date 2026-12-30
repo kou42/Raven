@@ -77,7 +77,29 @@ D:.
     |   |   |   |       PolicySchema.cpp
     |   |   |   |       PolicySchema.h
     |   |   |   |
+    |   |   |   +---Evaluation
+    |   |   |   |       PolicyEvaluator.cpp
+    |   |   |   |       PolicyEvaluator.h
+    |   |   |   |       PolicyEvaluator.inl
+    |   |   |   |
+    |   |   |   +---Learning
+    |   |   |   |       SgdOptimizer.cpp
+    |   |   |   |       SgdOptimizer.h
+    |   |   |   |       TrainConfig.cpp
+    |   |   |   |       TrainConfig.h
+    |   |   |   |       Trainer.cpp
+    |   |   |   |       Trainer.h
+    |   |   |   |       TrainMetrics.h
+    |   |   |   |
     |   |   |   +---Model
+    |   |   |   |       Activation.cpp
+    |   |   |   |       Activation.h
+    |   |   |   |       DenseLayer.cpp
+    |   |   |   |       DenseLayer.h
+    |   |   |   |       Loss.cpp
+    |   |   |   |       Loss.h
+    |   |   |   |       MlpModel.cpp
+    |   |   |   |       MlpModel.h
     |   |   |   |       Parameter.h
     |   |   |   |
     |   |   |   +---Numerics
@@ -95,6 +117,12 @@ D:.
     |   |   |   \---Policy
     |   |   |           ActionValidator.cpp
     |   |   |           ActionValidator.h
+    |   |   |           MlpPolicy.cpp
+    |   |   |           MlpPolicy.h
+    |   |   |           ReplayPolicy.cpp
+    |   |   |           ReplayPolicy.h
+    |   |   |           RulePolicy.cpp
+    |   |   |           RulePolicy.h
     |   |   |
     |   |   +---Animation
     |   |   |   |   AnimationClip.cpp
