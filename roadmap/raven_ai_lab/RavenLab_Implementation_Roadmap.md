@@ -304,6 +304,7 @@ struct GeometryLabResult
 | LabCoreTests | Linux、g++とclang++（C++23、警告をエラー扱い）、g++のASan+UBSan | 2377件、失敗0 |
 | `--lab` の起動、点の追加・選択・ドラッグ・削除、Undo/Redo、数値入力、pan/zoom、Fit、Reset、Tabの非表示・再表示、分割線、resize、終了、再起動、破損した配置の復旧 | Linux、clang++（C++20）、検証専用のWindow実装とフォント指定、仮想画面、OpenGL 4.5（llvmpipe） | 目視で確認 |
 | 併用できない引数の拒否 | 同上 | 終了コード1 |
+| UITextReflowTests（古い期待値3か所を修正後） | 同上 | 終了コード0、meiryo.ttcを使う文字確認1件はスキップ |
 | Windows Debug/Releaseビルド、test-windows-lab.ps1、test-windows-ui.ps1 | Windows | 未実施 |
 | 実機OpenGLでの操作、100%/高DPI、通常Editor起動 | Windows | 未実施 |
 
