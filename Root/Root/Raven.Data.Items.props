@@ -3,6 +3,9 @@
   <!-- Rootとライブラリで同じ所有一覧を使う。 -->
   <ItemGroup>
     <RavenDataSource Include="Raven\Data\DataDocument.cpp" />
+    <RavenDataSource Include="Raven\Experiment\Recording\EpisodeReader.cpp" />
+    <RavenDataSource Include="Raven\Experiment\Recording\EpisodeWriter.cpp" />
+    <RavenDataSource Include="Raven\Experiment\Recording\RunStore.cpp" />
     <RavenDataSource Include="Raven\Data\DataElement.cpp" />
     <RavenDataSource Include="Raven\Data\DataReader.cpp" />
     <RavenDataSource Include="Raven\Data\DataUtf8.cpp" />
@@ -15,6 +18,10 @@
     <RavenDataSource Include="Raven\Data\MutableDataDocument.cpp" />
     <RavenDataSource Include="Raven\Data\Serialization\Serialization.cpp" />
     <RavenDataHeader Include="Raven\Data\DataDocument.h" />
+    <RavenDataHeader Include="Raven\Experiment\Recording\EpisodeReader.h" />
+    <RavenDataHeader Include="Raven\Experiment\Recording\EpisodeRecord.h" />
+    <RavenDataHeader Include="Raven\Experiment\Recording\EpisodeWriter.h" />
+    <RavenDataHeader Include="Raven\Experiment\Recording\RunStore.h" />
     <RavenDataHeader Include="Raven\Data\DataElement.h" />
     <RavenDataHeader Include="Raven\Data\DataReader.h" />
     <RavenDataHeader Include="Raven\Data\DataToken.h" />

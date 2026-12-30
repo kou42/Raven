@@ -3,6 +3,7 @@
   <!-- Foundationの所有一覧を共有し、Rootと同じ翻訳単位を二重にビルドしない。 -->
   <ItemGroup>
     <RavenFoundationSource Include="Raven\Core\Base.cpp" />
+    <RavenFoundationSource Include="Raven\Experiment\Contracts\ExperimentSchema.cpp" />
     <RavenFoundationSource Include="Raven\Core\Containers\Name.cpp" />
     <RavenFoundationSource Include="Raven\Core\Containers\String.cpp" />
     <RavenFoundationSource Include="Raven\Core\Containers\StringView.cpp" />
@@ -65,6 +66,13 @@
     <RavenFoundationSource Include="Raven\Geometry\Volumetric\Volumetric.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Voronoi\Voronoi3D.cpp" />
     <RavenFoundationHeader Include="Raven\Core\Base.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Contracts\Action.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Contracts\ExperimentId.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Contracts\ExperimentSchema.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Contracts\ExperimentStatus.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Contracts\Observation.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Contracts\RunManifest.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Contracts\StepResult.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\Array.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\BitSet.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\FixedVector.h" />

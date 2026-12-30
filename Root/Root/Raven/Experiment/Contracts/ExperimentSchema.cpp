@@ -1,0 +1,170 @@
+#include "Raven/Experiment/Contracts/RunManifest.h"
+#include "Raven/Experiment/Contracts/Action.h"
+#include "Raven/Experiment/Contracts/StepResult.h"
+
+#include <cmath>
+#include <set>
+#include <string_view>
+
+namespace Raven::experiment
+{
+namespace
+{
+bool IsLabel(std::string_view text)
+{
+    return text.empty() == false && text.size() <= ExperimentSchema::s_MaxLabelBytes
+        && text.find('\0') == std::string_view::npos;
+}
+
+template<class TSpec>
+ExperimentStatus ValidateSpecs(const std::vector<TSpec>& specs)
+{
+    if (specs.empty())
+    {
+        return ExperimentStatus::InvalidInput;
+    }
+
+    std::size_t dimension = 0;
+    std::set<std::string_view> names;
+    for (const auto& spec : specs)
+    {
+        if (spec.m_DType != DType::Float64)
+        {
+            return ExperimentStatus::Unsupported;
+        }
+        if (spec.m_Dimension > ExperimentSchema::s_MaxDimension - dimension)
+        {
+            return ExperimentStatus::LimitReached;
+        }
+        if (std::isfinite(spec.m_Minimum) == false || std::isfinite(spec.m_Maximum) == false)
+        {
+            return ExperimentStatus::NumericalFailure;
+        }
+        if (spec.m_Dimension == 0 || spec.m_Minimum > spec.m_Maximum
+            || IsLabel(spec.m_Name) == false || IsLabel(spec.m_Unit) == false
+            || IsLabel(spec.m_Frame) == false || names.insert(spec.m_Name).second == false)
+        {
+            return ExperimentStatus::InvalidInput;
+        }
+        dimension += spec.m_Dimension;
+    }
+    return ExperimentStatus::Success;
+}
+
+template<class TSpec>
+ExperimentStatus ValidateValues(const std::vector<TSpec>& specs, const std::vector<double>& values,
+    const std::vector<bool>& missing)
+{
+    if (values.size() > ExperimentSchema::s_MaxDimension)
+    {
+        return ExperimentStatus::LimitReached;
+    }
+    if (missing.empty() == false && missing.size() != values.size())
+    {
+        return ExperimentStatus::InvalidInput;
+    }
+
+    std::size_t index = 0;
+    bool hasMissing = false;
+    for (const auto& spec : specs)
+    {
+        for (std::uint32_t component = 0; component < spec.m_Dimension; ++component, ++index)
+        {
+            if (index >= values.size())
+            {
+                return ExperimentStatus::InvalidInput;
+            }
+            if (missing.empty() == false && missing[index])
+            {
+                hasMissing = true;
+                continue;
+            }
+            const double value = values[index];
+            if (std::isfinite(value) == false)
+            {
+                return ExperimentStatus::NumericalFailure;
+            }
+            if (value < spec.m_Minimum || value > spec.m_Maximum)
+            {
+                return ExperimentStatus::InvalidInput;
+            }
+        }
+    }
+    if (index != values.size())
+    {
+        return ExperimentStatus::InvalidInput;
+    }
+    return hasMissing ? ExperimentStatus::Partial : ExperimentStatus::Success;
+}
+}
+
+bool ExperimentId::IsValid() const
+{
+    if (m_Value.empty() || m_Value.size() > 64)
+    {
+        return false;
+    }
+    for (const char character : m_Value)
+    {
+        if ((character < 'a' || character > 'z') && (character < '0' || character > '9')
+            && character != '_' && character != '-')
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+ExperimentStatus ExperimentSchema::Validate() const
+{
+    if (m_Version != s_Version)
+    {
+        return ExperimentStatus::Unsupported;
+    }
+    const auto status = ValidateSpecs(m_Features);
+    return status == ExperimentStatus::Success ? ValidateSpecs(m_Actions) : status;
+}
+
+ExperimentStatus RunManifest::Validate() const
+{
+    if (m_MaxSteps > s_MaxSteps || m_MaxEpisodeBytes > s_MaxEpisodeBytes)
+    {
+        return ExperimentStatus::LimitReached;
+    }
+    if (std::isfinite(m_FixedDeltaSeconds) == false)
+    {
+        return ExperimentStatus::NumericalFailure;
+    }
+    if (m_RunId.IsValid() == false || IsLabel(m_Environment) == false || IsLabel(m_RandomEngine) == false
+        || m_FixedDeltaSeconds <= 0 || m_MaxSteps == 0 || m_MaxEpisodeBytes == 0)
+    {
+        return ExperimentStatus::InvalidInput;
+    }
+    return m_Schema.Validate();
+}
+
+ExperimentStatus Observation::Validate(const ExperimentSchema& schema) const
+{
+    const auto status = schema.Validate();
+    return status == ExperimentStatus::Success ? ValidateValues(schema.m_Features, m_Values, m_Missing) : status;
+}
+
+ExperimentStatus Action::Validate(const ExperimentSchema& schema) const
+{
+    const auto status = schema.Validate();
+    return status == ExperimentStatus::Success ? ValidateValues(schema.m_Actions, m_Values, {}) : status;
+}
+
+ExperimentStatus StepResult::Validate(const ExperimentSchema& schema) const
+{
+    if (m_Status != ExperimentStatus::Success || (m_Terminal && m_Truncated))
+    {
+        return ExperimentStatus::InvalidInput;
+    }
+    if (std::isfinite(m_Reward) == false)
+    {
+        return ExperimentStatus::NumericalFailure;
+    }
+    return m_Observation.Validate(schema);
+}
+}
