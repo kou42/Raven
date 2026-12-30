@@ -67,6 +67,12 @@ void TestShapeAndStorage()
     Check(Ai::MatrixView<double>(nullptr, 1, 1).IsValid() == false, "null view");
     Check(Ai::MatrixView<double>(&value, 2, 2, 1).IsValid() == false, "short stride");
     Check(Ai::MatrixView<double>(&value, huge, 2, 2).IsValid() == false, "view overflow");
+    // 隣り合うだけの領域は重なりではありません。1要素でも共有すれば重なりです。
+    std::array<double, 4> storage{};
+    const Ai::MatrixView<double> front(storage.data(), 1, 2);
+    Check(Ai::Overlaps(front, Ai::MatrixView<double>(storage.data() + 2, 1, 2)) == false, "adjacent views");
+    Check(Ai::Overlaps(Ai::MatrixView<double>(storage.data() + 2, 1, 2), front) == false, "adjacent views reversed");
+    Check(Ai::Overlaps(front, Ai::MatrixView<double>(storage.data() + 1, 1, 2)), "shared element");
     static_assert(std::is_convertible_v<Ai::MatrixView<double>, Ai::ConstMatrixView<double>>);
     static_assert(std::is_convertible_v<Ai::ConstMatrixView<double>, Ai::MatrixView<double>> == false);
 }
