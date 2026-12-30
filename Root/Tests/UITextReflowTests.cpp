@@ -4757,13 +4757,14 @@ void TestUIImageRenderTargetContract()
     Check(image.TryMapLocalPositionToTexturePixel(
         Raven::math::Vec2(0.0f, 75.0f), pixelX, pixelY),
         "image maps top-left content pixel");
-    Check(pixelX == 0u && pixelY == 99u,
-        "bottom-left render target flips top pixel");
+    // 戻り値は画像の左上を原点とするPixelです。Textureの行順の違いは描画側で吸収します。
+    Check(pixelX == 0u && pixelY == 0u,
+        "bottom-left render target keeps top-left image pixel");
     Check(image.TryMapLocalPositionToTexturePixel(
         Raven::math::Vec2(299.0f, 224.0f), pixelX, pixelY),
         "image maps bottom-right content pixel");
-    Check(pixelX == 199u && pixelY == 0u,
-        "bottom-left render target maps bottom pixel");
+    Check(pixelX == 199u && pixelY == 99u,
+        "bottom-left render target maps bottom image pixel");
     Check(image.TryMapLocalPositionToTexturePixel(
         Raven::math::Vec2(150.0f, 20.0f), pixelX, pixelY) == false,
         "image rejects letterbox picking");
@@ -4772,7 +4773,7 @@ void TestUIImageRenderTargetContract()
     Check(image.TryMapScreenPositionToTexturePixel(
         Raven::math::Vec2(20.0f, 105.0f), pixelX, pixelY),
         "image maps window logical position");
-    Check(pixelX == 0u && pixelY == 99u,
+    Check(pixelX == 0u && pixelY == 0u,
         "window logical mapping avoids duplicate dpi scale");
     image.SetPosition(Raven::math::Vec2(0.0f, 0.0f));
 
