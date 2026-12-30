@@ -2,6 +2,8 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Raven" />
+    <Filter Include="Raven\Experiment" />
+    <Filter Include="Raven\Experiment\Contracts" />
     <Filter Include="Raven\Core" />
     <Filter Include="Raven\Core\Containers" />
     <Filter Include="Raven\Core\Jobs" />
@@ -32,6 +34,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Core\Base.cpp"><Filter>Raven\Core</Filter></ClCompile>
+    <ClCompile Include="Raven\Experiment\Contracts\ExperimentSchema.cpp"><Filter>Raven\Experiment\Contracts</Filter></ClCompile>
     <ClCompile Include="Raven\Core\Containers\Name.cpp"><Filter>Raven\Core\Containers</Filter></ClCompile>
     <ClCompile Include="Raven\Core\Containers\String.cpp"><Filter>Raven\Core\Containers</Filter></ClCompile>
     <ClCompile Include="Raven\Core\Containers\StringView.cpp"><Filter>Raven\Core\Containers</Filter></ClCompile>
@@ -94,6 +97,13 @@
     <ClCompile Include="Raven\Geometry\Volumetric\Volumetric.cpp"><Filter>Raven\Geometry\Volumetric</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Voronoi\Voronoi3D.cpp"><Filter>Raven\Geometry\Voronoi</Filter></ClCompile>
     <ClInclude Include="Raven\Core\Base.h"><Filter>Raven\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Contracts\Action.h"><Filter>Raven\Experiment\Contracts</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Contracts\ExperimentId.h"><Filter>Raven\Experiment\Contracts</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Contracts\ExperimentSchema.h"><Filter>Raven\Experiment\Contracts</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Contracts\ExperimentStatus.h"><Filter>Raven\Experiment\Contracts</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Contracts\Observation.h"><Filter>Raven\Experiment\Contracts</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Contracts\RunManifest.h"><Filter>Raven\Experiment\Contracts</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Contracts\StepResult.h"><Filter>Raven\Experiment\Contracts</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\Array.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\BitSet.h"><Filter>Raven\Core\Containers</Filter></ClInclude>
     <ClInclude Include="Raven\Core\Containers\FixedVector.h"><Filter>Raven\Core\Containers</Filter></ClInclude>

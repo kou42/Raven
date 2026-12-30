@@ -2,6 +2,8 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Raven" />
+    <Filter Include="Raven\Experiment" />
+    <Filter Include="Raven\Experiment\Recording" />
     <Filter Include="Raven\Data" />
     <Filter Include="Raven\Data\Formats" />
     <Filter Include="Raven\Data\Formats\Binary" />
@@ -11,7 +13,14 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Data\DataDocument.cpp"><Filter>Raven\Data</Filter></ClCompile>
+    <ClCompile Include="Raven\Experiment\Recording\EpisodeReader.cpp"><Filter>Raven\Experiment\Recording</Filter></ClCompile>
+    <ClCompile Include="Raven\Experiment\Recording\EpisodeWriter.cpp"><Filter>Raven\Experiment\Recording</Filter></ClCompile>
+    <ClCompile Include="Raven\Experiment\Recording\RunStore.cpp"><Filter>Raven\Experiment\Recording</Filter></ClCompile>
     <ClInclude Include="Raven\Data\DataDocument.h"><Filter>Raven\Data</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Recording\EpisodeReader.h"><Filter>Raven\Experiment\Recording</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Recording\EpisodeRecord.h"><Filter>Raven\Experiment\Recording</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Recording\EpisodeWriter.h"><Filter>Raven\Experiment\Recording</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Recording\RunStore.h"><Filter>Raven\Experiment\Recording</Filter></ClInclude>
     <ClCompile Include="Raven\Data\DataElement.cpp"><Filter>Raven\Data</Filter></ClCompile>
     <ClInclude Include="Raven\Data\DataElement.h"><Filter>Raven\Data</Filter></ClInclude>
     <ClCompile Include="Raven\Data\DataReader.cpp"><Filter>Raven\Data</Filter></ClCompile>
