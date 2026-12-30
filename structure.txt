@@ -917,12 +917,22 @@ D:.
     |   |   |   |       GeometryLabAdapter.h
     |   |   |   |       GeometryLabComparison.cpp
     |   |   |   |       GeometryLabComparison.h
+    |   |   |   |       GeometryLabExport.cpp
+    |   |   |   |       GeometryLabExport.h
     |   |   |   |       GeometryLabInput.cpp
     |   |   |   |       GeometryLabInput.h
     |   |   |   |       GeometryLabPresets.cpp
     |   |   |   |       GeometryLabPresets.h
     |   |   |   |       GeometryLabResult.cpp
     |   |   |   |       GeometryLabResult.h
+    |   |   |   |
+    |   |   |   +---IO
+    |   |   |   |       LabCsvWriter.cpp
+    |   |   |   |       LabCsvWriter.h
+    |   |   |   |       LabSessionSerializer.cpp
+    |   |   |   |       LabSessionSerializer.h
+    |   |   |   |       LabSvgWriter.cpp
+    |   |   |   |       LabSvgWriter.h
     |   |   |   |
     |   |   |   \---UI
     |   |   |       |   LabCanvas2D.cpp

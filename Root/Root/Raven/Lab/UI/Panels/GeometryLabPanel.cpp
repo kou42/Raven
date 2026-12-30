@@ -1,9 +1,11 @@
 #include "Raven/Lab/UI/Panels/GeometryLabPanel.h"
 
+#include "Raven/Lab/IO/LabSessionSerializer.h"
 #include "Raven/UI/Widgets/UIButton.h"
 #include "Raven/UI/Widgets/UICheckbox.h"
 #include "Raven/UI/Widgets/UIComboBox.h"
 #include "Raven/UI/Widgets/UIInputNumber.h"
+#include "Raven/UI/Widgets/UIInputText.h"
 #include "Raven/UI/Widgets/UILabel.h"
 #include "Raven/UI/Widgets/UIPanel.h"
 #include "Raven/UI/Widgets/UIScrollView.h"
@@ -25,7 +27,11 @@ constexpr float RowHeight = 30.0f;
 constexpr float ContentWidth = 400.0f;
 constexpr float HalfWidth = (ContentWidth - RowSpacing) * 0.5f;
 constexpr float CaptionWidth = 60.0f;
+constexpr float FileMessageHeight = 60.0f;
 constexpr double DefaultPointCount = 22.0;
+constexpr std::string_view DefaultFileName = "geometry";
+// 作業Folderからの相対位置です。
+constexpr std::string_view FileDirectory = "RavenLab";
 
 const math::Vec4 PanelColor(0.115f, 0.125f, 0.15f, 1.0f);
 const math::Vec4 HeadingColor(0.62f, 0.72f, 0.86f, 1.0f);
@@ -147,6 +153,7 @@ Scope<UIElement> GeometryLabPanel::Create(const Ref<UIFontAtlas>& font)
     AddDisplayControls(*content, font);
     AddExampleControls(*content, font);
     AddRegionControls(*content, font);
+    AddFileControls(*content, font);
     scrollView->SetContent(std::move(content));
     panel->AddChild(std::move(scrollView));
     Synchronize();
@@ -162,6 +169,9 @@ void GeometryLabPanel::Reset()
     m_pMinimumYInput = nullptr;
     m_pMaximumXInput = nullptr;
     m_pMaximumYInput = nullptr;
+    m_pFileNameInput = nullptr;
+    m_pFileMessageLabel = nullptr;
+    m_OverwritePath.clear();
     m_ShownRegion.reset();
     m_IsOverlayDirty = true;
 }
@@ -229,6 +239,13 @@ void GeometryLabPanel::AddDisplayControls(UIElement& parent, const Ref<UIFontAtl
         });
     m_pMethodCombo = methodCombo.get();
     parent.AddChild(std::move(methodCombo));
+    AddButton(parent, font, "Compare methods", HalfWidth, [this]()
+        {
+            if (m_OnCompareRequested != nullptr)
+            {
+                m_OnCompareRequested();
+            }
+        });
 
     AddHeading(parent, font, "Layers");
     const auto addCheckbox = [&](UIElement& row, const char* pCaption, bool& value)
@@ -291,6 +308,150 @@ void GeometryLabPanel::AddRegionControls(UIElement& parent, const Ref<UIFontAtla
     m_pMaximumXInput = AddNumberInput(*pMaximumRow, font, "Max X", -maximum, maximum);
     m_pMaximumYInput = AddNumberInput(*pMaximumRow, font, "Max Y", -maximum, maximum);
     AddButton(parent, font, "Apply region", HalfWidth, [this]() { ApplyRegion(); });
+}
+
+void GeometryLabPanel::AddFileControls(UIElement& parent, const Ref<UIFontAtlas>& font)
+{
+    AddHeading(parent, font, "Files (RavenLab folder)");
+    UIElement* pNameRow = AddRow(parent);
+    AddLabel(*pNameRow, font, "Name", CaptionWidth);
+    const math::Vec2 nameSize(ContentWidth - CaptionWidth - RowSpacing, RowHeight);
+    auto nameInput = CreateScope<UIInputText>();
+    nameInput->SetFont(font);
+    nameInput->SetPreferredSize(nameSize);
+    nameInput->SetText(DefaultFileName);
+    m_pFileNameInput = nameInput.get();
+    pNameRow->AddChild(std::move(nameInput));
+    UIElement* pSessionRow = AddRow(parent);
+    AddButton(*pSessionRow, font, "Save session", HalfWidth, [this]() { SaveSession(); });
+    AddButton(*pSessionRow, font, "Load session", HalfWidth, [this]() { LoadSession(); });
+    UIElement* pExportRow = AddRow(parent);
+    AddButton(*pExportRow, font, "Export CSV", HalfWidth, [this]() { ExportCsv(); });
+    AddButton(*pExportRow, font, "Export SVG", HalfWidth, [this]() { ExportSvg(); });
+    m_pFileMessageLabel = AddLabel(parent, font, "", ContentWidth);
+    m_pFileMessageLabel->SetPreferredSize(math::Vec2(ContentWidth, FileMessageHeight));
+    m_pFileMessageLabel->SetWrapMode(UITextWrapMode::Word);
+}
+
+void GeometryLabPanel::SaveSession()
+{
+    const std::optional<std::filesystem::path> path = MakePath(LabSessionFileExtension);
+    if (path.has_value() == false)
+    {
+        return;
+    }
+    // 移動中の点は、確定した位置で保存します。
+    std::string error;
+    const std::optional<std::string> text = SerializeLabInput(m_Session.GetInput(), error);
+    if (text.has_value() == false)
+    {
+        ShowFileMessage(error);
+        return;
+    }
+    SaveFile(*path, *text);
+}
+
+void GeometryLabPanel::LoadSession()
+{
+    m_OverwritePath.clear();
+    const std::optional<std::filesystem::path> path = MakePath(LabSessionFileExtension);
+    if (path.has_value() == false)
+    {
+        return;
+    }
+    std::string error;
+    const std::optional<std::string> text = LoadLabTextFile(*path, error);
+    const std::optional<LabInput> input = text.has_value() == true ? DeserializeLabInput(*text, error) : std::nullopt;
+    if (input.has_value() == false)
+    {
+        ShowFileMessage("Not loaded: " + error);
+        return;
+    }
+    if (m_Session.ReplaceInput(*input) == false)
+    {
+        ShowFileMessage("Not loaded: " + m_Session.GetLastMessage());
+        return;
+    }
+    ShowFileMessage("Loaded " + std::to_string(input->m_Points.size()) + " points");
+    if (m_OnFitRequested != nullptr)
+    {
+        m_OnFitRequested();
+    }
+}
+
+void GeometryLabPanel::ExportCsv()
+{
+    const std::optional<std::filesystem::path> path = MakePath(".csv");
+    if (path.has_value() == false)
+    {
+        return;
+    }
+    // 前回の入力の結果を、現在の入力の結果として書き出しません。
+    const std::optional<std::string> text = m_Runner.IsResultCurrent() == true
+        ? CreateGeometryLabCsv(*m_Runner.GetResult()) : std::nullopt;
+    if (text.has_value() == false)
+    {
+        ShowFileMessage("Not exported: no result for the current input");
+        return;
+    }
+    SaveFile(*path, *text);
+}
+
+void GeometryLabPanel::ExportSvg()
+{
+    const std::optional<std::filesystem::path> path = MakePath(".svg");
+    if (path.has_value() == false)
+    {
+        return;
+    }
+    const std::optional<std::string> text = m_Runner.IsResultCurrent() == true
+        ? CreateGeometryLabSvg(*m_Runner.GetResult(), m_DisplayOptions) : std::nullopt;
+    if (text.has_value() == false)
+    {
+        ShowFileMessage("Not exported: no result for the current input");
+        return;
+    }
+    SaveFile(*path, *text);
+}
+
+std::optional<std::filesystem::path> GeometryLabPanel::MakePath(std::string_view extension)
+{
+    const std::string& name = m_pFileNameInput->GetText();
+    if (IsValidLabFileName(name) == false)
+    {
+        m_OverwritePath.clear();
+        ShowFileMessage("File name cannot be used");
+        return std::nullopt;
+    }
+    return MakeLabFilePath(std::filesystem::path(FileDirectory), name, extension);
+}
+
+void GeometryLabPanel::SaveFile(const std::filesystem::path& path, const std::string& text)
+{
+    const bool canOverwrite = path == m_OverwritePath;
+    m_OverwritePath.clear();
+    std::string error;
+    // UTF-8で表示します。std::stringへの変換はWindowsで文字コードが変わるため使いません。
+    const std::u8string shownPath = path.generic_u8string();
+    const std::string shownText(shownPath.begin(), shownPath.end());
+    switch (SaveLabTextFile(path, text, canOverwrite, error))
+    {
+    case LabFileSaveResult::Saved:
+        ShowFileMessage("Saved " + shownText);
+        break;
+    case LabFileSaveResult::AlreadyExists:
+        m_OverwritePath = path;
+        ShowFileMessage(shownText + " already exists. Press again to overwrite it.");
+        break;
+    case LabFileSaveResult::Failed:
+        ShowFileMessage("Not saved: " + error);
+        break;
+    }
+}
+
+void GeometryLabPanel::ShowFileMessage(std::string message)
+{
+    m_pFileMessageLabel->SetText(std::move(message));
 }
 
 void GeometryLabPanel::LoadExample(LabInput input)

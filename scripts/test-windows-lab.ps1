@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug'
+    [ValidateSet('Debug', 'Release')][string]$Configuration = 'Debug',
+    # 性能も計測します。先に build-windows.ps1 で同じ構成のRootをビルドしてください。
+    [switch]$Benchmark
 )
 # Labの入力、計算、出力をUI、Application、GPUとリンクせずに検証します。
 
@@ -16,7 +18,7 @@ $flags = '/nologo /std:c++latest /utf-8 /EHsc /W4 /WX /permissive- /DNOMINMAX'
 if ($Configuration -eq 'Release') { $flags += ' /O2 /DNDEBUG' }
 else { $flags += ' /Od /Zi /MTd /D_DEBUG' }
 $raven = Join-Path $repo 'Root\Root\Raven'
-$labSources = Get-ChildItem -LiteralPath @("$raven\Lab\Core", "$raven\Lab\Geometry") -Filter *.cpp -File |
+$labSources = Get-ChildItem -LiteralPath @("$raven\Lab\Core", "$raven\Lab\Geometry", "$raven\Lab\IO") -Filter *.cpp -File |
     ForEach-Object { "`"$($_.FullName)`"" }
 # Lab/Geometryが呼び出す既存の計算です。GUIとGPUを含むものは追加しません。
 $engineSources = @(
@@ -32,6 +34,14 @@ $engineSources = @(
     'Geometry\Voronoi\VoronoiPolygon2D.cpp'
     'Geometry\Voronoi\VoronoiQueries2D.cpp'
     'Math\Precision\RobustPredicate.cpp'
+    'Core\JsonLexicalReader.cpp'
+    'Data\DataDocument.cpp'
+    'Data\DataElement.cpp'
+    'Data\DataReader.cpp'
+    'Data\DataUtf8.cpp'
+    'Data\DataWriter.cpp'
+    'Data\Formats\Json\JsonParser.cpp'
+    'Data\Formats\Json\JsonWriter.cpp'
 ) | ForEach-Object { "`"$raven\$_`"" }
 $sources = (@($labSources) + $engineSources) -join "`r`n"
 # 参照するファイルが多く、コマンド行の長さの上限を超えるため、応答ファイルで渡します。
@@ -45,10 +55,24 @@ $batch = @(
     "cl $flags /MP /c /I`"$repo\Root\Root`" @sources.rsp /Fo:objects\ /Fd:objects\lab.pdb > build.log 2>&1"
     'if errorlevel 1 exit /b %errorlevel%'
 )
-foreach ($test in @('LabCoreTests', 'LabGeometryTests')) {
+foreach ($test in @('LabCoreTests', 'LabGeometryTests', 'LabExportTests')) {
     $batch += "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\$test.cpp`" objects\*.obj /Fe:$test.exe >> build.log 2>&1"
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
     $batch += "$test.exe >> tests.log 2>&1"
+    $batch += 'if errorlevel 1 exit /b %errorlevel%'
+}
+if ($Benchmark) {
+    # CanvasはUIを使うため、ビルド済みのLibraryとリンクします。Libraryと同じ動的CRTを使います。
+    $project = Join-Path $repo 'Root\Root'
+    $build = Join-Path $repo "Root\x64\$Configuration"
+    $libraries = @('Editor', 'Runtime', 'Graphics', 'Audio', 'Network', 'Diagnostics', 'Data', 'Foundation') |
+        ForEach-Object { "`"$build\Raven.$_\Raven.$_.lib`"" }
+    $systemLibraries = 'glfw3.lib vulkan-1.lib d3d12.lib dxgi.lib d3dcompiler.lib ws2_32.lib opengl32.lib user32.lib gdi32.lib shell32.lib ole32.lib imm32.lib advapi32.lib'
+    $benchmarkFlags = $flags.Replace('/MTd', '/MDd')
+    if ($Configuration -eq 'Release') { $benchmarkFlags += ' /MD' }
+    $batch += "cl $benchmarkFlags /wd4100 /DRAVEN_LAB_CANVAS_BENCHMARK /I`"$project`" /I`"$project\include`" `"$repo\Root\Tests\LabGeometryBenchmarks.cpp`" /Fe:LabGeometryBenchmarks.exe /link /LIBPATH:`"$project\lib`" /LIBPATH:`"%VULKAN_SDK%\Lib`" $($libraries -join ' ') $systemLibraries >> build.log 2>&1"
+    $batch += 'if errorlevel 1 exit /b %errorlevel%'
+    $batch += 'LabGeometryBenchmarks.exe > benchmarks.csv 2>&1'
     $batch += 'if errorlevel 1 exit /b %errorlevel%'
 }
 $batchPath = Join-Path $output 'run-tests.cmd'
@@ -63,6 +87,7 @@ try {
 }
 $testLog = Join-Path $output 'tests.log'
 if (Test-Path -LiteralPath $testLog) { Get-Content -LiteralPath $testLog }
+if ($Benchmark -and $exitCode -eq 0) { Get-Content -LiteralPath (Join-Path $output 'benchmarks.csv') }
 if ($exitCode -ne 0) {
     Select-String -LiteralPath (Join-Path $output 'build.log') -Pattern 'error|warning' | Select-Object -First 20 | ForEach-Object { $_.Line }
     throw "Lab tests failed ($Configuration, exit=$exitCode). Logs: $output"

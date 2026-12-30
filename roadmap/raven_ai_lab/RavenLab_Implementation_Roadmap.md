@@ -339,6 +339,20 @@ struct GeometryLabResult
 **テスト:** JSON→再読込→再計算一致、未知version/破損/負容量の拒否、Unicode/特殊文字、SVG構文・座標変換、CSV列とセルID、既存Voronoi/Weighted/Sampling回帰、100点ドラッグと描画。
 **完了条件:** 既存Windows Debug/Releaseに加え、実機でGeometry編集→エクスポート→再読込を実施。目標（提案）: Releaseで最大100点の計算+Snapshot p95 5ms以内、フレーム全体p95 16.7ms以内を基準PCで測定。超過時はプロファイルで区間を特定し、UI頻度制限/Jobを検討。達成数値の実測を記録し、未達の場合は制約と次PRを報告。**ここが最初の実用版の完了点。**
 
+**RL02A・RL02B 実装記録（2026-12-30 JST、実装済み・Windows実機の確認待ち）:**
+- 右側のGeometryタブで、計算方式、表示する図形、例題、ランダム点、領域、ファイルを操作する。このタブがない配置を保存していた場合も、起動時に自動で表示する。
+- 領域外の点は追加も移動も拒否する。重複した点は入力に残し、結果をPartialとして、面積を二重に数えない。点の移動中は再計算せず、前回の入力の結果を暗く表示する。
+- 保存先は作業フォルダの `RavenLab`。`*.ravenlab.json`（schemaVersion 1）、CSV、SVGを書き出す。既存ファイルへの上書きは、続けてもう一度押したときだけ行う。
+- 比較の基準は、全点を比べるVoronoi。辺はBowyer-Watsonとの差を数える。Fortuneは近似と表示し、基準には使わない。
+- GeometryDebugSvgはDebugGeometry専用のため使わず、LabSvgWriterを追加した。
+- 範囲外のまま: 凸多角形の領域編集、点の動的更新、Power Diagram、PoissonDisk、CVT、コマンドライン実行。
+
+| 確認項目 | 環境 | 結果 |
+|---|---|---|
+| LabCoreTests / LabGeometryTests / LabExportTests | Linux、g++（C++23、警告をエラー扱い）、ASan+UBSan | 2416件 / 850600件 / 738件、失敗0 |
+| GeometryDelaunayTests / GeometryVoronoiTests / GeometryConvexHullTests | Linux、g++のASan+UBSan | 成功 |
+| 例題、計算方式の切替、点の移動、チームの変更、領域外の拒否、最近傍、比較、保存、上書き確認、読込、CSV、SVG、RL01の配置からの移行、終了 | Linux、検証専用のWindow実装とフォント指定、仮想画面、OpenGL 4.5（llvmpipe） | 目視で確認 |
+
 ### RL03 — 計算器モジュール（Mass Properties / Tensor / Rotation）
 
 **依存:** RL02B共通I/O。**対象:** Lab/Calculators/{MassPropertiesLab,TensorLab,RotationLab}、各Panel、Root/Tests/LabCalculatorTests.cpp。再利用: PrimitiveMassProperties、CompositeMassProperties、RotateInertia、ShiftInertiaFromCenter、TensorInvariants/Decomposition、MathQuaternion/MathMatrix/Rotation（実際の座標規約は実装直前に照合）。

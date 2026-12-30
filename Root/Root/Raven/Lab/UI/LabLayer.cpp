@@ -181,6 +181,10 @@ Scope<UIElement> LabLayer::CreateTabContent(LabDockTabId id)
         break;
     case LabDockTabId::Geometry:
         m_GeometryPanel.SetOnFitRequested([this]() { m_pCanvas->RequestFit(); });
+        m_GeometryPanel.SetOnCompareRequested([this]()
+            {
+                m_ResultsPanel.ShowComparison(CompareGeometryLabMethods(m_Session.GetInput()));
+            });
         content = m_GeometryPanel.Create(font);
         break;
     }

@@ -38,9 +38,13 @@
     <RavenEditorSource Include="Raven\Lab\Core\LabToolDescriptor.cpp" />
     <RavenEditorSource Include="Raven\Lab\Geometry\GeometryLabAdapter.cpp" />
     <RavenEditorSource Include="Raven\Lab\Geometry\GeometryLabComparison.cpp" />
+    <RavenEditorSource Include="Raven\Lab\Geometry\GeometryLabExport.cpp" />
     <RavenEditorSource Include="Raven\Lab\Geometry\GeometryLabInput.cpp" />
     <RavenEditorSource Include="Raven\Lab\Geometry\GeometryLabPresets.cpp" />
     <RavenEditorSource Include="Raven\Lab\Geometry\GeometryLabResult.cpp" />
+    <RavenEditorSource Include="Raven\Lab\IO\LabCsvWriter.cpp" />
+    <RavenEditorSource Include="Raven\Lab\IO\LabSessionSerializer.cpp" />
+    <RavenEditorSource Include="Raven\Lab\IO\LabSvgWriter.cpp" />
     <RavenEditorSource Include="Raven\Lab\UI\LabCanvas2D.cpp" />
     <RavenEditorSource Include="Raven\Lab\UI\LabDockLayout.cpp" />
     <RavenEditorSource Include="Raven\Lab\UI\LabLayer.cpp" />
@@ -88,9 +92,13 @@
     <RavenEditorHeader Include="Raven\Lab\Core\LabToolId.h" />
     <RavenEditorHeader Include="Raven\Lab\Geometry\GeometryLabAdapter.h" />
     <RavenEditorHeader Include="Raven\Lab\Geometry\GeometryLabComparison.h" />
+    <RavenEditorHeader Include="Raven\Lab\Geometry\GeometryLabExport.h" />
     <RavenEditorHeader Include="Raven\Lab\Geometry\GeometryLabInput.h" />
     <RavenEditorHeader Include="Raven\Lab\Geometry\GeometryLabPresets.h" />
     <RavenEditorHeader Include="Raven\Lab\Geometry\GeometryLabResult.h" />
+    <RavenEditorHeader Include="Raven\Lab\IO\LabCsvWriter.h" />
+    <RavenEditorHeader Include="Raven\Lab\IO\LabSessionSerializer.h" />
+    <RavenEditorHeader Include="Raven\Lab\IO\LabSvgWriter.h" />
     <RavenEditorHeader Include="Raven\Lab\UI\LabCanvas2D.h" />
     <RavenEditorHeader Include="Raven\Lab\UI\LabDockLayout.h" />
     <RavenEditorHeader Include="Raven\Lab\UI\LabLayer.h" />
