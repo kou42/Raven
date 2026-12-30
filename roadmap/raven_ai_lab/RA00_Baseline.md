@@ -111,3 +111,30 @@ g++ -std=c++23 -O2 -Wall -Wextra -Wconversion -Wshadow -Werror -IRoot/Root Root/
   $(find Root/Root/Raven/AI -name '*.cpp') Root/Root/Raven/Experiment/Contracts/ExperimentSchema.cpp -o AiNumericsTests
 ./AiNumericsTests
 ```
+
+## 9. 検証結果（2026-12-30 JST）
+
+RA01とRA02の実装に対する結果。数値は各テストの出力による。
+
+| 環境 | 対象 | 結果 |
+|---|---|---|
+| Linux、g++ 13.3 -O2、clang++ 18.1 -O2、g++のASanとUBSan | 新しい3テスト | 4,487件、失敗0 |
+| Windows、MSVC 19.51.36260、Debug / Release（commit e6fde307） | 新しい3テスト | 各4,487件、失敗0、警告0 |
+| 同上 | Root全体のビルド | 両方とも終了コード0。AI由来の警告0 |
+| 同上 | math（-TestsOnly）、control、jobs、scene-rewind、Character velocity | すべて終了コード0 |
+| GitHub Actions（commit 3acce416） | Windows Build Debug / Release | 成功 |
+
+commit 3acce416で追加した、隣り合うViewの検査3件は、Linuxのg++だけで実行した（失敗0）。
+
+| 指標 | 結果 |
+|---|---|
+| 勾配の最大絶対誤差 | 中心差分と3.54e-11、ReverseTapeと2.22e-16（Linux） |
+| 線形回帰、XOR | 117 epoch、41 epochで目標の損失に到達 |
+| 追従のMove（評価データ） | 平均二乗誤差0.00357、平均絶対誤差0.0467。平均行動は0.496、0.641 |
+| 追従のRun（評価データ） | 適合率0.989、再現率0.985、F1 0.987。多数派だけの予測はF1 0.885 |
+| 学習時間（60 epoch、3840回更新） | Windows Release 752 ms、Debug 5732 ms |
+| 推論時間（[4, 32, 32, 3]、1件） | Windows Release p50 3.2 us、p95 3.3 us。Debug p50 27.1 us、p95 27.6 us |
+
+時間はIntel Core i9-10900Kで1回だけ測定した。合否の条件ではない。
+
+Root全体のDebugビルドの警告20件は、AstroWorldSelfTests.cppのC4244とリンカーのLNK4098。mathのReleaseの警告5件は、MathScalar.inlとDenseIterativeSolver.inlのC4723。どのファイルもRA00〜RA02では変更していない。

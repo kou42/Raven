@@ -460,7 +460,7 @@ checkpoint/
 4. RA04A/Bでモデル保存とCharacterの操作模倣を実演。
 5. RA07のMuninn連携とRL14の比較UIへ接続し、RA05/06以降は実験需要を見て選択。
 
-- [ ] RA00 / [ ] RA01 / [ ] RA02 / [ ] RA03 / [ ] RA04A / [ ] RA04B
+- [x] RA00 / [x] RA01 / [x] RA02（閉ループの評価はRC02Aの後） / [ ] RA03 / [ ] RA04A / [ ] RA04B
 - [ ] RA05A / [ ] RA05B / [ ] RA06 / [ ] RA07 / [ ] RA08 / [ ] RA09 / [ ] RA10 / [ ] RA11
 
 開始前に目的・差分対象・実行テスト・完了条件・既知リスク・既存APIとの依存を提示。承認後に最小差分で実装、structure.txt/filters更新、日本語commit・feature PR、テスト結果と未検証を報告し停止。
