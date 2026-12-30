@@ -2334,7 +2334,10 @@ void Application::OnEvent(Event& event)
     m_SceneManager.ForEachSceneReverse(
         [&event](const SceneInstanceView& instance)
         {
-            if (event.Handled == false && instance.ScenePointer != nullptr)
+            // 巻き戻しの確認中は、キーやマウスの入力でSceneの状態を変えません。Windowの寸法などは通常どおり伝えます。
+            const bool isInputBlocked = event.GetEventType() >= EventType::KeyPressed
+                && instance.ScenePointer != nullptr && instance.ScenePointer->IsRewindPreviewing() == true;
+            if (event.Handled == false && instance.ScenePointer != nullptr && isInputBlocked == false)
             {
                 instance.ScenePointer->OnEvent(event);
             }

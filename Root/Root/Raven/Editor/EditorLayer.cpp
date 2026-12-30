@@ -88,7 +88,7 @@ std::uint64_t EditorTabValue(EditorDockTabId id)
 bool IsKnownEditorTab(std::uint64_t id)
 {
     return id >= EditorTabValue(EditorDockTabId::SceneView) &&
-        id <= EditorTabValue(EditorDockTabId::Diagnostics);
+        id <= EditorTabValue(EditorDockTabId::Rewind);
 }
 
 const char* GetEditorTabTitle(EditorDockTabId id)
@@ -102,6 +102,7 @@ const char* GetEditorTabTitle(EditorDockTabId id)
     case EditorDockTabId::Statistics: return "Statistics";
     case EditorDockTabId::AnimationDebug: return "Animation Debug";
     case EditorDockTabId::Diagnostics: return "Diagnostics";
+    case EditorDockTabId::Rewind: return "Rewind";
     }
     return "Editor Panel";
 }
@@ -185,6 +186,8 @@ UIElement* EditorLayer::GetRavenPanelRoot(EditorDockTabId tabId) const
         return m_AnimationDebugRavenPanel.GetRootElement();
     case EditorDockTabId::Diagnostics:
         return m_DiagnosticsRavenPanel.GetRootElement();
+    case EditorDockTabId::Rewind:
+        return m_RewindRavenPanel.GetRootElement();
     }
     return nullptr;
 }
@@ -220,7 +223,8 @@ bool EditorLayer::AttachRavenEditorShell()
         EditorDockTabId::SceneHierarchy,
         EditorDockTabId::Inspector,
         EditorDockTabId::Statistics,
-        EditorDockTabId::AnimationDebug, EditorDockTabId::Diagnostics
+        EditorDockTabId::AnimationDebug, EditorDockTabId::Diagnostics,
+        EditorDockTabId::Rewind
     };
     for (EditorDockTabId tabId : tabIds)
     {
@@ -418,6 +422,7 @@ bool EditorLayer::AttachRavenEditorShell()
     m_ShowStatisticsPanel = IsRavenDockPanelVisible(EditorDockTabId::Statistics);
     m_ShowAnimationDebugPanel = IsRavenDockPanelVisible(EditorDockTabId::AnimationDebug);
     m_ShowDiagnosticsPanel = IsRavenDockPanelVisible(EditorDockTabId::Diagnostics);
+    m_ShowRewindPanel = IsRavenDockPanelVisible(EditorDockTabId::Rewind);
     UpdateRavenEditorShellGeometry();
     return true;
 }
@@ -529,6 +534,7 @@ void EditorLayer::SetRavenDockPanelVisible(EditorDockTabId tabId, bool visible)
     m_ShowStatisticsPanel = IsRavenDockPanelVisible(EditorDockTabId::Statistics);
     m_ShowAnimationDebugPanel = IsRavenDockPanelVisible(EditorDockTabId::AnimationDebug);
     m_ShowDiagnosticsPanel = IsRavenDockPanelVisible(EditorDockTabId::Diagnostics);
+    m_ShowRewindPanel = IsRavenDockPanelVisible(EditorDockTabId::Rewind);
 }
 
 void EditorLayer::ToggleRavenDockPanel(EditorDockTabId tabId)
@@ -555,7 +561,8 @@ void EditorLayer::UpdateRavenEditorShellGeometry()
     {
         EditorDockTabId::SceneView, EditorDockTabId::GameView,
         EditorDockTabId::SceneHierarchy, EditorDockTabId::Inspector,
-        EditorDockTabId::Statistics, EditorDockTabId::AnimationDebug, EditorDockTabId::Diagnostics
+        EditorDockTabId::Statistics, EditorDockTabId::AnimationDebug, EditorDockTabId::Diagnostics,
+        EditorDockTabId::Rewind
     };
     for (EditorDockTabId tabId : tabIds)
     {
@@ -579,6 +586,9 @@ void EditorLayer::OnAttach()
         m_DiagnosticsRavenPanel.Attach(m_Application->GetUIContext(), m_Application->GetRuntimeUIFont());
         m_StatisticsRavenPanel.Attach(
             m_Application->GetUIContext(), m_Application->GetRuntimeUIFont());
+        // PanelはSceneを保持せず、操作のたびにその時点のActive Sceneを取得します。
+        m_RewindRavenPanel.Attach(m_Application->GetUIContext(), m_Application->GetRuntimeUIFont(),
+            [this]() { return m_Application != nullptr ? m_Application->GetScene() : nullptr; });
     }
     if (m_Application != nullptr)
     {
@@ -791,6 +801,7 @@ void EditorLayer::OnDetach()
     m_InspectorRavenPanel.Detach();
     m_InspectorController.Unbind(m_InspectorRavenPanel);
     m_DiagnosticsRavenPanel.Detach();
+    m_RewindRavenPanel.Detach();
     m_AnimationDebugRavenPanel.Detach();
     m_StatisticsRavenPanel.Detach();
     DetachRavenEditorShell();
@@ -1052,6 +1063,12 @@ void EditorLayer::OnRavenUIRender(float dt)
 
     UpdateRavenEditorShellGeometry();
 
+    m_RewindRavenPanel.SetVisible(m_ShowRewindPanel);
+    if (m_ShowRewindPanel == true)
+    {
+        m_RewindRavenPanel.Update();
+    }
+
     if (m_StatisticsRavenPanel.IsAttached() == true)
     {
         m_StatisticsRavenPanel.SetVisible(m_ShowStatisticsPanel);
@@ -1224,7 +1241,8 @@ bool EditorLayer::OnUIKeyEvent(const UIKeyEvent& event)
     const EditorDockTabId tabIds[] = {
         EditorDockTabId::SceneView, EditorDockTabId::GameView,
         EditorDockTabId::SceneHierarchy, EditorDockTabId::Inspector,
-        EditorDockTabId::Statistics, EditorDockTabId::AnimationDebug, EditorDockTabId::Diagnostics };
+        EditorDockTabId::Statistics, EditorDockTabId::AnimationDebug, EditorDockTabId::Diagnostics,
+        EditorDockTabId::Rewind };
     for (EditorDockTabId tabId : tabIds)
     {
         const UIElement* panel = GetRavenPanelRoot(tabId);

@@ -32,6 +32,9 @@ struct SceneRewindStatistics
 //
 // 0フレーム前は、最後に保存した状態です。保存はSceneの更新1回につき1回で、停止中の更新は数えません。
 // 保存した状態は共有参照を持つため、履歴が残っている間はMeshやMaterialなども解放されません。
+//
+// 確認モードでは、履歴を捨てずに過去のフレームを表示します。Sceneは更新を止め、保存も行いません。
+// 表示中のフレームを再び選んでも復元しないため、確認中に編集した値は残ります。別のフレームを選ぶと失われます。
 class SceneRewindHistory final
 {
 public:
@@ -45,14 +48,23 @@ public:
     // 予約済みの場合は、新しい要求で置き換えます。
     bool Request(std::size_t framesAgo);
 
-    // 予約があれば復元し、戻した時点より後の履歴を捨てます。Sceneを変更した場合だけtrueを返します。
-    // 復元を拒否された場合、Sceneと履歴は変わらず、予約だけがなくなります。
+    // 次のApplyRequest()で確認モードに入り、指定したフレームを表示する予約をします。履歴にない場合はfalseを返します。
+    bool RequestPreview(std::size_t framesAgo);
+    // 確認中のフレームから再開する予約をします。それより後の履歴を捨てます。確認モードでない場合はfalseを返します。
+    bool RequestResume();
+    // 最後に保存した状態へ戻して確認モードを終える予約をします。履歴は捨てません。確認モードでない場合はfalseを返します。
+    bool RequestCancel();
+
+    // 予約があれば処理します。Sceneを変更した場合だけtrueを返します。確認モード以外では、戻した時点より後の履歴を捨てます。
+    // 復元を拒否された場合、Scene、履歴、確認モードは変わらず、予約だけがなくなります。
     bool ApplyRequest(Scene& scene);
 
     // すべての履歴と予約を捨て、領域も解放します。
     void Clear();
 
     bool HasRequest() const;
+    // 確認モードで表示しているフレームです。確認モードでない場合は値を持ちません。
+    std::optional<std::size_t> GetPreviewedFramesAgo() const;
     const SceneRewindSettings& GetSettings() const;
     SceneRewindStatistics GetStatistics() const;
     const SceneSnapshotStatus& GetLastCaptureStatus() const;
@@ -65,9 +77,25 @@ private:
         std::size_t ByteCount = 0;
     };
 
+    enum class RequestType
+    {
+        Rewind,
+        Preview,
+        Resume,
+        Cancel
+    };
+
+    struct PendingRequest
+    {
+        RequestType Type = RequestType::Rewind;
+        std::size_t FramesAgo = 0;
+    };
+
     // 新しいフレームに使う領域を選びます。上限に達する場合は、最も古いフレームの領域を再利用します。
     Frame AcquireFrame();
     void DiscardOverCapacity();
+    bool RestoreFrame(Scene& scene, std::size_t framesAgo);
+    void DiscardNewerFrames(std::size_t framesAgo);
 
     SceneRewindSettings m_Settings;
     // 古い順に並べます。要素は所有ポインターだけなので、先頭の削除で動く量は小さく抑えられます。
@@ -79,7 +107,8 @@ private:
     std::size_t m_ByteCount = 0;
     std::size_t m_LastFrameByteCount = 0;
     uint64_t m_CapacityDiscardCount = 0;
-    std::optional<std::size_t> m_RequestedFramesAgo;
+    std::optional<PendingRequest> m_Request;
+    std::optional<std::size_t> m_PreviewedFramesAgo;
     SceneSnapshotStatus m_LastCaptureStatus;
     SceneSnapshotStatus m_LastRestoreStatus;
 };

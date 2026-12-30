@@ -20,7 +20,7 @@ cd "$repo/Root/Root"
 mapfile -t sources < <(
     find Raven/Physics Raven/Core/Memory Raven/Core/Jobs Raven/Core/Containers Raven/Diagnostics Raven/Math -name '*.cpp' |
         grep -vE '/(Debug|Tests|Windows)/|GPU|Windows|PoolAllocator' | sort
-    printf '%s\n' Raven/Core/{CPUProfiler,Input,JsonLexicalReader,JsonParser}.cpp Raven/Renderer/Layer/Layer.cpp \
+    printf '%s\n' Raven/Core/{CPUProfiler,Input,JsonLexicalReader,JsonParser,JsonWriter}.cpp Raven/Renderer/Layer/Layer.cpp \
         Raven/Physics/Debug/PhysicsDebugRenderer.cpp \
         Raven/Animation/*.cpp Raven/Character/*.cpp Raven/Character/Debug/CharacterControllerDemo*.cpp \
         Raven/Gltf/{AccessorReader,AccessorReaderSkin,AnimationImporter,GlbReader,GltfDocument,MaterialImporter}.cpp \
@@ -29,7 +29,9 @@ mapfile -t sources < <(
         Raven/Graph/Core/{AdjacencySnapshot,GraphResult}.cpp Raven/Renderer/RHI/RHIResource.cpp \
         Raven/Renderer/Mesh/{Mesh,PrimitiveMeshFactory}.cpp Raven/Renderer/Mesh/Deformation/*.cpp \
         Raven/Scene/{Components,Entity,Scene,SceneCamera,SceneCameraSystem,SceneGraph,SceneRewindHistory,SceneRewindParticipant,SceneSnapshot,SceneTransformSystem}.cpp \
-        Raven/Scene/Tests/{SceneRewindHistorySelfTests,SceneRewindParticipantSelfTests,SceneRewindPhysicsSelfTests,SceneSnapshotSelfTests}.cpp
+        Raven/Scene/Tests/{SceneRewindHistorySelfTests,SceneRewindParticipantSelfTests,SceneRewindPhysicsSelfTests,SceneSnapshotSelfTests}.cpp \
+        Raven/UI/{Core,Docking,Text,Widgets}/*.cpp Raven/Editor/EditorDockLayout.cpp \
+        Raven/Editor/Panels/RewindRavenPanel.cpp Raven/Editor/Tests/RewindRavenPanelSelfTests.cpp
 )
 compile() {
     local source="$1"

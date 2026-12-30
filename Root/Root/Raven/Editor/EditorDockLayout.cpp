@@ -48,6 +48,7 @@ UIDockSpaceSnapshot CreateDefaultEditorDockLayout()
         { kDiagnosticsLeafId, { DockTabId(EditorDockTabId::Statistics), "Statistics", false } },
         { kDiagnosticsLeafId, { DockTabId(EditorDockTabId::AnimationDebug), "Animation Debug", false } },
         { kDiagnosticsLeafId, { DockTabId(EditorDockTabId::Diagnostics), "Diagnostics", false } },
+        { kDiagnosticsLeafId, { DockTabId(EditorDockTabId::Rewind), "Rewind", false } },
         { kInspectorLeafId, { DockTabId(EditorDockTabId::Inspector), "Inspector", false } }
     };
     snapshot.Selections =
@@ -94,7 +95,7 @@ bool BuildEditorDockLayoutForSave(const UIDockSpaceSnapshot& current,
     for (const auto& record : current.Tabs)
     {
         if (record.Tab.Id < DockTabId(EditorDockTabId::SceneView) ||
-            record.Tab.Id > DockTabId(EditorDockTabId::Diagnostics) ||
+            record.Tab.Id > DockTabId(EditorDockTabId::Rewind) ||
             existingIds.insert(record.Tab.Id).second == false)
         {
             if (errorMessage != nullptr)
@@ -119,7 +120,7 @@ bool BuildEditorDockLayoutForSave(const UIDockSpaceSnapshot& current,
     {
         const auto& tab = entry.Record.Tab;
         if (tab.Id < DockTabId(EditorDockTabId::SceneView) ||
-            tab.Id > DockTabId(EditorDockTabId::Diagnostics))
+            tab.Id > DockTabId(EditorDockTabId::Rewind))
         {
             if (errorMessage != nullptr)
             {

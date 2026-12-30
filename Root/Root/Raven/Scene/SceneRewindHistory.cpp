@@ -115,43 +115,101 @@ bool SceneRewindHistory::Request(std::size_t framesAgo)
     {
         return false;
     }
-    m_RequestedFramesAgo = framesAgo;
+    m_Request = PendingRequest{ RequestType::Rewind, framesAgo };
+    return true;
+}
+
+bool SceneRewindHistory::RequestPreview(std::size_t framesAgo)
+{
+    if (framesAgo >= m_Frames.size())
+    {
+        return false;
+    }
+    m_Request = PendingRequest{ RequestType::Preview, framesAgo };
+    return true;
+}
+
+bool SceneRewindHistory::RequestResume()
+{
+    // フレームを選んだ直後に再開した場合も、まだ表示していない選択を優先します。
+    if (m_Request.has_value() == true && m_Request->Type != RequestType::Rewind)
+    {
+        m_Request->Type = RequestType::Resume;
+        return true;
+    }
+    if (m_PreviewedFramesAgo.has_value() == false)
+    {
+        return false;
+    }
+    m_Request = PendingRequest{ RequestType::Resume, *m_PreviewedFramesAgo };
+    return true;
+}
+
+bool SceneRewindHistory::RequestCancel()
+{
+    if (m_PreviewedFramesAgo.has_value() == false
+        && (m_Request.has_value() == false || m_Request->Type == RequestType::Rewind))
+    {
+        return false;
+    }
+    m_Request = PendingRequest{ RequestType::Cancel, 0u };
     return true;
 }
 
 bool SceneRewindHistory::ApplyRequest(Scene& scene)
 {
-    if (m_RequestedFramesAgo.has_value() == false)
+    if (m_Request.has_value() == false)
     {
         return false;
     }
-    const std::size_t framesAgo = *m_RequestedFramesAgo;
+    const PendingRequest request = *m_Request;
     // 例外が発生した場合も、同じ要求を次のフレームで繰り返しません。
-    m_RequestedFramesAgo.reset();
-    if (framesAgo >= m_Frames.size())
+    m_Request.reset();
+    if (request.FramesAgo >= m_Frames.size())
     {
         return false;
     }
 
+    // 確認モードに入る前のSceneは、最後に保存したフレームの状態です。
+    // 表示中のフレームは復元せず、確認中に編集した値を残します。
+    const bool isRestoreRequired = request.Type == RequestType::Rewind
+        || request.FramesAgo != m_PreviewedFramesAgo.value_or(0u);
+    if (isRestoreRequired == true && RestoreFrame(scene, request.FramesAgo) == false)
+    {
+        return false;
+    }
+
+    if (request.Type == RequestType::Preview)
+    {
+        m_PreviewedFramesAgo = request.FramesAgo;
+        return isRestoreRequired;
+    }
+    // 戻した後の更新は別の結果になり得るため、捨てた未来へは戻れないようにします。取り消しは最新のフレームへ戻ります。
+    DiscardNewerFrames(request.FramesAgo);
+    m_PreviewedFramesAgo.reset();
+    return isRestoreRequired;
+}
+
+bool SceneRewindHistory::RestoreFrame(Scene& scene, std::size_t framesAgo)
+{
     const std::size_t frameIndex = m_Frames.size() - 1u - framesAgo;
     m_LastRestoreStatus = m_Frames[frameIndex].Snapshot->Restore(scene, m_Workspace);
     m_ByteCount -= m_WorkspaceByteCount;
     m_WorkspaceByteCount = m_Workspace.GetAllocatedBytes();
     m_ByteCount += m_WorkspaceByteCount;
-    if (m_LastRestoreStatus.IsSucceeded() == false)
-    {
-        return false;
-    }
+    // 上限を超えた場合は、フレームより先に作業領域を解放します。確認モードで戻る先は減りません。
+    DiscardOverCapacity();
+    return m_LastRestoreStatus.IsSucceeded();
+}
 
-    // 戻した後の更新は別の結果になり得るため、捨てた未来へは戻れないようにします。
+void SceneRewindHistory::DiscardNewerFrames(std::size_t framesAgo)
+{
     // 領域の解放は1フレームの時間を超え得るため、ここでは解放せずに次の保存で再利用します。
-    while (m_Frames.size() > frameIndex + 1u)
+    for (std::size_t index = 0u; index < framesAgo; ++index)
     {
         m_SpareFrames.push_back(std::move(m_Frames.back()));
         m_Frames.pop_back();
     }
-    DiscardOverCapacity();
-    return true;
 }
 
 void SceneRewindHistory::Clear()
@@ -162,12 +220,18 @@ void SceneRewindHistory::Clear()
     m_WorkspaceByteCount = 0u;
     m_ByteCount = 0u;
     m_LastFrameByteCount = 0u;
-    m_RequestedFramesAgo.reset();
+    m_Request.reset();
+    m_PreviewedFramesAgo.reset();
 }
 
 bool SceneRewindHistory::HasRequest() const
 {
-    return m_RequestedFramesAgo.has_value();
+    return m_Request.has_value();
+}
+
+std::optional<std::size_t> SceneRewindHistory::GetPreviewedFramesAgo() const
+{
+    return m_PreviewedFramesAgo;
 }
 
 const SceneRewindSettings& SceneRewindHistory::GetSettings() const

@@ -10,6 +10,7 @@
 #include "Raven/Editor/Panels/SceneHierarchyRavenPanel.h"
 #include "Raven/Editor/Panels/StatisticsRavenPanel.h"
 #include "Raven/Editor/Panels/DiagnosticsRavenPanel.h"
+#include "Raven/Editor/Panels/RewindRavenPanel.h"
 #include "Raven/Renderer/Layer/Layer.h"
 #include "Raven/Scene/Entity.h"
 
@@ -194,6 +195,7 @@ private:
     // PanelはEditorLayerが所有しますが、Active Scene等のRuntimeオブジェクトは所有しません。
     // 必要なRuntime参照は各UI Render HookでSnapshot化し、Scene差し替えにも追従します。
     DiagnosticsRavenPanel m_DiagnosticsRavenPanel;
+    RewindRavenPanel m_RewindRavenPanel;
     StatisticsRavenPanel m_StatisticsRavenPanel;
     AnimationDebugRavenPanel m_AnimationDebugRavenPanel;
     SceneHierarchyRavenPanel m_SceneHierarchyRavenPanel;
@@ -253,6 +255,7 @@ private:
     // Workspace保存機能から一元的に表示状態を制御できるようにします。
     bool m_ShowStatisticsPanel = true;
     bool m_ShowDiagnosticsPanel = true;
+    bool m_ShowRewindPanel = true;
     bool m_ShowAnimationDebugPanel = true;
     bool m_ShowSceneHierarchyPanel = true;
     bool m_ShowInspectorPanel = true;

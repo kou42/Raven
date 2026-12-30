@@ -15,6 +15,7 @@ enum class EventType
     WindowFramebufferResize,
     WindowFocusGained,
     WindowFocusLost,
+    // 以降は入力のEventです。Applicationは、KeyPressed以降かどうかで入力とWindowのEventを区別します。
     KeyPressed,
     KeyReleased,
     CharacterTyped,

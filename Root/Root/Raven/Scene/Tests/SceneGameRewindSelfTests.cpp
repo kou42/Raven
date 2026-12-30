@@ -252,10 +252,45 @@ private:
                     + std::to_string(framesAgo) + ", different=" + difference);
             }
         }
+        TestPreview(scene, frames);
         std::cout << "history,scene-game,frames=" << scene.GetRewindHistory()->GetStatistics().FrameCount
                   << ",bytes=" << scene.GetRewindHistory()->GetStatistics().ByteCount << '\n';
         scene.DisableRewind();
         Measure(scene);
+    }
+
+    // 確認モードで全フレームを行き来した後、最も古いフレームから再開し、元の結果との一致を確認します。
+    // 表示する頂点も含めて比べるため、布やゼリーの見た目が選んだフレームに追従することも確認できます。
+    void TestPreview(SceneGame& scene, const std::vector<SceneValues>& frames)
+    {
+        const int historyFrameCount = static_cast<int>(scene.GetRewindHistory()->GetStatistics().FrameCount);
+        Require(historyFrameCount == 60, "the history is full before the preview");
+        const auto show = [&](int framesAgo)
+        {
+            Require(scene.RequestRewindPreview(static_cast<std::size_t>(framesAgo)) == true, "a frame is selected");
+            const int frame = RecordedFrameCount - 1 - framesAgo;
+            // 確認中は、球を作り直すキーを押しても状態が変わりません。
+            const std::string difference = GetDifference(Advance(scene, RespawnFrame), frames[static_cast<std::size_t>(frame)]);
+            Require(difference.empty() == true, "frame " + std::to_string(frame) + " is shown, different=" + difference);
+            Require(static_cast<int>(scene.GetRewindHistory()->GetStatistics().FrameCount) == historyFrameCount,
+                "the preview keeps the history");
+        };
+        for (int framesAgo = 0; framesAgo < historyFrameCount; ++framesAgo)
+        {
+            show(framesAgo);
+        }
+        for (int framesAgo = historyFrameCount - 1; framesAgo >= 0; framesAgo -= 7)
+        {
+            show(framesAgo);
+        }
+        show(historyFrameCount - 1);
+        Require(scene.ResumeFromRewindPreview() == true, "the preview is resumed");
+        for (int frame = RecordedFrameCount - historyFrameCount + 1; frame < RecordedFrameCount; ++frame)
+        {
+            const std::string difference = GetDifference(Advance(scene, frame), frames[static_cast<std::size_t>(frame)]);
+            Require(difference.empty() == true, "frame " + std::to_string(frame) + " is reproduced after the preview, different="
+                + difference);
+        }
     }
 
     Application& m_Application;

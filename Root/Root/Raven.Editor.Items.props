@@ -20,6 +20,7 @@
     <RavenEditorSource Include="Raven\Editor\Panels\AnimationDebugSnapshot.cpp" />
     <RavenEditorSource Include="Raven\Editor\Panels\DiagnosticsRavenPanel.cpp" />
     <RavenEditorSource Include="Raven\Editor\Panels\DiagnosticsViewModel.cpp" />
+    <RavenEditorSource Include="Raven\Editor\Panels\RewindRavenPanel.cpp" />
     <RavenEditorSource Include="Raven\Editor\Panels\EditorViewportRavenPanel.cpp" />
     <RavenEditorSource Include="Raven\Editor\Panels\InspectorController.cpp" />
     <RavenEditorSource Include="Raven\Editor\Panels\InspectorRavenPanel.cpp" />
@@ -51,6 +52,7 @@
     <RavenEditorHeader Include="Raven\Editor\Panels\AnimationDebugSnapshot.h" />
     <RavenEditorHeader Include="Raven\Editor\Panels\DiagnosticsRavenPanel.h" />
     <RavenEditorHeader Include="Raven\Editor\Panels\DiagnosticsViewModel.h" />
+    <RavenEditorHeader Include="Raven\Editor\Panels\RewindRavenPanel.h" />
     <RavenEditorHeader Include="Raven\Editor\Panels\EditorViewportRavenPanel.h" />
     <RavenEditorHeader Include="Raven\Editor\Panels\InspectorController.h" />
     <RavenEditorHeader Include="Raven\Editor\Panels\InspectorRavenPanel.h" />
