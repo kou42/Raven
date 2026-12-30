@@ -1962,7 +1962,7 @@ void TestEditorDockLayoutPolicy()
     namespace fs = std::filesystem;
     const Raven::UIDockSpaceSnapshot defaults = Raven::CreateDefaultEditorDockLayout();
     Check(Raven::kUIDockSnapshotVersion == 1u, "editor dock snapshot version");
-    Check(defaults.Structure.size() == 7u && defaults.Tabs.size() == 7u &&
+    Check(defaults.Structure.size() == 7u && defaults.Tabs.size() == 8u &&
         defaults.Selections.size() == 4u, "editor dock default shape");
     Check(std::all_of(defaults.Tabs.begin(), defaults.Tabs.end(),
         [](const Raven::UIDockTabRecord& record)
@@ -1979,7 +1979,7 @@ void TestEditorDockLayoutPolicy()
         return std::make_unique<Raven::UIElement>();
     };
     Check(restored.RestoreSnapshot(defaults, factory), "editor dock default restores");
-    Check(created == 7, "editor dock creates every panel");
+    Check(created == 8, "editor dock creates every panel");
 
     // CI/Sandboxでも原子的renameが許可されるWorkspace配下に一時Directoryを作ります。
     const fs::path directory = fs::current_path() /
