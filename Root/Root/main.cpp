@@ -2,9 +2,11 @@
 #include <Windows.h>
 #endif
 
+#include <algorithm>
 #include <filesystem>
 #include <array>
 #include <string>
+#include <string_view>
 #include <iostream>
 #include <cstdlib>
 #include "Raven/Renderer/RHI/ClearBackendDemo.h"
@@ -43,6 +45,7 @@
 #include "Raven/Editor/Tests/DataDocumentEditCommandTests.h"
 #include "Raven/Scene/Debug/EditorBackendComparisonScene.h"
 #include "Raven/Editor/EditorLayer.h"
+#include "Raven/Lab/UI/LabLayer.h"
 #include "Raven/Debug/BrowserDebugConfig.h"
 #include "Raven/Debug/BrowserDebugServer.h"
 #include "Raven/Debug/BrowserDebugViewer.h"
@@ -151,6 +154,7 @@ int main(int argc, char* argv[])
     bool chargedParticleDemo = false;
     bool physicsFieldDemo = false;
     bool editorBackendComparison = false;
+    bool isLabMode = false;
     bool testSceneFluid = false;
     bool hasPassedSceneFluid = false;
     std::unique_ptr<Raven::Input> pSceneGameRewindInput;
@@ -169,12 +173,31 @@ int main(int argc, char* argv[])
     }
 #endif
 
+    // Raven Labは通常のSceneやDemoを生成しません。黙って無視される引数を残さないよう、
+    // 組み合わせられる引数以外は、テストやDemoを実行する前に拒否します。
+    const bool hasLabArgument = std::any_of(argv + 1, argv + argc,
+        [](const char* pArgument) { return std::string_view(pArgument) == "--lab"; });
+    for (int argumentIndex = 1; hasLabArgument == true && argumentIndex < argc; ++argumentIndex)
+    {
+        const std::string_view argument = argv[argumentIndex];
+        if (argument != "--lab" && argument != "--backend=opengl" && argument.starts_with("--diagnostics-") == false)
+        {
+            std::cerr << "--lab cannot be combined with " << argument << ".\n";
+            return 1;
+        }
+    }
+
     // Backend指定を通常の起動引数へ追加します。Explicit Sceneはまだ独立Runtimeへ接続し、
     // 未対応のApplication/Editor描画をOpenGLへ暗黙fallbackさせません。
     // 従来の --scene-* / --clear-* 検証入口は移行中も維持します。
     for (int argumentIndex = 1; argumentIndex < argc; ++argumentIndex)
     {
         const std::string backendArgument = argv[argumentIndex];
+        if (backendArgument == "--lab")
+        {
+            isLabMode = true;
+            continue;
+        }
         if (backendArgument == "--test-scene-fluid")
         {
             testSceneFluid = true;
@@ -883,7 +906,7 @@ int main(int argc, char* argv[])
         }
         else if (backendArgument != "--backend=opengl")
         {
-            std::cerr << "Unknown argument. Use --destruction-wall-demo, --astro-demo, --test-astro-demo, --thermal-demo, --test-thermal-demo, --joule-demo, --test-joule-demo, --em-wave-demo, --test-em-wave-demo, --dam-break-demo, --test-dam-break-demo, --particle-demo, --test-particle-demo, --backend=opengl, --backend=vulkan, --backend=dx12, "
+            std::cerr << "Unknown argument. Use --lab, --destruction-wall-demo, --astro-demo, --test-astro-demo, --thermal-demo, --test-thermal-demo, --joule-demo, --test-joule-demo, --em-wave-demo, --test-em-wave-demo, --dam-break-demo, --test-dam-break-demo, --particle-demo, --test-particle-demo, --backend=opengl, --backend=vulkan, --backend=dx12, "
                 "--editor-backend-comparison, --test-editor-viewport, --test-data-document-edit, "
                 "--test-flat-hash-map, --test-flat-hash-set, --test-memory-containers, --test-string, --test-name, "
                 "--test-animation-runtime, "
@@ -1162,6 +1185,15 @@ int main(int argc, char* argv[])
     }
 
     Raven::Application app(applicationSpecification);
+
+    if (isLabMode == true)
+    {
+        // Sceneを登録せず、LabのLayerだけでApplicationのFrame処理を利用します。
+        // EditorLayerを生成しないため、Editorの配置ファイルは読み書きしません。
+        app.PushLayer(Raven::CreateScope<Raven::lab::LabLayer>(app));
+        app.Run();
+        return 0;
+    }
 
     if (destructionWallDemo == true)
     {

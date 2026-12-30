@@ -136,13 +136,14 @@ void TestUIImmediateContext()
         CheckImmediate(Raven::ph::DrawPhysicsDebugImmediatePanel(
             debugImmediate, settings, nullptr) == false, "debug panel initially unchanged");
         CheckImmediate(debugImmediate.EndFrame() == true, "debug panel EndFrame");
-        CheckImmediate(debugImmediate.GetCachedWidgetCount() == 14u,
+        // Debug用Panel 15個（Panel自身と子14個）と、場の表示用Panel 19個（Panel自身と子18個）です。
+        CheckImmediate(debugImmediate.GetCachedWidgetCount() == 34u,
             "debug panel widgets cached");
         CheckImmediate(debugImmediate.BeginFrame() == true, "debug panel reuse BeginFrame");
         CheckImmediate(Raven::ph::DrawPhysicsDebugImmediatePanel(
             debugImmediate, settings, nullptr) == false, "debug panel reused");
         CheckImmediate(debugImmediate.EndFrame() == true, "debug panel reuse EndFrame");
-        CheckImmediate(debugImmediate.GetCachedWidgetCount() == 14u,
+        CheckImmediate(debugImmediate.GetCachedWidgetCount() == 34u,
             "debug panel widget count stable");
         auto* debugPanel = dynamic_cast<Raven::UIPanel*>(
             debugContext.GetRootElement().GetChildren().front().get());
@@ -151,15 +152,15 @@ void TestUIImmediateContext()
             CheckImmediate(false, "debug panel child count");
             return;
         }
-        CheckImmediate(debugPanel->GetChildren().size() == 13u, "debug panel child count");
+        CheckImmediate(debugPanel->GetChildren().size() == 14u, "debug panel child count");
         settings.ContactNormalLength = 1.25f;
         settings.ContactPointRadius = 0.075f;
         CheckImmediate(debugImmediate.BeginFrame() == true, "debug external values BeginFrame");
         CheckImmediate(Raven::ph::DrawPhysicsDebugImmediatePanel(
             debugImmediate, settings, nullptr) == false, "debug external values");
         CheckImmediate(debugImmediate.EndFrame() == true, "debug external values EndFrame");
-        auto* normalLabel = dynamic_cast<Raven::UILabel*>(debugPanel->GetChildren()[9].get());
-        auto* radiusLabel = dynamic_cast<Raven::UILabel*>(debugPanel->GetChildren()[11].get());
+        auto* normalLabel = dynamic_cast<Raven::UILabel*>(debugPanel->GetChildren()[10].get());
+        auto* radiusLabel = dynamic_cast<Raven::UILabel*>(debugPanel->GetChildren()[12].get());
         CheckImmediate(normalLabel != nullptr &&
             normalLabel->GetText() == "Normal Length: 1.25", "normal length text");
         CheckImmediate(radiusLabel != nullptr &&
@@ -187,7 +188,7 @@ void TestUIImmediateContext()
         CheckImmediate(Raven::ph::DrawPhysicsDebugImmediatePanel(
             debugImmediate, settings, nullptr) == false, "debug panel restored");
         CheckImmediate(debugImmediate.EndFrame() == true, "debug restored EndFrame");
-        CheckImmediate(debugImmediate.GetCachedWidgetCount() == 14u,
+        CheckImmediate(debugImmediate.GetCachedWidgetCount() == 34u,
             "debug panel rebuilt without stale cache");
     }
 
