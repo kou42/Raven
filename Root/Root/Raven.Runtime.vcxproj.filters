@@ -2,6 +2,11 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Raven" />
+    <Filter Include="Raven\AI" />
+    <Filter Include="Raven\AI\Core" />
+    <Filter Include="Raven\AI\Model" />
+    <Filter Include="Raven\AI\Numerics" />
+    <Filter Include="Raven\AI\Policy" />
     <Filter Include="Raven\Animation" />
     <Filter Include="Raven\Animation\Debug" />
     <Filter Include="Raven\Character" />
@@ -84,8 +89,23 @@
     <Filter Include="Raven\UI\Widgets" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Raven\AI\Core\AiStatus.cpp"><Filter>Raven\AI\Core</Filter></ClCompile>
+    <ClCompile Include="Raven\AI\Core\PolicySchema.cpp"><Filter>Raven\AI\Core</Filter></ClCompile>
+    <ClCompile Include="Raven\AI\Numerics\TensorShape.cpp"><Filter>Raven\AI\Numerics</Filter></ClCompile>
+    <ClCompile Include="Raven\AI\Policy\ActionValidator.cpp"><Filter>Raven\AI\Policy</Filter></ClCompile>
     <ClCompile Include="Raven\Animation\AnimationClip.cpp"><Filter>Raven\Animation</Filter></ClCompile>
     <ClCompile Include="Raven\Animation\AnimationSignalBake.cpp"><Filter>Raven\Animation</Filter></ClCompile>
+    <ClInclude Include="Raven\AI\Core\AiStatus.h"><Filter>Raven\AI\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\AI\Core\Policy.h"><Filter>Raven\AI\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\AI\Core\PolicyResult.h"><Filter>Raven\AI\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\AI\Core\PolicySchema.h"><Filter>Raven\AI\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\AI\Model\Parameter.h"><Filter>Raven\AI\Model</Filter></ClInclude>
+    <ClInclude Include="Raven\AI\Numerics\AiKernels.h"><Filter>Raven\AI\Numerics</Filter></ClInclude>
+    <ClInclude Include="Raven\AI\Numerics\BatchMatrix.h"><Filter>Raven\AI\Numerics</Filter></ClInclude>
+    <ClInclude Include="Raven\AI\Numerics\MatrixView.h"><Filter>Raven\AI\Numerics</Filter></ClInclude>
+    <ClInclude Include="Raven\AI\Numerics\StableMath.h"><Filter>Raven\AI\Numerics</Filter></ClInclude>
+    <ClInclude Include="Raven\AI\Numerics\TensorShape.h"><Filter>Raven\AI\Numerics</Filter></ClInclude>
+    <ClInclude Include="Raven\AI\Policy\ActionValidator.h"><Filter>Raven\AI\Policy</Filter></ClInclude>
     <ClInclude Include="Raven\Animation\AnimationClip.h"><Filter>Raven\Animation</Filter></ClInclude>
     <ClInclude Include="Raven\Animation\AnimationSignalBake.h"><Filter>Raven\Animation</Filter></ClInclude>
     <ClInclude Include="Raven\Animation\AnimationKeyframe.h"><Filter>Raven\Animation</Filter></ClInclude>
@@ -244,6 +264,10 @@
     <ClCompile Include="Raven\Physics\Collision\BoxCollision.cpp"><Filter>Raven\Physics\Collision</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Collision\BroadPhase.cpp"><Filter>Raven\Physics\Collision</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Collision\BroadPhase.h"><Filter>Raven\Physics\Collision</Filter></ClInclude>
+    <None Include="Raven\AI\Numerics\AiKernels.inl"><Filter>Raven\AI\Numerics</Filter></None>
+    <None Include="Raven\AI\Numerics\BatchMatrix.inl"><Filter>Raven\AI\Numerics</Filter></None>
+    <None Include="Raven\AI\Numerics\MatrixView.inl"><Filter>Raven\AI\Numerics</Filter></None>
+    <None Include="Raven\AI\Numerics\StableMath.inl"><Filter>Raven\AI\Numerics</Filter></None>
     <None Include="Raven\Physics\Collision\BroadPhase.inl"><Filter>Raven\Physics\Collision</Filter></None>
     <ClInclude Include="Raven\Physics\Collision\Capsule.h"><Filter>Raven\Physics\Collision</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Collision\CapsuleCollision.cpp"><Filter>Raven\Physics\Collision</Filter></ClCompile>

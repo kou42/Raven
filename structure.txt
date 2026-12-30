@@ -68,6 +68,34 @@ D:.
     |   |       glfw3.lib
     |   |
     |   +---Raven
+    |   |   +---AI
+    |   |   |   +---Core
+    |   |   |   |       AiStatus.cpp
+    |   |   |   |       AiStatus.h
+    |   |   |   |       Policy.h
+    |   |   |   |       PolicyResult.h
+    |   |   |   |       PolicySchema.cpp
+    |   |   |   |       PolicySchema.h
+    |   |   |   |
+    |   |   |   +---Model
+    |   |   |   |       Parameter.h
+    |   |   |   |
+    |   |   |   +---Numerics
+    |   |   |   |       AiKernels.h
+    |   |   |   |       AiKernels.inl
+    |   |   |   |       BatchMatrix.h
+    |   |   |   |       BatchMatrix.inl
+    |   |   |   |       MatrixView.h
+    |   |   |   |       MatrixView.inl
+    |   |   |   |       StableMath.h
+    |   |   |   |       StableMath.inl
+    |   |   |   |       TensorShape.cpp
+    |   |   |   |       TensorShape.h
+    |   |   |   |
+    |   |   |   \---Policy
+    |   |   |           ActionValidator.cpp
+    |   |   |           ActionValidator.h
+    |   |   |
     |   |   +---Animation
     |   |   |   |   AnimationClip.cpp
     |   |   |   |   AnimationClip.h

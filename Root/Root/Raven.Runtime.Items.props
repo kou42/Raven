@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <RavenRuntimeSource Include="Raven\AI\Core\AiStatus.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Core\PolicySchema.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Numerics\TensorShape.cpp" />
+    <RavenRuntimeSource Include="Raven\AI\Policy\ActionValidator.cpp" />
     <RavenRuntimeSource Include="Raven\Animation\AnimationClip.cpp" />
     <RavenRuntimeSource Include="Raven\Animation\AnimationSignalBake.cpp" />
     <RavenRuntimeSource Include="Raven\Animation\AnimationRuntimeDebug.cpp" />
@@ -148,6 +152,17 @@
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Operators\GridDifferential.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\GridTransport.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Transport\ImplicitGridTransportOperator.cpp" />
+    <RavenRuntimeHeader Include="Raven\AI\Core\AiStatus.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Core\Policy.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Core\PolicyResult.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Core\PolicySchema.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Model\Parameter.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Numerics\AiKernels.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Numerics\BatchMatrix.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Numerics\MatrixView.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Numerics\StableMath.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Numerics\TensorShape.h" />
+    <RavenRuntimeHeader Include="Raven\AI\Policy\ActionValidator.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Interpolation\Interpolation.h" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Interpolation\Interpolation.cpp" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Interpolation\GridSampling.h" />
@@ -172,6 +187,10 @@
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearOperatorConcept.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearPreconditioner.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Linear\LinearSolveTypes.h" />
+    <RavenRuntimeInline Include="Raven\AI\Numerics\AiKernels.inl" />
+    <RavenRuntimeInline Include="Raven\AI\Numerics\BatchMatrix.inl" />
+    <RavenRuntimeInline Include="Raven\AI\Numerics\MatrixView.inl" />
+    <RavenRuntimeInline Include="Raven\AI\Numerics\StableMath.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Linear\LinearSolver.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Continuum\ContinuumTypes.inl" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\MultigridKernels.cpp" />
