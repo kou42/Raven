@@ -6,7 +6,7 @@
 #include <thread>
 #include <utility>
 
-#include "Raven/Core/CPUProfiler.h"
+#include "Raven/Physics/Solver/PhysicsMeasurement.h"
 
 namespace Raven
 {
@@ -112,10 +112,10 @@ void SoftBodyTriangleSpatialHashGrid::BuildTriangles(
     // Scratch resize・Counter resetを子Scopeへ分けます。
     // Scratchはmember vectorなので、2回目以降のXPBD iterationではcapacityを再利用できます。
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.Prepare");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.Prepare");
 
         {
-            RAVEN_PROFILE_SCOPE(
+            RAVEN_PHYSICS_PROFILE_SCOPE(
                 "SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.Prepare.Generation");
 
             ++m_CurrentGeneration;
@@ -134,20 +134,20 @@ void SoftBodyTriangleSpatialHashGrid::BuildTriangles(
 
         {
             // 通常iterationでは即returnし、初回Build時だけBucket配列の確保時間を含みます。
-            RAVEN_PROFILE_SCOPE(
+            RAVEN_PHYSICS_PROFILE_SCOPE(
                 "SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.Prepare.BucketCapacity");
             EnsureInitialBucketCapacity(triangles.size());
         }
 
         {
-            RAVEN_PROFILE_SCOPE(
+            RAVEN_PHYSICS_PROFILE_SCOPE(
                 "SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.Prepare.ScratchResize");
             m_BuildBounds.resize(triangles.size());
             m_BuildCellRanges.resize(triangles.size());
         }
 
         {
-            RAVEN_PROFILE_SCOPE(
+            RAVEN_PHYSICS_PROFILE_SCOPE(
                 "SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.Prepare.CounterReset");
 
             // CellRegistrationの統計はBuild単位でリセットします。
@@ -175,7 +175,7 @@ void SoftBodyTriangleSpatialHashGrid::BuildTriangles(
     // 走査していました。3つのCacheを1 passで構築し、同じParticle Positionをcacheへ載っている間に
     // 再利用し、Triangle数 x SolverIterationsに比例する余分な走査とscratch readを削減します。
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.AABB");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.AABB");
 
         // ====================================================================
         // 2-1. Bounds + Edge Half-Space Cache
@@ -183,7 +183,7 @@ void SoftBodyTriangleSpatialHashGrid::BuildTriangles(
         // Topology検証、Expansion込みAABB、Closest Point前のEdge Reject用Cacheを同時に構築します。
         // Edge CacheはValid flagを先に落とし、退化Triangleに前iterationの値が残らないようにします。
         {
-            RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.AABB.Bounds");
+            RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.AABB.Bounds");
 
             for (std::size_t triangleIndex = 0u; triangleIndex < triangles.size(); ++triangleIndex)
             {
@@ -309,7 +309,7 @@ void SoftBodyTriangleSpatialHashGrid::BuildTriangles(
         // 通常経路では Triangle数 x SolverIterations x 3回のsqrtを完全に省略できます。
         if (m_DetailedProfilingEnabled)
         {
-            RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.AABB.Metrics");
+            RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.AABB.Metrics");
 
             for (std::size_t triangleIndex = 0u; triangleIndex < triangles.size(); ++triangleIndex)
             {
@@ -343,7 +343,7 @@ void SoftBodyTriangleSpatialHashGrid::BuildTriangles(
     // AABBが跨ぐCell数そのもののどれが支配的かをCounterで切り分けます。
     // Hot loopではTimer/Mutex/文字列生成を行わず、整数Counterだけを更新します。
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.CellRegistration");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.CellRegistration");
         if (m_DetailedProfilingEnabled == false)
         {
             // 通常経路では診断用Timer/Counterの条件分岐をCell登録ごとに評価しません。
@@ -352,7 +352,7 @@ void SoftBodyTriangleSpatialHashGrid::BuildTriangles(
         else
         {
             using TimingClock = std::chrono::steady_clock;
-            const bool detailedTimingEnabled = CPUProfiler::Get().IsEnabled();
+            const bool detailedTimingEnabled = measurement::IsCpuProfilingEnabled();
             const TimingClock::time_point registrationStart = detailedTimingEnabled
                 ? TimingClock::now()
                 : TimingClock::time_point{};
@@ -431,8 +431,7 @@ void SoftBodyTriangleSpatialHashGrid::BuildTriangles(
 
     // CellRegistration削減へ進む前に、CellSizeとTriangle実寸・Expansionの比率を確認します。
     // ここもBuild終了後にまとめてProfilerへ送るため、Hot loopにはProfiler APIを追加しません。
-    CPUProfiler& profiler = CPUProfiler::Get();
-    if (m_DetailedProfilingEnabled && profiler.IsEnabled())
+    if (m_DetailedProfilingEnabled && measurement::IsCpuProfilingEnabled())
     {
         const double averageTriangleEdgeLength = triangleEdgeSampleCount > 0u
             ? triangleEdgeLengthSum / static_cast<double>(triangleEdgeSampleCount)
@@ -452,15 +451,15 @@ void SoftBodyTriangleSpatialHashGrid::BuildTriangles(
             ? maximumTriangleEdgeLength / cellSize
             : 0.0;
 
-        profiler.AddCounter("SoftBody.TriangleHash.CellSize", cellSize);
-        profiler.AddCounter("SoftBody.TriangleHash.Expansion", expansionValue);
-        profiler.AddCounter("SoftBody.TriangleHash.ExpansionToCellSize", expansionToCellSize);
-        profiler.AddCounter("SoftBody.TriangleHash.AverageTriangleEdgeLength", averageTriangleEdgeLength);
-        profiler.AddCounter("SoftBody.TriangleHash.MaxTriangleEdgeLength", maximumTriangleEdgeLength);
-        profiler.AddCounter("SoftBody.TriangleHash.AverageEdgeToCellSize", averageEdgeToCellSize);
-        profiler.AddCounter("SoftBody.TriangleHash.MaxEdgeToCellSize", maximumEdgeToCellSize);
-        profiler.AddCounter("SoftBody.TriangleHash.AverageCellSpanVolume", averageCellSpanVolume);
-        profiler.AddCounter("SoftBody.TriangleHash.MaxCellSpanVolume", static_cast<double>(maximumCellSpanVolume));
+        measurement::AddCpuCounter("SoftBody.TriangleHash.CellSize", cellSize);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.Expansion", expansionValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.ExpansionToCellSize", expansionToCellSize);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.AverageTriangleEdgeLength", averageTriangleEdgeLength);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.MaxTriangleEdgeLength", maximumTriangleEdgeLength);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.AverageEdgeToCellSize", averageEdgeToCellSize);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.MaxEdgeToCellSize", maximumEdgeToCellSize);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.AverageCellSpanVolume", averageCellSpanVolume);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.MaxCellSpanVolume", static_cast<double>(maximumCellSpanVolume));
     }
 }
 
@@ -644,8 +643,7 @@ void SoftBodyTriangleSpatialHashGrid::GenerateParticleTriangleCandidates(
     // NarrowPhaseCount（Solver側）と合わせると、
     //   Cell Candidate -> Expanded AABB -> Topology -> Plane Distance -> Edge Half-Space -> Closest Point
     // のどこで候補を削減できているか確認できます。
-    CPUProfiler& profiler = CPUProfiler::Get();
-    if (m_DetailedProfilingEnabled && profiler.IsEnabled())
+    if (m_DetailedProfilingEnabled && measurement::IsCpuProfilingEnabled())
     {
         const double candidateCount = static_cast<double>(cellCandidateCount);
         const double aabbRejectCount = static_cast<double>(expandedAABBRejectCount);
@@ -672,18 +670,18 @@ void SoftBodyTriangleSpatialHashGrid::GenerateParticleTriangleCandidates(
             : 0.0;
         const double closestPointCandidateCount = static_cast<double>(outPairs.size());
 
-        profiler.AddCounter("SoftBody.TriangleHash.CellCandidateCount", candidateCount);
-        profiler.AddCounter("SoftBody.TriangleHash.ExpandedAABBRejectCount", aabbRejectCount);
-        profiler.AddCounter("SoftBody.TriangleHash.ExpandedAABBRejectRatio", aabbRejectRatio);
-        profiler.AddCounter("SoftBody.TriangleHash.TopologyRejectCount", topologyRejectCountValue);
-        profiler.AddCounter("SoftBody.TriangleHash.TopologyRejectRatio", topologyRejectRatio);
-        profiler.AddCounter("SoftBody.TriangleHash.PlaneTestCount", planeTestCountValue);
-        profiler.AddCounter("SoftBody.TriangleHash.PlaneRejectCount", planeRejectCountValue);
-        profiler.AddCounter("SoftBody.TriangleHash.PlaneRejectRatio", planeRejectRatio);
-        profiler.AddCounter("SoftBody.TriangleHash.EdgeHalfSpaceTestCount", edgeHalfSpaceTestCountValue);
-        profiler.AddCounter("SoftBody.TriangleHash.EdgeHalfSpaceRejectCount", edgeHalfSpaceRejectCountValue);
-        profiler.AddCounter("SoftBody.TriangleHash.EdgeHalfSpaceRejectRatio", edgeHalfSpaceRejectRatio);
-        profiler.AddCounter("SoftBody.TriangleHash.ClosestPointCandidateCount", closestPointCandidateCount);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.CellCandidateCount", candidateCount);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.ExpandedAABBRejectCount", aabbRejectCount);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.ExpandedAABBRejectRatio", aabbRejectRatio);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.TopologyRejectCount", topologyRejectCountValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.TopologyRejectRatio", topologyRejectRatio);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.PlaneTestCount", planeTestCountValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.PlaneRejectCount", planeRejectCountValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.PlaneRejectRatio", planeRejectRatio);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.EdgeHalfSpaceTestCount", edgeHalfSpaceTestCountValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.EdgeHalfSpaceRejectCount", edgeHalfSpaceRejectCountValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.EdgeHalfSpaceRejectRatio", edgeHalfSpaceRejectRatio);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.ClosestPointCandidateCount", closestPointCandidateCount);
     }
 }
 
@@ -975,8 +973,7 @@ SoftBodyTriangleSpatialHashGrid::GetOrActivateBucket(
 void SoftBodyTriangleSpatialHashGrid::SubmitCellRegistrationTimings(
     double totalMilliseconds) const
 {
-    CPUProfiler& profiler = CPUProfiler::Get();
-    if (profiler.IsEnabled() == false || m_BuildTimingSampleCount == 0u)
+    if (measurement::IsCpuProfilingEnabled() == false || m_BuildTimingSampleCount == 0u)
     {
         return;
     }
@@ -994,29 +991,19 @@ void SoftBodyTriangleSpatialHashGrid::SubmitCellRegistrationTimings(
         totalMilliseconds - hashMilliseconds - probeMilliseconds
             - activateMilliseconds - pushBackMilliseconds);
 
-    const auto addTimingResult = [&profiler](const char* name, double milliseconds)
-    {
-        CPUProfileResult result{};
-        result.Name = name;
-        result.DurationMilliseconds = milliseconds;
-        result.ThreadId = std::this_thread::get_id();
-        result.Depth = 0u;
-        profiler.AddResult(std::move(result));
-    };
-
-    addTimingResult(
+    measurement::AddTimingResult(
         "SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.CellRegistration.RangeIteration",
         rangeIterationMilliseconds);
-    addTimingResult(
+    measurement::AddTimingResult(
         "SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.CellRegistration.Hash",
         hashMilliseconds);
-    addTimingResult(
+    measurement::AddTimingResult(
         "SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.CellRegistration.Probe",
         probeMilliseconds);
-    addTimingResult(
+    measurement::AddTimingResult(
         "SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.CellRegistration.BucketActivate",
         activateMilliseconds);
-    addTimingResult(
+    measurement::AddTimingResult(
         "SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild.CellRegistration.TrianglePushBack",
         pushBackMilliseconds);
 
@@ -1029,9 +1016,9 @@ void SoftBodyTriangleSpatialHashGrid::SubmitCellRegistrationTimings(
         const double inverseRegistrationCount =
             1.0 / static_cast<double>(m_BuildRegistrationCount);
         const auto addNanosecondsPerRegistration =
-            [&profiler, inverseRegistrationCount](const char* name, double milliseconds)
+            [inverseRegistrationCount](const char* name, double milliseconds)
         {
-            profiler.AddCounter(
+            measurement::AddCpuCounter(
                 name,
                 milliseconds * MillisecondsToNanoseconds * inverseRegistrationCount);
         };
@@ -1089,8 +1076,7 @@ SoftBodyTriangleSpatialHashGrid::FindActiveBucket(const CellCoord& cell) const
 void SoftBodyTriangleSpatialHashGrid::SubmitCellRegistrationCounters(
     std::size_t validTriangleCount) const
 {
-    CPUProfiler& profiler = CPUProfiler::Get();
-    if (profiler.IsEnabled() == false)
+    if (measurement::IsCpuProfilingEnabled() == false)
     {
         return;
     }
@@ -1162,45 +1148,45 @@ void SoftBodyTriangleSpatialHashGrid::SubmitCellRegistrationCounters(
 
     // 1 Buildにつき各Counterを1回だけ登録します。
     // StatisticsPanel側では12 iteration分をTotal / Average / Maxとして集計できます。
-    profiler.AddCounter("SoftBody.TriangleHash.RegistrationCount", registrationCount);
-    profiler.AddCounter("SoftBody.TriangleHash.ActiveCellCount", activeCellCount);
-    profiler.AddCounter("SoftBody.TriangleHash.AverageCellsPerTriangle", averageCellsPerTriangle);
-    profiler.AddCounter("SoftBody.TriangleHash.AverageTrianglesPerCell", averageTrianglesPerCell);
-    profiler.AddCounter("SoftBody.TriangleHash.AverageProbeCount", averageProbeCount);
-    profiler.AddCounter("SoftBody.TriangleHash.MaxProbeCount", static_cast<double>(m_BuildMaxProbeCount));
-    profiler.AddCounter("SoftBody.TriangleHash.VectorGrowCount", vectorGrowCountValue);
-    profiler.AddCounter("SoftBody.TriangleHash.TableGrowCount", static_cast<double>(m_BuildTableGrowCount));
-    profiler.AddCounter("SoftBody.TriangleHash.LoadFactor", loadFactor);
-    profiler.AddCounter("SoftBody.TriangleHash.MaxCellSpanX", static_cast<double>(m_BuildMaxCellSpanX));
-    profiler.AddCounter("SoftBody.TriangleHash.MaxCellSpanY", static_cast<double>(m_BuildMaxCellSpanY));
-    profiler.AddCounter("SoftBody.TriangleHash.MaxCellSpanZ", static_cast<double>(m_BuildMaxCellSpanZ));
+    measurement::AddCpuCounter("SoftBody.TriangleHash.RegistrationCount", registrationCount);
+    measurement::AddCpuCounter("SoftBody.TriangleHash.ActiveCellCount", activeCellCount);
+    measurement::AddCpuCounter("SoftBody.TriangleHash.AverageCellsPerTriangle", averageCellsPerTriangle);
+    measurement::AddCpuCounter("SoftBody.TriangleHash.AverageTrianglesPerCell", averageTrianglesPerCell);
+    measurement::AddCpuCounter("SoftBody.TriangleHash.AverageProbeCount", averageProbeCount);
+    measurement::AddCpuCounter("SoftBody.TriangleHash.MaxProbeCount", static_cast<double>(m_BuildMaxProbeCount));
+    measurement::AddCpuCounter("SoftBody.TriangleHash.VectorGrowCount", vectorGrowCountValue);
+    measurement::AddCpuCounter("SoftBody.TriangleHash.TableGrowCount", static_cast<double>(m_BuildTableGrowCount));
+    measurement::AddCpuCounter("SoftBody.TriangleHash.LoadFactor", loadFactor);
+    measurement::AddCpuCounter("SoftBody.TriangleHash.MaxCellSpanX", static_cast<double>(m_BuildMaxCellSpanX));
+    measurement::AddCpuCounter("SoftBody.TriangleHash.MaxCellSpanY", static_cast<double>(m_BuildMaxCellSpanY));
+    measurement::AddCpuCounter("SoftBody.TriangleHash.MaxCellSpanZ", static_cast<double>(m_BuildMaxCellSpanZ));
 
     // CellRegistrationの内訳を同じprefixへまとめ、StatisticsPanel上で隣接表示しやすくします。
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "SoftBody.TriangleHash.CellRegistration.BucketActivationCount",
         bucketActivationCountValue);
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "SoftBody.TriangleHash.CellRegistration.BucketActivationRatio",
         bucketActivationRatio);
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "SoftBody.TriangleHash.CellRegistration.ExistingBucketReuseCount",
         existingBucketReuseCountValue);
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "SoftBody.TriangleHash.CellRegistration.ExistingBucketReuseRatio",
         existingBucketReuseRatio);
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "SoftBody.TriangleHash.CellRegistration.ExtraProbeCount",
         extraProbeCountValue);
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "SoftBody.TriangleHash.CellRegistration.ExtraProbePerRegistration",
         extraProbePerRegistration);
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "SoftBody.TriangleHash.CellRegistration.VectorGrowCount",
         vectorGrowCountValue);
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "SoftBody.TriangleHash.CellRegistration.VectorGrowRatio",
         vectorGrowRatio);
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "SoftBody.TriangleHash.CellRegistration.TableGrowCount",
         static_cast<double>(m_BuildTableGrowCount));
 }

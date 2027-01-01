@@ -2,7 +2,7 @@
 
 #include <cstdint>
 
-#include "Raven/Core/CPUProfiler.h"
+#include "Raven/Physics/Solver/PhysicsMeasurement.h"
 
 namespace Raven
 {
@@ -161,8 +161,7 @@ void SoftBodyTriangleSpatialHashGrid::GenerateParticleTriangleCandidates(
 
     // 通常vector版と同じProfiler Counterを送ります。
     // Counter付きvectorへ切り替えたことでCandidate funnel自体が変化していないかも確認できます。
-    CPUProfiler& profiler = CPUProfiler::Get();
-    if (m_DetailedProfilingEnabled && profiler.IsEnabled())
+    if (m_DetailedProfilingEnabled && measurement::IsCpuProfilingEnabled())
     {
         const double candidateCount = static_cast<double>(cellCandidateCount);
         const double aabbRejectCount = static_cast<double>(expandedAABBRejectCount);
@@ -189,18 +188,18 @@ void SoftBodyTriangleSpatialHashGrid::GenerateParticleTriangleCandidates(
             : 0.0;
         const double closestPointCandidateCount = static_cast<double>(outPairs.size());
 
-        profiler.AddCounter("SoftBody.TriangleHash.CellCandidateCount", candidateCount);
-        profiler.AddCounter("SoftBody.TriangleHash.ExpandedAABBRejectCount", aabbRejectCount);
-        profiler.AddCounter("SoftBody.TriangleHash.ExpandedAABBRejectRatio", aabbRejectRatio);
-        profiler.AddCounter("SoftBody.TriangleHash.TopologyRejectCount", topologyRejectCountValue);
-        profiler.AddCounter("SoftBody.TriangleHash.TopologyRejectRatio", topologyRejectRatio);
-        profiler.AddCounter("SoftBody.TriangleHash.PlaneTestCount", planeTestCountValue);
-        profiler.AddCounter("SoftBody.TriangleHash.PlaneRejectCount", planeRejectCountValue);
-        profiler.AddCounter("SoftBody.TriangleHash.PlaneRejectRatio", planeRejectRatio);
-        profiler.AddCounter("SoftBody.TriangleHash.EdgeHalfSpaceTestCount", edgeHalfSpaceTestCountValue);
-        profiler.AddCounter("SoftBody.TriangleHash.EdgeHalfSpaceRejectCount", edgeHalfSpaceRejectCountValue);
-        profiler.AddCounter("SoftBody.TriangleHash.EdgeHalfSpaceRejectRatio", edgeHalfSpaceRejectRatio);
-        profiler.AddCounter("SoftBody.TriangleHash.ClosestPointCandidateCount", closestPointCandidateCount);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.CellCandidateCount", candidateCount);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.ExpandedAABBRejectCount", aabbRejectCount);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.ExpandedAABBRejectRatio", aabbRejectRatio);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.TopologyRejectCount", topologyRejectCountValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.TopologyRejectRatio", topologyRejectRatio);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.PlaneTestCount", planeTestCountValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.PlaneRejectCount", planeRejectCountValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.PlaneRejectRatio", planeRejectRatio);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.EdgeHalfSpaceTestCount", edgeHalfSpaceTestCountValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.EdgeHalfSpaceRejectCount", edgeHalfSpaceRejectCountValue);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.EdgeHalfSpaceRejectRatio", edgeHalfSpaceRejectRatio);
+        measurement::AddCpuCounter("SoftBody.TriangleHash.ClosestPointCandidateCount", closestPointCandidateCount);
     }
 }
 

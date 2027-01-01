@@ -318,6 +318,7 @@
     <ClInclude Include="Raven\Physics\Collision\StaticMeshTriangleBVHQuery.h"><Filter>Raven\Physics\Collision</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Collision\StaticSDFCollider.cpp"><Filter>Raven\Physics\Collision</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Collision\StaticSDFCollider.h"><Filter>Raven\Physics\Collision</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\PhysicsBuildConfig.h"><Filter>Raven\Physics</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Contact.h"><Filter>Raven\Physics</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Conservation\Balance\ConservationBudget.cpp"><Filter>Raven\Physics\Conservation\Balance</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Conservation\Balance\ConservationLedger.cpp"><Filter>Raven\Physics\Conservation\Balance</Filter></ClCompile>
@@ -626,6 +627,7 @@
     <ClCompile Include="Raven\Physics\Solver\JointVelocitySolver.cpp"><Filter>Raven\Physics\Solver</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Solver\ContactSolver.h"><Filter>Raven\Physics\Solver</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Solver\JointVelocitySolver.h"><Filter>Raven\Physics\Solver</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Solver\PhysicsMeasurement.h"><Filter>Raven\Physics\Solver</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Solver\SolverTemporaryAllocationCounter.h"><Filter>Raven\Physics\Solver</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Spatial\LongRangeOctree.cpp"><Filter>Raven\Physics\Spatial</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Spatial\LongRangeOctree.h"><Filter>Raven\Physics\Spatial</Filter></ClInclude>

@@ -1,7 +1,10 @@
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 
 #include "Raven/Core/Containers/FlatHashMap.h"
+#include "Raven/Physics/PhysicsBuildConfig.h"
+#if RAVEN_PHYSICS_USE_RAVEN_HEAP
 #include "Raven/Core/Memory/HeapAllocator.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -27,12 +30,37 @@ std::uint8_t HaloFaceBit(std::size_t axis, bool isUpper)
 
 struct SparseTileGrid::TileIndex
 {
-    // Map は外部所有の Allocator を借用するため、先に Map を破棄する宣言順にする。
-    HeapAllocator m_Allocator;
-    FlatHashMap<std::size_t, std::size_t> m_Slots{ m_Allocator };
+    static std::shared_ptr<Allocator> MakeDefaultAllocator()
+    {
+#if RAVEN_PHYSICS_USE_RAVEN_HEAP
+        return std::make_shared<HeapAllocator>();
+#else
+        return nullptr;
+#endif
+    }
+
+    TileIndex() : TileIndex(MakeDefaultAllocator(), true) {}
+
+    TileIndex(std::shared_ptr<Allocator> allocator, bool isDefault)
+        : m_Allocator(std::move(allocator)), m_Slots(m_Allocator.get()), m_IsDefault(isDefault) {}
+
+    std::unique_ptr<TileIndex> CopyEmpty() const
+    {
+        // 従来の既定Heapはコピーごとに独立。明示注入時だけAllocatorの寿命を共有する。
+        if (m_IsDefault)
+        {
+            return std::make_unique<TileIndex>();
+        }
+        return std::make_unique<TileIndex>(m_Allocator, false);
+    }
+
+    // Map が先に破棄される宣言順。AllocatorのResetはGridの生存中に行わない。
+    std::shared_ptr<Allocator> m_Allocator;
+    FlatHashMap<std::size_t, std::size_t> m_Slots;
+    bool m_IsDefault;
 };
 
-SparseTileGrid::SparseTileGrid() : m_Index(std::make_unique<TileIndex>()) {}
+SparseTileGrid::SparseTileGrid(std::unique_ptr<TileIndex> index) : m_Index(std::move(index)) {}
 SparseTileGrid::~SparseTileGrid() = default;
 SparseTileGrid::SparseTileGrid(SparseTileGrid&& other) noexcept = default;
 SparseTileGrid& SparseTileGrid::operator=(SparseTileGrid&& other) noexcept = default;
@@ -40,7 +68,7 @@ SparseTileGrid& SparseTileGrid::operator=(SparseTileGrid&& other) noexcept = def
 SparseTileGrid::SparseTileGrid(const SparseTileGrid& other)
     : m_TileExtent(other.m_TileExtent), m_ActiveTiles(other.m_ActiveTiles),
       m_ActiveSlots(other.m_ActiveSlots), m_FreeSlots(other.m_FreeSlots),
-      m_Index(other.m_Index != nullptr ? std::make_unique<TileIndex>() : nullptr), m_Tiles(other.m_Tiles),
+      m_Index(other.m_Index != nullptr ? other.m_Index->CopyEmpty() : nullptr), m_Tiles(other.m_Tiles),
       m_DirtyFaces(other.m_DirtyFaces), m_HaloState(other.m_HaloState)
 {
     if (m_Index != nullptr)
@@ -64,7 +92,19 @@ SparseTileGrid& SparseTileGrid::operator=(const SparseTileGrid& other)
 
 std::optional<SparseTileGrid> SparseTileGrid::Create(GridIndex extent, std::span<const GridIndex> activeTiles)
 {
-    SparseTileGrid grid;
+    return CreateWithIndex(extent, activeTiles, std::make_unique<TileIndex>());
+}
+
+std::optional<SparseTileGrid> SparseTileGrid::Create(GridIndex extent, std::span<const GridIndex> activeTiles,
+    std::shared_ptr<Allocator> allocator)
+{
+    return CreateWithIndex(extent, activeTiles, std::make_unique<TileIndex>(std::move(allocator), false));
+}
+
+std::optional<SparseTileGrid> SparseTileGrid::CreateWithIndex(GridIndex extent, std::span<const GridIndex> activeTiles,
+    std::unique_ptr<TileIndex> index)
+{
+    SparseTileGrid grid(std::move(index));
     std::size_t count = 1;
     for (std::size_t axis = 0; axis < extent.size(); ++axis)
     {
@@ -314,7 +354,7 @@ std::size_t SparseTileGrid::GetStorageBytes() const
 
 std::size_t SparseTileGrid::GetIndexStorageBytes() const
 {
-    return m_Index != nullptr ? m_Index->m_Allocator.GetUsedMemory() : 0;
+    return m_Index != nullptr ? m_Index->m_Slots.storage_bytes() : 0;
 }
 
 std::size_t SparseTileGrid::GetTileStorageBytes() const

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <memory>
 #include <unordered_set>
 #include <vector>
 
@@ -290,6 +291,7 @@ class SoftBodySolver
 {
 public:
     SoftBodySolver();
+    explicit SoftBodySolver(const SoftBodySolverSettings& settings);
     SoftBodySolver(const SoftBodySolver& other);
     SoftBodySolver& operator=(const SoftBodySolver& other);
     SoftBodySolver(SoftBodySolver&&) = delete;
@@ -303,26 +305,8 @@ public:
     void SetExternalAcceleration(const math::Vec3& acceleration) { m_ExternalAcceleration = acceleration; }
     const math::Vec3& GetExternalAcceleration() const { return m_ExternalAcceleration; }
 
-    void SetSettings(const SoftBodySolverSettings& settings)
-    {
-        // Allocator Mode変更時は、前Stepで使用したArenaを次のModeへ持ち越さないよう統計と一緒にResetします。
-        // SetSettings()はStep外から呼ぶ前提なので、この時点ではStepローカルContainerは既に破棄済みです。
-        if (m_Settings.TemporaryAllocatorMode != settings.TemporaryAllocatorMode)
-        {
-            m_TemporaryAllocationStatistics.Reset();
-
-            if (settings.TemporaryAllocatorMode == SoftBodyTemporaryAllocatorMode::FrameAllocator)
-            {
-                m_TemporaryAllocationStatistics.SetBackingAllocator(&m_TemporaryFrameAllocator);
-            }
-            else
-            {
-                m_TemporaryAllocationStatistics.SetBackingAllocator(nullptr);
-            }
-        }
-
-        m_Settings = settings;
-    }
+    // Step外で切り替える。Heap構成ではFrameのメモリを保有しない。
+    void SetSettings(const SoftBodySolverSettings& settings);
 
     SoftBodySolverSettings& GetSettings() { return m_Settings; }
     const SoftBodySolverSettings& GetSettings() const { return m_Settings; }
@@ -470,6 +454,8 @@ public:
     }
 
 private:
+    void ConfigureTemporaryAllocator(SoftBodyTemporaryAllocatorMode mode);
+
     // Step開始時の位置をPreviousPositionへ保存し、重力とVelocityから予測位置を作ります。
     void PredictPositions(float deltaTime);
     // Step完了後の集計値だけを発行します。通常Stepで前回の自己衝突値を送らないため区別します。
@@ -525,8 +511,8 @@ private:
 
     // FrameAllocatorはStatisticsより先に構築し、Statisticsへ非所有ポインタとして登録します。
     // member破棄順は宣言の逆順なので、Statisticsが生存している間はBacking Allocatorも必ず生存します。
-    FrameAllocator m_TemporaryFrameAllocator{ SoftBodyTemporaryFrameAllocatorCapacity };
-    SolverTemporaryAllocationStatistics m_TemporaryAllocationStatistics{ &m_TemporaryFrameAllocator };
+    std::unique_ptr<FrameAllocator> m_TemporaryFrameAllocator;
+    SolverTemporaryAllocationStatistics m_TemporaryAllocationStatistics;
 
     // ClothのTriangle Index列はParticle Positionと異なりTopology変更時しか変化しません。
     // Stepローカルvectorとして毎frame構築するとHeap allocationとTopology再生成が発生するため、

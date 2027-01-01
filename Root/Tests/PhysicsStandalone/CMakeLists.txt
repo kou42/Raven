@@ -34,3 +34,59 @@ endforeach()
 add_library(PhysicsStandaloneHeaderChecks OBJECT ${header_checks})
 target_link_libraries(PhysicsStandaloneHeaderChecks PRIVATE Raven::PhysicsCPU)
 set_target_properties(PhysicsStandaloneHeaderChecks PROPERTIES CXX_EXTENSIONS OFF)
+
+# SPHとFrameAllocatorはPHS02の回帰試験用のみ。製品archiveには追加しない。
+raven_physics_test(PhysicsStandalonePHS02
+    PHS02Tests.cpp
+    "${raven_include_root}/Raven/Physics/Fluid/SPHSolver.cpp"
+    "${raven_include_root}/Raven/Physics/Fluid/SPHKernel.cpp"
+    "${raven_include_root}/Raven/Physics/Fluid/FluidSpatialHashGrid.cpp"
+    "${raven_include_root}/Raven/Physics/Particle/ParticleSpatialHashGrid.cpp"
+    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodySolver.cpp"
+    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyIntegratedStep.cpp"
+    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyCloth.cpp"
+    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyParticleTriangleSelfCollision.cpp"
+    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodySelfCollision.cpp"
+    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodySpatialHashGrid.cpp"
+    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyTemporaryCandidateOutput.cpp"
+    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyTriangleSpatialHashGrid.cpp"
+    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyVolumeStep.cpp"
+    "${raven_include_root}/Raven/Physics/SoftBody/XPBDVolumeConstraint.cpp"
+    "${raven_include_root}/Raven/Core/Memory/FrameAllocator.cpp"
+    "${raven_include_root}/Raven/Core/Memory/LinearAllocator.cpp"
+)
+
+# ODR: 同一実行ファイルに計測あり/なしの翻訳単位を混ぜない。
+add_executable(PhysicsStandaloneMeasurement
+    MeasurementTests.cpp
+    "${raven_include_root}/Raven/Physics/Fluid/SPHSolver.cpp"
+    "${raven_include_root}/Raven/Physics/Fluid/SPHKernel.cpp"
+    "${raven_include_root}/Raven/Physics/Fluid/FluidSpatialHashGrid.cpp"
+    "${raven_include_root}/Raven/Physics/Particle/ParticleSpatialHashGrid.cpp"
+    "${raven_include_root}/Raven/Core/CPUProfiler.cpp"
+    "${raven_include_root}/Raven/Diagnostics/DiagnosticAPI.cpp"
+    "${raven_include_root}/Raven/Diagnostics/DiagnosticMeasurement.cpp"
+    "${raven_include_root}/Raven/Diagnostics/DiagnosticCollector.cpp"
+    "${raven_include_root}/Raven/Diagnostics/DiagnosticSink.cpp"
+    "${raven_include_root}/Raven/Diagnostics/DiagnosticMetric.cpp"
+    "${raven_include_root}/Raven/Diagnostics/DiagnosticMessage.cpp"
+    "${raven_include_root}/Raven/Diagnostics/DiagnosticValidation.cpp"
+    "${raven_include_root}/Raven/Diagnostics/Generated/MessageMetadata.generated.cpp"
+    "${raven_include_root}/Raven/Diagnostics/EventBuffer.cpp"
+    "${raven_include_root}/Raven/Diagnostics/MessageDictionary.cpp"
+)
+target_include_directories(PhysicsStandaloneMeasurement PRIVATE "${raven_include_root}")
+target_compile_features(PhysicsStandaloneMeasurement PRIVATE cxx_std_23)
+target_compile_definitions(PhysicsStandaloneMeasurement PRIVATE
+    RAVEN_PHYSICS_ENABLE_JOBS=0
+    RAVEN_PHYSICS_ENABLE_MEASUREMENTS=1
+)
+set_target_properties(PhysicsStandaloneMeasurement PROPERTIES CXX_EXTENSIONS OFF)
+if(MSVC)
+    target_compile_options(PhysicsStandaloneMeasurement PRIVATE /utf-8)
+    target_compile_definitions(PhysicsStandaloneMeasurement PRIVATE NOMINMAX _ENABLE_EXTENDED_ALIGNED_STORAGE)
+endif()
+find_package(Threads REQUIRED)
+target_link_libraries(PhysicsStandaloneMeasurement PRIVATE Threads::Threads)
+add_test(NAME PhysicsStandaloneMeasurement COMMAND PhysicsStandaloneMeasurement)
+set_tests_properties(PhysicsStandaloneMeasurement PROPERTIES TIMEOUT 120)

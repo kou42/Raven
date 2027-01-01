@@ -1474,6 +1474,7 @@ D:.
     |   |   |   |   ConservationObservationController.cpp
     |   |   |   |   ConservationObservationController.h
     |   |   |   |   Contact.h
+    |   |   |   |   PhysicsBuildConfig.h
     |   |   |   |   PhysicsConservationMonitor.cpp
     |   |   |   |   PhysicsConservationMonitor.h
     |   |   |   |   PhysicsSimulationWorld.cpp
@@ -1909,6 +1910,7 @@ D:.
     |   |   |   |       ContactSolver.h
     |   |   |   |       JointVelocitySolver.cpp
     |   |   |   |       JointVelocitySolver.h
+    |   |   |   |       PhysicsMeasurement.h
     |   |   |   |       SolverTemporaryAllocationCounter.h
     |   |   |   |
     |   |   |   +---Spatial

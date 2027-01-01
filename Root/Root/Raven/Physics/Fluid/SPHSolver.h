@@ -6,6 +6,7 @@
 #include <span>
 #include <vector>
 
+#include "Raven/Physics/PhysicsBuildConfig.h"
 #include "Raven/Physics/Fluid/FluidParticle.h"
 #include "Raven/Physics/Fluid/FluidSpatialHashGrid.h"
 #include "Raven/Physics/Fluid/SPHKernel.h"
@@ -29,7 +30,7 @@ public:
     // SoA経路は比較用です。公開粒子配列の順序はどの経路でも維持します。
     enum class ParticleLayout { AoS, SoA, CellSortedSoA, CellSortedAVX2 };
     // 比較用のCPU実行経路。既存のJobsは呼び出し元も計算に参加する。
-    enum class ExecutionBackend { Jobs, JobGraph };
+    enum class ExecutionBackend { Jobs, JobGraph, Serial };
     void SetExecutionBackend(ExecutionBackend backend);
 
     explicit SPHSolver(const SPHSettings& settings = SPHSettings{},
@@ -50,7 +51,7 @@ public:
 
     void Integrate(std::vector<FluidParticle>& particles, float deltaTime) const;
     void ResolveBoundary(std::vector<FluidParticle>& particles) const;
-    // JobSystemはこの呼び出し中だけ借用します。同じPoolのWorkerからは渡さないでください。
+    // JobSystemはこの呼び出し中だけ借用します。同じPoolのWorkerからの呼出しやSerial指定は直列へ戻します。
     void Step(std::vector<FluidParticle>& particles, float deltaTime, JobSystem* pJobSystem = nullptr);
 
     uint32_t GetLastSubstepCount() const { return m_LastSubstepCount; }

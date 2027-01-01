@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <future>
 #include <limits>
 #include <stdexcept>
 #include <tuple>
@@ -17,11 +18,12 @@
 #include <intrin.h>
 #endif
 
-#include "Raven/Core/CPUProfiler.h"
+#if RAVEN_PHYSICS_ENABLE_JOBS
 #include "Raven/Core/Jobs/Graph/JobGraphBuilder.h"
 #include "Raven/Core/Jobs/Graph/JobGraphExecutor.h"
 #include "Raven/Core/Jobs/JobSystem.h"
-#include "Raven/Diagnostics/DiagnosticMeasurement.h"
+#endif
+#include "Raven/Physics/Solver/PhysicsMeasurement.h"
 #include "Raven/Math/Math.h"
 
 namespace Raven
@@ -32,6 +34,7 @@ namespace
 {
 constexpr std::size_t SimdWidth = 8u;
 
+#if RAVEN_PHYSICS_ENABLE_JOBS
 // 各区間は独立した書き込み先を持つ。受付前の失敗だけを既存経路へ戻す。
 bool RunRangeGraph(JobSystem& jobs, std::size_t count, const std::function<void(std::size_t)>& compute)
 {
@@ -60,6 +63,8 @@ bool RunRangeGraph(JobSystem& jobs, std::size_t count, const std::function<void(
     }
     return true;
 }
+
+#endif
 
 bool SupportsAVX2()
 {
@@ -145,8 +150,8 @@ using Clock = std::chrono::steady_clock;
 
 void RecordSPHCounter(const char* name, double value)
 {
-    CPUProfiler::Get().AddCounter(name, value);
-    Diagnostics::RecordCounter(name, value, Diagnostics::DiagnosticCategory::Physics);
+    measurement::AddCpuCounter(name, value);
+    measurement::RecordCounter(name, value, measurement::Category::Physics);
 }
 
 void ResolveBoundaryAxis(float& position, float& velocity, float minimum, float maximum, float restitution)
@@ -250,7 +255,7 @@ SPHSolver::SPHSolver(const SPHSettings& settings, ParticleLayout layout)
 
 void SPHSolver::ParticleSoA::Build(const std::vector<FluidParticle>& particles, float cellSize, ParticleLayout layout)
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.SoAConversion", Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.SoAConversion", measurement::Category::Physics);
     const bool isSorted = layout != ParticleLayout::SoA;
     m_UsesAVX2 = layout == ParticleLayout::CellSortedAVX2
         && particles.size() <= static_cast<std::size_t>(std::numeric_limits<int32_t>::max()) && SupportsAVX2();
@@ -263,7 +268,7 @@ void SPHSolver::ParticleSoA::Build(const std::vector<FluidParticle>& particles, 
     }
     if (isSorted == true)
     {
-        Diagnostics::ProfiledTraceScope sortTrace("Physics.Fluid.SPH.SoACellSort", Diagnostics::DiagnosticCategory::Physics);
+        measurement::ProfiledTraceScope sortTrace("Physics.Fluid.SPH.SoACellSort", measurement::Category::Physics);
         m_CellOrder.resize(particles.size());
         const float inverseCellSize = 1.0f / cellSize;
         const auto cellOf = [inverseCellSize](float value)
@@ -383,7 +388,7 @@ void SPHSolver::ComputeDensity(std::vector<FluidParticle>& particles)
 std::span<const SPHSolver::DensityJobBuffer> SPHSolver::ComputeDensity(
     std::vector<FluidParticle>& particles, bool isSubstep, JobSystem* pJobSystem, VerletStepState* pVerlet)
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.Density", Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.Density", measurement::Category::Physics);
     const float h = m_Settings.SmoothingRadius;
     NeighborSearch search = NeighborSearch::Grid;
     float searchRadius = h;
@@ -398,7 +403,7 @@ std::span<const SPHSolver::DensityJobBuffer> SPHSolver::ComputeDensity(
         if (isSubstep == true)
         {
             // 診断TraceはGrid側で発行し、ここではCPUProfiler用の区間だけを追加します。
-            CPUProfileScope bucketProfile("Physics.Fluid.SPH.PrepareNeighborBuckets");
+            measurement::CpuProfileScope bucketProfile("Physics.Fluid.SPH.PrepareNeighborBuckets");
             m_SpatialHash.PrepareNeighborBuckets(searchRadius);
         }
     }
@@ -412,11 +417,15 @@ std::span<const SPHSolver::DensityJobBuffer> SPHSolver::ComputeDensity(
     }
 
     std::size_t rangeCount = 1u;
+#if RAVEN_PHYSICS_ENABLE_JOBS
     if (pJobSystem != nullptr && particles.size() >= 2u * MinimumParticlesPerDensityRange)
     {
         rangeCount += std::min({MaximumWorkerJobs, pJobSystem->GetWorkerCount(),
             particles.size() / MinimumParticlesPerDensityRange - 1u});
     }
+#else
+    (void)pJobSystem;
+#endif
 
     std::span<uint64_t> forceWork;
     if (isSubstep == true)
@@ -476,8 +485,9 @@ std::span<const SPHSolver::DensityJobBuffer> SPHSolver::ComputeDensity(
 
     std::size_t jobCount = 0u;
     {
-        Diagnostics::ProfiledTraceScope loopTrace("Physics.Fluid.SPH.DensityNeighborLoop",
-            Diagnostics::DiagnosticCategory::Physics);
+        measurement::ProfiledTraceScope loopTrace("Physics.Fluid.SPH.DensityNeighborLoop",
+            measurement::Category::Physics);
+#if RAVEN_PHYSICS_ENABLE_JOBS
         if (rangeCount > 1u && m_ExecutionBackend == ExecutionBackend::JobGraph &&
             RunRangeGraph(*pJobSystem, rangeCount, [&](std::size_t index)
             {
@@ -535,6 +545,9 @@ std::span<const SPHSolver::DensityJobBuffer> SPHSolver::ComputeDensity(
                 throw;
             }
         }
+#else
+        ComputeDensityRange(particles, ranges[0], forceTerms, search, searchRadius, forceWork);
+#endif
     }
 
     uint64_t candidateVisitCount = 0u;
@@ -580,7 +593,7 @@ std::span<const SPHSolver::DensityJobBuffer> SPHSolver::ComputeDensity(
             pVerlet->m_HasValidList = false;
             pVerlet->m_SearchRadius = 0.0f;
             cachedRowCount = 0u;
-            CPUProfileScope bucketProfile("Physics.Fluid.SPH.PrepareNeighborBuckets");
+            measurement::CpuProfileScope bucketProfile("Physics.Fluid.SPH.PrepareNeighborBuckets");
             m_SpatialHash.PrepareNeighborBuckets(h);
         }
         else if (isRebuilding == true)
@@ -623,17 +636,16 @@ std::span<const SPHSolver::DensityJobBuffer> SPHSolver::ComputeDensity(
         RecordSPHCounter("Physics.Fluid.SPH.NeighborCacheCompletedRowCount", static_cast<double>(cachedRowCount));
     }
 
-    CPUProfiler& profiler = CPUProfiler::Get();
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "Physics.Fluid.SPH.DensityNeighborCandidateCount",
         static_cast<double>(candidateVisitCount));
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "Physics.Fluid.SPH.DensityNeighborAcceptedCount",
         static_cast<double>(acceptedNeighborCount));
-    Diagnostics::RecordCounter("Physics.Fluid.SPH.DensityNeighborCandidateCount",
-        static_cast<double>(candidateVisitCount), Diagnostics::DiagnosticCategory::Physics);
-    Diagnostics::RecordCounter("Physics.Fluid.SPH.DensityNeighborAcceptedCount",
-        static_cast<double>(acceptedNeighborCount), Diagnostics::DiagnosticCategory::Physics);
+    measurement::RecordCounter("Physics.Fluid.SPH.DensityNeighborCandidateCount",
+        static_cast<double>(candidateVisitCount), measurement::Category::Physics);
+    measurement::RecordCounter("Physics.Fluid.SPH.DensityNeighborAcceptedCount",
+        static_cast<double>(acceptedNeighborCount), measurement::Category::Physics);
 
     const double densityAcceptanceRatio = candidateVisitCount > 0u
         ? static_cast<double>(acceptedNeighborCount) / static_cast<double>(candidateVisitCount)
@@ -642,10 +654,10 @@ std::span<const SPHSolver::DensityJobBuffer> SPHSolver::ComputeDensity(
         ? static_cast<double>(acceptedNeighborCount) / static_cast<double>(particles.size())
         : 0.0;
 
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "Physics.Fluid.SPH.DensityNeighborAcceptanceRatio",
         densityAcceptanceRatio);
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "Physics.Fluid.SPH.DensityAverageAcceptedNeighborsPerParticle",
         averageDensityNeighbors);
     if (cachedRowCount == 0u)
@@ -895,7 +907,7 @@ void SPHSolver::ComputeDensityRange(std::vector<FluidParticle>& particles, Densi
 
 void SPHSolver::ComputePressure(std::vector<FluidParticle>& particles) const
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.Pressure", Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.Pressure", measurement::Category::Physics);
     for (FluidParticle& particle : particles)
     {
         particle.Pressure = EvaluatePressure(particle.Density);
@@ -931,8 +943,8 @@ void SPHSolver::ComputeForces(std::vector<FluidParticle>& particles)
     m_SpatialHash.Build(particles);
     // 単独APIでは呼び出し側が渡したDensityとPressureから項を作ります。
     {
-        Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.NeighborForceTerms",
-            Diagnostics::DiagnosticCategory::Physics);
+        measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.NeighborForceTerms",
+            measurement::Category::Physics);
         const bool hasViscosity = m_Settings.Viscosity > 0.0f;
         m_NeighborForceTerms.resize(particles.size());
         for (std::size_t i = 0u; i < particles.size(); ++i)
@@ -946,8 +958,8 @@ void SPHSolver::ComputeForces(std::vector<FluidParticle>& particles)
 void SPHSolver::PlanForceRanges(std::size_t particleCount, std::span<const DensityJobBuffer> cachedRanges,
     std::span<std::size_t> rangeEnds)
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.ForceRangePlanning",
-        Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.ForceRangePlanning",
+        measurement::Category::Physics);
     uint64_t cumulativeWork = 0u;
     std::size_t cacheIndex = 0u;
     for (std::size_t index = 0u; index < particleCount; ++index)
@@ -990,14 +1002,18 @@ void SPHSolver::PlanForceRanges(std::size_t particleCount, std::span<const Densi
 void SPHSolver::ComputeForcesUsingCurrentGrid(
     std::vector<FluidParticle>& particles, std::span<const DensityJobBuffer> cachedRanges, JobSystem* pJobSystem, bool usesSoA)
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.Force", Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.Force", measurement::Category::Physics);
     std::size_t jobLimit = 0u;
+#if RAVEN_PHYSICS_ENABLE_JOBS
     if (pJobSystem != nullptr && particles.size() >= MinimumParticlesForForceJobs)
     {
         // 呼び出し元も最後の範囲を担当するため、その1範囲を残します。
         jobLimit = std::min({MaximumWorkerJobs, pJobSystem->GetWorkerCount(),
             particles.size() / MinimumParticlesPerForceRange - 1u});
     }
+#else
+    (void)pJobSystem;
+#endif
 
     std::array<std::future<ForceNeighborCounts>, MaximumWorkerJobs> jobs;
     std::size_t jobCount = 0u;
@@ -1018,8 +1034,8 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
         }
     }
     RecordSPHCounter("Physics.Fluid.SPH.ForceWeightedRangesUsed", isWeighted ? 1.0 : 0.0);
-    const bool shouldMeasureJobs = CPUProfiler::Get().IsEnabled()
-        || Diagnostics::IsMeasurementsEnabled();
+    const bool shouldMeasureJobs = measurement::IsCpuProfilingEnabled()
+        || measurement::IsMeasurementsEnabled();
     const auto compute = [&](std::size_t begin, std::size_t end)
     {
         const auto start = shouldMeasureJobs ? Clock::now() : Clock::time_point{};
@@ -1032,6 +1048,7 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
     };
     std::array<ForceNeighborCounts, MaximumWorkerJobs + 1u> graphResults{};
     rangeEnds[jobLimit] = particles.size();
+#if RAVEN_PHYSICS_ENABLE_JOBS
     const bool usedGraph = jobLimit > 0u && m_ExecutionBackend == ExecutionBackend::JobGraph &&
         RunRangeGraph(*pJobSystem, jobLimit + 1u, [&](std::size_t index)
         {
@@ -1044,8 +1061,8 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
     }
     else if (jobLimit > 0u)
     {
-        Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.ForceJobSubmit",
-            Diagnostics::DiagnosticCategory::Physics);
+        measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.ForceJobSubmit",
+            measurement::Category::Physics);
         for (; jobCount < jobLimit; ++jobCount)
         {
             try
@@ -1070,6 +1087,10 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
             rangeBegin = rangeEnds[jobCount];
         }
     }
+#else
+    const bool usedGraph = false;
+    (void)compute;
+#endif
 
     ForceNeighborCounts counts{};
     uint64_t minimumRangeCandidates = 0u;
@@ -1087,8 +1108,8 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
         // 積分でPositionとVelocityを書き換える前に、借用中のJobをすべて完了させます。
         if (jobCount > 0u)
         {
-            Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.ForceJobWait",
-                Diagnostics::DiagnosticCategory::Physics);
+            measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.ForceJobWait",
+                measurement::Category::Physics);
             for (std::size_t index = 0u; index < jobCount; ++index)
             {
                 const ForceNeighborCounts jobCounts = usedGraph ? graphResults[index] : jobs[index].get();
@@ -1126,18 +1147,17 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
 
     const uint64_t candidateVisitCount = counts.m_Candidates;
     const uint64_t acceptedNeighborCount = counts.m_Accepted;
-    CPUProfiler& profiler = CPUProfiler::Get();
     RecordSPHCounter("Physics.Fluid.SPH.ForceJobCount", static_cast<double>(jobCount));
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "Physics.Fluid.SPH.ForceNeighborCandidateCount",
         static_cast<double>(candidateVisitCount));
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "Physics.Fluid.SPH.ForceNeighborAcceptedCount",
         static_cast<double>(acceptedNeighborCount));
-    Diagnostics::RecordCounter("Physics.Fluid.SPH.ForceNeighborCandidateCount",
-        static_cast<double>(candidateVisitCount), Diagnostics::DiagnosticCategory::Physics);
-    Diagnostics::RecordCounter("Physics.Fluid.SPH.ForceNeighborAcceptedCount",
-        static_cast<double>(acceptedNeighborCount), Diagnostics::DiagnosticCategory::Physics);
+    measurement::RecordCounter("Physics.Fluid.SPH.ForceNeighborCandidateCount",
+        static_cast<double>(candidateVisitCount), measurement::Category::Physics);
+    measurement::RecordCounter("Physics.Fluid.SPH.ForceNeighborAcceptedCount",
+        static_cast<double>(acceptedNeighborCount), measurement::Category::Physics);
 
     const double forceAcceptanceRatio = candidateVisitCount > 0u
         ? static_cast<double>(acceptedNeighborCount) / static_cast<double>(candidateVisitCount)
@@ -1146,10 +1166,10 @@ void SPHSolver::ComputeForcesUsingCurrentGrid(
         ? static_cast<double>(acceptedNeighborCount) / static_cast<double>(particles.size())
         : 0.0;
 
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "Physics.Fluid.SPH.ForceNeighborAcceptanceRatio",
         forceAcceptanceRatio);
-    profiler.AddCounter(
+    measurement::AddCpuCounter(
         "Physics.Fluid.SPH.ForceAverageAcceptedNeighborsPerParticle",
         averageForceNeighbors);
 }
@@ -1364,8 +1384,8 @@ float SPHSolver::ComputeStableTimeStep(
     const std::vector<FluidParticle>& particles,
     float maximumDeltaTime) const
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.StableTimeStep",
-        Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.StableTimeStep",
+        measurement::Category::Physics);
     if (maximumDeltaTime <= 0.0f)
     {
         return 0.0f;
@@ -1418,8 +1438,8 @@ float SPHSolver::ParticleStatistics::GetMaximumAcceleration() const
 SPHSolver::ParticleStatistics SPHSolver::ScanParticleStatistics(
     const std::vector<FluidParticle>& particles) const
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.InitialParticleStatistics",
-        Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.InitialParticleStatistics",
+        measurement::Category::Physics);
     ParticleStatistics statistics;
     for (const FluidParticle& particle : particles)
     {
@@ -1465,7 +1485,7 @@ float SPHSolver::ComputeStableTimeStep(const ParticleStatistics& statistics, flo
 
 void SPHSolver::Integrate(std::vector<FluidParticle>& particles, float deltaTime) const
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.Integrate", Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.Integrate", measurement::Category::Physics);
     if (deltaTime <= 0.0f)
     {
         return;
@@ -1478,7 +1498,7 @@ void SPHSolver::Integrate(std::vector<FluidParticle>& particles, float deltaTime
 
 void SPHSolver::ResolveBoundary(std::vector<FluidParticle>& particles) const
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.ResolveBoundary", Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.ResolveBoundary", measurement::Category::Physics);
     if (m_Settings.BoundaryEnabled == false)
     {
         return;
@@ -1497,7 +1517,7 @@ bool SPHSolver::CanReuseVerletList(const std::vector<FluidParticle>& particles, 
         return false;
     }
 
-    Diagnostics::TraceScope trace("Physics.Fluid.SPH.VerletDisplacementCheck", Diagnostics::DiagnosticCategory::Physics);
+    measurement::TraceScope trace("Physics.Fluid.SPH.VerletDisplacementCheck", measurement::Category::Physics);
     for (std::size_t index = 0u; index < particles.size(); ++index)
     {
         const auto& current = particles[index].Position;
@@ -1517,8 +1537,8 @@ bool SPHSolver::CanReuseVerletList(const std::vector<FluidParticle>& particles, 
 SPHSolver::ParticleStatistics SPHSolver::AdvanceSubstep(
     std::vector<FluidParticle>& particles, float deltaTime, JobSystem* pJobSystem, VerletStepState* pVerlet)
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.Substep",
-        Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.Substep",
+        measurement::Category::Physics);
     const bool usesSoA = m_ParticleLayout != ParticleLayout::AoS;
     if (usesSoA == true)
     {
@@ -1531,8 +1551,8 @@ SPHSolver::ParticleStatistics SPHSolver::AdvanceSubstep(
     ComputeForcesUsingCurrentGrid(particles, cachedRanges, pJobSystem, usesSoA);
     RecordSPHCounter("Physics.Fluid.SPH.ForceNeighborCacheUsed",
         cachedRanges.empty() ? 0.0 : 1.0);
-    Diagnostics::ProfiledTraceScope passTrace("Physics.Fluid.SPH.IntegrateBoundaryStatistics",
-        Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope passTrace("Physics.Fluid.SPH.IntegrateBoundaryStatistics",
+        measurement::Category::Physics);
     const BoundaryBounds bounds = m_Settings.BoundaryEnabled ? ComputeBoundaryBounds(m_Settings) : BoundaryBounds{};
     ParticleStatistics statistics;
     for (FluidParticle& particle : particles)
@@ -1551,7 +1571,7 @@ SPHSolver::ParticleStatistics SPHSolver::AdvanceSubstep(
 
 void SPHSolver::Step(std::vector<FluidParticle>& particles, float deltaTime, JobSystem* pJobSystem)
 {
-    Diagnostics::ProfiledTraceScope trace("Physics.Fluid.SPH.Step", Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace("Physics.Fluid.SPH.Step", measurement::Category::Physics);
 
     m_LastSubstepCount = 0u;
     m_LastMinimumSubstepDeltaTime = 0.0f;
@@ -1561,11 +1581,15 @@ void SPHSolver::Step(std::vector<FluidParticle>& particles, float deltaTime, Job
         return;
     }
 
-    if (pJobSystem != nullptr && m_ExecutionBackend == ExecutionBackend::JobGraph && pJobSystem->IsWorkerThread())
+#if RAVEN_PHYSICS_ENABLE_JOBS
+    if (m_ExecutionBackend == ExecutionBackend::Serial || (pJobSystem != nullptr && pJobSystem->IsWorkerThread()))
     {
-        // 同一Poolの待機は禁止。借用を公開する前に直列へ切り替える。
+        // Jobs/Graphとも同一Poolの待機は禁止。借用を公開する前に直列へ切り替える。
         pJobSystem = nullptr;
     }
+#else
+    pJobSystem = nullptr;
+#endif
     ParticleStatistics statistics;
     if (m_Settings.StableTimeStepEnabled == false)
     {
@@ -1626,25 +1650,24 @@ void SPHSolver::Step(std::vector<FluidParticle>& particles, float deltaTime, Job
     }
 
     // 粒子走査中にProfilerを更新せず、最後のSubstepで得た統計をここで発行します。
-    CPUProfiler& profiler = CPUProfiler::Get();
-    profiler.AddCounter("Physics.Fluid.SPH.ParticleCount", static_cast<double>(particles.size()));
-    profiler.AddCounter("Physics.Fluid.SPH.SubstepCount", static_cast<double>(m_LastSubstepCount));
-    profiler.AddCounter("Physics.Fluid.SPH.MinimumSubstepMilliseconds",
+    measurement::AddCpuCounter("Physics.Fluid.SPH.ParticleCount", static_cast<double>(particles.size()));
+    measurement::AddCpuCounter("Physics.Fluid.SPH.SubstepCount", static_cast<double>(m_LastSubstepCount));
+    measurement::AddCpuCounter("Physics.Fluid.SPH.MinimumSubstepMilliseconds",
         static_cast<double>(m_LastMinimumSubstepDeltaTime) * 1000.0);
-    profiler.AddCounter("Physics.Fluid.SPH.SubstepLimitReached",
+    measurement::AddCpuCounter("Physics.Fluid.SPH.SubstepLimitReached",
         m_LastSubstepLimitReached ? 1.0 : 0.0);
     // Particle/Neighbor loopでは発行せず、Fixed Stepの集計値を同じFrame IDで記録します。
-    Diagnostics::RecordCounter("Physics.Fluid.SPH.ParticleCount",
-        static_cast<double>(particles.size()), Diagnostics::DiagnosticCategory::Physics);
-    Diagnostics::RecordCounter("Physics.Fluid.SPH.SubstepCount",
-        static_cast<double>(m_LastSubstepCount), Diagnostics::DiagnosticCategory::Physics);
-    Diagnostics::RecordCounter("Physics.Fluid.SPH.SubstepLimitReached",
-        m_LastSubstepLimitReached ? 1.0 : 0.0, Diagnostics::DiagnosticCategory::Physics);
-    profiler.AddCounter("Physics.Fluid.SPH.MaximumDensity", static_cast<double>(statistics.m_MaximumDensity));
-    profiler.AddCounter("Physics.Fluid.SPH.MaximumAbsolutePressure",
+    measurement::RecordCounter("Physics.Fluid.SPH.ParticleCount",
+        static_cast<double>(particles.size()), measurement::Category::Physics);
+    measurement::RecordCounter("Physics.Fluid.SPH.SubstepCount",
+        static_cast<double>(m_LastSubstepCount), measurement::Category::Physics);
+    measurement::RecordCounter("Physics.Fluid.SPH.SubstepLimitReached",
+        m_LastSubstepLimitReached ? 1.0 : 0.0, measurement::Category::Physics);
+    measurement::AddCpuCounter("Physics.Fluid.SPH.MaximumDensity", static_cast<double>(statistics.m_MaximumDensity));
+    measurement::AddCpuCounter("Physics.Fluid.SPH.MaximumAbsolutePressure",
         static_cast<double>(statistics.m_MaximumAbsolutePressure));
-    profiler.AddCounter("Physics.Fluid.SPH.MaximumSpeed", static_cast<double>(statistics.GetMaximumSpeed()));
-    profiler.AddCounter("Physics.Fluid.SPH.MaximumAcceleration",
+    measurement::AddCpuCounter("Physics.Fluid.SPH.MaximumSpeed", static_cast<double>(statistics.GetMaximumSpeed()));
+    measurement::AddCpuCounter("Physics.Fluid.SPH.MaximumAcceleration",
         static_cast<double>(statistics.GetMaximumAcceleration()));
 }
 

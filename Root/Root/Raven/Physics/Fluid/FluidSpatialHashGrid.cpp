@@ -1,7 +1,6 @@
 #include "Raven/Physics/Fluid/FluidSpatialHashGrid.h"
 
-#include "Raven/Core/CPUProfiler.h"
-#include "Raven/Diagnostics/DiagnosticMeasurement.h"
+#include "Raven/Physics/Solver/PhysicsMeasurement.h"
 
 namespace Raven
 {
@@ -30,8 +29,8 @@ void FluidSpatialHashGrid::Clear()
 
 void FluidSpatialHashGrid::Build(const std::vector<FluidParticle>& particles)
 {
-    Diagnostics::ProfiledTraceScope trace(
-        "Physics.Fluid.SPH.SpatialHashBuild", Diagnostics::DiagnosticCategory::Physics);
+    measurement::ProfiledTraceScope trace(
+        "Physics.Fluid.SPH.SpatialHashBuild", measurement::Category::Physics);
 
     m_Core.BeginBuild(particles.size());
 
@@ -45,17 +44,16 @@ void FluidSpatialHashGrid::Build(const std::vector<FluidParticle>& particles)
     // CellSize比較では「Build時間」だけでなく、同じParticle群が何Cellへ分散したかも重要です。
     // Neighbor候補Counterと合わせて見ることで、小さ過ぎるCellによる走査Cell数増加と、
     // 大き過ぎるCellによる候補Particle増加を区別できるようにします。
-    CPUProfiler& profiler = CPUProfiler::Get();
-    profiler.AddCounter("Physics.Fluid.SPH.SpatialHashCellSize",
+    measurement::AddCpuCounter("Physics.Fluid.SPH.SpatialHashCellSize",
         static_cast<double>(m_Core.GetCellSize()));
-    profiler.AddCounter("Physics.Fluid.SPH.SpatialHashOccupiedCellCount",
+    measurement::AddCpuCounter("Physics.Fluid.SPH.SpatialHashOccupiedCellCount",
         static_cast<double>(m_Core.GetOccupiedCellCount()));
 }
 
 void FluidSpatialHashGrid::PrepareNeighborBuckets(float searchRadius)
 {
-    Diagnostics::TraceScope trace("Physics.Fluid.SPH.PrepareNeighborBuckets",
-        Diagnostics::DiagnosticCategory::Physics);
+    measurement::TraceScope trace("Physics.Fluid.SPH.PrepareNeighborBuckets",
+        measurement::Category::Physics);
     m_Core.PrepareNeighborBuckets(searchRadius);
 }
 

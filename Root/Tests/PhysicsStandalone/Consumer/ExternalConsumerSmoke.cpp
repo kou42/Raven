@@ -4,13 +4,17 @@
 #include "Raven/Physics/Numerical/Grid/FieldView.h"
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
+#if RAVEN_PHYSICS_ENABLE_JOBS
 #include "Raven/Core/Jobs/JobSystem.h"
+#include <barrier>
+#endif
 
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <span>
+#include <limits>
 #include <vector>
 
 namespace Conservation = Raven::ph::conservation;
@@ -104,15 +108,50 @@ void TestExecution()
     const std::array<double, 5> b{2, 3, 4, 5, 6};
     Numerical::DotWorkspace workspace;
     Check(Numerical::DotProduct(a, b, {}, workspace) == 70.0, "serial without jobs");
+    Raven::JobSystem* pJobs = nullptr;
+#if RAVEN_PHYSICS_ENABLE_JOBS
     Raven::JobSystem jobs(2);
+    pJobs = &jobs;
+#endif
+    Check(Numerical::IsCpuExecutionModeAvailable(Numerical::CpuExecutionMode::Jobs) == (RAVEN_PHYSICS_ENABLE_JOBS != 0), "Jobs availability");
+    Check(Numerical::IsCpuExecutionModeAvailable(Numerical::CpuExecutionMode::JobGraph) == (RAVEN_PHYSICS_ENABLE_JOBS != 0), "JobGraph availability");
     for (const auto mode : {Numerical::CpuExecutionMode::Serial, Numerical::CpuExecutionMode::Simd,
                             Numerical::CpuExecutionMode::Jobs, Numerical::CpuExecutionMode::JobGraph})
     {
-        Check(Numerical::DotProduct(a, b, {mode, &jobs}, workspace) == 70.0, "dot mode");
+        Check(Numerical::DotProduct(a, b, {mode, pJobs}, workspace) == 70.0, "dot mode");
     }
     Check(std::isnan(Numerical::DotProduct(a, std::span(b).first(2), {}, workspace)), "invalid dot length");
     Check(Numerical::DotProduct(a, b, {Numerical::CpuExecutionMode::Jobs, nullptr}, workspace) == 70.0, "null jobs fallback");
+    const std::vector<double> large(65537, 2.0);
+    const auto values = std::span(large).subspan(1);
+    for (const auto mode : {Numerical::CpuExecutionMode::Serial, Numerical::CpuExecutionMode::Simd,
+                            Numerical::CpuExecutionMode::Jobs, Numerical::CpuExecutionMode::JobGraph})
+    {
+        Check(Numerical::DotProduct(values, values, {mode, pJobs}, workspace) == 262144.0, "large dot");
+        Check(Numerical::DotProduct({}, {}, {mode, pJobs}, workspace) == 0.0, "empty dot");
+        const std::array<double, 3> nonFinite{1.0, std::numeric_limits<double>::infinity(), 2.0};
+        Check(std::isinf(Numerical::DotProduct(nonFinite, nonFinite, {mode, pJobs}, workspace)), "infinite dot");
+        const std::array<double, 2> nan{std::numeric_limits<double>::quiet_NaN(), 1.0};
+        Check(std::isnan(Numerical::DotProduct(nan, nan, {mode, pJobs}, workspace)), "NaN dot");
+    }
+#if RAVEN_PHYSICS_ENABLE_JOBS
+    for (const auto mode : {Numerical::CpuExecutionMode::Jobs, Numerical::CpuExecutionMode::JobGraph})
+    {
+        std::barrier gate(2);
+        auto nested = [&]()
+        {
+            Numerical::DotWorkspace ownWorkspace;
+            gate.arrive_and_wait();
+            return Numerical::DotProduct(values, values, {mode, pJobs}, ownWorkspace);
+        };
+        auto first = jobs.Submit(nested);
+        auto second = jobs.Submit(nested);
+        Check(first.get() == 262144.0 && second.get() == 262144.0, "same-pool nested dot");
+    }
     Check(jobs.Stop(), "stop jobs");
+    Check(Numerical::DotProduct(values, values, {Numerical::CpuExecutionMode::Jobs, pJobs}, workspace) == 262144.0, "stopped jobs fallback");
+    Check(Numerical::DotProduct(values, values, {Numerical::CpuExecutionMode::JobGraph, pJobs}, workspace) == 262144.0, "stopped graph fallback");
+#endif
 }
 } // namespace
 

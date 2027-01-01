@@ -9,8 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "Raven/Core/CPUProfiler.h"
-#include "Raven/Diagnostics/DiagnosticMeasurement.h"
+#include "Raven/Physics/Solver/PhysicsMeasurement.h"
 #include "Raven/Math/MathVector.h"
 #include "Raven/Physics/Solver/SolverTemporaryAllocationCounter.h"
 #include "Raven/Physics/SoftBody/SoftBodyCloth.h"
@@ -233,17 +232,17 @@ void SolveParticleSelfCollisionIteration(
     const float targetDistanceSq = targetDistance * targetDistance;
 
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleSelfCollision.HashBuild");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleSelfCollision.HashBuild");
         spatialHash.Build(particles);
     }
 
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleSelfCollision.CandidateGeneration");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleSelfCollision.CandidateGeneration");
         spatialHash.GenerateCandidatePairs(candidatePairs);
     }
 
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleSelfCollision.NarrowPhase");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleSelfCollision.NarrowPhase");
 
         for (const SoftBodySpatialHashPair& pair : candidatePairs)
         {
@@ -374,12 +373,12 @@ void SolveParticleTriangleSelfCollisionIteration(
     // TriangleのGrid登録、Particleからの候補収集、実Triangle距離計算の3段階へ明確に分離します。
     // この結果を使って、次にGrid更新を最適化するか、Candidate/Narrow Phaseを並列化するか判断します。
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.HashBuild");
         spatialHash.BuildTriangles(particles, triangles, thickness);
     }
 
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.CandidateGeneration");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.CandidateGeneration");
         spatialHash.GenerateParticleTriangleCandidates(particles, candidatePairs);
 
         // CandidateCountはSpatial Hashが返した直後に加算します。
@@ -391,7 +390,7 @@ void SolveParticleTriangleSelfCollisionIteration(
     const float thicknessSq = thickness * thickness;
 
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.NarrowPhase");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision.NarrowPhase");
 
         for (const SoftBodyParticleTrianglePair& pair : candidatePairs)
         {
@@ -604,7 +603,7 @@ void SoftBodySolver::StepWithSelfCollisions(
     const SoftBodySelfCollisionSettings& particleSettings,
     const SoftBodyParticleTriangleSelfCollisionSettings& particleTriangleSettings)
 {
-    Diagnostics::ProfiledTraceScope trace("SoftBody.Solver.StepWithSelfCollisions", Diagnostics::DiagnosticCategory::SoftBody);
+    measurement::ProfiledTraceScope trace("SoftBody.Solver.StepWithSelfCollisions", measurement::Category::SoftBody);
 
     // Statisticsは「直近1 Step」の値として扱います。
     // deltaTime不正や自己衝突無効時も古い値を残さないよう、Early Returnより前に必ずResetします。
@@ -612,6 +611,8 @@ void SoftBodySolver::StepWithSelfCollisions(
 
     // 先に前StepをResetしてから今回の収集設定を反映します。
     // 直接Solverを使用する経路に未送信Counterがあっても、前Stepの設定を保ったままFallback送信できます。
+    // GetSettings()による既存の直接変更経路も反映する。
+    SetSettings(m_Settings);
     m_TemporaryAllocationStatistics.Reset();
     m_TemporaryAllocationStatistics.SetCollectionEnabled(
         m_Settings.DetailedTemporaryAllocationProfilingEnabled);
@@ -622,12 +623,12 @@ void SoftBodySolver::StepWithSelfCollisions(
     }
 
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.PredictPositions");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.PredictPositions");
         PredictPositions(deltaTime);
     }
 
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.ResetConstraints");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ResetConstraints");
         ResetConstraintLambdas();
         ResetCollisionConstraintState();
     }
@@ -699,7 +700,7 @@ void SoftBodySolver::StepWithSelfCollisions(
 
     {
         // 自己衝突用Topologyと除外ペアの構築コストをSolver反復とは分離します。
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.CollisionSetup");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.CollisionSetup");
 
         if (particleCollisionEnabled)
         {
@@ -745,19 +746,19 @@ void SoftBodySolver::StepWithSelfCollisions(
         // 次iterationではSphere/Planeによる押し戻しもInternal ConstraintとSelf Collisionが再評価するため、
         // 後処理方式より折り畳み・外部Collider接触が同時発生した場合に収束しやすくなります。
         {
-            RAVEN_PROFILE_SCOPE("SoftBody.Solver.DistanceConstraints");
+            RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.DistanceConstraints");
             SolveDistanceConstraints(deltaTime);
         }
 
         {
-            RAVEN_PROFILE_SCOPE("SoftBody.Solver.DihedralConstraints");
+            RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.DihedralConstraints");
             SolveDihedralConstraints(deltaTime);
         }
 
         if (particleCollisionEnabled)
         {
             // 子ScopeでHash構築・候補生成・Narrow Phaseまで分解して記録します。
-            RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleSelfCollision");
+            RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleSelfCollision");
             SolveParticleSelfCollisionIteration(
                 m_Particles,
                 m_ParticleSpatialHash,
@@ -772,7 +773,7 @@ void SoftBodySolver::StepWithSelfCollisions(
         if (particleTriangleCollisionEnabled && m_SelfCollisionTriangles.empty() == false)
         {
             // 子ScopeでTriangle Hash構築・候補生成・Narrow Phaseまで分解して記録します。
-            RAVEN_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision");
+            RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ParticleTriangleSelfCollision");
             SolveParticleTriangleSelfCollisionIteration(
                 m_Particles,
                 m_SelfCollisionTriangles,
@@ -787,7 +788,7 @@ void SoftBodySolver::StepWithSelfCollisions(
         }
 
         {
-            RAVEN_PROFILE_SCOPE("SoftBody.Solver.ExternalCollisions");
+            RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.ExternalCollisions");
             SolveSphereCollisions(deltaTime);
             SolveCapsuleCollisions();
             SolvePlaneCollisions(deltaTime);
@@ -797,7 +798,7 @@ void SoftBodySolver::StepWithSelfCollisions(
     // Position Constraintがすべて完了してから一度だけVelocityを再構築します。
     // これにより旧後処理passで必要だった二重のVelocity更新を廃止できます。
     {
-        RAVEN_PROFILE_SCOPE("SoftBody.Solver.UpdateVelocities");
+        RAVEN_PHYSICS_PROFILE_SCOPE("SoftBody.Solver.UpdateVelocities");
         UpdateVelocities(deltaTime);
     }
 
