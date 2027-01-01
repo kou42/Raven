@@ -26,3 +26,7 @@ if(RAVEN_PHYSICS_ENABLE_GPU_OPENGL)
     target_include_directories(RavenPhysicsGPUOpenGL PUBLIC "$<BUILD_INTERFACE:${raven_include_root}/include>")
     target_link_libraries(RavenPhysicsGPUOpenGL PUBLIC Raven::PhysicsGPU glfw ${CMAKE_DL_LIBS})
 endif()
+
+if(RAVEN_PHYSICS_BUILD_VULKAN_SHADERS OR RAVEN_PHYSICS_BUILD_DX12_SHADERS)
+    include("${CMAKE_CURRENT_LIST_DIR}/RavenPhysicsGPUShaders.cmake")
+endif()

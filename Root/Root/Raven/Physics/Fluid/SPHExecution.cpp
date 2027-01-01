@@ -55,8 +55,10 @@ SPHExecution::Reason SPHExecution::PrepareGpu(GPUSPH& gpu, const GpuDevice* pDev
         return Reason::CpuLowerMeasuredCost;
     }
     const auto result = requirements.m_Timing == Timing::Adaptive
-        ? gpu.PrepareAdaptiveFrame(pDevice->m_Encoder, pDevice->m_Capabilities, particles, settings, interval, pDevice->m_ShaderSource)
-        : gpu.PrepareFixedStep(pDevice->m_Encoder, pDevice->m_Capabilities, particles, settings, interval, pDevice->m_ShaderSource);
+        ? gpu.PrepareAdaptiveFrame(pDevice->m_Encoder, pDevice->m_Capabilities, particles, settings, interval,
+            pDevice->m_ShaderSource, pDevice->m_ShaderBinaries.get())
+        : gpu.PrepareFixedStep(pDevice->m_Encoder, pDevice->m_Capabilities, particles, settings, interval,
+            pDevice->m_ShaderSource, false, GPUSPH::Neighborhood::LinkedCell, pDevice->m_ShaderBinaries.get());
     switch (result)
     {
     case GPUSPH::PrepareResult::Ready: return Reason::None;

@@ -142,10 +142,27 @@ if(RAVEN_PHYSICS_ENABLE_GPU)
     set_tests_properties(PhysicsStandaloneGPUWholeArchive PROPERTIES TIMEOUT 120)
 
     set(gpu_headers ${RAVEN_PHYSICS_GPU_HEADERS})
-    set(gpu_header_library Raven::PhysicsGPU)
+    set(gpu_header_libraries Raven::PhysicsGPU)
+
+    raven_physics_test(PhysicsStandalonePGB02 PGB02ShaderTests.cpp)
+    target_link_libraries(PhysicsStandalonePGB02 PRIVATE Raven::PhysicsGPU)
+    string(SHA256 test_directory_hash "${CMAKE_CURRENT_BINARY_DIR}")
+    target_compile_definitions(PhysicsStandalonePGB02 PRIVATE
+        RAVEN_PHYSICS_SHADER_DIRECTORY="${raven_shader_directory}"
+        RAVEN_PHYSICS_SHADER_BINARY_DIRECTORY="${RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY}"
+        # 複数の構成のテストを同時に実行しても、作業用のフォルダが重ならないようにする。
+        RAVEN_PHYSICS_TEST_DIRECTORY_NAME="raven-pgb02-${test_directory_hash}-$<CONFIG>"
+        RAVEN_PHYSICS_TEST_VULKAN_SHADERS=$<BOOL:${RAVEN_PHYSICS_BUILD_VULKAN_SHADERS}>
+        RAVEN_PHYSICS_TEST_DX12_SHADERS=$<BOOL:${RAVEN_PHYSICS_BUILD_DX12_SHADERS}>
+    )
+    foreach(shader_target RavenPhysicsGPUShadersVulkan RavenPhysicsGPUShadersDX12)
+        if(TARGET ${shader_target})
+            add_dependencies(PhysicsStandalonePGB02 ${shader_target})
+        endif()
+    endforeach()
     if(RAVEN_PHYSICS_ENABLE_GPU_OPENGL)
         list(APPEND gpu_headers ${RAVEN_PHYSICS_GPU_OPENGL_HEADERS})
-        set(gpu_header_library Raven::PhysicsGPUOpenGL)
+        list(APPEND gpu_header_libraries Raven::PhysicsGPUOpenGL)
         # OpenGL 4.3以上のContextを作れる環境でだけ実行できる。作れない場合は、成功扱いにせず失敗する。
         raven_physics_test(PhysicsStandalonePHS08OpenGL PHS08OpenGLTests.cpp)
         target_link_libraries(PhysicsStandalonePHS08OpenGL PRIVATE Raven::PhysicsGPUOpenGL)
@@ -161,6 +178,6 @@ if(RAVEN_PHYSICS_ENABLE_GPU)
         list(APPEND gpu_header_checks "${source}")
     endforeach()
     add_library(PhysicsStandaloneGPUHeaderChecks OBJECT ${gpu_header_checks})
-    target_link_libraries(PhysicsStandaloneGPUHeaderChecks PRIVATE ${gpu_header_library})
+    target_link_libraries(PhysicsStandaloneGPUHeaderChecks PRIVATE ${gpu_header_libraries})
     set_target_properties(PhysicsStandaloneGPUHeaderChecks PROPERTIES CXX_EXTENSIONS OFF)
 endif()

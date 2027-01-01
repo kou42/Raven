@@ -37,6 +37,8 @@ public:
         RHIComputeCapabilities m_Capabilities;
         std::string m_ShaderSource;
         std::optional<AutoCost> m_AutoCost;
+        // VulkanとDirectX 12で使います。設定した場合、m_ShaderSourceは空でも構いません。
+        Ref<const GPUSPHShaderBinaries> m_ShaderBinaries;
     };
 
     struct Requirements

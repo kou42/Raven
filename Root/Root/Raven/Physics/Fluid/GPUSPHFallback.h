@@ -17,7 +17,7 @@ public:
 
     bool Initialize(const Ref<RHIComputeCommandEncoder>& encoder, const RHIComputeCapabilities& capabilities,
         std::span<const FluidParticle> particles, const SPHSettings& settings, float fixedDt,
-        const std::string& shaderSource);
+        const std::string& shaderSource, Ref<const GPUSPHShaderBinaries> shaderBinaries = nullptr);
     bool Advance(uint32_t stepCount, std::chrono::milliseconds readbackTimeout = std::chrono::seconds(5));
 
     // 参照の寿命は次のInitializeまたはAdvanceまでです。
