@@ -231,7 +231,7 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 | 文書 | 種別 | 状態 | 判定範囲・根拠（計画のみ） |
 | --- | --- | --- | --- |
 | [RavenAI_Implementation_Roadmap.md](raven_ai_lab/RavenAI_Implementation_Roadmap.md) | roadmap | draft | RA実装計画。冒頭：承認前提案。計画書の配置承認は実装承認ではない。 |
-| [RavenAI_RavenLab_Integrated_Roadmap.md](raven_ai_lab/RavenAI_RavenLab_Integrated_Roadmap.md) | roadmap | in-progress | RC共通実験基盤。今回の更新はRC02Aの純CPU RunnerとRC02BのScene adapter。；根拠: 本文のRC02A・RC02B実装・検証記録と進捗チェックリスト。；検証: partial；確認日: 2027-01-01 |
+| [RavenAI_RavenLab_Integrated_Roadmap.md](raven_ai_lab/RavenAI_RavenLab_Integrated_Roadmap.md) | roadmap | in-progress | RC共通実験基盤。今回の更新はRC03の記録・Replay・バッチ実行。；根拠: 本文のRC03実装・検証記録と進捗チェックリスト。；検証: partial；確認日: 2027-01-01 |
 | [RavenLab_Implementation_Roadmap.md](raven_ai_lab/RavenLab_Implementation_Roadmap.md) | roadmap | draft | RL実装計画。冒頭：版0.2、承認前提案。 |
 | [RA00_Baseline.md](raven_ai_lab/RA00_Baseline.md) | baseline | — | — |
 | [RavenLab_RL00_Baseline.md](raven_ai_lab/RavenLab_RL00_Baseline.md) | baseline | — | — |

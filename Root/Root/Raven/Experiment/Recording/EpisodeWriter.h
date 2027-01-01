@@ -19,6 +19,8 @@ public:
     ExperimentStatus Append(const EpisodeRecord& record);
     // 最終stepがterminalまたはtruncatedの場合のみ公開する。
     ExperimentStatus Finalize();
+    // 成功済みの接頭辞を.partに残し、別ファイルに失敗理由を公開する。
+    ExperimentStatus Abort(ExperimentStatus reason);
     void Cancel();
 
 private:

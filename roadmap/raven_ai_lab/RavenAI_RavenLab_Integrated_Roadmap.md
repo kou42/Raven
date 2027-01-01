@@ -7,8 +7,8 @@ document_type: roadmap
 status: in-progress
 verification: partial
 reviewed_at: "2027-01-01"
-scope: "RC共通実験基盤。今回の更新はRC02Aの純CPU RunnerとRC02BのScene adapter。"
-status_evidence: "本文のRC02A・RC02B実装・検証記録と進捗チェックリスト。"
+scope: "RC共通実験基盤。今回の更新はRC03の記録・Replay・バッチ実行。"
+status_evidence: "本文のRC03実装・検証記録と進捗チェックリスト。"
 ---
 
 # RavenAI / RavenLab — 統合実装ロードマップ・共通実験基盤
@@ -148,7 +148,7 @@ Root/Tests/
   ExperimentContractTests.cpp, ExperimentRunnerTests.cpp
   ExperimentReplayTests.cpp, ExperimentRewindTests.cpp, ExperimentBatchTests.cpp
 scripts/
-  test-windows-experiment.ps1, test-linux-experiment.sh  # 提案・未実装
+  test-linux-experiment.sh  # CPU単独の回帰テスト
 roadmap/raven_ai_lab/
   RavenAI_RavenLab_Integrated_Roadmap.md
   RavenAI_Implementation_Roadmap.md
@@ -298,6 +298,15 @@ g++ -std=c++20 -Wall -Wextra -Werror -O0 -g -I Root/Root \
 - テスト: exact/approx/replay mismatch、asset/model変更、missing step、out-of-order、budget、worker失敗/skip、cancel、独立seed、1/2/4 workerで同一run評価。JobGraphテスト回帰。
 **完了条件:** 1,000 decision stepsの小規模CPU runを再生して比較結果をmanifestに保存、意図的差異を検出。逐次/並列で同じ論理結果（許容誤差以内）。JobGraphが使えない場合は逐次が機能。
 
+#### RC03 実装・検証記録
+
+- 開始承認: ユーザーがRC03の実装とPR作成を承認。基準は [master bd2c6b99](https://github.com/kou42/Raven/commit/bd2c6b996138cfd9dc89e188bde9967b22f1f87b)（RC02のPR #676 取り込み後）。
+- 既存のv1 JSONLは読み取り可能。拡張項目の読み取りにはRC03対応Readerが必要。Replay用の行には版付きの追加項目としてstep直前観測、要求action、episode seed、観測状態要約、statusを保存し、既存のaction列は適用値として扱う。失敗した記録では確定済みstepまでの接頭辞を一時ファイルに保持し、失敗理由と次のindexを別ファイルに公開する。
+- Replayはsourceと別のrunに結果を保存する。bitwise比較は同じ実行識別子の場合に限定し、許容誤差比較では絶対・相対許容値とスケールをmanifestに保存する。実装・資産・モデルの識別子は呼び出し側が設定する。分岐の復元とScene/GPUの実行比較は後続フェーズの対象。
+- バッチは独立した振動環境を入力順に割り当て、入力位置からseedを派生する。JobGraphの受付後は全jobの終了を待つ。JobGraphを使えない場合は逐次実行する。
+- Linux/GCC 14.2でDebug・Releaseともに契約148件、Runner 3,333件、Replay 54件、Batch 37件、JobGraphのDG01–DG09・OPT01–OPT02が成功。1,000 decision stepsを記録・再生し、比較結果の再読込と意図的な差異の検出を確認した。逐次と1・2・4 workerの結果は完全一致した。
+- 検証コマンド: `scripts/test-linux-experiment.sh Debug` と `scripts/test-linux-experiment.sh Release`。Windows/MSBuild、異なる実機CPU/GPU間の比較は未実施。
+
 ### RC04 — Muninn MN06・実験分岐・方策状態の接続
 
 **依存:** RC02B、RC03、MN06。**対象:** Experiment/Rewind/{ExperimentRewindAdapter,ExperimentRewindParticipant,TimelineIndex,RewindCapability}、Environment/SceneAdapter、Scene/SceneRewindHistory関連の最小接合、Editor/RewindRavenPanel、ExperimentRewindTests。
@@ -429,7 +438,7 @@ bash scripts/test-linux-scene-rewind.sh Release
 - [ ] RC01 値契約・IO
 - [x] RC02A 純CPU runner（Linuxの2構成で検証済み、Windowsは未検証）
 - [x] RC02B Scene adapter（RC02Aと同一PR、Linuxで検証済み、Windowsは未検証）
-- [ ] RC03 記録・replay・batch
+- [x] RC03 記録・replay・batch（Linuxの2構成で検証済み）
 - [ ] RC04A MN06 preview操作
 - [ ] RC04B 実験状態・分岐（別承認）
 - [ ] RC05 評価接続・CLI

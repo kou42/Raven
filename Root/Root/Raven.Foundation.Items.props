@@ -3,6 +3,7 @@
   <!-- Foundationの所有一覧を共有し、Rootと同じ翻訳単位を二重にビルドしない。 -->
   <ItemGroup>
     <RavenFoundationSource Include="Raven\Core\Base.cpp" />
+    <RavenFoundationSource Include="Raven\Experiment\Batch\ExperimentBatchRunner.cpp" />
     <RavenFoundationSource Include="Raven\Experiment\Contracts\ExperimentSchema.cpp" />
     <RavenFoundationSource Include="Raven\Experiment\Core\ExperimentRunner.cpp" />
     <RavenFoundationSource Include="Raven\Experiment\Core\SeedSequence.cpp" />
@@ -69,6 +70,8 @@
     <RavenFoundationSource Include="Raven\Geometry\Volumetric\Volumetric.cpp" />
     <RavenFoundationSource Include="Raven\Geometry\Voronoi\Voronoi3D.cpp" />
     <RavenFoundationHeader Include="Raven\Core\Base.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Batch\RunMetrics.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Batch\ExperimentBatchRunner.h" />
     <RavenFoundationHeader Include="Raven\Experiment\Contracts\Action.h" />
     <RavenFoundationHeader Include="Raven\Experiment\Contracts\ExperimentId.h" />
     <RavenFoundationHeader Include="Raven\Experiment\Contracts\ExperimentSchema.h" />

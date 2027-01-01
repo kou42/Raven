@@ -31,6 +31,11 @@ ExperimentStatus ExperimentRunner::CheckBudget(std::stop_token stop) const
 
 ExperimentReset ExperimentRunner::Reset(std::stop_token stop)
 {
+    return ResetWithSeed(SeedSequence::Episode(m_RunSeed, m_Episodes), stop);
+}
+
+ExperimentReset ExperimentRunner::ResetWithSeed(std::uint64_t seed, std::stop_token stop)
+{
     ExperimentReset reset;
     reset.m_Status = CheckBudget(stop);
     if (reset.m_Status != ExperimentStatus::Success)
@@ -44,7 +49,6 @@ ExperimentReset ExperimentRunner::Reset(std::stop_token stop)
     }
 
     const auto start = std::chrono::steady_clock::now();
-    const auto seed = SeedSequence::Episode(m_RunSeed, m_Episodes);
     reset.m_Status = m_Environment->Reset(seed, reset.m_Initial);
     if (reset.m_Status == ExperimentStatus::Success)
     {

@@ -140,6 +140,31 @@ ExperimentStatus RunManifest::Validate() const
     {
         return ExperimentStatus::InvalidInput;
     }
+    if (m_ReplayIdentity)
+    {
+        const auto& identity = *m_ReplayIdentity;
+        if (IsLabel(identity.m_Implementation) == false || IsLabel(identity.m_Asset) == false
+            || IsLabel(identity.m_Model) == false || IsLabel(identity.m_Execution) == false)
+        {
+            return ExperimentStatus::InvalidInput;
+        }
+    }
+    if (m_ReplayReport)
+    {
+        const auto& report = *m_ReplayReport;
+        if (m_ReplayIdentity.has_value() == false || report.m_SourceRun.IsValid() == false
+            || report.m_SourceRun == m_RunId || report.m_SourceEpisode.IsValid() == false
+            || static_cast<unsigned>(report.m_Status) > static_cast<unsigned>(ExperimentStatus::Partial)
+            || report.m_ComparedSteps > m_MaxSteps || report.m_FirstMismatchTick > m_MaxSteps
+            || (report.m_FirstMismatchField.empty() == false && IsLabel(report.m_FirstMismatchField) == false)
+            || std::isfinite(report.m_Tolerance.m_Absolute) == false || report.m_Tolerance.m_Absolute < 0
+            || std::isfinite(report.m_Tolerance.m_Relative) == false || report.m_Tolerance.m_Relative < 0
+            || std::isfinite(report.m_Tolerance.m_Scale) == false || report.m_Tolerance.m_Scale <= 0
+            || std::isfinite(report.m_MaxAbsoluteError) == false || report.m_MaxAbsoluteError < 0)
+        {
+            return ExperimentStatus::InvalidInput;
+        }
+    }
     return m_Schema.Validate();
 }
 

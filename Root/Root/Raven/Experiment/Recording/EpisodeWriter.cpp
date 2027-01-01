@@ -103,6 +103,19 @@ void CsvHeaders(std::string& csv, std::string_view kind, const std::vector<TSpec
 }
 }
 
+ExperimentStatus EncodeFailure(const EpisodeFailure& failure, std::string& output)
+{
+    Data::JsonWriter writer;
+    writer.BeginObject();
+    writer.WriteKey("version");
+    writer.WriteUInt64(ExperimentSchema::s_Version);
+    writer.WriteKey("nextIndex");
+    writer.WriteUInt64(failure.m_NextIndex);
+    writer.WriteKey("status");
+    writer.WriteUInt64(static_cast<std::uint64_t>(failure.m_Status));
+    return Finish(writer, output);
+}
+
 ExperimentStatus EncodeManifest(const RunManifest& manifest, std::string& output)
 {
     Data::DataWriteLimits limits;
@@ -127,6 +140,50 @@ ExperimentStatus EncodeManifest(const RunManifest& manifest, std::string& output
     writer.WriteUInt64(manifest.m_MaxEpisodeBytes);
     WriteSpecs(writer, "features", manifest.m_Schema.m_Features);
     WriteSpecs(writer, "actions", manifest.m_Schema.m_Actions);
+    if (manifest.m_ReplayIdentity)
+    {
+        const auto& identity = *manifest.m_ReplayIdentity;
+        writer.WriteKey("identity");
+        writer.BeginObject();
+        writer.WriteKey("implementation");
+        writer.WriteString(identity.m_Implementation);
+        writer.WriteKey("asset");
+        writer.WriteString(identity.m_Asset);
+        writer.WriteKey("model");
+        writer.WriteString(identity.m_Model);
+        writer.WriteKey("execution");
+        writer.WriteString(identity.m_Execution);
+        writer.EndObject();
+    }
+    if (manifest.m_ReplayReport)
+    {
+        const auto& report = *manifest.m_ReplayReport;
+        writer.WriteKey("replayReport");
+        writer.BeginObject();
+        writer.WriteKey("run");
+        writer.WriteString(report.m_SourceRun.m_Value);
+        writer.WriteKey("episode");
+        writer.WriteString(report.m_SourceEpisode.m_Value);
+        writer.WriteKey("status");
+        writer.WriteUInt64(static_cast<std::uint64_t>(report.m_Status));
+        writer.WriteKey("steps");
+        writer.WriteUInt64(report.m_ComparedSteps);
+        writer.WriteKey("tick");
+        writer.WriteUInt64(report.m_FirstMismatchTick);
+        writer.WriteKey("field");
+        writer.WriteString(report.m_FirstMismatchField);
+        writer.WriteKey("maxError");
+        writer.WriteFloat64(report.m_MaxAbsoluteError);
+        writer.WriteKey("absolute");
+        writer.WriteFloat64(report.m_Tolerance.m_Absolute);
+        writer.WriteKey("relative");
+        writer.WriteFloat64(report.m_Tolerance.m_Relative);
+        writer.WriteKey("scale");
+        writer.WriteFloat64(report.m_Tolerance.m_Scale);
+        writer.WriteKey("bitwise");
+        writer.WriteBool(report.m_Tolerance.m_Bitwise);
+        writer.EndObject();
+    }
     return Finish(writer, output);
 }
 
@@ -179,6 +236,23 @@ ExperimentStatus EncodeRecord(const EpisodeRecord& record, std::string& output)
         writer.WriteBool(isMissing);
     }
     writer.EndArray();
+    if (record.m_Replay)
+    {
+        const auto& replay = *record.m_Replay;
+        writer.WriteKey("replay");
+        writer.BeginObject();
+        writer.WriteKey("version");
+        writer.WriteUInt64(1);
+        writer.WriteKey("seed");
+        writer.WriteUInt64(replay.m_Seed);
+        writer.WriteKey("stateSummary");
+        writer.WriteUInt64(replay.m_StateSummary);
+        writer.WriteKey("status");
+        writer.WriteUInt64(static_cast<std::uint64_t>(record.m_Result.m_Status));
+        WriteValues(writer, "before", replay.m_Before.m_Values);
+        WriteValues(writer, "requested", replay.m_RequestedAction.m_Values);
+        writer.EndObject();
+    }
     return Finish(writer, output);
 }
 
