@@ -92,63 +92,10 @@ bool FeatureMatches(
         && current.IndexB == previous.IndexA;
 }
 
-// Sphereに対するRayCastです。
-// 二次方程式を解き、maxFraction以内で最も手前の交点を返します。
-// -----------------------------------------------------------------------
-// 球体とレイの交差方程式を解き、レイ上で最も近いヒット位置を返します。
-bool RayCastSphere(
-    const math::Vec3& origin,
-    const math::Vec3& direction,
-    float maxFraction,
-    const math::Vec3& center,
-    float radius,
-    float& outFraction,
-    math::Vec3& outNormal)
-{
-    const math::Vec3 m = origin - center;
-    const float a = math::Vec3::Dot(direction, direction);
-    if (a <= 1.0e-12f)
-    {
-        return false;
-    }
-
-    const float c = math::Vec3::Dot(m, m) - radius * radius;
-    if (c <= 0.0f)
-    {
-        // Ray始点がSphere内部の場合はfraction=0として扱います。
-        // -----------------------------------------------------------------------
-        // 二次方程式 a*t^2 + 2b*t + c = 0 を解いて最短交点を選択します。
-        // tは origin + direction * t のパラメータです。
-        outFraction = 0.0f;
-        const float lengthSquared = m.LengthSq();
-        outNormal = lengthSquared > 1.0e-12f
-            ? m / std::sqrt(lengthSquared)
-            : -direction.Normalized();
-        return true;
-    }
-
-    const float b = math::Vec3::Dot(m, direction);
-    const float discriminant = b * b - a * c;
-    if (discriminant < 0.0f)
-    {
-        return false;
-    }
-
-    outFraction = (-b - std::sqrt(discriminant)) / a;
-    if (outFraction < 0.0f || outFraction > maxFraction)
-    {
-        return false;
-    }
-
-    outNormal = (origin + direction * outFraction - center).Normalized();
-    return true;
-}
-
-// Planeに対するRayCastです。
+// Plane Colliderに対するRayCastです。
 // Planeは無限形状なのでBroad Phase Treeには載せず直接判定します。
-// ----------------------------------------------------------------------------
-// 平面コライダーに対して、平面方程式を用いてワールド空間上のレイ交差を求めます。
-bool RayCastPlane(
+// 従来どおり、平面の位置にはPositionとOffsetだけを使います（PlaneOffsetは加えません）。
+bool RayCastPlaneCollider(
     const math::Vec3& origin,
     const math::Vec3& direction,
     float maxFraction,
@@ -157,39 +104,11 @@ bool RayCastPlane(
     float& outFraction,
     math::Vec3& outNormal)
 {
-    math::Vec3 normal = collider.PlaneNormal.Normalized();
-    if (normal.LengthSq() <= 1.0e-12f)
-    {
-        return false;
-    }
-
-    const float denominator = math::Vec3::Dot(normal, direction);
-    const float distance = math::Vec3::Dot(
-        normal,
-        origin - (transform.Position + collider.Offset));
-
-    if (std::abs(denominator) <= 1.0e-8f)
-    {
-        // RayとPlaneが平行で、始点がPlane上でもない場合は交差しません。
-        if (std::abs(distance) > 1.0e-6f)
-        {
-            return false;
-        }
-
-        outFraction = 0.0f;
-        outNormal = normal;
-        return true;
-    }
-
-    const float fraction = -distance / denominator;
-    if (fraction < 0.0f || fraction > maxFraction)
-    {
-        return false;
-    }
-
-    outFraction = fraction;
-    outNormal = denominator < 0.0f ? normal : -normal;
-    return true;
+    const PlaneGeometry plane{
+        collider.PlaneNormal.Normalized(),
+        transform.Position + collider.Offset
+    };
+    return RayCastPlane(origin, direction, maxFraction, plane, outFraction, outNormal);
 }
 
 // Collider種別ごとのRayCast実装へ振り分けます。
@@ -210,8 +129,7 @@ bool RayCastCollider(
             origin,
             direction,
             maxFraction,
-            transform.Position + collider.Offset,
-            std::max(collider.Radius, 0.0f),
+            SphereGeometry{ transform.Position + collider.Offset, std::max(collider.Radius, 0.0f) },
             outFraction,
             outNormal);
     }
@@ -256,7 +174,7 @@ bool RayCastCollider(
 
     if (collider.Type == ColliderType::Plane)
     {
-        return RayCastPlane(
+        return RayCastPlaneCollider(
             origin,
             direction,
             maxFraction,
@@ -1033,7 +951,7 @@ bool PhysicsWorld::RayCast(
 
             float fraction = 0.0f;
             math::Vec3 normal{};
-            if (RayCastPlane(
+            if (RayCastPlaneCollider(
                     origin,
                     direction,
                     closest,

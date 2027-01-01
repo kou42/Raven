@@ -1529,31 +1529,53 @@ D:.
     |   |   |   |           AstroWorldSelfTests.h
     |   |   |   |
     |   |   |   +---Collision
-    |   |   |   |       AABB.cpp
-    |   |   |   |       AABB.h
-    |   |   |   |       BoxCollision.cpp
-    |   |   |   |       BroadPhase.cpp
-    |   |   |   |       BroadPhase.h
-    |   |   |   |       BroadPhase.inl
-    |   |   |   |       Capsule.h
-    |   |   |   |       CapsuleCollision.cpp
-    |   |   |   |       CapsuleStaticMeshBVHCollision.cpp
-    |   |   |   |       CollisionDetection.cpp
-    |   |   |   |       CollisionDetection.h
-    |   |   |   |       DynamicAABBTree.cpp
-    |   |   |   |       DynamicAABBTree.h
-    |   |   |   |       DynamicAABBTreeNode.h
-    |   |   |   |       DynamicAABBTreeValidation.cpp
-    |   |   |   |       DynamicAABBTreeValidation.h
-    |   |   |   |       OBB.h
-    |   |   |   |       PlaneCollision.cpp
-    |   |   |   |       SphereCollision.cpp
-    |   |   |   |       StaticMeshTriangleBVH.cpp
-    |   |   |   |       StaticMeshTriangleBVH.h
-    |   |   |   |       StaticMeshTriangleBVHQuery.cpp
-    |   |   |   |       StaticMeshTriangleBVHQuery.h
-    |   |   |   |       StaticSDFCollider.cpp
-    |   |   |   |       StaticSDFCollider.h
+    |   |   |   |   |   AABB.cpp
+    |   |   |   |   |   AABB.h
+    |   |   |   |   |   BoxCollision.cpp
+    |   |   |   |   |   BroadPhase.cpp
+    |   |   |   |   |   BroadPhase.h
+    |   |   |   |   |   BroadPhase.inl
+    |   |   |   |   |   Capsule.h
+    |   |   |   |   |   CapsuleCollision.cpp
+    |   |   |   |   |   CapsuleStaticMeshBVHCollision.cpp
+    |   |   |   |   |   ColliderGeometry.cpp
+    |   |   |   |   |   ColliderGeometry.h
+    |   |   |   |   |   CollisionDetection.cpp
+    |   |   |   |   |   CollisionDetection.h
+    |   |   |   |   |   DynamicAABBTree.cpp
+    |   |   |   |   |   DynamicAABBTree.h
+    |   |   |   |   |   DynamicAABBTreeNode.h
+    |   |   |   |   |   DynamicAABBTreeValidation.cpp
+    |   |   |   |   |   DynamicAABBTreeValidation.h
+    |   |   |   |   |   OBB.h
+    |   |   |   |   |   PlaneCollision.cpp
+    |   |   |   |   |   SphereCollision.cpp
+    |   |   |   |   |   StaticMeshTriangleBVH.cpp
+    |   |   |   |   |   StaticMeshTriangleBVH.h
+    |   |   |   |   |   StaticMeshTriangleBVHQuery.cpp
+    |   |   |   |   |   StaticMeshTriangleBVHQuery.h
+    |   |   |   |   |   StaticSDFCollider.cpp
+    |   |   |   |   |   StaticSDFCollider.h
+    |   |   |   |   |
+    |   |   |   |   \---Geometry
+    |   |   |   |           AABBGeometry.h
+    |   |   |   |           BoxContact.cpp
+    |   |   |   |           CapsuleContact.cpp
+    |   |   |   |           CapsuleGeometry.h
+    |   |   |   |           ContactGeometry.h
+    |   |   |   |           OBBGeometry.h
+    |   |   |   |           PlaneContact.cpp
+    |   |   |   |           ShapeContact.h
+    |   |   |   |           ShapeGeometry.cpp
+    |   |   |   |           ShapeGeometry.h
+    |   |   |   |           SphereContact.cpp
+    |   |   |   |           TriangleBVH.cpp
+    |   |   |   |           TriangleBVH.h
+    |   |   |   |           TriangleMeshQuery.cpp
+    |   |   |   |           TriangleMeshQuery.h
+    |   |   |   |           TriangleMeshView.cpp
+    |   |   |   |           TriangleMeshView.h
+    |   |   |   |           TriangleMeshView.inl
     |   |   |   |
     |   |   |   +---Conservation
     |   |   |   |   +---Balance
