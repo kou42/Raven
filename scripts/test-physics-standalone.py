@@ -170,14 +170,15 @@ def verify_gpu_manifest(root, cpu_sources):
     """GPU側の一覧が、CPUの一覧と重ならず、MSBuildの所属と一致することを確認する。"""
     text = (root / "cmake/RavenPhysicsGPUSources.cmake").read_text(encoding="utf-8")
     lists = {}
-    for name in ("RAVEN_PHYSICS_GPU_SOURCES", "RAVEN_PHYSICS_GPU_OPENGL_SOURCES", "RAVEN_PHYSICS_GPU_VULKAN_SOURCES"):
+    for name in ("RAVEN_PHYSICS_GPU_SOURCES", "RAVEN_PHYSICS_GPU_OPENGL_SOURCES", "RAVEN_PHYSICS_GPU_VULKAN_SOURCES",
+                 "RAVEN_PHYSICS_GPU_DX12_SOURCES"):
         match = re.search(rf"set\({name}\s+(.*?)\)", text, re.DOTALL)
         if match is None:
             raise ValueError(f"Missing {name}")
         # 一覧の中の説明行は除く。
         lists[name] = re.sub(r"#.*", "", match.group(1)).split()
-    neutral, opengl, vulkan = lists.values()
-    combined = [*cpu_sources, *neutral, *opengl, *vulkan]
+    neutral, opengl, vulkan, dx12 = lists.values()
+    combined = [*cpu_sources, *neutral, *opengl, *vulkan, *dx12]
     if len(combined) != len(set(combined)):
         raise ValueError("GPU manifest overlaps another manifest")
     if any(source.startswith("Platform/") for source in neutral):
@@ -187,11 +188,11 @@ def verify_gpu_manifest(root, cpu_sources):
         for item in ET.parse(props).iter():
             if item.tag.endswith("Source"):
                 owners.setdefault(item.attrib.get("Include", "").replace("\\", "/"), []).append(props.name)
-    for source in neutral + opengl + vulkan:
+    for source in neutral + opengl + vulkan + dx12:
         expected = "Raven.Runtime.Items.props" if source.startswith("Physics/") else "Raven.Graphics.Items.props"
         if owners.get(f"Raven/{source}") != [expected]:
             raise ValueError(f"Unexpected MSBuild owners: {source}: {owners.get(f'Raven/{source}')}")
-    print(f"GPU manifest PASS: neutral {len(neutral)}, OpenGL {len(opengl)}, Vulkan {len(vulkan)}", flush=True)
+    print(f"GPU manifest PASS: neutral {len(neutral)}, OpenGL {len(opengl)}, Vulkan {len(vulkan)}, DirectX 12 {len(dx12)}", flush=True)
 
 
 def audit_gpu_linux(build):
@@ -283,9 +284,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="New output directory outside the Raven checkout")
     parser.add_argument("--configuration", choices=("Debug", "Release", "both"), default="both")
     parser.add_argument("--backend", choices=("jobs", "serial", "jobs-std", "serial-heap"), default="jobs")
-    parser.add_argument("--gpu", choices=("off", "neutral", "opengl", "vulkan"), default="off",
+    parser.add_argument("--gpu", choices=("off", "neutral", "opengl", "vulkan", "dx12"), default="off",
                         help="Also build the optional GPU target; opengl needs GLFW 3 and an OpenGL 4.3 context, "
-                             "vulkan needs the Vulkan SDK (glslc) and a Vulkan device")
+                             "vulkan needs the Vulkan SDK (glslc) and a Vulkan device, "
+                             "dx12 needs Windows and the Windows SDK (dxc), and uses WARP without a GPU")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--cmake", default="cmake", help="CMake executable (ctest must be alongside it)")
     options = parser.parse_args()
@@ -295,6 +297,7 @@ def main():
         parser.error("Choose a new output directory outside the checkout and positive --jobs")
     sources = verify_manifest(root)
     verify_gpu_manifest(root, sources)
+    subprocess.run([sys.executable, "-B", str(root / "scripts/check-gpu-shader-pairs.py")], check=True)
     jobs_enabled = options.backend.startswith("jobs")
     heap_enabled = options.backend in ("jobs", "serial-heap")
     sources = [source for source in sources if
@@ -304,7 +307,7 @@ def main():
                        f"-DRAVEN_PHYSICS_USE_RAVEN_HEAP={'ON' if heap_enabled else 'OFF'}"]
     # GPUを使わない構成では、GPUのoptionを渡さない。既定がOFFであることも確認するため。
     gpu_options = [] if options.gpu == "off" else ["-DRAVEN_PHYSICS_ENABLE_GPU=ON"]
-    backend_options = [f"-DRAVEN_PHYSICS_ENABLE_GPU_{options.gpu.upper()}=ON"] if options.gpu in ("opengl", "vulkan") else []
+    backend_options = [f"-DRAVEN_PHYSICS_ENABLE_GPU_{options.gpu.upper()}=ON"] if options.gpu in ("opengl", "vulkan", "dx12") else []
     print(f"CPU configuration: {options.backend}, {len(sources)} sources", flush=True)
     cmake = shutil.which(options.cmake)
     if cmake is None:

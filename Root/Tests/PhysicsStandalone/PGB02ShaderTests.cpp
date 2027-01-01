@@ -116,16 +116,14 @@ void TestStaleBinary(const std::filesystem::path& directory)
     Check(canLoad() == false, "changed source");
 }
 
-[[maybe_unused]] void TestBuiltShaders(const std::filesystem::path& directory, Format format, bool hasFluids)
+[[maybe_unused]] void TestBuiltShaders(const std::filesystem::path& directory, Format format)
 {
     for (const Shader shader : {Shader::DenseSDF, Shader::SparseSDF, Shader::GridPoisson, Shader::Reduction, Shader::AMRDiffusion1D,
         Shader::GridFluidVelocity, Shader::GridFluidParticles})
     {
-        const bool isFluid = shader == Shader::GridFluidVelocity || shader == Shader::GridFluidParticles;
-        const bool isLoaded = Physics::LoadGPUPhysicsShaderBinary(directory, shader, format, SourceDirectory).has_value();
-        Check(isLoaded == (isFluid == false || hasFluids), "built shader");
+        Check(Physics::LoadGPUPhysicsShaderBinary(directory, shader, format, SourceDirectory).has_value(), "built shader");
     }
-    Check((Physics::LoadGPUSPHShaderBinaries(directory, format, SourceDirectory) != nullptr) == hasFluids, "built SPH stages");
+    Check(Physics::LoadGPUSPHShaderBinaries(directory, format, SourceDirectory) != nullptr, "built SPH stages");
 }
 } // namespace
 
@@ -138,12 +136,11 @@ int main()
     TestStaleBinary(directory);
     std::filesystem::remove_all(directory);
 #if RAVEN_PHYSICS_TEST_VULKAN_SHADERS
-    TestBuiltShaders(RAVEN_PHYSICS_SHADER_BINARY_DIRECTORY, Format::VulkanSpirv, true);
+    TestBuiltShaders(RAVEN_PHYSICS_SHADER_BINARY_DIRECTORY, Format::VulkanSpirv);
     std::printf("Built SPIR-V files passed\n");
 #endif
 #if RAVEN_PHYSICS_TEST_DX12_SHADERS
-    // 流体のHLSLはPGB06で追加する。
-    TestBuiltShaders(RAVEN_PHYSICS_SHADER_BINARY_DIRECTORY, Format::DirectX12Bytecode, false);
+    TestBuiltShaders(RAVEN_PHYSICS_SHADER_BINARY_DIRECTORY, Format::DirectX12Bytecode);
     std::printf("Built DXIL files passed\n");
 #endif
     std::printf("PGB02 shader tests passed\n");

@@ -10,6 +10,9 @@
 #if CONSUMER_USES_VULKAN
 #include "Raven/Platform/Vulkan/VulkanComputeContext.h"
 #endif
+#if CONSUMER_USES_DX12
+#include "Raven/Platform/DirectX12/DX12ComputeContext.h"
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -62,6 +65,26 @@ bool SimulateWithVulkan()
     return Simulate(&device, Execution::Backend::GPU);
 }
 #endif
+
+#if CONSUMER_USES_DX12
+bool SimulateWithDX12()
+{
+    // この確認はGPUのない環境でも動かすため、WARP（CPUで動く実装）も許可する。通常は既定値のままでよい。
+    Raven::DX12ComputeContextSpecification specification;
+    specification.m_IsWarpAllowed = true;
+    Raven::DX12ComputeError error = Raven::DX12ComputeError::None;
+    const auto context = Raven::DX12ComputeContext::Create(specification, &error);
+    const auto binaries = Physics::LoadGPUSPHShaderBinaries(CONSUMER_SHADER_BINARY_DIRECTORY,
+        Physics::GPUPhysicsShaderFormat::DirectX12Bytecode);
+    if (context == nullptr || binaries == nullptr)
+    {
+        std::fprintf(stderr, "DirectX 12 error=%d, shaders=%d\n", static_cast<int>(error), binaries != nullptr);
+        return false;
+    }
+    const Execution::GpuDevice device{context->CreateCommandEncoder(), context->GetCapabilities(), {}, std::nullopt, binaries};
+    return Simulate(&device, Execution::Backend::GPU);
+}
+#endif
 } // namespace
 
 int main(int argumentCount, char** pArguments)
@@ -78,6 +101,12 @@ int main(int argumentCount, char** pArguments)
     }
 #if CONSUMER_USES_VULKAN
     if (SimulateWithVulkan() == false)
+    {
+        return 1;
+    }
+#endif
+#if CONSUMER_USES_DX12
+    if (SimulateWithDX12() == false)
     {
         return 1;
     }
