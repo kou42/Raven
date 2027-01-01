@@ -3,9 +3,11 @@
 技術分野別の実装計画・設計基準・検証記録の入口です。承認ゲートは [AGENTS.md](../AGENTS.md#11-マイルストーン承認ゲート) を優先します。
 
 - 初回一覧の調査基準: [master 8b54c428](https://github.com/kou42/Raven/commit/8b54c428cde14e0b2a62708ae4b50e02466b94d5)（PR #673 マージ後）。
-- 一覧作成日: 2027-01-01（JST）。
-- 既存91件（Markdown 90、CSV 1）を分類。うち計画43件、付随資料48件。本READMEは管理文書として別集計。
-- 初回の計画43件: completed 14、in-progress 14、validating 6、draft 7、unreviewed 2。他の状態は0件。付随資料は集計対象外。
+- 初回一覧作成日: 2027-01-01（JST）。
+<!-- roadmap:summary:start -->
+- 現在の一覧: 91件（Markdown 90、その他 1）。計画43件、付随資料48件。本READMEは別集計。
+- 計画の状態: unreviewed 2、draft 7、planned 0、in-progress 14、validating 6、completed 14、on-hold 0、cancelled 0、superseded 0。付随資料は集計対象外。
+<!-- roadmap:summary:end -->
 - 初回ステータスは文書本文・付随記録に基づく**文書上の暫定分類**であり、現行コードの再監査、ビルド・再計測、開始・終了の新規承認ではない。本文の確定範囲・承認・検証結果を優先する。
 - `completed` は明示された採用範囲のみを対象とし、未採用・追加診断・未検証条件を消去しない。古い記録と後続の検証は区別する。
 
@@ -13,7 +15,8 @@
 
 進捗別フォルダ（new / proceed / close / closed）は再作成しない。計画のライフサイクルが変わってもパス・IDを維持する。主目的の分野に1つの正本を置き、他分野から相対リンクで参照する。分野・サブ分野が増える場合は関連する計画がある段階で作成する。既存ファイル名、Phase番号、履歴を原則保持する。
 
-| ディレクトリ | 責務 | 初回件数 |
+<!-- roadmap:domains:start -->
+| ディレクトリ | 責務 | 件数 |
 | --- | --- | ---: |
 | [`computational_science/`](computational_science/) | 計算科学横断計画（Math・Geometry・Physics・Graph） | 33 |
 | [`core/`](core/) | Core / Memory / Containers / Jobs | 4 |
@@ -27,6 +30,7 @@
 | [`rhi/`](rhi/) | Renderer/RHI・Compute・PlatformのGPU基盤 | 6 |
 | [`scene/`](scene/) | Scene / ECS / Runtime / Muninn | 13 |
 | [`ui/`](ui/) | UI / Editor UI | 4 |
+<!-- roadmap:domains:end -->
 
 分類例: GPU Compute共通基盤は rhi、GPU流体最適化は physics、JobGraph導入は core、計算科学のGraph Theoryは computational_science。Math/Geometry/Physicsを横断する計算科学計画とRavenAI/Labの統合計画は分割しない。
 
@@ -63,7 +67,7 @@ docs/ は設計仕様・理論・ADR・利用ガイドの管理場所。既存�
 
 ## 3. Markdownメタデータ規約（schema 1）
 
-新規の計画書・付随Markdownおよび次回の承認済み改訂で YAML Front Matter を導入する。既存文書には行番号参照があるため、初回は一括挿入せず本READMEの一覧を初期インデックスとして使用する。既存ファイルを改訂するときは行番号参照への影響を確認し、見出しリンクまたは固定コミット参照を優先する。既存CSVは改変しない。
+新規の計画書・付随Markdownおよび次回の承認済み改訂で YAML Front Matter を導入する。既存文書には行番号参照があるため、初回は一括挿入せず`scripts/roadmap-legacy.json` を初期分類の正本として使用する。既存Markdownにメタデータを導入する同じPRで対応するlegacy項目を削除し、新規ファイルをlegacyへ追加しない。既存ファイルを改訂するときは行番号参照への影響を確認し、見出しリンクまたは固定コミット参照を優先する。既存CSVは改変しない。
 
 例（架空の新規計画）:
 
@@ -115,10 +119,11 @@ parent_id: math-example
 
 READMEは計画のメタデータが存在する場合その要約、未移行文書では本文根拠に基づくインデックス。矛盾があれば根拠を確認し、推測による補完をしない。正式な進捗変更は本文・メタデータ・READMEを同一PRで更新する。
 
-## 4. 既存計画・付随資料一覧
+## 4. 計画・付随資料一覧
 
-リンクは本READMEからの相対パス。計画の状態は初回調査基準の記録から判断し、未確定のものは unreviewed とした。付随資料の「—」は独立した進捗を管理しないことを意味する。
+リンクは本READMEからの相対パス。未移行計画の状態は初回調査基準の記録から判断し、メタデータ導入済みの計画はその記載を使用する。付随資料の「—」は独立した進捗を管理しないことを意味する。
 
+<!-- roadmap:inventory:start -->
 ### computational_science/
 
 | 文書 | 種別 | 状態 | 判定範囲・根拠（計画のみ） |
@@ -213,7 +218,7 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 | 文書 | 種別 | 状態 | 判定範囲・根拠（計画のみ） |
 | --- | --- | --- | --- |
 | [ASTRO_WORLD_ROADMAP.md](physics/ASTRO_WORLD_ROADMAP.md) | roadmap | in-progress | AstroWorld・重力Solver。実装状況：Multi-rate、LOD、軌道回帰等。Sleepingは後続候補、全計画終了は未認定。 |
-| [Raven破壊表現実装計画.md](physics/destruction/Raven破壊表現実装計画.md) | roadmap | in-progress | 破壊デモ。第3・4段階のDebug/OpenGL実測あり。全段階の完了判定は未確認。 |
+| [Raven破壊表現実装計画.md](physics/destruction/Raven%E7%A0%B4%E5%A3%8A%E8%A1%A8%E7%8F%BE%E5%AE%9F%E8%A3%85%E8%A8%88%E7%94%BB.md) | roadmap | in-progress | 破壊デモ。第3・4段階のDebug/OpenGL実測あり。全段階の完了判定は未確認。 |
 | [Raven_GPU_Physics_Optimization_Roadmap.md](physics/Raven_GPU_Physics_Optimization_Roadmap.md) | roadmap | in-progress | GPU物理最適化。冒頭は計画案、M1検証結果・採用方針を本文に追記。全計画完了は未認定。 |
 | [Raven_NumericalPhysicsCore_Roadmap.md](physics/Raven_NumericalPhysicsCore_Roadmap.md) | roadmap | unreviewed | 旧数値物理共通化計画。設計提案と実装記録が混在。docs/Physics/Roadmap側の設計修正・進捗との対応を再確認する。 |
 | [Raven_Physics_Demo_Roadmap.md](physics/Raven_Physics_Demo_Roadmap.md) | roadmap | validating | D1〜D4の列挙済みデモ。冒頭：D1-1〜D4-2の実装記録、Windows目視確認記録なし。 |
@@ -267,8 +272,9 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 | --- | --- | --- | --- |
 | [RAVEN_UI_MODERNIZATION_ROADMAP.md](ui/RAVEN_UI_MODERNIZATION_ROADMAP.md) | roadmap | validating | M0〜M7の記録範囲。M5/M7実装・検証記録。物理Monitor DPI、実機Gamepad・Runtime GPU等は未検証。 |
 | [RAVEN_UI_ROADMAP.md](ui/RAVEN_UI_ROADMAP.md) | roadmap | in-progress | Phase 1〜14。冒頭と順序・進捗。Font/IME、異DPI・他Backend等の継続課題。 |
-| [脱ImGuiのロードマップ.md](ui/脱ImGuiのロードマップ.md) | roadmap | validating | 移行・撤去および残るExit Gate。Phase 8撤去は検証記録参照。Phase 5/7実機・正式性能Baseline・長時間操作は残存。 |
+| [脱ImGuiのロードマップ.md](ui/%E8%84%B1ImGui%E3%81%AE%E3%83%AD%E3%83%BC%E3%83%89%E3%83%9E%E3%83%83%E3%83%97.md) | roadmap | validating | 移行・撤去および残るExit Gate。Phase 8撤去は検証記録参照。Phase 5/7実機・正式性能Baseline・長時間操作は残存。 |
 | [RAVEN_IMGUI_PHASE7_VALIDATION.md](ui/RAVEN_IMGUI_PHASE7_VALIDATION.md) | validation | — | — |
+<!-- roadmap:inventory:end -->
 
 ## 5. 更新・検証手順
 
@@ -278,4 +284,20 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 4. ファイル追加・移動時は相対リンク、READMEの件数・一覧、IDの重複、カテゴリ一致を検査する。歴史的な固定コミットのURLは保持する。
 5. 旧進捗別フォルダを復活させない。変更ファイル・検証結果・未検証事項を報告し、PRを作成して次の承認を待つ。
 
-明示的な未収録リンク（UI Phase2/Phase4 Test Audit）はRM01・RM02時点で参照先がなく、別途調査する。RM03では管理規約と一覧を整備し、既存の計画本文・検証記録・ソースを変更しない。自動一覧生成・CI検証はRM04の任意候補であり、まだ導入していない。
+既知の未収録リンクはUI Phase2/Phase4 Test Auditへの4参照、STL Phase9の過去の検証成果物への11参照。参照先は現行ツリーに存在せず、別途調査する。RM03では管理規約と一覧を整備し、既存の計画本文・検証記録・ソースを変更しない。RM04では一覧自動生成とCI検証を導入した。生成対象はHTMLコメントで囲まれた3区画のみで、手書きの規約は保持する。既存の状態分類を再評価せず引き継ぐ。
+
+### 自動生成・検証
+
+リポジトリルートから実行する（Python 3、依存は requirements に固定）。
+
+```sh
+python -m pip install -r scripts/requirements-roadmap.txt
+python scripts/generate-roadmap-index.py
+python scripts/generate-roadmap-index.py --check
+python scripts/validate-roadmaps.py
+python -m unittest discover -s scripts -p test_roadmap_tools.py
+```
+
+PRとmasterへのpush時に Roadmap validation が実行される。READMEの生成差分、メタデータの型・必須項目・ID参照、カテゴリ、旧フォルダ、既存文書の一覧整合性を検査する。リンクは roadmap 以下のMarkdown、docs 以下のMarkdownとAGENTS.mdからroadmapへのリンクについて、相対パス・リポジトリルートパス・現行masterのGitHubリンクの参照先の存在を確認する。外部URL、固定コミットURL、見出しアンカー、コード例、プレーンテキストのパスは対象外。Markdownの一般的なインラインリンクと参照定義を対象とし、完全なMarkdownパーサではない。
+
+既知の欠落リンクはmanifestに文書・参照先・件数・理由を記録し、新しい欠落を許可しない。修正時は例外も同時に削除する。CIは承認・実装状況・検証結果の真実性を判定しない。状態変更は従来どおり本文の根拠と承認を確認する。

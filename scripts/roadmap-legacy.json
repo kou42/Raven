@@ -1,0 +1,656 @@
+{
+  "legacy": [
+    {
+      "path": "computational_science/Raven_Advanced_Numerical_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "採用範囲（AN/AC）。Master 完了記録、AN/AC 検証記録。発展的ソルバー等は未実装。"
+    },
+    {
+      "path": "computational_science/Raven_Advanced_Signal_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "採用範囲（SG/SGA）。Master 完了記録、§7–8。全組合せ・他adapter・Scene lifecycleは未検証。"
+    },
+    {
+      "path": "computational_science/Raven_Computational_Science_CS0_Completion_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "CSV00〜07。冒頭およびCS0終了判定。ユーザー承認済み。構成依存の未検証範囲はBaseline。"
+    },
+    {
+      "path": "computational_science/Raven_Computational_Science_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "CS0、Phase 1〜9の採用範囲。完了記録。全条件合格は保留、追加診断の未達・制約はEI §8。後続RC18と区別。"
+    },
+    {
+      "path": "computational_science/Raven_Continuum_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "採用範囲（CM/CA）。冒頭、§9〜19、Master 完了記録。各節の未検証・残課題を維持。"
+    },
+    {
+      "path": "computational_science/Raven_Control_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "採用範囲（CT/CTA）。冒頭、§11–12、Master 完了記録。GUI人型Asset・GPU等は未検証。"
+    },
+    {
+      "path": "computational_science/Raven_DEC_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "DE00〜04、DA00〜07の採用範囲。冒頭および§20の完了記録。3D拡張、大規模・float等の未検証範囲を維持。"
+    },
+    {
+      "path": "computational_science/Raven_Engine_Integration_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "Phase 9の採用範囲。冒頭・§8.5。追加診断の失敗・環境制約・全条件の合格保留を維持。後続RC18と区別。"
+    },
+    {
+      "path": "computational_science/Raven_Graph_Theory_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "GT00〜05の採用範囲。§13とMaster 完了記録。各検証環境・残課題は本文。"
+    },
+    {
+      "path": "computational_science/Raven_Large_Scale_Optimization_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "採用範囲（LO/LA）。冒頭と後続検証記録、Master 完了記録。各節の未検証・残課題を維持。"
+    },
+    {
+      "path": "computational_science/Raven_Ragdoll_Contact_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "RC18採用条件の範囲。RC18測定結果と採用判定：1機種・1Asset・静的水平床で全条件達成。描画目視等は未検証。"
+    },
+    {
+      "path": "computational_science/Raven_Stochastic_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "採用範囲（ST/STA）。§8・§10とMaster 完了記録。各節の未検証・残課題を維持。"
+    },
+    {
+      "path": "computational_science/Raven_Advanced_Numerical_AN00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Advanced_Signal_SG00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Advanced_Signal_SGA00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Computational_Science_CS0_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Computational_Science_CS0_Include_Analysis.md",
+      "document_type": "analysis",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Computational_Science_CS0_Solver_Results.md",
+      "document_type": "validation",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Continuum_CA00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Continuum_CM00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Control_CT00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Control_CTA00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_DEC_DA00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_DEC_DE00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Engine_Integration_EI00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Engine_Integration_Usage.md",
+      "document_type": "guide",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Graph_Theory_GT00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Large_Scale_Optimization_LO00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Ragdoll_Contact_RC00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Ragdoll_Contact_RC07_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Ragdoll_Contact_RC13_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Stochastic_ST00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "computational_science/Raven_Stochastic_STA00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "core/JobSystem_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "draft",
+      "note": "設計提案。冒頭は未実装・未計測。既存Worker Poolの存在と本計画の着手を区別する。"
+    },
+    {
+      "path": "core/Raven_JobGraph_Refactoring_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "draft",
+      "note": "JG計画。冒頭：レビュー用設計案、未承認・未着手。"
+    },
+    {
+      "path": "core/RAVEN_STL_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "Core Containers・Memory。Phase 6等の実装記録とPhase 9検証を参照。Phase 10を含む全完了は確認していない。"
+    },
+    {
+      "path": "core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "document_type": "validation",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "data/RAVEN_STRUCTURED_DATA_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "Phase 0〜11の実装・残課題。冒頭：Adapter、Codec、Loopback等の実装記録。Reflection・外部通信等は未対応。"
+    },
+    {
+      "path": "diagnostics/RAVEN_DIAGNOSTICS_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "M1〜M6。冒頭：M1〜M5およびM6-Aを実装・検証、M6残り未着手。"
+    },
+    {
+      "path": "geometry/Raven_Computational_Geometry_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "validating",
+      "note": "CG00〜63の記録された採用範囲。冒頭：Stage 0〜9・11〜13実装、Stage 10限定検証。Stage 13まとめの適用範囲・未検証事項を参照。"
+    },
+    {
+      "path": "geometry/Raven_Computational_Geometry_CG0_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "infrastructure/launcher/Raven_Launcher_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "Phase 0〜5。冒頭・Phase 5記録：実装完了。SDK実版等の未検証項目は本文。"
+    },
+    {
+      "path": "infrastructure/project_organization/RAVEN_PROJECT_ORGANIZATION_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "completed",
+      "note": "M0〜M5の採用範囲。末尾の各M記録とM5 Audio検証。実デバイス再生等は対象外。"
+    },
+    {
+      "path": "infrastructure/project_organization/RAVEN_PROJECT_ORGANIZATION_M0_BASELINE.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "infrastructure/project_organization/RAVEN_PROJECT_ORGANIZATION_M0_SOURCES.csv",
+      "document_type": "data (CSV)",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "infrastructure/project_organization/RAVEN_PROJECT_ORGANIZATION_M1_FOUNDATION.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "infrastructure/project_organization/RAVEN_PROJECT_ORGANIZATION_M2_SERVICES.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "infrastructure/project_organization/RAVEN_PROJECT_ORGANIZATION_M3_RUNTIME_EDITOR.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "infrastructure/project_organization/RAVEN_PROJECT_ORGANIZATION_M4_GRAPHICS.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "infrastructure/project_organization/RAVEN_PROJECT_ORGANIZATION_M5_AUDIO.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "math/Raven_Math_Geometry_Tensor_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "unreviewed",
+      "note": "G/T/V計画。冒頭は設計提案。他計画に実施記録あり。最新の全Phase対応・終了判定を別途照合する。"
+    },
+    {
+      "path": "math/Raven_Math_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "数学体系拡張。Stage 3/4/5/7/8の実装状況を記録。冒頭の設計提案と後続実績が混在、全完了は未認定。"
+    },
+    {
+      "path": "math/Raven_Math_Geometry_Tensor_G0_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "math/Raven_Math_Phase0_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "physics/ASTRO_WORLD_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "AstroWorld・重力Solver。実装状況：Multi-rate、LOD、軌道回帰等。Sleepingは後続候補、全計画終了は未認定。"
+    },
+    {
+      "path": "physics/destruction/Raven破壊表現実装計画.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "破壊デモ。第3・4段階のDebug/OpenGL実測あり。全段階の完了判定は未確認。"
+    },
+    {
+      "path": "physics/Raven_GPU_Physics_Optimization_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "GPU物理最適化。冒頭は計画案、M1検証結果・採用方針を本文に追記。全計画完了は未認定。"
+    },
+    {
+      "path": "physics/Raven_NumericalPhysicsCore_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "unreviewed",
+      "note": "旧数値物理共通化計画。設計提案と実装記録が混在。docs/Physics/Roadmap側の設計修正・進捗との対応を再確認する。"
+    },
+    {
+      "path": "physics/Raven_Physics_Demo_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "validating",
+      "note": "D1〜D4の列挙済みデモ。冒頭：D1-1〜D4-2の実装記録、Windows目視確認記録なし。"
+    },
+    {
+      "path": "physics/Raven_PhysicsField_Visualization_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "draft",
+      "note": "Field可視化計画。末尾に実装・ビルド検証未着手と記載。現行機能の有無は別途照合。"
+    },
+    {
+      "path": "physics/Raven_SPH_Optimization_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "CPU SPH最適化。Phase 1〜8の実装・実測記録あり。Phase 9は将来候補。本文の計測条件を参照。"
+    },
+    {
+      "path": "physics/Raven_NumericalPhysicsCore_Phase0_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "raven_ai_lab/RavenAI_Implementation_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "draft",
+      "note": "RA実装計画。冒頭：承認前提案。計画書の配置承認は実装承認ではない。"
+    },
+    {
+      "path": "raven_ai_lab/RavenAI_RavenLab_Integrated_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "draft",
+      "note": "RC共通基盤。冒頭：承認前設計案。各Phaseの開始承認は個別。"
+    },
+    {
+      "path": "raven_ai_lab/RavenLab_Implementation_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "draft",
+      "note": "RL実装計画。冒頭：版0.2、承認前提案。"
+    },
+    {
+      "path": "raven_ai_lab/RA00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "raven_ai_lab/RavenLab_RL00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "raven_ai_lab/RC00_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "rhi/Raven_GPU_Compute_Foundation_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "C0〜C9。冒頭と§14：C0〜8完了、C9-2実機カウンター未計測。"
+    },
+    {
+      "path": "rhi/RAVEN_RHI_UNIFICATION_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "draft",
+      "note": "RU00〜13改訂計画。冒頭：設計改訂であり実装着手の承認ではない。"
+    },
+    {
+      "path": "rhi/RHI_COMPUTE_SDF_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "Compute/SDF、Physics連携。冒頭：Phase 00〜07確認・実装検証。後続範囲の完了は未認定。"
+    },
+    {
+      "path": "rhi/RHI_MAINLINE_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "RHI本流統合。2026-09-27作業区切りとPhase 1未完了項目。RU改訂計画との最新照合は別途。"
+    },
+    {
+      "path": "rhi/Raven_GPU_Compute_Foundation_C0_Baseline.md",
+      "document_type": "baseline",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "rhi/RHI_MIGRATION_CHECKLIST.md",
+      "document_type": "checklist",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "scene/Raven_Muninn_Scene_Rewind_Roadmap.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "MN00〜06実装済み、MN07以降未承認。冒頭とID表。個別検証・非対応範囲を参照。"
+    },
+    {
+      "path": "scene/RAVEN_RUNTIME_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "現行Scene改善Phase 01〜06。Phase 1〜3記録を参照。独立RuntimeWorld構想は明示保留（計画全体とは区別）。"
+    },
+    {
+      "path": "scene/RAVEN_SCENE_GRAPH_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "validating",
+      "note": "SG0〜5。SG4 CPU検証、SG5接続判断の記録。SG2/3実機描画・Demo・長時間性能は未検証。"
+    },
+    {
+      "path": "scene/RAVEN_SCENE_TRANSITION_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "validating",
+      "note": "Phase 1〜13 Runtime基盤。現在地点：基盤実装済み。注意点・検証条件を参照、Concrete Audio Backendは未実装。"
+    },
+    {
+      "path": "scene/RAVEN_RUNTIME_PHASE1_LIFETIME_AUDIT.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "scene/RAVEN_RUNTIME_PHASE2_STRUCTURAL_SAFETY.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "scene/RAVEN_RUNTIME_PHASE3_MEASUREMENTS.md",
+      "document_type": "validation",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "scene/RAVEN_SCENE_GRAPH_SG0.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "scene/RAVEN_SCENE_GRAPH_SG1.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "scene/RAVEN_SCENE_GRAPH_SG2.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "scene/RAVEN_SCENE_GRAPH_SG3.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "scene/RAVEN_SCENE_GRAPH_SG4.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "scene/RAVEN_SCENE_GRAPH_SG5.md",
+      "document_type": "implementation-record",
+      "status": "—",
+      "note": "—"
+    },
+    {
+      "path": "ui/RAVEN_UI_MODERNIZATION_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "validating",
+      "note": "M0〜M7の記録範囲。M5/M7実装・検証記録。物理Monitor DPI、実機Gamepad・Runtime GPU等は未検証。"
+    },
+    {
+      "path": "ui/RAVEN_UI_ROADMAP.md",
+      "document_type": "roadmap",
+      "status": "in-progress",
+      "note": "Phase 1〜14。冒頭と順序・進捗。Font/IME、異DPI・他Backend等の継続課題。"
+    },
+    {
+      "path": "ui/脱ImGuiのロードマップ.md",
+      "document_type": "roadmap",
+      "status": "validating",
+      "note": "移行・撤去および残るExit Gate。Phase 8撤去は検証記録参照。Phase 5/7実機・正式性能Baseline・長時間操作は残存。"
+    },
+    {
+      "path": "ui/RAVEN_IMGUI_PHASE7_VALIDATION.md",
+      "document_type": "validation",
+      "status": "—",
+      "note": "—"
+    }
+  ],
+  "domains": {
+    "computational_science": "計算科学横断計画（Math・Geometry・Physics・Graph）",
+    "core": "Core / Memory / Containers / Jobs",
+    "data": "Data / Serialization",
+    "diagnostics": "Diagnostics / Debug",
+    "geometry": "Geometry",
+    "infrastructure": "プロジェクト構成・ビルド・開発ツール（launcher / project_organization）",
+    "math": "Math",
+    "physics": "Physics（破壊表現は destruction/）",
+    "raven_ai_lab": "AI / Lab / Experiment（既存の統合計画を維持）",
+    "rhi": "Renderer/RHI・Compute・PlatformのGPU基盤",
+    "scene": "Scene / ECS / Runtime / Muninn",
+    "ui": "UI / Editor UI"
+  },
+  "known_missing_links": [
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/broadphase-probe.cpp",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/broadphase-trace-Debug.csv",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/broadphase-trace-Release.csv",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/demo-baseline-trace.csv",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/demo-reserve-trace.csv",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/measure-Debug.log",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/measure-Release.log",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/probe.cpp",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/reserve-measure-Release-repeat.log",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/reserve-measure-Release.log",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/core/RAVEN_STL_PHASE9_VALIDATION.md",
+      "target": "artifacts/phase9/reserve-probe.cpp",
+      "count": 1,
+      "reason": "RM04基準master 8c4e6923で未収録の過去のSTL Phase9検証成果物"
+    },
+    {
+      "source": "roadmap/ui/RAVEN_UI_ROADMAP.md",
+      "target": "roadmap/ui/RAVEN_UI_PHASE2_TEST_AUDIT.md",
+      "count": 1,
+      "reason": "RM01/RM02で確認済みの未収録UI監査文書"
+    },
+    {
+      "source": "roadmap/ui/RAVEN_UI_ROADMAP.md",
+      "target": "roadmap/ui/RAVEN_UI_PHASE4_TEST_AUDIT.md",
+      "count": 1,
+      "reason": "RM01/RM02で確認済みの未収録UI監査文書"
+    },
+    {
+      "source": "roadmap/ui/脱ImGuiのロードマップ.md",
+      "target": "roadmap/ui/RAVEN_UI_PHASE2_TEST_AUDIT.md",
+      "count": 1,
+      "reason": "RM01/RM02で確認済みの未収録UI監査文書"
+    },
+    {
+      "source": "roadmap/ui/脱ImGuiのロードマップ.md",
+      "target": "roadmap/ui/RAVEN_UI_PHASE4_TEST_AUDIT.md",
+      "count": 1,
+      "reason": "RM01/RM02で確認済みの未収録UI監査文書"
+    }
+  ]
+}
