@@ -1,7 +1,21 @@
+---
+schema_version: 1
+id: raven-ai-implementation
+title: "RavenAI — 機械学習・模倣学習・自律制御の実装計画書"
+category: raven_ai_lab
+document_type: roadmap
+status: in-progress
+verification: partial
+reviewed_at: "2027-01-01"
+scope: "RA00〜RA12。RA00〜RA02は実装済み。今回の更新は外部での利用と自作学習の計画。"
+status_evidence: "RA00_Baseline.mdの検証結果、本文2.4節と10節の進捗チェックリスト。"
+---
+
 # RavenAI — 機械学習・模倣学習・自律制御の実装計画書
 
 - 作成日: 2026-12-30 JST
-- 版: 1.0 / 承認前提案
+- 版: 1.1（2027-01-01 JST改訂）。RA00〜RA02は実装済み、RA02B以降は承認前提案
+- 1.1の変更: 外部環境での評価（2.4節）、自作学習と外部利用の方針（4.4節）、RA02B・RA04C・RA12の追加、RA10の分割。ユーザーが2027-01-01に計画書への反映を承認。各マイルストーンの実装は別に承認を得る
 - 対象: kou42/Raven / master [35c86b54d302e6fd35d0f46a6b4eb81c55628196](https://github.com/kou42/Raven/commit/35c86b54d302e6fd35d0f46a6b4eb81c55628196)（PR #662、Muninn MN06）
 - 正本配置: `roadmap/raven_ai_lab/`（統合文書・Lab計画と同じフォルダ。2026-12-30のユーザー指定）
 - 依存する計画: [RavenAI_RavenLab_Integrated_Roadmap.md](RavenAI_RavenLab_Integrated_Roadmap.md)（RC00〜05）、[RavenLab_Implementation_Roadmap.md](RavenLab_Implementation_Roadmap.md)（RL00〜14）
@@ -22,7 +36,8 @@ RavenAIは「Ravenの観測・行動・シミュレーション・数学基盤�
 | 強化学習 | 小さい離散タスクのQ-learning | Policy gradient/PPO、連続制御 |
 | 物理・工学 | seed固定のsweep、Nelder-Mead/既存最適化 | 逆問題・system identification、制御最適化 |
 | データ解析 | 3D PCA、回帰、特徴量統計、モデル比較 | 多次元PCA/クラスタリング等の追加 |
-| AI・外部連携 | ローカルC++ policy/model schema | Optional external model inference/SDK |
+| AI・外部連携 | ローカルC++ policy/model schema、ONNXへの書き出し | C言語の窓口と単独ビルド、任意で外部モデルの推論 |
+| 画像入力 | 対象外 | 小さい画像を扱う自作CNN（RA12） |
 
 非目標: 巨大言語モデルをゼロから学習、汎用機械学習フレームワークの全部を再実装、OS全体の入力監視、無断で第三者の操作収集、強化学習による実機安全制御、商用推論性能・精度の保証。AVX/GPU/DirectML等の採用を先に決めない。
 
@@ -69,6 +84,32 @@ AIの学習について、既存の数学で必要な原始演算・自動微分
 JobGraphBuilderは単一threadで構築、CompileはBuilderを消費する。JobGraphExecutorはmove graph（一回限り）またはreusable graphを受付、実行中の再実行を拒否。RunHandle破棄だけでは待機も取消もしない。Batchの依存をForward→Loss→Backward→Reduce→Updateなどで表現できるが、最初は逐次CPUで正しさを確認してから独立sample/環境に並列化。同じ学習parameterやoptimizer stateを複数jobから書かない。結果の集約順を固定し、各jobのworkspace/seedを分離する。
 
 RavenはGPU Computeと各RHIを持つが、学習用matmul/elementwise/reduction/optimizer kernelsや混合精度学習の完成は今回確認していない。GPUはRA09で小さいテストと測定に限定。Headless UI testやLinuxのSceneテストは、任意のSceneでGPU/Window依存なしにAI学習できることの保証ではない（統合計画RC02）。
+
+### 2.4 外部環境での評価（2027-01-01）
+
+対象はmaster [7985916](https://github.com/kou42/Raven/commit/7985916)。Ravenのリポジトリの外へ必要なファイルだけをコピーし、Linuxで実測した。Windowsでの単独ビルド、UnityとUnreal Engineへの組み込み、人間の操作の模倣精度は未検証。
+
+| 項目 | 結果 |
+|---|---|
+| 依存 | AIの全ファイルのほかに必要なのは、Experiment/ContractsとMathの15ファイル。Scene、Window、Rendererは不要 |
+| C++の版 | g++とclang++のC++20、C++23でコンパイル成功。C++17は失敗。例外を無効にした設定では、BatchMatrix.inlのtryとcatchが原因で失敗 |
+| CartPole-v1（ON/OFF操作） | 手書きルールを模倣。未使用の初期状態50件の平均得点は、お手本500、模倣500、ランダム21.3。観測の範囲は手で有限に指定 |
+| Pendulum-v1（連続操作） | お手本-160.6、ランダム-1250。速度を1/8に縮小すると-159〜-161（重みのseed 3通り）、縮小なしでは-162〜-596（重みのseed 4通り、150 epoch）。縮小なしの600 epochは-163〜-168（seed 3通り） |
+| ONNX | CartPoleの重みを手動で変換し、ONNX Runtimeのfloat32と比較。出力の最大差6.9e-6、ON/OFFの不一致は2,000件中0件 |
+
+課題は[Gymnasium](https://gymnasium.farama.org/)の標準環境。確認した不足と対応先は次のとおり。
+
+| 不足 | 確認した事実 | 対応先 |
+|---|---|---|
+| 3択以上の操作 | ActionKindはContinuous、UnitVector、Binaryだけ。MountainCar-v0の3択をBinary 3個で代用すると、5,499回中234回で選択が1つに定まらない | RA02B |
+| 範囲のない観測 | ExperimentSchema::Validateは無限の上下限を拒否する。CartPole-v1の本来の定義は使えない | RA02B |
+| 正規化 | 未実装 | RA03 |
+| 外部の操作記録 | 取り込む形式と手順が未定義 | RA03 |
+| モデルの保存 | 未実装 | RA04A |
+| ONNX | 書き出しと読み込みは未実装 | RA04C、RA10B |
+| 他の言語からの利用 | C言語の窓口とCLIは未実装 | RA10A |
+| 画像 | 観測の上限は合計1,024次元。層は全結合だけで、行列は2次元 | RA12 |
+| ライセンス | リポジトリは公開だが、LICENSEファイルがない | RA10Aの前にユーザーが決定 |
 
 ## 3. アーキテクチャとモジュール
 
@@ -209,6 +250,14 @@ checkpoint/
 
 初期はサイズ小のJSON weightsも可、shape/finite/byte上限とversion checkは同じ。model重みだけの保存はinference export、optimizer/dataset/乱数を含むcheckpointはtraining resumeと区別する。逐次CPU、固定batch orderでは中断/継続比較。GPU cross-deviceのbitwise一致は約束しない。Scene復元はtraining checkpointを巻き戻さない。immutable modelのversionを復元契約へ登録。
 
+### 4.4 自作学習と外部利用の方針
+
+- 学習はRaven内の自作実装を本線とする。PyTorchやONNX Runtimeなどは、順伝播、勾配、学習結果を照合する比較相手として使い、RavenAIの必須依存にしない。
+- 小型MLPの模倣（RA03、RA04）を先に完成させ、その後にAdam、CNN、GPUの順で広げる。CNNとGPUは、それぞれ別に承認を得る。
+- モデルの種類が増えても保存形式を作り直さないよう、RA04Aのmanifestに、モデルの種類、層の種類と構成、数値の型、形式の版番号を含める。未知の種類や版は拒否する。
+- TrainerとMlpPolicyは、現在MlpModelとSGDに固定されている。共通化は2種類目のモデルを追加するRA12で行い、使わない抽象化を先に作らない。
+- 外部で使う部分は、Scene、Window、Rendererに依存させない。C++20でのコンパイルを維持し、C++23専用の機能を追加する場合は、外部利用への影響を記録する。
+
 ## 5. RavenAIマイルストーン（RA）
 
 ### RA00 — 現有基盤監査・MVPの仕様確定
@@ -245,16 +294,29 @@ checkpoint/
 - PolicyEvaluatorの最低限: same observationsでrule/modelのaction比較、inference repeat、invalid schema/非有限/weights shape拒否。
 **完了条件:** 数値gradient error（例doubleのrel 1e-5, abs 1e-7をfixture別事前確定）、学習損失低下、未知fixtureの指標、forward/backwardのサイズとlifetime、推論のみのCPUリンク、失敗の可視化。実機性能目標は測定してから決定。
 
+### RA02B — 3択以上の操作と範囲のない観測
+
+**依存:** RA02、RC03。保存形式が決まるRA04Aより後に変更すると、形式の移行が必要になるため、RA03より前に行う。**対象:** AI/Core/PolicySchema、AI/Model/Loss、AI/Learning/TrainConfig、AI/Policy/{MlpPolicy,ActionValidator}、AI/Evaluation/PolicyEvaluator、Experiment/Contracts/ExperimentSchema、Experiment/Recording（版の変更が必要な場合）、AiModelTests、AiPolicyTests、ExperimentContractTests、ExperimentReplayTests。
+
+- ActionKindに、複数の選択肢から1つを選ぶ種類を追加する。選択肢の数、モデルの出力列の数、Actionへ記録する値の個数を区別する。現在のMlpPolicyは、出力の次元とActionの次元が同じことを前提にしている。
+- 損失はsoftmaxの交差エントロピーとし、logsumexpで安定に計算する。StableMathのSoftmaxを再利用する。使えない選択肢のmaskと、全選択肢が使えない場合の失敗を定義する。
+- 1つの方策で複数の選択（例: 移動方向と武器）を持てるようにする。同点の場合の選び方を固定し、再現性を保つ。
+- 観測の上下限に「範囲なし」を明示できるようにする。無限大の値を黙って許可せず、範囲の有無を別の情報として持つ。観測値自体のNaNとInfは、これまでどおり拒否する。行動の範囲は有限のままとする。
+- ExperimentSchemaは記録とRavenLabも使う。schemaの版を上げるか、以前の記録を読めるかを、着手前に調べて提示する。
+**テスト:** 手計算の損失、中心差分とReverseTapeによる勾配、選択肢2個でのBinaryとの整合、mask、極端なlogit、選択肢の範囲外、範囲なしの観測、既存schemaの回帰、以前の記録の読み込み。
+**完了条件:** 3択の課題で、方策が常に1つの選択を返す。範囲のない観測を持つ課題を、手で範囲を補わずに定義できる。既存の連続値、方向、ON/OFFの結果が変わらない。
+
 ### RA03 — Dataset・収録・Behavior Cloning（CPU MVP）
 
-**依存:** RA02、RC01/RC03。**対象:** AI/Data/{DemonstrationDataset,DatasetSplit,Normalizer,BatchSampler}、AI/Imitation/{DemonstrationRecorder,BehaviorCloningTrainer}、Evaluation/{PolicyEvaluator,StyleMetrics}、AiDatasetTests/AiBehaviorCloningTests。
+**依存:** RA02、RA02B、RC01/RC03。**対象:** AI/Data/{DemonstrationDataset,DatasetSplit,Normalizer,BatchSampler}、AI/Imitation/{DemonstrationRecorder,BehaviorCloningTrainer}、Evaluation/{PolicyEvaluator,StyleMetrics}、AiDatasetTests/AiBehaviorCloningTests。
 
 - 共通EpisodeRecord/RunStoreを再利用し、教師datasetは参照manifest＋index。ファイルやschemaを二重保存しない。dataset provenanceはactor source、run/episode/branch、feature/action schema、time、config/hashとstatus。
+- 外部の操作記録を取り込む形式を定める。候補は、RC03のepisode記録（JSONL）への変換。必須項目は、観測と行動のschema、episodeの区切り、時間刻み、終了の理由、操作者の種別、利用許可の有無。単位や座標系が不明な記録、欠測、非有限値、schemaとの不一致は、理由を付けて拒否する。外部の記録も、episode単位の分割と正規化の規則に従う。
 - 初期はsynthetic rule expertと、純CPU Raven実験UIで本人が行動を入力できる範囲。本人のCharacter本格収録はRA04B。状態labelを録画映像だけから推定しない。
 - train/val/testをepisode/parent branch単位で確定。Normalizerはtrainだけfit、batch samplingをseed固定、missing/NaN/mismatched schema/不正actionを理由付きで隔離。validationを訓練に混入しない。
 - ルール、mean-action、NNを同じheld-out action setで比較し、環境上でclosed-loop rollout。Moveの方向/速度、Run等のprecision/recall/F1、成功率、衝突・歩数を記録。
 - 初期MVPのconfig例: hidden [32,32]、batch size32〜64、固定epoch上限とearly stopはvalidationを使う。暫定でdataset max 64 MiB、別budget可。モデルがbaselineを超えなければデータ不足/特徴/学習率を見直す。正解ラベルと予測、action制約を可視化可能な出力。
-**テスト:** 合成教師、解析解、分割leak（同run/branch）、normalizer漏れ、順序再現、class imbalance、適用action clamp、teacher output mismatch、stop、評価seedの独立。
+**テスト:** 外部記録の取り込み（正常、項目の不足、schemaの不一致、上限超過）、合成教師、解析解、分割leak（同run/branch）、normalizer漏れ、順序再現、class imbalance、適用action clamp、teacher output mismatch、stop、評価seedの独立。
 **完了条件:** 本人操作の学習と同じpipelineに合成teacherを投入でき、unknown seedでbaselineとの比較が再現可能。保留dataに対する指標と失敗理由を記録。人間模倣の精度は未評価なら明示。
 
 ### RA04 — Training Checkpoint・Character操作模倣（最初の実用AI）
@@ -263,6 +325,7 @@ checkpoint/
 
 **RA04A モデル永続化**
 対象: AI/IO/{ModelManifest,ModelSerializer,TrainingCheckpoint}、Learning/{AdamOptimizer（必要時）,Trainer}、AiModelTests/AiCheckpointTests。
+- manifestに、モデルの種類、層の種類と構成、数値の型、形式の版番号を含める（4.4節）。初期の種類はMLPだけとし、未知の種類は拒否する。
 - versioned model shape/dtype/normalizer/model hash、checked load、domain mapping、optimizer state/schedule/RNG/batch orderを保存。atomic publish、corrupt/truncated/oversizedを拒否。JSON/binaryは段階化。
 - 逐次固定CPU batchで uninterrupted run vs N batchで保存→復元→残りを実行し、weight/loss/cursor/RNG一致または指定許容。checkpointを途中batchで生成しない。モデル重みだけのloadは推論用と表示。
 - テスト: unknown version、shape mismatch、NaN、missing normalizer、hash mismatch、optimizer step、file IO error、reload inference同値、途中復旧。
@@ -277,6 +340,15 @@ checkpoint/
 5. 未見スタート位置・goal・障害物構成の評価を実施。モデルとbaseline、本人の比較。ただし人間の再現性は確率的であり完全一致を期待しない。失敗はresetして別episode。
 **テスト:** 既存input regression、Character tests、camera yaw transform/no-double conversion、UI focus/pause/Preview、model unavailable/schema mismatch、action saturation、jump edge/no duplicates、collision/cast維持、manual takeover、model reload/new epoch。本人収録同意と書き出し、評価seedリーク検査。
 **完了条件:** 人間のRaven内操作を記録、モデル訓練・保存・load、未知配置での自律実行、RavenLab（RL14前はCSV）から定量比較。既存操作とMotion Matchingが回帰せず、人間にすぐ戻せる。
+
+**RA04C ONNXへの書き出し**
+依存: RA04A。RA04Bの完了を必要としない。対象: AI/IO/OnnxExporter（名前は提案）、AiModelTests、照合用のscript。
+- 推論に使うMLPを、ONNXの標準演算（Gemm、Relu、Tanh）へ変換する。正規化もモデルに含め、利用側が同じ前処理を書き直さなくてよいようにする。
+- 入力と出力の名前、形状、数値の型、操作の種類を記録する。範囲の制限やON/OFFの判定をモデルに含めるか、利用側で行うかを明記する。
+- protobufを依存に追加するか、必要な部分だけを自作するかは、ライセンスと保守の負担を比べて着手前に決める。ONNX Runtimeは照合だけに使い、RavenAIの必須依存にしない。
+- 対象は推論だけとし、Optimizerの状態などの学習用データは書き出さない。
+**テスト:** ONNXの検査ツールでの検証、Ravenのdouble推論との差（許容誤差は事前に確定）、正規化あり・なし、batch 1件と複数件、未対応の層の拒否。
+**完了条件:** 書き出したモデルをRavenの外で実行し、同じ入力に対する差が許容誤差内になる。
 
 ### RA05 — 強化学習の基礎・小規模Policy Gradient
 
@@ -340,15 +412,22 @@ checkpoint/
 **テスト:** CPU reference vs SIMD/Jobs/GPU、odd size、empty、nonfinite、overlap、cancellation、repeat sequence、model publish、profiling budget、device unavailable。既存RHI/Compute tests、Windows GPU workflow実機（可能な環境のみ）。
 **完了条件:** 正しさ回帰ゼロ、計測で有効なbackendを選択、float許容誤差とCPU/GPU環境明記、GPU非対応時CPUが機能。根拠なしに高速化・完全再現を主張しない。
 
-### RA10 — 推論SDK・CLI・外部学習との接続（任意）
+### RA10 — 推論SDK・CLI・外部学習との接続
 
-**依存:** RA04A、RC05、RA09（GPU利用時のみ）。**対象:** AI/Runtime公開Policy契約、AI/Backend/ExternalInference候補、AI/IO/ModelSerializer、CLI entry/root、manifest validator、sample config、SDK project/props/filters。
+RA10Aは必須、RA10Bは任意とし、それぞれ別に承認を得る。
 
+**依存:** RA10AはRA04AとRC05、RA10BはRA04CとRA10A。GPU利用時はRA09も必要。**対象:** AI/Runtime公開Policy契約、AI/Backend/ExternalInference候補、AI/IO/ModelSerializer、CLI entry/root、manifest validator、sample config、SDK project/props/filters。
+
+**RA10A 単独ビルド・C言語の窓口・CLI（必須）**
+- RavenのほかのモジュールをリンクせずにAIをビルドする構成を用意し、WindowsとLinuxで確認する。必要なファイルの一覧を検査し、Sceneなどへの依存が混ざったら失敗させる。
+- C言語の窓口は、モデルの読み込み、推論、破棄、エラーの取得から始める。C++の型と例外を境界の外へ出さず、メモリの所有者、文字列の寿命、threadごとの使い方、版番号を定める。他の言語からの呼び出しを1つ以上テストする。
+- 外部に配布する場合は、着手前にユーザーがLICENSEを決める。第三者のコードを含む場合は、その条件も確認する。
 - CLI例（提案）: RavenAI.exe record / train --config train.json / evaluate --model model.json / replay --run ...。初期はRoot.exe --ai-demo / --ai-train 等または専用test/console target。Window/GPUなしを実測し、Rootの既存リンク依存と区別。
 - 推論専用runtimeは学習器、UI、不要solverを含めない。ABI・メモリ所有・例外→status境界、shape check、version、thread-safety、model reload。C++ interfaceを先に安定化。
-- 外部Python/PyTorch等で学習→ONNX等で推論する案はOption。仕様・op対応・ライセンス・実行provider・モデル由来・大きさ/安全なfile loadを確認した後に具体採用。モデルが外部サービスに勝手に接続しない。既存Network/ControlMessageは任意bridgeの調査対象でありRemote trainer実装済みとは言わない。
+**RA10B 外部で学習したモデルの推論（任意）**
+- 外部Python/PyTorch等で学習→ONNX等で推論する案はOption。自作の学習（4.4節）を置き換えるものではない。仕様・op対応・ライセンス・実行provider・モデル由来・大きさ/安全なfile loadを確認した後に具体採用。モデルが外部サービスに勝手に接続しない。既存Network/ControlMessageは任意bridgeの調査対象でありRemote trainer実装済みとは言わない。
 - LLMをゲーム操作に用いる場合は高レベルtask/action schema→validator→通常のpolicy/controller、任意コード実行や無制限自律操作は禁止。局所ルール・小型モデルがデフォルト。
-**テスト:** CLI exit codes、schema version、missing/unsupported op, oversized model, backend compare、CPU inference regression、DLL ownership/shutdown, no window、network disabled、model corruption。
+**テスト:** 単独ビルドとリンクの依存、C言語の窓口（不正な引数、二重の破棄、版の不一致）、CLI exit codes、schema version、missing/unsupported op, oversized model, backend compare、CPU inference regression、DLL ownership/shutdown, no window、network disabled、model corruption。
 **完了条件:** C++の標準入口で学習モデルを再現可能に実行、外部backend採用時はCPU referenceに対し精度・速度・依存・ライセンスを記録。RavenLabなしでも動き、既存game起動は変えない。
 
 ### RA11 — 応用AI・実験連携
@@ -365,6 +444,24 @@ checkpoint/
 
 **完了条件:** 各用途独立の実験条件、比較baseline、評価指標、事前閾値、数値ログ、RavenLab結果表示。ゲーム内で利用するpolicyは失敗時に安全なneutral/ルールへ切替。商用・実機用途は別審査。
 
+### RA12 — 自作学習の拡張（Adam・CNN）
+
+**依存:** RA12AはRA04A、RA12BはRA12A。それぞれ別に承認を得る。GPUはRA09で扱う。
+
+**RA12A Adamと学習処理の共通化**
+- 対象: AI/Learning/{AdamOptimizer,TrainConfig,Trainer}、AI/IO/TrainingCheckpoint、AiModelTests。RA04AでAdamを実装済みの場合は、共通化だけを行う。
+- TrainConfigでSGDとAdamを選べるようにする。Adamのm、v、更新回数をcheckpointに保存する。
+- **テスト:** 手計算による1回と複数回の更新、外部実装との照合、中断と再開の一致、SGDの回帰。
+- **完了条件:** 同じ課題で、SGDとAdamの損失、評価指標、時間を比較して記録する。SGDの結果は変わらない。
+
+**RA12B 小さい画像のCNN（CPU）**
+- 対象: AI/Numerics（高さ、幅、チャンネルを持つ形状）、AI/Model（畳み込み層、モデルの共通の窓口）、AI/Learning/Trainer、AI/Policy、Experiment/Contracts（観測の上限）、Experiment/Recording、AiModelTests、AiBackendTests。
+- 現在の観測の上限は合計1,024次元で、記録の読み込みも同じ上限を使う。上限を上げるか、画像を別の型として持つかを、記録の大きさと読み込みの安全上限を含めて着手前に決める。
+- 最初は小さい合成画像、畳み込み、ReLU、全結合だけとする。poolingなどは、必要性を確認してから追加する。
+- TrainerとPolicyは、MLPとCNNの両方を扱える窓口へ変更する。モデルの保存とONNXの書き出しにも対応する。
+- **テスト:** 手計算の畳み込み、中心差分による勾配、外部実装との照合、端の扱いと間隔、確保量の上限、MLPの回帰、以前のMLPモデルの読み込み。
+- **完了条件:** 合成画像の分類または操作の課題で、学習に使っていないデータの指標が単純な基準を上回る。CPUの学習時間とメモリを記録し、GPUの必要性をRA09で判断できる。
+
 ## 6. マイルストーン依存・リリース目安
 
 | ID | 目的 | 依存 | 成果 |
@@ -372,20 +469,24 @@ checkpoint/
 | RA00 | 実装基準 | RC00 | 対象API・fixture・評価仕様 |
 | RA01 | ML数値 | RC01, RA00 | BatchMatrix/Policy契約 |
 | RA02 | 小型学習器 | RA01, RC02A | CPU MLP + SGD + oracle test |
-| RA03 | 模倣 | RA02, RC03 | synthetic/許可入力のBC学習・評価 |
+| RA02B | 操作と観測の拡張 | RA02, RC03 | 3択以上の操作、範囲のない観測 |
+| RA03 | 模倣 | RA02B, RC03 | synthetic/許可入力のBC学習・評価 |
 | RA04A | 保存 | RA03 | モデルとTraining Checkpoint |
+| RA04C | ONNX書き出し | RA04A | Ravenの外で実行できるモデル |
 | RA04B | Character MVP | RA04A, RC02B | 操作記録→学習→操作の実演 |
 | RA05A/B | RL（離散→PG） | RA02, RA04A, RC03 | Q-learning、段階的actor/critic |
 | RA06 | 探索・逆問題 | RC02A, RC03 | sweep/既存solver・制御比較 |
 | RA07 | Muninn | RA04B, RC04 | Preview/Resume+branch評価 |
 | RA08 | 時系列・Style | RA04, RA06, 必要なRA07 | 履歴特徴、補正、計画 |
 | RA09 | 性能 | RA04A, RC03 | CPU profiling、Jobs、条件付きGPU |
-| RA10 | SDK/CLI | RA04A, RC05 | 推論runtime/配布 |
+| RA10A | SDK/CLI（必須） | RA04A, RC05 | 単独ビルド、C言語の窓口、CLI |
+| RA10B | 外部モデル（任意） | RA04C, RA10A | 外部で学習したモデルの推論 |
 | RA11 | 応用 | 該当RA/RL | 独立採用・有効性測定 |
+| RA12A/B | 自作学習の拡張 | RA04A（BはRA12A） | Adam、小さい画像のCNN |
 
-- 第一リリース: RA00〜04B。Raven内で人間操作を再現する機能を優先。
+- 第一リリース: RA00〜04C（RA02Bを含む）。Raven内で人間操作を再現する機能を優先。
 - 第二リリース: RA05A・RA06・RA07。共通環境、探索、再現・評価。RA05BのPPOは必要性から別承認。
-- 第三以降: RA08〜11は成果と利用頻度を見て選択。全機能完了を前提にMVPを遅らせない。GUI統合はRL14でread-only評価から始める。
+- 第三以降: RA10Aは必須。RA08、RA09、RA10B、RA11、RA12は成果と利用頻度を見て選択。全機能完了を前提にMVPを遅らせない。GUI統合はRL14でread-only評価から始める。
 
 ## 7. 品質・テスト・運用
 
@@ -456,13 +557,14 @@ checkpoint/
 
 1. 共通RC00とRA00の基準確定を個別ゲートで進める。全実装の着手承認とは別。
 2. RC01/RA01を実施後、RC02AとRA02で純CPU toyの学習/推論数値を確立。
-3. RC03/RA03でrecorded demonstration→dataset→fit→評価を完成。
-4. RA04A/Bでモデル保存とCharacterの操作模倣を実演。
-5. RA07のMuninn連携とRL14の比較UIへ接続し、RA05/06以降は実験需要を見て選択。
+3. RA02Bで操作と観測の契約を広げた後、RC03/RA03でrecorded demonstration→dataset→fit→評価を完成。
+4. RA04A/Bでモデル保存とCharacterの操作模倣を実演。RA04CでONNXへ書き出す。
+5. 自作学習は、RA12AのAdam、RA12BのCNN、RA09のGPUの順に、必要性を確認して進める。
+6. RA07のMuninn連携とRL14の比較UIへ接続し、RA05/06以降は実験需要を見て選択。
 
-- [x] RA00 / [x] RA01 / [x] RA02（閉ループの評価はRC02Aの後） / [ ] RA03 / [ ] RA04A / [ ] RA04B
-- [ ] RA05A / [ ] RA05B / [ ] RA06 / [ ] RA07 / [ ] RA08 / [ ] RA09 / [ ] RA10 / [ ] RA11
+- [x] RA00 / [x] RA01 / [x] RA02（閉ループの評価はRC02Aの後） / [ ] RA02B / [ ] RA03 / [ ] RA04A / [ ] RA04B / [ ] RA04C
+- [ ] RA05A / [ ] RA05B / [ ] RA06 / [ ] RA07 / [ ] RA08 / [ ] RA09 / [ ] RA10A / [ ] RA10B / [ ] RA11 / [ ] RA12A / [ ] RA12B
 
 開始前に目的・差分対象・実行テスト・完了条件・既知リスク・既存APIとの依存を提示。承認後に最小差分で実装、structure.txt/filters更新、日本語commit・feature PR、テスト結果と未検証を報告し停止。
 
-本書はRavenの既存コードを再利用する設計案であり、RavenAIが実装済み、学習性能が確認済み、任意のSceneがheadlessで動作可能という意味ではない。モデル構成、指標、メモリ予算、ファイル名/配置、学習方式は提案。独自実装と既存外部学習器の採用は段階ごとに再評価する。
+本書はRavenの既存コードを再利用する設計案であり、RA02B以降が実装済み、人間の操作の学習性能が確認済み、任意のSceneがheadlessで動作可能という意味ではない。モデル構成、指標、メモリ予算、ファイル名/配置、学習方式は提案。独自実装と既存外部学習器の採用は段階ごとに再評価する。
