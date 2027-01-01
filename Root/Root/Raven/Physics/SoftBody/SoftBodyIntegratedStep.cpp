@@ -617,7 +617,7 @@ void SoftBodySolver::StepWithSelfCollisions(
     m_TemporaryAllocationStatistics.SetCollectionEnabled(
         m_Settings.DetailedTemporaryAllocationProfilingEnabled);
 
-    if (deltaTime <= 0.0f)
+    if (std::isfinite(deltaTime) == false || deltaTime <= 0.0f)
     {
         return;
     }

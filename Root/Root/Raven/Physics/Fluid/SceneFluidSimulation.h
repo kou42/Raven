@@ -2,6 +2,7 @@
 
 #include <filesystem>
 
+#include "Raven/Physics/Fluid/FluidCouplingBinding.h"
 #include "Raven/Physics/Fluid/FluidSimulationParticipant.h"
 #include "Raven/Physics/Fluid/GPUGridFluid.h"
 #include "Raven/Physics/Fluid/SPHExecution.h"

@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Raven/Physics/Fluid/FluidCouplingBinding.h"
-
 namespace Raven
 {
 class SceneRewindParticipant;
@@ -9,6 +7,9 @@ class SceneRewindParticipant;
 
 namespace Raven::ph
 {
+// Sceneとの連成の設定です。このヘッダーをCPUだけの利用側でもincludeできるよう、定義は読み込みません。
+// 連成を使うParticipantは、FluidCouplingBinding.hも直接includeしてください。
+struct FluidCouplingBinding;
 
 // ============================================================================
 // FluidSimulationParticipant

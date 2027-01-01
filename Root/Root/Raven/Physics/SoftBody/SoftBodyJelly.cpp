@@ -274,7 +274,7 @@ float ComputeSoftBodyJellyVolume(const SoftBodySolver& solver, const SoftBodyJel
 
 void StepSoftBodyJelly(SoftBodySolver& solver, SoftBodyJelly& jelly, float deltaTime)
 {
-    if (deltaTime <= 0.0f)
+    if (std::isfinite(deltaTime) == false || deltaTime <= 0.0f)
     {
         return;
     }
