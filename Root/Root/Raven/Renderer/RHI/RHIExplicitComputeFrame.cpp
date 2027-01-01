@@ -43,7 +43,7 @@ bool RHIExplicitComputeFrame::Record()
 
 void RHIExplicitComputeFrame::Complete(bool gpuCompleted) noexcept
 {
-    const auto completions = std::exchange(m_Completions, {});
+    auto completions = std::exchange(m_Completions, {});
     for (const auto& completion : completions)
     {
         completion(gpuCompleted);
@@ -52,7 +52,12 @@ void RHIExplicitComputeFrame::Complete(bool gpuCompleted) noexcept
     {
         m_Resources.clear();
     }
-    // 完了を確認できない場合はContextがFrameを破棄するまで参照を保持します。
+    else if (completions.empty() == false)
+    {
+        // 完了を確認できない場合はContextがFrameを破棄するまで参照を保持します。
+        // 通知の処理も、GPUが書き込み中の読み戻し先を所有しているため、同じように残します。
+        m_FailedCompletions = std::move(completions);
+    }
 }
 
 void RHIExplicitComputeFrame::Retain(Ref<void> resource)

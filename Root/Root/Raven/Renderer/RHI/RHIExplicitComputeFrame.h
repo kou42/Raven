@@ -39,6 +39,7 @@ private:
     std::weak_ptr<RHIComputeProgress> m_Progress;
     std::vector<Ref<void>> m_Resources;
     std::vector<std::function<void(bool)>> m_Completions;
+    std::vector<std::function<void(bool)>> m_FailedCompletions;
 };
 
 class RHICompletedComputeTimestamp final : public RHIComputeTimestamp
