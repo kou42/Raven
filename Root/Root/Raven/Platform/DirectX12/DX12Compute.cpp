@@ -158,7 +158,31 @@ struct DispatchResources
 {
     ComPtr<ID3D12DescriptorHeap> Heap;
     std::vector<Ref<Resource>> Bindings;
-    std::vector<ComPtr<ID3D12Resource>> Uploads;
+};
+
+// 計測の終了を、途中で戻る場合も含めて必ずHostへ伝えます。
+class MeasurementScope
+{
+public:
+    explicit MeasurementScope(DX12ComputeHost* pHost) : m_pHost(pHost)
+    {
+        if (m_pHost != nullptr)
+        {
+            m_pHost->BeginComputeMeasurement();
+        }
+    }
+    MeasurementScope(const MeasurementScope&) = delete;
+    MeasurementScope& operator=(const MeasurementScope&) = delete;
+    ~MeasurementScope()
+    {
+        if (m_pHost != nullptr)
+        {
+            m_pHost->EndComputeMeasurement();
+        }
+    }
+
+private:
+    DX12ComputeHost* m_pHost = nullptr;
 };
 
 class DX12Encoder final : public RHIComputeCommandEncoder,
@@ -166,7 +190,8 @@ class DX12Encoder final : public RHIComputeCommandEncoder,
 {
 public:
     explicit DX12Encoder(DX12ComputeHost& host)
-        : m_Host(host), m_Identity(host.GetIdentity()), m_Device(host.GetNativeDevice()), m_Caps(Capabilities(m_Device.Get()))
+        : m_Host(host), m_Identity(host.GetIdentity()), m_Device(host.GetNativeDevice()), m_Caps(Capabilities(m_Device.Get())),
+          m_RecordsImmediately(host.RecordsComputeImmediately())
     {
     }
 
@@ -174,6 +199,8 @@ public:
     {
         timestamp.reset();
         auto* commands = GetCommands();
+        // 計測中は同じ命令リストを使い続けるため、Hostに送信を止めてもらいます。
+        const MeasurementScope scope(commands != nullptr ? &m_Host : nullptr);
         std::uint64_t frequency = 0;
         if (commands == nullptr || m_Host.GetGraphicsTimestampFrequency(frequency) == false || frequency == 0)
         {
@@ -222,6 +249,7 @@ public:
     }
 
     bool CanPrepareResources() const override { return CanPrepare(); }
+    bool RecordsImmediately() const override { return m_RecordsImmediately; }
 
     Ref<RHIComputeCompletion> TrackCompletion() override
     {
@@ -453,17 +481,17 @@ public:
         const auto resource = std::dynamic_pointer_cast<Resource>(arguments);
         return GetFrame() != nullptr && resource != nullptr && resource->Owner == m_Owner &&
             resource->m_IndirectType == RHIIndirectCommand::Dispatch && resource->State == D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT &&
-            resource->m_PreparedFrame.lock().get() == GetFrame() &&
-            DispatchInternal(pipeline, bindings, {}, resource.get());
+            (m_RecordsImmediately || resource->m_PreparedFrame.lock().get() == GetFrame()) &&
+            DispatchInternal(pipeline, bindings, {}, resource);
     }
 
     bool DispatchInternal(const Ref<RHIComputePipeline>& pipeline, std::span<const RHIComputeBinding> bindings,
-        const RHIComputeExtent& groups, const Resource* pArguments)
+        const RHIComputeExtent& groups, const Ref<Resource>& arguments)
     {
         auto* commands = GetCommands();
         const auto native = std::dynamic_pointer_cast<Pipeline>(pipeline);
         if (commands == nullptr || native == nullptr || native->Owner != m_Owner ||
-            bindings.size() != native->Layout.size() || (pArguments == nullptr && Fits(groups, m_Caps.MaxGroups) == false))
+            bindings.size() != native->Layout.size() || (arguments == nullptr && Fits(groups, m_Caps.MaxGroups) == false))
         {
             return false;
         }
@@ -477,7 +505,7 @@ public:
                 return false;
             }
             const auto resource = std::dynamic_pointer_cast<Resource>(binding->Resource);
-            if (resource == nullptr || resource.get() == pArguments || resource->Owner != m_Owner || resource->Type != layout.Type ||
+            if (resource == nullptr || resource == arguments || resource->Owner != m_Owner || resource->Type != layout.Type ||
                 std::find(work->Bindings.begin(), work->Bindings.end(), resource) != work->Bindings.end())
             {
                 return false;
@@ -509,17 +537,15 @@ public:
         {
             BeginBufferUse(*resource);
             resource->m_PreparedFrame.reset();
-            if (resource->Upload != nullptr)
-            {
-                Transition(*commands, *resource, D3D12_RESOURCE_STATE_COPY_DEST);
-                commands->CopyBufferRegion(resource->Native.Get(), 0, resource->Upload.Get(), 0, resource->Size);
-                // 転送元は初回DispatchのFrameだけが完了まで所有します。
-                work->Uploads.push_back(std::move(resource->Upload));
-            }
+            UploadInitialData(*commands, *resource);
             Transition(*commands, *resource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-            if (resource->Type == RHIComputeBindingType::StorageImage3D &&
-                std::find(m_StorageImages.begin(), m_StorageImages.end(), resource) == m_StorageImages.end())
+            if (resource->Type == RHIComputeBindingType::StorageImage3D)
             {
+                std::erase_if(m_StorageImages, [&](const auto& image)
+                {
+                    const auto live = image.lock();
+                    return live == nullptr || live == resource;
+                });
                 m_StorageImages.push_back(resource);
             }
         }
@@ -531,15 +557,20 @@ public:
             commands->SetDescriptorHeaps(1, heaps);
             commands->SetComputeRootDescriptorTable(0, work->Heap->GetGPUDescriptorHandleForHeapStart());
         }
-        if (pArguments != nullptr)
+        if (arguments != nullptr)
         {
-            commands->ExecuteIndirect(pArguments->m_IndirectSignature.Get(), 1, pArguments->Native.Get(), 0, nullptr, 0);
+            // 準備の後に送信されていると、Bufferの状態も、準備したときの保持も、この命令まで続かない。
+            BeginBufferUse(*arguments);
+            Transition(*commands, *arguments, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+            GetFrame()->Retain(arguments);
+            commands->ExecuteIndirect(arguments->m_IndirectSignature.Get(), 1, arguments->Native.Get(), 0, nullptr, 0);
         }
         else
         {
             commands->Dispatch(groups[0], groups[1], groups[2]);
         }
         ++m_Statistics.Dispatches;
+        m_Host.OnComputeDispatched();
         return true;
     }
 
@@ -562,9 +593,12 @@ public:
             break;
         }
         case RHIComputeConsumer::TextureSampling:
-            for (const auto& resource : m_StorageImages)
+            for (const auto& image : m_StorageImages)
             {
-                Transition(*commands, *resource, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+                if (const auto resource = image.lock())
+                {
+                    Transition(*commands, *resource, D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
+                }
             }
             m_StorageImages.clear();
             break;
@@ -585,7 +619,6 @@ public:
         const auto source = std::dynamic_pointer_cast<Resource>(resource);
         if (commands == nullptr || source == nullptr || source->Owner != m_Owner ||
             source->Type != RHIComputeBindingType::StorageBuffer ||
-            source->Upload != nullptr ||
             size == 0 || offset > source->Size || size > source->Size - offset)
         {
             return nullptr;
@@ -605,6 +638,7 @@ public:
             ticket->Status = completed ? RHIComputeReadbackStatus::Ready : RHIComputeReadbackStatus::Failed;
         });
         BeginBufferUse(*source);
+        UploadInitialData(*commands, *source);
         Transition(*commands, *source, D3D12_RESOURCE_STATE_COPY_SOURCE);
         commands->CopyBufferRegion(ticket->Staging.Get(), 0, source->Native.Get(), offset, size);
         ++m_Statistics.Readbacks;
@@ -613,6 +647,18 @@ public:
     }
 
 private:
+    // 初期データは、最初に使う命令の直前に1回だけ転送します。転送元は、そのFrameが完了まで所有します。
+    void UploadInitialData(ID3D12GraphicsCommandList& commands, Resource& resource)
+    {
+        if (resource.Upload == nullptr)
+        {
+            return;
+        }
+        Transition(commands, resource, D3D12_RESOURCE_STATE_COPY_DEST);
+        commands.CopyBufferRegion(resource.Native.Get(), 0, resource.Upload.Get(), 0, resource.Size);
+        GetFrame()->Retain(CreateRef<ComPtr<ID3D12Resource>>(std::move(resource.Upload)));
+    }
+
     void BeginBufferUse(Resource& resource)
     {
         // 送信の単位が変わると、それまでに使ったBufferの状態も失効します。
@@ -692,9 +738,11 @@ private:
     RHIComputeCapabilities m_Caps;
     Ref<ComputeOwner> m_Owner = CreateRef<ComputeOwner>();
     RHIExplicitComputeFrame* m_ActiveFrame = nullptr;
-    std::vector<Ref<Resource>> m_StorageImages;
+    // 所有はしません。記録したFrameが、GPUの完了まで保持します。
+    std::vector<std::weak_ptr<Resource>> m_StorageImages;
     std::vector<Resource*> m_UsedBuffers;
     std::weak_ptr<const RHIExplicitComputeFrame> m_UsedFrame;
+    bool m_RecordsImmediately = false;
 };
 } // namespace
 

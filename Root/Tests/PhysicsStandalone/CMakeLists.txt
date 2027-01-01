@@ -196,6 +196,33 @@ if(RAVEN_PHYSICS_ENABLE_GPU)
             RAVEN_PHYSICS_TEST_SHADER_DIRECTORY="${test_shader_directory}"
         )
     endif()
+    if(RAVEN_PHYSICS_ENABLE_GPU_DX12 AND RAVEN_PHYSICS_BUILD_DX12_SHADERS)
+        list(APPEND gpu_headers ${RAVEN_PHYSICS_GPU_DX12_HEADERS})
+        list(APPEND gpu_header_libraries Raven::PhysicsGPUDX12)
+        # PGB05 / PGB06: ウィンドウは不要。GPUがなければ、Windowsに含まれるWARPで実行する。
+        raven_physics_test(PhysicsStandalonePGB05DX12 PGB05DX12Tests.cpp GPUBackendComparison.cpp)
+        target_link_libraries(PhysicsStandalonePGB05DX12 PRIVATE Raven::PhysicsGPUDX12 d3d12)
+        set(test_shader_directory "${CMAKE_CURRENT_BINARY_DIR}/test-shaders")
+        file(MAKE_DIRECTORY "${test_shader_directory}")
+        set(test_shader "${CMAKE_CURRENT_SOURCE_DIR}/PGB03Indirect.hlsl")
+        add_custom_command(
+            OUTPUT "${test_shader_directory}/PGB03IndirectWrite.dxil" "${test_shader_directory}/PGB03IndirectCount.dxil"
+            COMMAND "${RAVEN_PHYSICS_DXC}" -nologo -WX -T cs_6_0 -E CSMain -DWRITE_ARGUMENTS "${test_shader}"
+                -Fo "${test_shader_directory}/PGB03IndirectWrite.dxil"
+            COMMAND "${RAVEN_PHYSICS_DXC}" -nologo -WX -T cs_6_0 -E CSMain "${test_shader}"
+                -Fo "${test_shader_directory}/PGB03IndirectCount.dxil"
+            DEPENDS "${test_shader}"
+            VERBATIM
+        )
+        target_sources(PhysicsStandalonePGB05DX12 PRIVATE
+            "${test_shader_directory}/PGB03IndirectWrite.dxil" "${test_shader_directory}/PGB03IndirectCount.dxil"
+        )
+        target_compile_definitions(PhysicsStandalonePGB05DX12 PRIVATE
+            RAVEN_PHYSICS_SHADER_DIRECTORY="${raven_shader_directory}"
+            RAVEN_PHYSICS_SHADER_BINARY_DIRECTORY="${RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY}"
+            RAVEN_PHYSICS_TEST_SHADER_DIRECTORY="${test_shader_directory}"
+        )
+    endif()
     set(gpu_header_checks)
     foreach(header IN LISTS gpu_headers)
         string(REPLACE "/" "_" name "${header}")

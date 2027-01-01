@@ -1,0 +1,30 @@
+{
+  "Compute/AMRDiffusion1D": {
+    "comp": "22b870dc4bbfb1befd60d712c9cd33c3761dd5bac54076c1fe3f803868330ea2",
+    "hlsl": "d8f4489d5cc7b8e57ff51c22ca3b3bc6c29706797a63a59263926218272e2430"
+  },
+  "Compute/GridPoisson": {
+    "comp": "8e1f3d911f91cec2f859eef388d06ea5173d4cd80d3ab51d2739c6ac89581fca",
+    "hlsl": "9c0e9822f865c710538ecd9a1604c17cfe37667458c25a76de2fd97e025ffa1f"
+  },
+  "Compute/Reduction": {
+    "comp": "963223d8ad882029433c00a4c57180b5ce17e9e0be9979e13d41e80dbd0751df",
+    "hlsl": "ebfc36d49e5399f5dab3ad7083fdd87b8ba32c995cd9674197f175ff77ae2c2e"
+  },
+  "DenseSDF": {
+    "comp": "e0df0a1acf0151bb7eba500cd827edd05bc2db1ed11cbe07733f9f5092dd5960",
+    "hlsl": "1d760a5631f24d51c060ed597a4fba5b9f94fb94c20032886dedbc670240298e"
+  },
+  "GPUGridFluid": {
+    "comp": "e0e00858aba294a64321a1a1974ae187212b9bfc2e6a86829dafa59da61900db",
+    "hlsl": "3f37d8900b064dbed4bcce71147e708cd4136689fdb1685e8568a63ac10f9be0"
+  },
+  "GPUSPH": {
+    "comp": "68f287fbe2d86a8aa17da580a3a011da7ce42984d35d67970e636fb44deb59ad",
+    "hlsl": "75a488120c9e68cc6eb4a79d751da82a6ec5079d1841ea2395fd587fd875b7bd"
+  },
+  "SparseSDF": {
+    "comp": "3002d3004fce97884cfb35a213cebebab09a72c0416baaf949afc09488618732",
+    "hlsl": "54b7f01f1750b3be3cb42d4d3741b4ae883d510e78cce0460c7aaf70f61d710a"
+  }
+}

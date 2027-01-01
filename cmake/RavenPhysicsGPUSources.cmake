@@ -63,3 +63,14 @@ set(RAVEN_PHYSICS_GPU_VULKAN_SOURCES
 set(RAVEN_PHYSICS_GPU_VULKAN_HEADERS
     Platform/Vulkan/VulkanComputeContext.h
 )
+
+# Raven::PhysicsGPUDX12。Scene描画と共通のEncoderと、ウィンドウを使わないContextだけを含む。Windowsだけで使える。
+set(RAVEN_PHYSICS_GPU_DX12_SOURCES
+    Platform/DirectX12/DX12Compute.cpp
+    Platform/DirectX12/DX12ComputeContext.cpp
+)
+
+# DirectX 12の型を含むDX12Compute.hは内部用で、利用側へは公開しない。
+set(RAVEN_PHYSICS_GPU_DX12_HEADERS
+    Platform/DirectX12/DX12ComputeContext.h
+)

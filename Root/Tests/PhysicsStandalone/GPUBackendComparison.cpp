@@ -2,6 +2,7 @@
 
 #include "Raven/Physics/Field/SparseSDF.h"
 #include "Raven/Physics/Fluid/GPUGridFluid.h"
+#include "Raven/Physics/Fluid/GPUSPH.h"
 #include "Raven/Physics/Numerical/AMR/AMRHierarchy.h"
 #include "Raven/Physics/Numerical/Execution/GPUAMRDiffusion1D.h"
 #include "Raven/Physics/Numerical/Execution/GPUGridPoisson.h"
@@ -13,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -116,6 +118,106 @@ void TestSph(const GPUBackend& backend)
         automatic.GetCompletedSteps() == 10, "fallback equals the CPU");
 }
 
+// 1回の計算を段階ごとに比べます。最後の位置だけでは、途中の違いが小さいうちは見つかりません。
+void TestSphStages(const GPUBackend& backend)
+{
+    auto particles = MakeParticleBlock();
+    // 粘性の項も働くように、速度をばらつかせます。
+    for (std::size_t index = 0; index < particles.size(); ++index)
+    {
+        particles[index].Velocity = {0.1f * static_cast<float>(index % 3), -0.05f * static_cast<float>(index % 4), 0.0f};
+    }
+    const Physics::SPHSettings settings;
+    constexpr float step = 0.001f;
+    Physics::GPUSPH gpu;
+    const auto& device = backend.m_SphDevice;
+    Check(gpu.PrepareFixedStep(device.m_Encoder, device.m_Capabilities, particles, settings, step, device.m_ShaderSource, false,
+        Physics::GPUSPH::Neighborhood::LinkedCell, device.m_ShaderBinaries.get()) == Physics::GPUSPH::PrepareResult::Ready &&
+        gpu.DispatchFixedStep(), "sph stages");
+    const auto neighborhood = Read<std::byte>(gpu.RequestNeighborhoodReadback());
+    const auto readback = gpu.RequestStepReadback();
+    const auto state = Read<std::byte>(readback.m_Particles);
+    const auto dynamics = Read<std::byte>(readback.m_Dynamics);
+
+    // Clear、Build: すべての粒子が、自分の位置のセルに1回ずつ入る。
+    std::vector<std::vector<std::uint32_t>> cells;
+    Check(gpu.DecodeNeighborhood(neighborhood, cells), "sph neighborhood");
+    const float cellSize = 2.0f * settings.SmoothingRadius;
+    for (const auto& cell : cells)
+    {
+        for (const std::uint32_t index : cell)
+        {
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                Check(std::floor(particles[index].Position[axis] / cellSize) ==
+                    std::floor(particles[cell.front()].Position[axis] / cellSize), "sph cell");
+            }
+        }
+    }
+
+    // Density、Force、Integrate: CPUの1回分と比べる。誤差は、その段階の最大値に対する割合とする。
+    std::vector<Physics::FluidParticle> actual = particles;
+    Check(Physics::GPUSPH::DecodeStep(state, dynamics, actual), "sph step");
+    Execution cpu;
+    Check(cpu.Initialize(particles, settings, step) && cpu.Advance(1), "sph stages on the CPU");
+    const auto compare = [&](const char* pLabel, auto&& getValue)
+    {
+        float scale = 0.0f;
+        float error = 0.0f;
+        for (std::size_t index = 0; index < actual.size(); ++index)
+        {
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                const float expected = getValue(cpu.GetConfirmedParticles()[index], axis);
+                scale = std::max(scale, std::abs(expected));
+                error = std::max(error, std::abs(getValue(actual[index], axis) - expected));
+            }
+        }
+        std::printf("SPH stage %s: relative error %.3g\n", pLabel, error / scale);
+        Check(scale > 0.0f && error <= 1.0e-5f * scale, pLabel);
+    };
+    compare("density", [](const auto& particle, int) { return particle.Density; });
+    compare("pressure", [](const auto& particle, int) { return particle.Pressure; });
+    compare("force", [](const auto& particle, int axis) { return particle.Force[axis]; });
+    compare("velocity", [](const auto& particle, int axis) { return particle.Velocity[axis]; });
+}
+
+// 速さと加速度の2乗が単精度の範囲を超えても、刻みを正しく選ぶことを確認します。倍精度を使う唯一の経路です。
+void TestWideMotion(const GPUBackend& backend)
+{
+    const auto& device = backend.m_SphDevice;
+    Physics::SPHSettings settings;
+    settings.MinimumTimeStep = 0.0f;
+    settings.SpeedOfSoundScale = 0.0f;
+    const auto getFirstTimeStep = [&](const Physics::FluidParticle& particle)
+    {
+        Physics::GPUSPH gpu;
+        Raven::Ref<Raven::RHIComputeTimestamp> timestamp;
+        Check(gpu.PrepareAdaptiveFrame(device.m_Encoder, device.m_Capabilities, std::span(&particle, 1), settings, 0.01f,
+            device.m_ShaderSource, device.m_ShaderBinaries.get()) == Physics::GPUSPH::PrepareResult::Ready &&
+            gpu.DispatchAdaptiveFrame(timestamp), "wide motion");
+        Physics::GPUSPH::AdaptiveStatistics statistics;
+        Check(Physics::GPUSPH::DecodeAdaptiveStatistics(Read<std::byte>(gpu.RequestAdaptiveStatistics()), statistics),
+            "wide motion statistics");
+        return statistics.m_MinimumDt;
+    };
+    const auto isClose = [](float value, double expected)
+    {
+        return std::abs(static_cast<double>(value) / expected - 1.0) < 1.0e-5;
+    };
+    Physics::FluidParticle fast;
+    fast.Mass = 0.5f;
+    fast.Velocity = {3.0e25f, 4.0e25f, 0.0f};
+    const float fastStep = getFirstTimeStep(fast);
+    Physics::FluidParticle accelerated;
+    accelerated.Mass = 0.5f;
+    accelerated.Force = {0.0f, 3.0e25f, 4.0e25f};
+    const float acceleratedStep = getFirstTimeStep(accelerated);
+    std::printf("Wide motion: velocity step %.6g, force step %.6g\n", fastStep, acceleratedStep);
+    Check(isClose(fastStep, static_cast<double>(settings.CFLFactor) * settings.SmoothingRadius / 5.0e25), "wide velocity");
+    Check(isClose(acceleratedStep, settings.AccelerationTimeStepFactor * std::sqrt(settings.SmoothingRadius / 1.0e26)), "wide force");
+}
+
 // 可変刻みは、GPU側で刻みを選びながら1区間を進めます。
 void TestAdaptiveSph(const GPUBackend& backend)
 {
@@ -153,6 +255,7 @@ void TestAdaptiveSph(const GPUBackend& backend)
     }
     std::printf("Adaptive SPH: position error %.3g\n", positionError);
     Check(positionError < 1.0e-5f, "adaptive sph matches the CPU");
+    TestWideMotion(backend);
 }
 
 // 近傍格子は開始時の範囲に固定される。粒子が外へ出たら、Autoは最後に確定した状態からCPUで計算し直す。
@@ -246,6 +349,79 @@ void TestFields(const GPUBackend& backend)
     Check(std::abs(particle.VelocityAndFlags[1] + 0.1f) < 1.0e-5f && particle.PositionAndContacts[1] < -0.004f, "fluid gravity");
 }
 
+// 障害物への衝突、粘性、1回の移動量の上限を確認します。CPUの実装がないため、GLSLをOpenGLで実行した値を基準にします。
+void TestGridFluidCollision(const GPUBackend& backend)
+{
+    const Encoder& encoder = backend.m_Encoder;
+    const Physics::DenseSDFGrid grid{{-1.6f, -1.6f, -1.6f}, {0.2f, 0.2f, 0.2f}, {16, 16, 16}};
+    const auto obstacle = *Physics::DenseSDFSource::CreateSphere({0.05f, 0.0f, -0.05f}, 0.5f);
+    Physics::DenseSDFGenerator boundary;
+    Check(boundary.Prepare(*encoder, backend.m_LoadShader(Shader::DenseSDF), obstacle, grid) && boundary.RecordTexture(*encoder),
+        "collision boundary");
+    struct Scenario
+    {
+        MathVec3 m_Velocity;
+        int m_Steps = 0;
+    };
+    // 2つ目は、1回の移動量が上限を超える速さです。
+    constexpr std::array<Scenario, 2> scenarios{{{{1.0f, -0.2f, 0.1f}, 40}, {{300.0f, 0.0f, 0.0f}, 1}}};
+    const std::array<MathVec3, 4> positions{{{-0.9f, 0.1f, 0.0f}, {-0.8f, 0.3f, -0.3f}, {-0.6f, -0.2f, 0.2f}, {0.2f, 1.0f, 0.4f}}};
+    std::vector<std::array<float, 8>> actual;
+    for (const auto& scenario : scenarios)
+    {
+        Physics::GPUGridFluidSettings settings;
+        settings.FixedStep = 0.02f;
+        settings.Viscosity = 0.05f;
+        settings.InitialVelocity = scenario.m_Velocity;
+        Physics::GPUGridFluid fluid;
+        Check(fluid.Prepare(encoder, backend.m_LoadShader(Shader::GridFluidVelocity), backend.m_LoadShader(Shader::GridFluidParticles),
+            boundary, settings, positions), "collision prepare");
+        for (int step = 0; step < scenario.m_Steps; ++step)
+        {
+            fluid.SimulateFluid(settings.FixedStep);
+        }
+        for (const auto& particle : Read<Physics::GPUGridFluidParticle>(fluid.RequestParticleReadback()))
+        {
+            const auto& position = particle.PositionAndContacts;
+            const auto& velocity = particle.VelocityAndFlags;
+            actual.push_back({position[0], position[1], position[2], position[3], velocity[0], velocity[1], velocity[2], velocity[3]});
+        }
+    }
+    constexpr std::array<std::array<float, 8>, 8> expected{{
+        {-0.435708672f, -0.0278528854f, 0.101572633f, 15.0f, 0.068177402f, -0.134431213f, 0.198315769f, 0.0f},
+        {-0.327738255f, 0.23912622f, -0.297130167f, 15.0f, 0.156295955f, 0.0949007869f, -0.152148455f, 0.0f},
+        {-0.27144748f, -0.267480791f, 0.23452656f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f},
+        {0.9977777f, 0.840444207f, 0.479777902f, 0.0f, 0.989703834f, -0.197940812f, 0.0989704058f, 0.0f},
+        {-0.443484992f, 0.109357573f, 0.00451473659f, 1.0f, 4.32025146f, 16.2855358f, 7.85726452f, 2.0f},
+        {-0.263268411f, 0.313639164f, -0.311267644f, 1.0f, 51.2000046f, 29.6043987f, -24.4568977f, 2.0f},
+        {-0.322346866f, -0.211939394f, 0.214995056f, 1.0f, 33.9092369f, -24.6251087f, 30.9274464f, 2.0f},
+        {1.30000007f, 1.0f, 0.400000006f, 0.0f, 80.0f, 0.0f, 0.0f, 2.0f}
+    }};
+    float error = 0.0f;
+    for (std::size_t particle = 0; particle < expected.size(); ++particle)
+    {
+        for (std::size_t component = 0; component < expected[particle].size(); ++component)
+        {
+            const float scale = std::max(1.0f, std::abs(expected[particle][component]));
+            error = std::max(error, std::abs(actual[particle][component] - expected[particle][component]) / scale);
+        }
+    }
+    std::printf("Grid fluid collision: error %.3g\n", error);
+    if (error >= 1.0e-4f)
+    {
+        // どの粒子のどの分岐が違うかを、失敗の出力だけで調べられるようにします。
+        for (const auto& values : actual)
+        {
+            for (const float value : values)
+            {
+                std::printf(" %.9g", value);
+            }
+            std::printf("\n");
+        }
+    }
+    Check(error < 1.0e-4f, "grid fluid collision");
+}
+
 void TestPoisson(const GPUBackend& backend)
 {
     const Encoder& encoder = backend.m_Encoder;
@@ -332,9 +508,11 @@ void TestAMR(const GPUBackend& backend)
 void RunGPUBackendComparison(const GPUBackend& backend)
 {
     TestSph(backend);
+    TestSphStages(backend);
     TestAdaptiveSph(backend);
     TestLeavingGrid(backend);
     TestFields(backend);
+    TestGridFluidCollision(backend);
     TestPoisson(backend);
     TestAMR(backend);
 }

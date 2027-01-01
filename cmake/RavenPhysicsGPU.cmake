@@ -44,3 +44,16 @@ if(RAVEN_PHYSICS_ENABLE_GPU_VULKAN)
         add_dependencies(RavenPhysicsGPUVulkan RavenPhysicsGPUShadersVulkan)
     endif()
 endif()
+
+if(RAVEN_PHYSICS_ENABLE_GPU_DX12)
+    list(TRANSFORM RAVEN_PHYSICS_GPU_DX12_SOURCES PREPEND "${raven_include_root}/Raven/"
+        OUTPUT_VARIABLE raven_physics_gpu_dx12_sources)
+    add_library(RavenPhysicsGPUDX12 STATIC ${raven_physics_gpu_dx12_sources})
+    add_library(Raven::PhysicsGPUDX12 ALIAS RavenPhysicsGPUDX12)
+    set_target_properties(RavenPhysicsGPUDX12 PROPERTIES CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    # 公開ヘッダーはDirectX 12の型を含まない。ライブラリはWindows SDKに含まれる。
+    target_link_libraries(RavenPhysicsGPUDX12 PUBLIC Raven::PhysicsGPU PRIVATE d3d12 dxgi)
+    if(TARGET RavenPhysicsGPUShadersDX12)
+        add_dependencies(RavenPhysicsGPUDX12 RavenPhysicsGPUShadersDX12)
+    endif()
+endif()

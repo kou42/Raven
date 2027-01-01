@@ -12,6 +12,8 @@ set(RAVEN_PHYSICS_ENABLE_GPU ON)
 option(RAVEN_PHYSICS_ENABLE_GPU_OPENGL "Use the OpenGL backend (requires GLFW 3)" OFF)
 # Vulkanはウィンドウを必要としない。Vulkan SDK（ヘッダー、Loader、glslc）が必要。
 option(RAVEN_PHYSICS_ENABLE_GPU_VULKAN "Use the Vulkan backend (requires the Vulkan SDK)" OFF)
+# DirectX 12もウィンドウを必要としない。Windowsだけで使え、Windows SDK（dxcを含む）が必要。
+option(RAVEN_PHYSICS_ENABLE_GPU_DX12 "Use the DirectX 12 backend (Windows only)" OFF)
 set(RAVEN_PHYSICS_BUILD_TESTS OFF)
 add_subdirectory("${RAVEN_SOURCE_DIR}" raven-physics)
 
@@ -25,6 +27,11 @@ if(RAVEN_PHYSICS_ENABLE_GPU_VULKAN)
     target_link_libraries(RavenPhysicsExternalGPUConsumer PRIVATE Raven::PhysicsGPUVulkan)
     # コンパイル済みのShaderは、Ravenのビルドがこのフォルダへ作る。
     target_compile_definitions(RavenPhysicsExternalGPUConsumer PRIVATE CONSUMER_USES_VULKAN=1
+        CONSUMER_SHADER_BINARY_DIRECTORY="${RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY}")
+endif()
+if(RAVEN_PHYSICS_ENABLE_GPU_DX12)
+    target_link_libraries(RavenPhysicsExternalGPUConsumer PRIVATE Raven::PhysicsGPUDX12)
+    target_compile_definitions(RavenPhysicsExternalGPUConsumer PRIVATE CONSUMER_USES_DX12=1
         CONSUMER_SHADER_BINARY_DIRECTORY="${RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY}")
 endif()
 set_target_properties(RavenPhysicsExternalGPUConsumer PROPERTIES CXX_EXTENSIONS OFF)

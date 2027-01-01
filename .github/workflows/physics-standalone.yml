@@ -39,7 +39,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # PHS08: 任意のGPU計算。UbuntuはMesaのソフトウェア描画でShaderを実行する。GPU実機の確認の代わりにはならない。
+  # PHS08: 任意のGPU計算。UbuntuはMesaのソフトウェア描画で、DirectX 12はWARPでShaderを実行する。
+  # どちらもCPUで動くため、GPU実機の確認の代わりにはならない。
   gpu:
     name: GPU library ${{ matrix.os }} ${{ matrix.gpu }}
     runs-on: ${{ matrix.os }}
@@ -52,6 +53,8 @@ jobs:
             gpu: opengl
           - os: windows-2022
             gpu: neutral
+          - os: windows-2022
+            gpu: dx12
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install GLFW and the Mesa software renderer
