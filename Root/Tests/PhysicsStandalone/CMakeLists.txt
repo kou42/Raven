@@ -164,7 +164,7 @@ if(RAVEN_PHYSICS_ENABLE_GPU)
         list(APPEND gpu_headers ${RAVEN_PHYSICS_GPU_OPENGL_HEADERS})
         list(APPEND gpu_header_libraries Raven::PhysicsGPUOpenGL)
         # OpenGL 4.3以上のContextを作れる環境でだけ実行できる。作れない場合は、成功扱いにせず失敗する。
-        raven_physics_test(PhysicsStandalonePHS08OpenGL PHS08OpenGLTests.cpp GPUBackendComparison.cpp)
+        raven_physics_test(PhysicsStandalonePHS08OpenGL PHS08OpenGLTests.cpp GPUBackendComparison.cpp GPUBackendBenchmark.cpp)
         target_link_libraries(PhysicsStandalonePHS08OpenGL PRIVATE Raven::PhysicsGPUOpenGL)
         target_compile_definitions(PhysicsStandalonePHS08OpenGL PRIVATE
             RAVEN_PHYSICS_SHADER_DIRECTORY="${raven_shader_directory}"
@@ -174,7 +174,7 @@ if(RAVEN_PHYSICS_ENABLE_GPU)
         list(APPEND gpu_headers ${RAVEN_PHYSICS_GPU_VULKAN_HEADERS})
         list(APPEND gpu_header_libraries Raven::PhysicsGPUVulkan)
         # PGB03 / PGB04: ウィンドウは不要。計算に対応するVulkanのDeviceがない環境では、成功扱いにせず失敗する。
-        raven_physics_test(PhysicsStandalonePGB03Vulkan PGB03VulkanTests.cpp GPUBackendComparison.cpp)
+        raven_physics_test(PhysicsStandalonePGB03Vulkan PGB03VulkanTests.cpp GPUBackendComparison.cpp GPUBackendBenchmark.cpp)
         # テストは、送信の失敗を起こすために一部のVulkanの関数を置き換える。
         target_link_libraries(PhysicsStandalonePGB03Vulkan PRIVATE Raven::PhysicsGPUVulkan Vulkan::Vulkan)
         set(test_shader_directory "${CMAKE_CURRENT_BINARY_DIR}/test-shaders")
@@ -200,7 +200,7 @@ if(RAVEN_PHYSICS_ENABLE_GPU)
         list(APPEND gpu_headers ${RAVEN_PHYSICS_GPU_DX12_HEADERS})
         list(APPEND gpu_header_libraries Raven::PhysicsGPUDX12)
         # PGB05 / PGB06: ウィンドウは不要。GPUがなければ、Windowsに含まれるWARPで実行する。
-        raven_physics_test(PhysicsStandalonePGB05DX12 PGB05DX12Tests.cpp GPUBackendComparison.cpp)
+        raven_physics_test(PhysicsStandalonePGB05DX12 PGB05DX12Tests.cpp GPUBackendComparison.cpp GPUBackendBenchmark.cpp)
         target_link_libraries(PhysicsStandalonePGB05DX12 PRIVATE Raven::PhysicsGPUDX12 d3d12)
         set(test_shader_directory "${CMAKE_CURRENT_BINARY_DIR}/test-shaders")
         file(MAKE_DIRECTORY "${test_shader_directory}")
