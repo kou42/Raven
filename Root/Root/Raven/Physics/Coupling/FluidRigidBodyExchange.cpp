@@ -1,9 +1,5 @@
 #include "Raven/Physics/Coupling/FluidRigidBodyExchange.h"
 
-#include "Raven/Physics/RigidBodyDynamics.h"
-#include "Raven/Scene/Components.h"
-#include "Raven/Scene/Scene.h"
-
 #include <functional>
 
 namespace Raven::ph
@@ -70,54 +66,22 @@ const FluidExchangeOwner* FindFluidOwner(std::span<const FluidExchangeOwner> own
 }
 }
 
-RigidBodyImpulseSample BeginRigidBodyImpulse(const Scene& scene, EntityHandle entity)
+std::uint64_t GetExchangeOwnerGeneration(ExchangeBodyId body)
 {
-    RigidBodyImpulseSample sample;
-    sample.m_Entity = entity;
-    if (scene.IsEntityAlive(entity) == false)
-    {
-        return sample;
-    }
-    const auto* pBody = scene.TryGetComponent<RigidBodyComponent>(entity.m_Index);
-    const auto* pTransform = scene.TryGetComponent<TransformComponent>(entity.m_Index);
-    const auto* pCollider = scene.TryGetComponent<ColliderComponent>(entity.m_Index);
-    if (pBody == nullptr || pTransform == nullptr || pCollider == nullptr)
-    {
-        return sample;
-    }
-    sample.m_HasBody = true;
-    sample.m_InverseMass = pBody->InverseMass;
-    sample.m_InverseInertia = ComputeWorldInverseInertia(pTransform, pBody, pCollider);
-    sample.m_Center = GetWorldCenterOfMass(pBody, *pTransform, pCollider);
-    sample.m_Before = {pBody->LinearVelocity, pBody->AngularVelocity};
-    sample.m_After = sample.m_Before;
-    return sample;
+    return static_cast<std::uint64_t>(body.m_Generation) + 1;
 }
 
-void EndRigidBodyImpulse(const Scene& scene, RigidBodyImpulseSample& sample)
-{
-    if (sample.m_HasBody)
-    {
-        const auto* pBody = scene.TryGetComponent<RigidBodyComponent>(sample.m_Entity.m_Index);
-        sample.m_After = {pBody->LinearVelocity, pBody->AngularVelocity};
-    }
-}
-
-std::uint64_t GetExchangeOwnerGeneration(EntityHandle entity)
-{
-    return static_cast<std::uint64_t>(entity.m_Generation) + 1;
-}
-
-RigidBodyOwnerMatch FindRigidBodyOwner(std::span<const RigidBodyExchangeOwner> owners, EntityHandle entity)
+RigidBodyOwnerMatch FindRigidBodyOwner(std::span<const RigidBodyExchangeOwner> owners, ExchangeBodyId body)
 {
     RigidBodyOwnerMatch match;
     for (const auto& owner : owners)
     {
-        if (owner.m_Entity == entity)
+        if (owner.m_Body == body)
         {
             return {&owner, false};
         }
-        match.m_IsStale = match.m_IsStale || owner.m_Entity.m_Index == entity.m_Index;
+        match.m_IsStale = match.m_IsStale
+            || (owner.m_Body.m_WorldId == body.m_WorldId && owner.m_Body.m_Index == body.m_Index);
     }
     return match;
 }
@@ -129,7 +93,7 @@ MomentumEndpoint MeasureRigidBodyImpulse(const RigidBodyImpulseSample& sample, V
     {
         return {Kind::Reservoir, reservoirId};
     }
-    MomentumEndpoint endpoint{Kind::Owner, pOwner->m_OwnerId, GetExchangeOwnerGeneration(pOwner->m_Entity), Status::Applied,
+    MomentumEndpoint endpoint{Kind::Owner, pOwner->m_OwnerId, GetExchangeOwnerGeneration(pOwner->m_Body), Status::Applied,
         {}, Vector{}, intended};
     const bool hasChanged = sample.m_Before.m_Linear != sample.m_After.m_Linear
         || sample.m_Before.m_Angular != sample.m_After.m_Angular;
@@ -218,7 +182,7 @@ ExchangeReport RecordFluidRigidBodyExchange(const FluidRigidBodyExchangeLog& log
     {
         const auto& sample = samples[i];
         const auto* pFluid = FindFluidOwner(fluids, sample.m_pParticle);
-        const auto match = FindRigidBodyOwner(rigids, sample.m_Rigid.m_Entity);
+        const auto match = FindRigidBodyOwner(rigids, sample.m_Rigid.m_Body);
         if (match.m_IsStale)
         {
             report.m_Error = ExchangeReportError::StaleOwner;

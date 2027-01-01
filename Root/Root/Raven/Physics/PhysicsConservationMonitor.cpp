@@ -1,5 +1,6 @@
 #include "Raven/Physics/PhysicsConservationMonitor.h"
 
+#include "Raven/Physics/Coupling/SceneRigidBodyImpulse.h"
 #include "Raven/Physics/Fluid/FluidConservation.h"
 #include "Raven/Physics/PhysicsSimulationWorld.h"
 #include "Raven/Physics/SoftBody/SoftBodySolver.h"
@@ -785,8 +786,8 @@ void PhysicsConservationMonitor::RecordExchanges(const Scene& scene)
         switch (source.m_Domain)
         {
         case Domain::RigidBody:
-            owner.m_Generation = GetExchangeOwnerGeneration(source.m_Entity);
-            m_RigidOwners.push_back({source.m_Entity, source.m_OwnerId});
+            owner.m_Generation = GetExchangeOwnerGeneration(ToExchangeBodyId(source.m_Entity));
+            m_RigidOwners.push_back({ToExchangeBodyId(source.m_Entity), source.m_OwnerId});
             break;
         case Domain::Fluid:
             m_FluidOwners.push_back({*source.m_pParticles, source.m_OwnerId, m_Epoch});

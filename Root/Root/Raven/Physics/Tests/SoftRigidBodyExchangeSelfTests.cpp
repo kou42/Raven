@@ -1,5 +1,6 @@
 #include "Raven/Physics/Tests/SoftRigidBodyExchangeSelfTests.h"
 
+#include "Raven/Physics/Coupling/SceneRigidBodyImpulse.h"
 #include "Raven/Physics/Coupling/SoftRigidBodyExchange.h"
 #include "Raven/Physics/PhysicsSimulationWorld.h"
 #include "Raven/Physics/RigidBodyConservation.h"
@@ -223,10 +224,10 @@ Recording RecordInterval(const Pair& pair, EntityHandle rigidEntity, std::uint64
 {
     Recording recording;
     const SoftExchangeOwner soft{&pair.m_Solver, SoftOwner, 1};
-    const RigidBodyExchangeOwner rigid{rigidEntity, RigidOwner};
+    const RigidBodyExchangeOwner rigid{ToExchangeBodyId(rigidEntity), RigidOwner};
     const auto interval = MakeInterval();
     const std::array owners{conservation::LedgerOwner{SoftOwner, 1},
-        conservation::LedgerOwner{RigidOwner, GetExchangeOwnerGeneration(rigidEntity)}};
+        conservation::LedgerOwner{RigidOwner, GetExchangeOwnerGeneration(ToExchangeBodyId(rigidEntity))}};
     const std::array producers{
         conservation::ExpectedProducer{Producer, expectedStep, 1, Quantity::LinearMomentum, MomentumExchangeDefinition},
         conservation::ExpectedProducer{Producer, expectedStep, 1, Quantity::AngularMomentum, MomentumExchangeDefinition}};

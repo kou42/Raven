@@ -97,7 +97,7 @@ ExchangeReport RecordSoftRigidBodyExchange(const SoftRigidBodyExchangeLog& log,
         const auto& sample = samples[i];
         const auto soft = std::ranges::find(softBodies, sample.m_pSolver, &SoftExchangeOwner::m_pSolver);
         const auto* pSoft = soft == softBodies.end() ? nullptr : &*soft;
-        const auto match = FindRigidBodyOwner(rigids, sample.m_Rigid.m_Entity);
+        const auto match = FindRigidBodyOwner(rigids, sample.m_Rigid.m_Body);
         if (match.m_IsStale)
         {
             report.m_Error = ExchangeReportError::StaleOwner;

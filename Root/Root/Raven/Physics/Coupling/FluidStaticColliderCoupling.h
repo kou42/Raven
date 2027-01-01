@@ -1,8 +1,8 @@
 #pragma once
 
-#include <cstdint>
 #include <vector>
 
+#include "Raven/Physics/Coupling/FluidCouplingSettings.h"
 #include "Raven/Physics/Fluid/FluidParticle.h"
 #include "Raven/Scene/Components.h"
 
@@ -14,20 +14,6 @@ namespace ph
 {
 
 class FluidRigidBodyExchangeLog;
-
-struct FluidStaticColliderCouplingSettings
-{
-    float ParticleRadius = 0.02f;
-    float Restitution = 0.0f;
-};
-
-struct FluidStaticColliderCouplingStatistics
-{
-    uint64_t SupportedColliderCount = 0u;
-    uint64_t CandidatePairCount = 0u;
-    uint64_t BroadPhaseRejectedPairCount = 0u;
-    uint64_t ResolvedContactCount = 0u;
-};
 
 // ============================================================================
 // FluidStaticColliderCoupling
@@ -58,10 +44,6 @@ public:
     {
         return m_LastStatistics;
     }
-
-private:
-    void ResolveVelocity(FluidParticle& particle, const math::Vec3& outwardNormal,
-        float colliderRestitution) const;
 
 private:
     FluidStaticColliderCouplingSettings m_Settings{};

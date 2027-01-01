@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "Raven/Math/Math.h"
-#include "Raven/Physics/Collision/OBB.h"
+#include "Raven/Physics/Collision/Geometry/OBBGeometry.h"
 
 namespace Raven::ph
 {
@@ -24,11 +24,11 @@ math::Vec3 ComputeFallbackNormal(const FluidParticle& particle)
 bool GenerateSphereContact(
     const FluidParticle& particle,
     float particleRadius,
-    const TransformComponent& transform,
-    const ColliderComponent& collider,
+    const ShapePose& pose,
+    const RigidBodyShape& shape,
     FluidColliderContact& outContact)
 {
-    const float colliderRadius = std::max(0.0f, collider.Radius);
+    const float colliderRadius = std::max(0.0f, shape.Radius);
     const float minimumDistance = colliderRadius + particleRadius;
     if (minimumDistance <= math::Epsilon)
     {
@@ -36,7 +36,7 @@ bool GenerateSphereContact(
     }
 
     // Sphere Offsetは既存RigidBody側の契約に合わせworld軸方向へ直接加算します。
-    const math::Vec3 center = transform.Position + collider.Offset;
+    const math::Vec3 center = pose.Position + shape.Offset;
     const math::Vec3 displacement = particle.Position - center;
     const float distanceSq = displacement.LengthSq();
     if (distanceSq >= minimumDistance * minimumDistance)
@@ -62,12 +62,12 @@ bool GenerateSphereContact(
 bool GenerateBoxContact(
     const FluidParticle& particle,
     float particleRadius,
-    const TransformComponent& transform,
-    const ColliderComponent& collider,
+    const ShapePose& pose,
+    const RigidBodyShape& shape,
     FluidColliderContact& outContact)
 {
     OBB box{};
-    if (ComputeBoxOBB(transform, collider, box) == false)
+    if (TryBuildOBB(pose, shape.Offset, shape.HalfExtents, box) == false)
     {
         return false;
     }
@@ -136,30 +136,25 @@ bool GenerateBoxContact(
 
 bool ComputeFluidColliderBroadPhaseBounds(
     float particleRadius,
-    const TransformComponent& transform,
-    const ColliderComponent& collider,
+    const ShapePose& pose,
+    const RigidBodyShape& shape,
     FluidColliderBroadPhaseBounds& outBounds)
 {
     const float radius = std::max(0.0f, particleRadius);
-    if (collider.IsTrigger)
+    if (shape.Type == ColliderType::Sphere)
     {
-        return false;
-    }
-
-    if (collider.Type == ColliderType::Sphere)
-    {
-        const math::Vec3 center = transform.Position + collider.Offset;
-        const float extentValue = std::max(0.0f, collider.Radius) + radius;
+        const math::Vec3 center = pose.Position + shape.Offset;
+        const float extentValue = std::max(0.0f, shape.Radius) + radius;
         const math::Vec3 extent{ extentValue, extentValue, extentValue };
         outBounds.Minimum = center - extent;
         outBounds.Maximum = center + extent;
         return extentValue > math::Epsilon;
     }
 
-    if (collider.Type == ColliderType::Box)
+    if (shape.Type == ColliderType::Box)
     {
         OBB box{};
-        if (ComputeBoxOBB(transform, collider, box) == false)
+        if (TryBuildOBB(pose, shape.Offset, shape.HalfExtents, box) == false)
         {
             return false;
         }
@@ -186,22 +181,17 @@ bool ComputeFluidColliderBroadPhaseBounds(
 bool GenerateFluidParticleColliderContact(
     const FluidParticle& particle,
     float particleRadius,
-    const TransformComponent& transform,
-    const ColliderComponent& collider,
+    const ShapePose& pose,
+    const RigidBodyShape& shape,
     FluidColliderContact& outContact)
 {
     const float radius = std::max(0.0f, particleRadius);
-    if (collider.IsTrigger)
-    {
-        return false;
-    }
-
-    switch (collider.Type)
+    switch (shape.Type)
     {
     case ColliderType::Sphere:
-        return GenerateSphereContact(particle, radius, transform, collider, outContact);
+        return GenerateSphereContact(particle, radius, pose, shape, outContact);
     case ColliderType::Box:
-        return GenerateBoxContact(particle, radius, transform, collider, outContact);
+        return GenerateBoxContact(particle, radius, pose, shape, outContact);
     default:
         return false;
     }

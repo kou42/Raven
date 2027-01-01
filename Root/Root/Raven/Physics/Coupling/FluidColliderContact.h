@@ -1,8 +1,9 @@
 #pragma once
 
 #include "Raven/Math/MathVector.h"
+#include "Raven/Physics/Collision/Geometry/ShapeGeometry.h"
 #include "Raven/Physics/Fluid/FluidParticle.h"
-#include "Raven/Scene/Components.h"
+#include "Raven/Physics/RigidBody/RigidBodyShape.h"
 
 namespace Raven::ph
 {
@@ -43,17 +44,18 @@ struct FluidColliderBroadPhaseBounds
 
 bool ComputeFluidColliderBroadPhaseBounds(
     float particleRadius,
-    const TransformComponent& transform,
-    const ColliderComponent& collider,
+    const ShapePose& pose,
+    const RigidBodyShape& shape,
     FluidColliderBroadPhaseBounds& outBounds);
 
 // 現段階ではSphere / Box Colliderを対象にします。
+// Triggerは形状に含まれないため、呼び出し側で対象から外してください。
 // 応答を含めない純粋な幾何Queryなので、Static / Dynamic Coupling双方から再利用できます。
 bool GenerateFluidParticleColliderContact(
     const FluidParticle& particle,
     float particleRadius,
-    const TransformComponent& transform,
-    const ColliderComponent& collider,
+    const ShapePose& pose,
+    const RigidBodyShape& shape,
     FluidColliderContact& outContact);
 
 } // namespace Raven::ph

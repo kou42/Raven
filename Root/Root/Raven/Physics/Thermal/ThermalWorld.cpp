@@ -127,6 +127,14 @@ void ThermalWorld::ClearContacts()
     m_RadiationContacts.clear();
 }
 
+void ThermalWorld::TruncateContacts(std::size_t count)
+{
+    if (count < m_Contacts.size())
+    {
+        m_Contacts.erase(m_Contacts.begin() + static_cast<std::ptrdiff_t>(count), m_Contacts.end());
+    }
+}
+
 void ThermalWorld::Clear()
 {
     ClearContacts();

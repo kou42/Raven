@@ -1,9 +1,7 @@
 #include "Raven/Physics/Thermal/ThermalSystem.h"
 
-#include <algorithm>
-#include <cmath>
-
 #include "Raven/Physics/Contact.h"
+#include "Raven/Physics/Coupling/RigidThermalContact.h"
 #include "Raven/Physics/PhysicsSimulationWorld.h"
 #include "Raven/Physics/Thermal/ThermalComponents.h"
 #include "Raven/Scene/Components.h"
@@ -13,20 +11,9 @@ namespace Raven::ph
 {
 namespace
 {
-// 明示ThermalContactとRigid Contact由来の自動接触を同じPairへ二重登録しないための確認です。
-// 明示設定を優先することで、ユーザーが指定した接触面積・伝導距離をRigid近似で上書きしません。
-bool HasRegisteredThermalPair(const ThermalWorld& thermalWorld, const ThermalBody& bodyA, const ThermalBody& bodyB)
+RigidThermalContactSettings MakeRigidThermalSettings(const ThermalRigidContactComponent& component)
 {
-    for (const ThermalContact& contact : thermalWorld.GetContacts())
-    {
-        const bool sameOrder = contact.BodyA == &bodyA && contact.BodyB == &bodyB;
-        const bool reverseOrder = contact.BodyA == &bodyB && contact.BodyB == &bodyA;
-        if (sameOrder == true || reverseOrder == true)
-        {
-            return true;
-        }
-    }
-    return false;
+    return { component.NominalContactAreaPerPoint, component.ConductionDistance, component.ConductivityScale };
 }
 }
 
@@ -161,32 +148,10 @@ void ThermalSystem::AppendRigidBodyContacts(Scene& scene, const std::vector<Cont
             continue;
         }
 
-        // 明示ThermalContactが存在するPairはそちらを正とし、自動生成による二重熱伝導を防ぎます。
-        if (HasRegisteredThermalPair(thermalWorld, bodyComponentA->Body, bodyComponentB->Body) == true)
-        {
-            continue;
-        }
-        if (settingsA->NominalContactAreaPerPoint <= 0.0f || settingsB->NominalContactAreaPerPoint <= 0.0f
-            || settingsA->ConductionDistance <= 0.0f || settingsB->ConductionDistance <= 0.0f
-            || settingsA->ConductivityScale < 0.0f || settingsB->ConductivityScale < 0.0f)
-        {
-            continue;
-        }
-
-        // 現在のContact Manifoldには厳密な接触面積がないため、Point数×代表面積で近似します。
-        // Pair両側で設定値が異なる場合、面積は過大評価を避けるため小さい側、距離は平均、
-        // Scaleは対称性を保ち片側だけに偏らないよう幾何平均を採用します。
-        const float areaPerPoint = std::min(settingsA->NominalContactAreaPerPoint, settingsB->NominalContactAreaPerPoint);
-        ThermalContact contact{};
-        contact.BodyA = &bodyComponentA->Body;
-        contact.BodyB = &bodyComponentB->Body;
-        contact.ContactArea = areaPerPoint * static_cast<float>(manifold.PointCount);
-        contact.ConductionDistance = 0.5f * (settingsA->ConductionDistance + settingsB->ConductionDistance);
-        contact.ConductivityScale = std::sqrt(settingsA->ConductivityScale * settingsB->ConductivityScale);
-        contact.ThermalConductance = ThermalWorld::CalculateConductance(
-            bodyComponentA->Body, bodyComponentB->Body,
-            contact.ContactArea, contact.ConductionDistance, contact.ConductivityScale);
-        thermalWorld.RegisterContact(contact);
+        AppendRigidThermalContact(thermalWorld,
+            { bodyComponentA->Body, MakeRigidThermalSettings(*settingsA) },
+            { bodyComponentB->Body, MakeRigidThermalSettings(*settingsB) },
+            manifold.PointCount);
     }
 }
 
