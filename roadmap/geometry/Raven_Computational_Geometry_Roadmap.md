@@ -3,7 +3,7 @@
 作成日: 2026-12-12  
 対象: kou42/Raven / C++23  
 状態: Stage 0–9（CG00–41）実装済み、CG53 は閉曲面判定を先行実装、Stage 10 は CG42–46 の限定実装と CG54 の先行分を検証済み、Stage 11–13（CG47–63）実装済み。適用範囲・未検証事項は各実装記録と Stage 13 の全体まとめを参照
-配置候補: `roadmap/new/Raven_Computational_Geometry_Roadmap.md`
+配置候補: `roadmap/geometry/Raven_Computational_Geometry_Roadmap.md`
 
 ## 1. 目的
 

@@ -2,7 +2,7 @@
 #include "Raven/Geometry/DEC/DecHodgeStar.h"
 
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA04: 対角 Hodge star による codifferential と
-// 1-form の Hodge Laplacian です。計画は roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA04、
+// 1-form の Hodge Laplacian です。計画は roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA04、
 // 記録は Raven_DEC_Roadmap.md §17 です。
 //
 // 定義（2 次元の三角形曲面、⋆ は DecHodgeStar2D の対角成分）:

@@ -7,7 +7,7 @@
 #include <vector>
 
 // Computational Science ロードマップ Phase 4（DEC）DE01: HalfEdgeMesh から作る 2 次元の向き付き複体と離散外微分です。
-// 設計の正は roadmap/new/computational_science/Raven_DEC_DE00_Baseline.md §2〜§4 です。
+// 設計の正は roadmap/computational_science/Raven_DEC_DE00_Baseline.md §2〜§4 です。
 //
 // 規約:
 // - 頂点・面の番号は HalfEdgeMesh と同じです。孤立頂点も 0-cochain の成分に含めます（d0 の列はすべて 0）。

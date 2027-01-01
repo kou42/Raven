@@ -1,7 +1,7 @@
 # Raven Continuum Roadmap — Phase 5
 
 2026-12-19 / CM00 設計（文書のみ）。2026-12-19 / CM01（等方線形弾性の材料モデル）実施（§9）。2026-12-19 / CM02（線形四面体要素）実施（§10）。CM03〜CM05 実施（§11〜§13）。2026-12-19 / CA00（Advanced Candidates の計画、文書のみ）実施（§6、§14）。CA01〜CA06 実施（§15〜§19）。
-根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 5（L19、L30、L104〜108）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L116・L152〜159、[Math Geometry/Tensor Roadmap](../Raven_Math_Geometry_Tensor_Roadmap.md) L17・L185・L211・L230。
+根拠: [Master](Raven_Computational_Science_Roadmap.md) Phase 5（L19、L30、L104〜108）、[CS0 Baseline](Raven_Computational_Science_CS0_Baseline.md) L116・L152〜159、[Math Geometry/Tensor Roadmap](../math/Raven_Math_Geometry_Tensor_Roadmap.md) L17・L185・L211・L230。
 確定設計は [CM00 Baseline](Raven_Continuum_CM00_Baseline.md) を正とし、本書と相違する場合は Baseline を優先する。
 
 ## 0. 開始条件

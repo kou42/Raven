@@ -1,5 +1,5 @@
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA01 のテストです
-// （roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA01）。
+// （roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA01）。
 // circumcentric の対角 Hodge star（BuildCircumcentricHodgeStar）について、解析値、⋆1・⋆2 が既存 BuildDiagonalHodgeStar と
 // ビット一致すること、⋆0 の総和が総面積になること、負の ⋆0 と鈍角の面の診断、失敗入力を確かめ、DE03 の Poisson で
 // ⋆0 を差し替えたときの誤差を既存（barycentric）と並べて記録します。判定は Check で数えるため Release でも有効です。

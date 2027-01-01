@@ -46,6 +46,6 @@ PhysicsSimulationWorld.h は複数Domainと連成を統合し、SoftBodyWorld �
 - Physics/Numerical は格子や配置、境界、輸送、AMR、Poisson、実行計画などの物理数値計算に固有の契約を持つ。汎用 Math の演算子・アルゴリズムを利用できるが、Scene / 個別 Domain の所有権や更新順序を扱わない。
 - Conservation は独立した横断基盤である。Core / Diagnostics は物理量の範囲・単位・時刻・有効性と収支残差、MassProperties は物理質量・重心・慣性を提供する。状態の正本は Domain / Solver に残す。保存診断のためだけに汎用 Solver や格子演算を Conservation へ移さない。
 - PhysicsSimulationWorld の現行 Step では Astro / EM 外力、Rigid、Fluid、SoftBody と反作用、Thermal を順に処理する。Continuum の汎用 Participant、共通保存量 Collector / Exchange Ledger / Budget の自動実行は確認できていない。将来の接続は別途設計・承認する。
-- Ragdoll の関節 motor と接触の連立速度解決は既存制御・剛体経路の発展であり、6層構造を変更しない。[RC18 の採用条件と未検証範囲](../../../roadmap/new/computational_science/Raven_Ragdoll_Contact_Roadmap.md) を参照。
+- Ragdoll の関節 motor と接触の連立速度解決は既存制御・剛体経路の発展であり、6層構造を変更しない。[RC18 の採用条件と未検証範囲](../../../roadmap/computational_science/Raven_Ragdoll_Contact_Roadmap.md) を参照。
 
 詳細の依存図、現行API、将来の観測点と制約は [PhysicsSubsystemIntegration](PhysicsSubsystemIntegration.md) を参照。これは既存契約の整理であり、ファイル移動、API統合、新しい World 更新順序の採用を決定するものではない。

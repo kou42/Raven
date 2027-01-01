@@ -4,7 +4,7 @@
 - バージョン: 1.0 / レビュー用設計案（未承認・未着手）
 - 基準: `kou42/Raven` / `master` / `51707867f2e81f0b418a94fcad385fa51f0a94f7`
 - 対象: `Root/Root/Raven/Core/Jobs`、`Root/Root/Raven/Graph`、既存利用箇所、テスト・登録・監査
-- 反映候補: `roadmap/new/JobSystem_Roadmap.md` の改訂（旧Stageの目的を保持する）
+- 反映候補: `roadmap/core/JobSystem_Roadmap.md` の改訂（旧Stageの目的を保持する）
 - 本書はレビュー用成果物であり、リポジトリの変更・コミット・PR・マージは実施していない。
 
 ## 1. 目的・対象範囲
@@ -276,7 +276,7 @@ flowchart LR
 
 **目的:** 本書の提案を実装可能なAPI/責務/エラー契約へ確定する。コード製品変更なし。
 
-**対象:** roadmap/new/JobSystem_Roadmap.md、必要に応じて設計記録（承認後）。読み取り対象は基準コード、Graph GT00/GT05、AGENTS.md、既存登録、structural audit、Windows実行スクリプト。
+**対象:** roadmap/core/JobSystem_Roadmap.md、必要に応じて設計記録（承認後）。読み取り対象は基準コード、Graph GT00/GT05、AGENTS.md、既存登録、structural audit、Windows実行スクリプト。
 
 **実装指示（設計作業）**
 - [ ] 基準SHAで既存利用先とJobSystemのAPI/停止/所有順を再確認。対象外の派生設計は別項目。

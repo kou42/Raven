@@ -16,7 +16,7 @@ master のディレクトリ構成、Math.h、MathUtility.h、Physics/Numerical/
 - MathUtility.h: Translate、Scale、Rotate、QuaternionToMatrix。
 - MathVector、MathMatrix、MathQuatanion、TransformMath は既存 API を尊重する。
 - Physics/Numerical には Grid、Field、Stencil、Interpolation、Linear、AMR、Transport、CPU/GPU Execution が存在する。
-- 既存の [数値物理ロードマップ](Raven_NumericalPhysicsCore_Roadmap.md) と整合させる。
+- 既存の [数値物理ロードマップ](../physics/Raven_NumericalPhysicsCore_Roadmap.md) と整合させる。
 
 依存方向: Physics / Graphics / Animation / Geometry / SVG / Audio → Raven/Math → 標準ライブラリ・CPU Intrinsics。Math から上位ドメインへの逆依存は禁止する。
 

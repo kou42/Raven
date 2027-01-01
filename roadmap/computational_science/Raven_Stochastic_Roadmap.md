@@ -182,7 +182,7 @@ STA00 の着手をユーザーが承認。調査基準 master 1049daf014a7742f49
 | Renderer/Compute/GPUComputeResources、GPUParallelReduction、Renderer/RHI/RHICompute、RHIExplicitComputeFrame、RHISceneFrameLifecycle、RHIShaderBinaryLoader | GPU リソース・pipeline・encoder・explicit frame・同期・Shader 読み込みを再利用。GPU の計算責務は Graphics に置く |
 | Physics/Numerical/Execution/GPUGridPoisson | Prepare と Record の分離、部分記録失敗、readback の既存実装例として参照 |
 | Root/Tests/GPUParallelReductionIntegrationTests.cpp、Root.vcxproj、scripts/test-windows-gpu.ps1 | 既存 OpenGL/Vulkan/DX12 の統合試験と Shader ビルドを利用 |
-| [GPU Compute Foundation Roadmap](../Raven_GPU_Compute_Foundation_Roadmap.md) | C0〜C9 の既存 resource/sync/計測の契約を継承。GPU 実機の能力と性能は STA08 で再検証 |
+| [GPU Compute Foundation Roadmap](../rhi/Raven_GPU_Compute_Foundation_Roadmap.md) | C0〜C9 の既存 resource/sync/計測の契約を継承。GPU 実機の能力と性能は STA08 で再検証 |
 
 Foundation の固定次元 API を優先する。MCMC は chain と診断、GP は固定件数の学習、適応 SDE は bounded stack、GPU は Renderer の prepared resource に所有権を持たせる。CPU から Renderer/Physics に依存する構成は禁止。STA08 の Application は独立 OU ensemble とし、既存 PhysicsWorld の更新順・衝突・熱浴統合は別の Application 候補とする。
 

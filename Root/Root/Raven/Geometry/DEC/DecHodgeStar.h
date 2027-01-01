@@ -6,7 +6,7 @@
 #include <vector>
 
 // Computational Science ロードマップ Phase 4（DEC）DE02: 三角形曲面の対角 Hodge star と 0-form の DEC Laplacian です。
-// 設計の正は roadmap/new/computational_science/Raven_DEC_DE00_Baseline.md §5 です。
+// 設計の正は roadmap/computational_science/Raven_DEC_DE00_Baseline.md §5 です。
 //
 // 値（既存 Math/DifferentialGeometry/TriangleMesh.h の DifferentialTriangleMesh と同じ離散化）:
 // - ⋆0（頂点）: 頂点に接する三角形の面積 / 3 の和（barycentric の双対面積。DifferentialTriangleMesh::GetMassDiagonal と同じ）。
@@ -43,7 +43,7 @@ struct DecHodgeStar2D
 [[nodiscard]] GeometryResult<DecHodgeStar2D> BuildDiagonalHodgeStar(const DecComplex2D& complex,
                                                                     std::span<const math::DVec3> positions);
 
-// DA01（roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4）: circumcentric の対角 Hodge star と、
+// DA01（roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4）: circumcentric の対角 Hodge star と、
 // 双対面積が符号を持つことによるメッシュ条件の診断です。
 // - m_Star.m_Star1・m_Star2・m_NonPositiveStar1Count・m_FirstNonPositiveStar1 は BuildDiagonalHodgeStar と同じ計算で、
 //   同じ値（ビット一致）です。違うのは m_Star.m_Star0 だけです。
@@ -69,7 +69,7 @@ struct DecCircumcentricHodgeStar2D
 [[nodiscard]] GeometryResult<DecCircumcentricHodgeStar2D> BuildCircumcentricHodgeStar(const DecComplex2D& complex,
                                                                                       std::span<const math::DVec3> positions);
 
-// DA02（roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4）: barycentric の対角 Hodge star です。
+// DA02（roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4）: barycentric の対角 Hodge star です。
 // - ⋆1（辺）: 辺を含む各三角形について、面の重心から辺の中点までの長さを足し、辺長で割った値（双対辺は重心と中点を結ぶ折れ線）。
 //   非退化の三角形では常に正なので、m_NonPositiveStar1Count は 0、m_FirstNonPositiveStar1 は無効値です。
 //   正三角形では重心と外心が一致し、(cot α + cot β) / 2 と同じ値になります。

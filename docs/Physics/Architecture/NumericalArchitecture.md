@@ -106,4 +106,4 @@ MAC の Semi-Lagrangian は出発点からサンプル値を得る経路とし�
 
 保存型の面流束・Reflux・転送は離散化を担当する Numerical / Coupling に残し、Conservation は同じ SI 単位・時刻・範囲で測定された量と実交換の残差を判定する。線形方程式の求解残差、離散保存残差、物理収支残差は異なる診断であり互いを代用しない。
 
-詳細: [横断設計](PhysicsSubsystemIntegration.md)、[高度数値解析](../../../roadmap/new/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[確率過程](../../../roadmap/new/computational_science/Raven_Stochastic_Roadmap.md)、[連続体力学](../../../roadmap/new/computational_science/Raven_Continuum_Roadmap.md)。
+詳細: [横断設計](PhysicsSubsystemIntegration.md)、[高度数値解析](../../../roadmap/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[確率過程](../../../roadmap/computational_science/Raven_Stochastic_Roadmap.md)、[連続体力学](../../../roadmap/computational_science/Raven_Continuum_Roadmap.md)。

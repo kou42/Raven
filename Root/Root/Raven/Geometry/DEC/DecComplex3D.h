@@ -9,7 +9,7 @@
 #include <vector>
 
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA06: TetMesh から作る 3 次元の向き付き複体と
-// 離散外微分 d0・d1・d2 です。計画は roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA06、
+// 離散外微分 d0・d1・d2 です。計画は roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA06、
 // 記録は Raven_DEC_Roadmap.md §19 です。
 //
 // 規約（TetMesh は辺・三角形の番号を持たないため、ここで決めます）:

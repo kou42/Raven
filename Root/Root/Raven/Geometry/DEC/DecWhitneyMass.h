@@ -4,7 +4,7 @@
 #include <span>
 
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA03: 三角形曲面の Whitney/Galerkin 質量行列です。
-// 計画は roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA03、記録は Raven_DEC_Roadmap.md §16 です。
+// 計画は roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA03、記録は Raven_DEC_Roadmap.md §16 です。
 //
 // 定義（重心座標 λ を使う Whitney 形式。PyDEC（Bell, Hirani）Definition 8.6 と同じ形）:
 // - 0-form: 頂点 v の基底は λ_v（区分一次の P1 基底）。M0[v, w] = ∫ λ_v λ_w（P1 有限要素の一致質量行列）。

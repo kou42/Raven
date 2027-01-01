@@ -3,7 +3,7 @@
 - 対象: kou42/Raven
 - 作成日: 2026-11-30
 - 状態: C0〜C8 完了。C9 の計測・検証と残課題は第14節。
-- 関連: `roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md`
+- 関連: `roadmap/physics/Raven_GPU_Physics_Optimization_Roadmap.md`、`roadmap/rhi/RHI_COMPUTE_SDF_ROADMAP.md`
 
 ## 1. 目的
 
@@ -581,7 +581,7 @@ C0/C1 → C3 → C7をSPH M1の必要最小限のクリティカルパスとす�
 - [RHICompute.h](https://github.com/kou42/Raven/blob/master/Root/Root/Raven/Renderer/RHI/RHICompute.h)
 - [RHIDevice.h](https://github.com/kou42/Raven/blob/master/Root/Root/Raven/Renderer/RHI/RHIDevice.h)
 - [Physics/Fluid](https://github.com/kou42/Raven/tree/master/Root/Root/Raven/Physics/Fluid)
-- [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/new/Raven_GPU_Physics_Optimization_Roadmap.md)
-- [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/proceed/RHI_COMPUTE_SDF_ROADMAP.md)
+- [GPU Physics Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/physics/Raven_GPU_Physics_Optimization_Roadmap.md)
+- [RHI Compute SDF Roadmap](https://github.com/kou42/Raven/blob/master/roadmap/rhi/RHI_COMPUTE_SDF_ROADMAP.md)
 
 C0 の調査・実機計測は基準文書、C1〜C9 の利用契約・検証条件・計測結果は第6節〜第14節に記録した。

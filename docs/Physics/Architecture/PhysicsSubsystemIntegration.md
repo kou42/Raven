@@ -49,7 +49,7 @@ Conservation は 6層の直列階層を追加するものではない。既存�
 | Continuum | 23 | Raven 内の直接 include は Continuum 内と Math。Numerical / Conservation / Scene の直接 include は確認されない。 |
 | Numerical | 69 | Raven 内の外部直接 include は Math、Core の JobSystem / FlatHashMap / HeapAllocator、Renderer の Compute / RHI。個別 Domain / Continuum / Conservation / Scene の直接 include は確認されない。 |
 
-取得した .h / .cpp / .inl の include 行を静的抽出した結果（計110件、Numerical の README 2件は除外）。間接依存、条件付きコンパイルの全構成、リンク依存、全 Math ファイルの再監査を意味しない。Math → Physics、Foundation → Runtime 禁止と ProjectReference 循環の既存監査は [Engine Integration Roadmap](../../../roadmap/new/computational_science/Raven_Engine_Integration_Roadmap.md) の固定実装 SHA の記録を参照する。
+取得した .h / .cpp / .inl の include 行を静的抽出した結果（計110件、Numerical の README 2件は除外）。間接依存、条件付きコンパイルの全構成、リンク依存、全 Math ファイルの再監査を意味しない。Math → Physics、Foundation → Runtime 禁止と ProjectReference 循環の既存監査は [Engine Integration Roadmap](../../../roadmap/computational_science/Raven_Engine_Integration_Roadmap.md) の固定実装 SHA の記録を参照する。
 
 ## 3. 実際の接続経路
 
@@ -65,7 +65,7 @@ Conservation は 6層の直列階層を追加するものではない。既存�
 
 例えば微小ひずみ線形弾性では σ = C : ε（C は4階弾性テンソル）、要素剛性 Ke = ∫ Bᵀ D B dV、全体の自由自由度系を Kff uf = ff − Kfc uc として解く。B は変位・ひずみ行列、D は Voigt 表記の弾性行列、u は変位、f は荷重、添字 f / c は自由 / 拘束自由度。有限変形では F = ∂x/∂X、P = ∂Ψ/∂F、接線 A = ∂P/∂F。F は無次元、Ψ と P の単位は J/m³ と Pa。P と Cauchy 応力 σ は同じ応力尺度ではない（J = det F > 0 なら σ = J⁻¹ P Fᵀ）。Math 側でテンソル演算を提供し、材料のエネルギー、応力尺度、自由度・拘束・単位と公開条件は Continuum 側で管理する。
 
-FEM の採用範囲、試験と未検証条件は [Continuum Roadmap](../../../roadmap/new/computational_science/Raven_Continuum_Roadmap.md) §9〜19、[Engine Integration](../../../roadmap/new/computational_science/Raven_Engine_Integration_Roadmap.md) の EI05 を参照。例として CA05 の MSVC Release n=32 では、matrix-free は CSR より構築が速く保持容量が少ないが、PCG 全体は遅い。CSR の一律置換はしない。
+FEM の採用範囲、試験と未検証条件は [Continuum Roadmap](../../../roadmap/computational_science/Raven_Continuum_Roadmap.md) §9〜19、[Engine Integration](../../../roadmap/computational_science/Raven_Engine_Integration_Roadmap.md) の EI05 を参照。例として CA05 の MSVC Release n=32 では、matrix-free は CSR より構築が速く保持容量が少ないが、PCG 全体は遅い。CSR の一律置換はしない。
 
 ### 3.2 Numerical → Math・Execution
 
@@ -121,5 +121,5 @@ flowchart LR
 ## 6. 根拠と未検証範囲
 
 - [保存則の現行実装状況とギャップ](../Conservation/Audit/ConservationImplementationStatus.md)、[数値物理設計修正の進捗](../Roadmap/ImplementationProgress.md) を併読する。
-- 各計算科学分野の採用範囲・テスト・性能表は [Master Roadmap](../../../roadmap/new/computational_science/Raven_Computational_Science_Roadmap.md)、[Advanced Numerical](../../../roadmap/new/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[Continuum](../../../roadmap/new/computational_science/Raven_Continuum_Roadmap.md)、[Stochastic](../../../roadmap/new/computational_science/Raven_Stochastic_Roadmap.md) を正本とする。
+- 各計算科学分野の採用範囲・テスト・性能表は [Master Roadmap](../../../roadmap/computational_science/Raven_Computational_Science_Roadmap.md)、[Advanced Numerical](../../../roadmap/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[Continuum](../../../roadmap/computational_science/Raven_Continuum_Roadmap.md)、[Stochastic](../../../roadmap/computational_science/Raven_Stochastic_Roadmap.md) を正本とする。
 - 基準 SHA の GitHub Debug x64 / Release x64 チェックは success。今回の文書更新は110 C++ ファイルの直接 include 抽出と代表的な公開 API / 呼び出し・過去の検証記録の照合であり、新規ビルド、専用テストの実行、全シミュレーションの保存性認定・性能保証は行っていない。

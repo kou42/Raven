@@ -1,5 +1,5 @@
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA05 のテストです
-// （roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA05）。
+// （roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA05）。
 // 1-form の離散 Hodge 分解 ω = d0 α + δ2 β + h について、和の復元、⋆1 内積での相互直交、d1 h = 0・d0ᵀ⋆1 h = 0、
 // harmonic 成分の次元（閉曲面で b1）、exact・coexact な入力の分解、平坦トーラスで一定の 1-form が harmonic になること、
 // 正規化、⋆0 に依存しないこと、失敗入力を確かめます。判定は Check で数えるため Release でも有効です。

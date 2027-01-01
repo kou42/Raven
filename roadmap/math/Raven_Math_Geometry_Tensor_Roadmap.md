@@ -3,7 +3,7 @@
 作成日: 2026-12-12  
 対象: kou42/Raven  
 状態: 設計提案（全項目未検証・着手前に既存実装との重複を確認）  
-配置候補: `roadmap/new/Raven_Math_Geometry_Tensor_Roadmap.md`
+配置候補: `roadmap/math/Raven_Math_Geometry_Tensor_Roadmap.md`
 
 ## 1. 目的と位置づけ
 
@@ -280,7 +280,7 @@ G0 の調査で、`MathPredicate.h`（近似 Orient2D/3D、InCircle、InSphere�
 
 ## 14. 参照資料・制約
 
-- 既存計画: `roadmap/new/Raven_Math_Roadmap.md`、Flesh ロードマップ Ver.2（会話中の設計案）。
+- 既存計画: `roadmap/math/Raven_Math_Roadmap.md`、Flesh ロードマップ Ver.2（会話中の設計案）。
 - J. R. Shewchuk, Adaptive Precision Floating-Point Arithmetic and Fast Robust Geometric Predicates (1997): https://www.cs.cmu.edu/~quake/robust.html
 - 既存 API 候補: MathMatrix.h、Numerical/LinearAlgebra/PolarDecomposition.h、DenseSVD.h、DenseEigen.h、AutomaticDifferentiation/HyperDual.h、Precision/Interval.h。
 

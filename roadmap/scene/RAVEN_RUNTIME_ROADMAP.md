@@ -6,7 +6,7 @@ Ravenの既存Scene / Component Storage / Physics / Animation / Rendererを正�
 
 **SG5の接続判断:** SceneのSparse Setを維持する。固定型Chunk mirrorは単体kernelでは高速だったが、毎FrameのScene全量入力同期・書戻しを含むRelease比較で約3倍の処理時間となった。これは今回のmirror方式に対する判断であり、Archetype一般や独立所有型Runtimeの否定ではない。独立RuntimeWorld、汎用Archetype / Chunk / Query / Schedulerは、新たな要件と実測上の根拠が揃うまで実装を保留する。
 
-SG5の所有権、測定条件、未検証項目は[Scene Graph SG5](../close/RAVEN_SCENE_GRAPH_SG5.md)を参照する。
+SG5の所有権、測定条件、未検証項目は[Scene Graph SG5](RAVEN_SCENE_GRAPH_SG5.md)を参照する。
 
 ## 現行アーキテクチャ（維持）
 
