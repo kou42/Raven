@@ -208,7 +208,7 @@ void ThermalWorld::Step(float dt)
     {
         m_pExchangeLog->BeginStep();
     }
-    if (dt <= 0.0f || m_Bodies.empty() == true
+    if (std::isfinite(dt) == false || dt <= 0.0f || m_Bodies.empty() == true
         || (m_Contacts.empty() == true && m_EnvironmentContacts.empty() == true && m_RadiationContacts.empty() == true))
     {
         if (m_pExchangeLog != nullptr)

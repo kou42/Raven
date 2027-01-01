@@ -22,8 +22,8 @@ struct AstroBodySet
     const std::vector<AstroBodyState>& m_Bodies;
     GravitySolverSettings m_Settings;
     AstroForceModel m_ForceModel = AstroForceModel::Direct;
-    // 剛体など別の集計で既に数えたEntity。重なる場合は集計全体を拒否する。
-    std::span<const EntityHandle> m_CountedEntities;
+    // 剛体など別の集計で既に数えた天体。重なる場合は集計全体を拒否する。
+    std::span<const AstroBodyId> m_CountedBodies;
 };
 
 enum class AstroObservationError { None, InvalidSet, AlreadyCounted, InvalidBody, InvalidObservation };

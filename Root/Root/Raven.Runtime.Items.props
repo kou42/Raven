@@ -82,6 +82,7 @@
     <RavenRuntimeSource Include="Raven\Gltf\StaticSceneImporter.cpp" />
     <RavenRuntimeSource Include="Raven\Gltf\StaticSceneSpawner.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\AstroConservation.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Astro\AstroGravityWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\AstroWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\Debug\AstroOrbitScene.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Astro\Gravity\BarnesHutGravitySolver.cpp" />
@@ -162,6 +163,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectricPotentialField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectromagneticConservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\ElectromagneticWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\GridElectromagnetism.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\YeeFDTD.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\MagneticField.cpp" />
@@ -464,6 +466,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroStatistics.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroVector.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroGravityWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\AstroWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\CelestialBody.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Astro\Debug\AstroOrbitScene.h" />
@@ -532,6 +535,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\GridThermalCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\ConservativeGridTransfer.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Coupling\ExchangeStepLog.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\SoftRigidBodyExchange.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\ThermalExchange.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\ConservationDebugPanel.h" />
@@ -557,6 +561,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticStatistics.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticSystem.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\ElectromagneticWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\GridElectromagnetism.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\YeeFDTD.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\MagneticField.h" />
