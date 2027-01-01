@@ -5,10 +5,19 @@ project(RavenStandalone LANGUAGES NONE)
 option(RAVEN_BUILD_PHYSICS_STANDALONE "Build the Raven CPU physics static library" OFF)
 option(RAVEN_PHYSICS_ENABLE_JOBS "Enable Raven Jobs and JobGraph execution" ON)
 option(RAVEN_PHYSICS_USE_RAVEN_HEAP "Use Raven HeapAllocator for the default sparse grid index" ON)
-option(RAVEN_PHYSICS_BUILD_TESTS "Build CPU physics standalone regression tests" OFF)
+# GPUは既定で無効。無効なら、GPUのソース、Graphics SDK、Shaderの道具を一切探さない。
+option(RAVEN_PHYSICS_ENABLE_GPU "Build the optional Raven::PhysicsGPU library (no graphics SDK required)" OFF)
+option(RAVEN_PHYSICS_ENABLE_GPU_OPENGL "Build the optional Raven::PhysicsGPUOpenGL backend (requires GLFW 3)" OFF)
+option(RAVEN_PHYSICS_BUILD_TESTS "Build physics standalone regression tests" OFF)
 
 if(RAVEN_PHYSICS_BUILD_TESTS AND NOT RAVEN_BUILD_PHYSICS_STANDALONE)
     message(FATAL_ERROR "RAVEN_PHYSICS_BUILD_TESTS requires RAVEN_BUILD_PHYSICS_STANDALONE")
+endif()
+if(RAVEN_PHYSICS_ENABLE_GPU AND NOT RAVEN_BUILD_PHYSICS_STANDALONE)
+    message(FATAL_ERROR "RAVEN_PHYSICS_ENABLE_GPU requires RAVEN_BUILD_PHYSICS_STANDALONE")
+endif()
+if(RAVEN_PHYSICS_ENABLE_GPU_OPENGL AND NOT RAVEN_PHYSICS_ENABLE_GPU)
+    message(FATAL_ERROR "RAVEN_PHYSICS_ENABLE_GPU_OPENGL requires RAVEN_PHYSICS_ENABLE_GPU")
 endif()
 
 if(RAVEN_BUILD_PHYSICS_STANDALONE)
@@ -49,6 +58,10 @@ if(RAVEN_BUILD_PHYSICS_STANDALONE)
         # 既存 Raven.Common.props と同じ文字コード・標準ライブラリ設定を利用側にも適用。
         target_compile_options(RavenPhysicsCPU PUBLIC /utf-8)
         target_compile_definitions(RavenPhysicsCPU PUBLIC NOMINMAX _ENABLE_EXTENDED_ALIGNED_STORAGE)
+    endif()
+
+    if(RAVEN_PHYSICS_ENABLE_GPU)
+        include(cmake/RavenPhysicsGPU.cmake)
     endif()
 
     if(RAVEN_PHYSICS_BUILD_TESTS)

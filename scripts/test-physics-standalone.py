@@ -166,6 +166,41 @@ def verify_manifest(root):
     return sources
 
 
+def verify_gpu_manifest(root, cpu_sources):
+    """GPU側の一覧が、CPUの一覧と重ならず、MSBuildの所属と一致することを確認する。"""
+    text = (root / "cmake/RavenPhysicsGPUSources.cmake").read_text(encoding="utf-8")
+    lists = {}
+    for name in ("RAVEN_PHYSICS_GPU_SOURCES", "RAVEN_PHYSICS_GPU_OPENGL_SOURCES"):
+        match = re.search(rf"set\({name}\s+(.*?)\)", text, re.DOTALL)
+        if match is None:
+            raise ValueError(f"Missing {name}")
+        lists[name] = match.group(1).split()
+    neutral, opengl = lists.values()
+    if set(neutral) & set(cpu_sources) or set(opengl) & set(cpu_sources) or set(neutral) & set(opengl):
+        raise ValueError("GPU manifest overlaps another manifest")
+    if any(source.startswith("Platform/") for source in neutral):
+        raise ValueError("Backend source in the backend-neutral GPU manifest")
+    owners = {}
+    for props in (root / "Root/Root").glob("*.Items.props"):
+        for item in ET.parse(props).iter():
+            if item.tag.endswith("Source"):
+                owners.setdefault(item.attrib.get("Include", "").replace("\\", "/"), []).append(props.name)
+    for source in neutral + opengl:
+        expected = "Raven.Runtime.Items.props" if source.startswith("Physics/") else "Raven.Graphics.Items.props"
+        if owners.get(f"Raven/{source}") != [expected]:
+            raise ValueError(f"Unexpected MSBuild owners: {source}: {owners.get(f'Raven/{source}')}")
+    print(f"GPU manifest PASS: neutral {len(neutral)}, OpenGL {len(opengl)}", flush=True)
+
+
+def audit_gpu_linux(build):
+    """Backendを持たないGPU archiveが、OpenGL、GLFW、Platform、Sceneを参照しないことを確認する。"""
+    symbols = subprocess.check_output(["nm", "-C", str(build / "libRavenPhysicsGPU.a")], text=True, errors="replace")
+    forbidden = re.search(r"\b(?:glfw[A-Z]\w+|glad_\w+|vk[A-Z]\w+|D3D\w+)|Raven::(?:Scene|Application|OpenGL\w*|Vulkan\w*|DX12\w*)\b", symbols)
+    if forbidden:
+        raise ValueError(f"Backend symbol in the GPU archive: {forbidden.group(0)}")
+    print("GPU archive audit PASS", flush=True)
+
+
 def run(command, log):
     print("+ " + subprocess.list2cmdline([str(value) for value in command]), flush=True)
     with log.open("w", encoding="utf-8") as stream:
@@ -237,6 +272,8 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="New output directory outside the Raven checkout")
     parser.add_argument("--configuration", choices=("Debug", "Release", "both"), default="both")
     parser.add_argument("--backend", choices=("jobs", "serial", "jobs-std", "serial-heap"), default="jobs")
+    parser.add_argument("--gpu", choices=("off", "neutral", "opengl"), default="off",
+                        help="Also build the optional GPU target; opengl needs GLFW 3 and an OpenGL 4.3 context")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--cmake", default="cmake", help="CMake executable (ctest must be alongside it)")
     options = parser.parse_args()
@@ -245,6 +282,7 @@ def main():
     if output == root or output.is_relative_to(root) or options.jobs < 1:
         parser.error("Choose a new output directory outside the checkout and positive --jobs")
     sources = verify_manifest(root)
+    verify_gpu_manifest(root, sources)
     jobs_enabled = options.backend.startswith("jobs")
     heap_enabled = options.backend in ("jobs", "serial-heap")
     sources = [source for source in sources if
@@ -252,6 +290,9 @@ def main():
                (heap_enabled or source != "Core/Memory/HeapAllocator.cpp")]
     feature_options = [f"-DRAVEN_PHYSICS_ENABLE_JOBS={'ON' if jobs_enabled else 'OFF'}",
                        f"-DRAVEN_PHYSICS_USE_RAVEN_HEAP={'ON' if heap_enabled else 'OFF'}"]
+    # GPUを使わない構成では、GPUのoptionを渡さない。既定がOFFであることも確認するため。
+    gpu_options = [] if options.gpu == "off" else ["-DRAVEN_PHYSICS_ENABLE_GPU=ON"]
+    backend_options = ["-DRAVEN_PHYSICS_ENABLE_GPU_OPENGL=ON"] if options.gpu == "opengl" else []
     print(f"CPU configuration: {options.backend}, {len(sources)} sources", flush=True)
     cmake = shutil.which(options.cmake)
     if cmake is None:
@@ -261,6 +302,8 @@ def main():
     # コピーした Consumer は Raven checkout 内のテストの include path を一切使用しない。
     consumer = output / "consumer-source"
     shutil.copytree(root / "Root/Tests/PhysicsStandalone/Consumer", consumer)
+    gpu_consumer = output / "gpu-consumer-source"
+    shutil.copytree(root / "Root/Tests/PhysicsStandalone/ConsumerGPU", gpu_consumer)
     configs = ("Debug", "Release") if options.configuration == "both" else (options.configuration,)
     generator = ["-G", "Visual Studio 17 2022", "-A", "x64"] if sys.platform == "win32" else ["-G", "Unix Makefiles"]
     report = {}
@@ -269,6 +312,7 @@ def main():
         external = output / f"consumer-{config}"
         config_options = [f"-DCMAKE_BUILD_TYPE={config}"] if sys.platform != "win32" else []
         run([cmake, "-S", str(root), "-B", str(build), *generator, *config_options, *feature_options,
+             *gpu_options, *backend_options,
              "-DRAVEN_BUILD_PHYSICS_STANDALONE=ON", "-DRAVEN_PHYSICS_BUILD_TESTS=ON"], output / f"configure-{config}.log")
         run([cmake, "--build", str(build), "--config", config, "--parallel", str(options.jobs)], output / f"build-{config}.log")
         run([ctest, "--test-dir", str(build), "-C", config, "--output-on-failure", "--no-tests=error"], output / f"ctest-{config}.log")
@@ -277,11 +321,20 @@ def main():
             report[config]["cpu_dependency_audit"] = audit_linux(root, build, sources, jobs_enabled, heap_enabled)
         else:
             report[config]["cpu_dependency_audit"] = "Linux depfile/ELF audit not applicable; whole archive test remains enabled"
-        run([cmake, "-S", str(consumer), "-B", str(external), *generator, *config_options, *feature_options,
-             f"-DRAVEN_SOURCE_DIR={root}"], output / f"consumer-configure-{config}.log")
-        run([cmake, "--build", str(external), "--config", config, "--parallel", str(options.jobs)], output / f"consumer-build-{config}.log")
-        run([ctest, "--test-dir", str(external), "-C", config, "--output-on-failure", "--no-tests=error"], output / f"consumer-ctest-{config}.log")
+        if options.gpu != "off" and sys.platform.startswith("linux"):
+            audit_gpu_linux(build)
+        elif options.gpu == "off" and any("PhysicsGPU" in path.name for path in build.rglob("*.*")):
+            raise ValueError("GPU target exists in the CPU-only configuration")
+        consumers = [("consumer", consumer, external, [])]
+        if options.gpu != "off":
+            consumers.append(("gpu-consumer", gpu_consumer, output / f"gpu-consumer-{config}", backend_options))
+        for name, source, target, extra in consumers:
+            run([cmake, "-S", str(source), "-B", str(target), *generator, *config_options, *feature_options, *extra,
+                 f"-DRAVEN_SOURCE_DIR={root.as_posix()}"], output / f"{name}-configure-{config}.log")
+            run([cmake, "--build", str(target), "--config", config, "--parallel", str(options.jobs)], output / f"{name}-build-{config}.log")
+            run([ctest, "--test-dir", str(target), "-C", config, "--output-on-failure", "--no-tests=error"], output / f"{name}-ctest-{config}.log")
         report[config]["external_consumer"] = "passed"
+        report[config]["gpu"] = options.gpu
         (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"Physics standalone PASS: {', '.join(configs)}", flush=True)
 

@@ -1,0 +1,338 @@
+// PHS08: Raven::PhysicsGPUOpenGLだけでOpenGLのContextを使い、実際のShaderの結果をCPUの計算と比べる。
+// RendererとSceneは使わない。表示しないウィンドウを1つ作るため、画面のない環境ではX server等が必要。
+#include "Raven/Physics/Field/SparseSDF.h"
+#include "Raven/Physics/Fluid/GPUGridFluid.h"
+#include "Raven/Physics/Fluid/SPHExecution.h"
+#include "Raven/Physics/Numerical/AMR/AMRHierarchy.h"
+#include "Raven/Physics/Numerical/Execution/GPUAMRDiffusion1D.h"
+#include "Raven/Physics/Numerical/Execution/GPUGridPoisson.h"
+#include "Raven/Physics/Numerical/Linear/LinearSolver.h"
+#include "Raven/Physics/Standalone/GPUPhysicsShader.h"
+#include "Raven/Platform/OpenGL/OpenGLContextRegistry.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
+
+#include <glad/glad.h>
+#include <GLFW/glfw3.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <thread>
+#include <vector>
+
+namespace Physics = Raven::ph;
+namespace Numerical = Raven::ph::numerical;
+using MathVec3 = Raven::math::Vec3;
+using Shader = Physics::GPUPhysicsShader;
+using Execution = Physics::SPHExecution;
+using Mode = Physics::PhysicsExecutionMode;
+using Encoder = Raven::Ref<Raven::RHIComputeCommandEncoder>;
+
+namespace
+{
+void Check(bool isValid, const char* pLabel)
+{
+    if (isValid == false)
+    {
+        std::fprintf(stderr, "FAIL: %s\n", pLabel);
+        std::exit(EXIT_FAILURE);
+    }
+}
+
+Raven::RHIComputePipelineSpecification Load(Shader shader)
+{
+    const auto specification = Physics::LoadGPUPhysicsShader(RAVEN_PHYSICS_SHADER_DIRECTORY, shader);
+    Check(specification.has_value(), "load shader");
+    return *specification;
+}
+
+GLFWwindow* CreateContext()
+{
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    GLFWwindow* pWindow = glfwCreateWindow(64, 64, "PHS08", nullptr, nullptr);
+    Check(pWindow != nullptr, "create an OpenGL 4.3 context");
+    glfwMakeContextCurrent(pWindow);
+    Check(gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress)) != 0, "load OpenGL functions");
+    return pWindow;
+}
+
+template <typename Value>
+std::vector<Value> Read(const Raven::Ref<Raven::RHIComputeReadback>& ticket)
+{
+    Check(ticket != nullptr, "readback request");
+    std::vector<std::byte> bytes;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    auto status = ticket->Poll(bytes);
+    while (status == Raven::RHIComputeReadbackStatus::Pending && std::chrono::steady_clock::now() < deadline)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        status = ticket->Poll(bytes);
+    }
+    Check(status == Raven::RHIComputeReadbackStatus::Ready, "readback");
+    std::vector<Value> values(bytes.size() / sizeof(Value));
+    std::memcpy(values.data(), bytes.data(), values.size() * sizeof(Value));
+    return values;
+}
+
+void TestSph(const Encoder& encoder, const Raven::RHIComputeCapabilities& capabilities)
+{
+    std::vector<Physics::FluidParticle> particles;
+    for (int index = 0; index < 125; ++index)
+    {
+        Physics::FluidParticle particle;
+        particle.Position = {0.05f * static_cast<float>(index % 5), 0.05f * static_cast<float>(index / 5 % 5),
+            0.05f * static_cast<float>(index / 25)};
+        particle.Mass = 0.125f;
+        particles.push_back(particle);
+    }
+    constexpr float step = 0.001f;
+    constexpr std::uint32_t count = 20;
+    const Execution::GpuDevice device{encoder, capabilities, Load(Shader::SPH).OpenGLSource, std::nullopt};
+    Execution gpu;
+    Execution cpu;
+    Check(gpu.Initialize(particles, {}, step, Mode::GPU, &device) && cpu.Initialize(particles, {}, step), "sph initialize");
+    Check(gpu.Advance(count, std::chrono::seconds(20)) && cpu.Advance(count), "sph advance");
+    Check(gpu.GetBackend() == Execution::Backend::GPU && gpu.GetCompletedSteps() == count, "sph stays on the GPU");
+    float positionError = 0.0f;
+    float velocityError = 0.0f;
+    float movement = 0.0f;
+    for (std::size_t index = 0; index < particles.size(); ++index)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const auto& expected = cpu.GetConfirmedParticles()[index];
+            const auto& actual = gpu.GetConfirmedParticles()[index];
+            positionError = std::max(positionError, std::abs(actual.Position[axis] - expected.Position[axis]));
+            velocityError = std::max(velocityError, std::abs(actual.Velocity[axis] - expected.Velocity[axis]));
+            movement = std::max(movement, std::abs(expected.Position[axis] - particles[index].Position[axis]));
+        }
+    }
+    std::printf("SPH: position error %.3g, velocity error %.3g, movement %.3g\n", positionError, velocityError, movement);
+    Check(movement > 1.0e-3f && positionError < 1.0e-5f && velocityError < 1.0e-3f, "sph matches the CPU");
+
+    // 確定状態を読み戻してCPUへ切り替え、そのまま続けられる。
+    Check(gpu.SwitchMode(Mode::CPU) && gpu.Advance(1) && gpu.GetCompletedSteps() == count + 1, "sph switch to the CPU");
+
+    // GPUの近傍格子は開始時の範囲で固定される。箱の境界を使わずに粒子が外へ出ると、結果は採用されず、
+    // Autoは最後の確定状態からCPUで計算し直す。密度が足りない2粒子は互いに引き合い、数Stepで格子の外へ出る。
+    std::vector<Physics::FluidParticle> pair(2);
+    pair[0].Mass = 0.1f;
+    pair[1].Mass = 0.1f;
+    pair[1].Position = {0.05f, 0.0f, 0.0f};
+    Execution automatic;
+    Execution reference;
+    Check(automatic.Initialize(pair, {}, 0.002f, Mode::Auto, &device) && reference.Initialize(pair, {}, 0.002f), "leaving particles");
+    Check(automatic.GetBackend() == Execution::Backend::GPU && automatic.Advance(10, std::chrono::seconds(20)) &&
+        reference.Advance(10), "leaving particles advance");
+    Check(automatic.GetBackend() == Execution::Backend::CPU &&
+        automatic.GetSelectionReason() == Execution::Reason::InvalidSnapshot, "leaving particles fallback");
+    Check(automatic.GetConfirmedParticles()[0].Position.x == reference.GetConfirmedParticles()[0].Position.x &&
+        automatic.GetCompletedSteps() == 10, "fallback equals the CPU");
+}
+
+void TestFields(const Encoder& encoder, const Encoder& other)
+{
+    const Physics::DenseSDFGrid grid{{-1.6f, -1.6f, -1.6f}, {0.2f, 0.2f, 0.2f}, {16, 16, 16}};
+    const auto source = *Physics::DenseSDFSource::CreateSphere({0.05f, 0.0f, -0.05f}, 1.2f);
+    Physics::DenseSDFGenerator generator;
+    Check(generator.Prepare(*encoder, Load(Shader::DenseSDF), source, grid), "dense prepare");
+    Check(generator.Record(*other) == nullptr, "dense other encoder");
+    const auto dense = Read<float>(generator.Record(*encoder));
+    Check(dense.size() == grid.GetVoxelCount(), "dense size");
+
+    Physics::SparseSDFUpdater updater;
+    constexpr float band = 0.3f;
+    Check(updater.BeginUpdate(source, grid, band), "sparse begin");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (updater.GetSnapshot() == nullptr)
+    {
+        Check(updater.PrepareBatch(*encoder, Load(Shader::SparseSDF), 4) && updater.RecordBatch(*encoder), "sparse batch");
+        auto status = updater.Poll();
+        while (status == Physics::SparseSDFUpdateStatus::Pending)
+        {
+            Check(std::chrono::steady_clock::now() < deadline, "sparse timeout");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            status = updater.Poll();
+        }
+        Check(status != Physics::SparseSDFUpdateStatus::Failed, "sparse poll");
+    }
+    float error = 0.0f;
+    std::size_t bandCells = 0;
+    std::size_t index = 0;
+    for (std::uint32_t z = 0; z < grid.Size[2]; ++z)
+    {
+        for (std::uint32_t y = 0; y < grid.Size[1]; ++y)
+        {
+            for (std::uint32_t x = 0; x < grid.Size[0]; ++x)
+            {
+                const float expected = source.Evaluate(grid.GetCellCenter(x, y, z));
+                error = std::max(error, std::abs(dense[index++] - expected));
+                float sparse = 0.0f;
+                if (updater.GetSnapshot()->TryGetCell({x, y, z}, sparse))
+                {
+                    error = std::max(error, std::abs(sparse - expected));
+                    ++bandCells;
+                }
+            }
+        }
+    }
+    std::printf("SDF: distance error %.3g, band cells %zu\n", error, bandCells);
+    Check(error < 1.0e-5f && bandCells > 0, "sdf matches the CPU");
+
+    // 一様な重力だけの流体では、障害物（距離が負の側）から離れた粒子の速度は g * t になる。
+    Physics::GPUGridFluidSettings settings;
+    settings.FixedStep = 0.01f;
+    settings.Acceleration = {0.0f, -1.0f, 0.0f};
+    const std::array<MathVec3, 1> positions{{{0.0f, 0.0f, 0.0f}}};
+    const auto obstacle = *Physics::DenseSDFSource::CreateSphere({1.0f, 1.0f, 1.0f}, 0.3f);
+    Physics::DenseSDFGenerator boundary;
+    Check(boundary.Prepare(*encoder, Load(Shader::DenseSDF), obstacle, grid) && boundary.RecordTexture(*encoder), "fluid boundary");
+    Physics::GPUGridFluid fluid;
+    Check(fluid.Prepare(encoder, Load(Shader::GridFluidVelocity), Load(Shader::GridFluidParticles), boundary, settings, positions),
+        "fluid prepare");
+    constexpr int steps = 10;
+    for (int step = 0; step < steps; ++step)
+    {
+        fluid.SimulateFluid(settings.FixedStep);
+    }
+    Check(fluid.IsReady(), "fluid step");
+    const auto particle = Read<Physics::GPUGridFluidParticle>(fluid.RequestParticleReadback()).at(0);
+    std::printf("Grid fluid: velocity %.6f, position %.6f\n", particle.VelocityAndFlags[1], particle.PositionAndContacts[1]);
+    Check(std::abs(particle.VelocityAndFlags[1] + 0.1f) < 1.0e-5f && particle.PositionAndContacts[1] < -0.004f, "fluid gravity");
+}
+
+void TestPoisson(const Encoder& encoder, const Raven::RHIComputeCapabilities& capabilities)
+{
+    const auto geometry = *Numerical::GridGeometry::Create({}, {0.25, 0.25, 0.25}, {4, 4, 4});
+    std::array<std::vector<double>, 3> coefficients;
+    std::array<std::optional<Numerical::ScalarGridView>, 3> views;
+    for (std::size_t axis = 0; axis < 3; ++axis)
+    {
+        const auto layout = *Numerical::GridLayout::Create(geometry, Numerical::GridPlacement::FaceCentered,
+            static_cast<Numerical::GridAxis>(axis));
+        coefficients[axis].assign(layout.GetSampleCount(), 1.0);
+        views[axis] = Numerical::ScalarGridView::Create(coefficients[axis], layout);
+    }
+    Numerical::GridBoundary boundary{};
+    boundary[0] = {{Numerical::GridBoundaryType::Dirichlet, 2.0}, {Numerical::GridBoundaryType::Dirichlet, 3.0}};
+    const auto poisson = *Numerical::PoissonOperator::Create(geometry, {*views[0], *views[1], *views[2]}, boundary);
+    const auto rhs = *poisson.PrepareRhs(std::vector<double>(poisson.GetSize(), -1.0));
+    std::vector<double> expected(poisson.GetSize());
+    Numerical::LinearWorkspace workspace;
+    Check(Numerical::SolveStatic<Numerical::LinearMethod::JacobiPreconditionedCG>(poisson, rhs, expected, {500, 1e-12},
+        workspace).m_Status == Numerical::LinearStatus::Converged, "poisson on the CPU");
+
+    const auto resources = Raven::CreateRef<Raven::GPUComputeResources>(encoder, capabilities);
+    Numerical::GPUGridPoisson plan(resources, capabilities);
+    Check(plan.Prepare(poisson, rhs, Load(Shader::GridPoisson), Load(Shader::Reduction)) && plan.Record(*encoder, 256), "poisson");
+    Check(encoder->Barrier(Raven::RHIComputeConsumer::BufferReadback), "poisson barrier");
+    const auto actual = Read<float>(encoder->RequestBufferReadback(plan.GetSolution(), 0, expected.size() * sizeof(float)));
+    const auto residual = Read<float>(encoder->RequestBufferReadback(plan.GetMaximumResidual(), 0, sizeof(float))).at(0);
+    double error = 0.0;
+    for (std::size_t index = 0; index < expected.size(); ++index)
+    {
+        error = std::max(error, std::abs(actual[index] - expected[index]));
+    }
+    std::printf("Poisson: error %.3g, residual %.3g\n", error, residual);
+    // 許容値は、既存のGPU統合テスト（GPUParallelReductionIntegrationTests.cpp）と同じ。
+    Check(error < 2e-4 && residual < 5e-4f, "poisson matches the CPU");
+
+    std::vector<float> values(1000);
+    for (std::size_t index = 0; index < values.size(); ++index)
+    {
+        values[index] = static_cast<float>(index);
+    }
+    Raven::GPUParallelReduction reduction(resources, capabilities);
+    const auto input = encoder->CreateStorageBuffer(values.size() * sizeof(float), values.data());
+    Check(reduction.Prepare(Load(Shader::Reduction), 1000, Raven::GPUReductionType::Float32, Raven::GPUReductionOperation::Sum) &&
+        reduction.PrepareScratch() && reduction.Record(*encoder, input) &&
+        encoder->Barrier(Raven::RHIComputeConsumer::BufferReadback), "reduction");
+    Check(Read<float>(encoder->RequestBufferReadback(reduction.GetResult(), 0, sizeof(float))).at(0) == 499500.0f, "reduction sum");
+}
+
+void TestAMR(const Encoder& encoder, const Raven::RHIComputeCapabilities& capabilities)
+{
+    std::array<Numerical::AMRLevel1D, 2> levels{};
+    levels[1].m_FirstParentCell = 8;
+    for (int index = 0; index < 32; ++index)
+    {
+        levels[0].m_Values.push_back(2.0 + std::sin(0.17 * index));
+        levels[1].m_Values.push_back(4.0 + std::cos(0.11 * index));
+    }
+    auto cpu = *Numerical::AMRHierarchy1D::Create(levels, 0.5);
+    const auto input = Numerical::GPUAMRGridResources::Prepare(cpu, *encoder, capabilities);
+    Check(input.has_value() && cpu.Advance(0.75, 0.01).has_value(), "amr input");
+    Numerical::GPUAMRDiffusion1D plan(Raven::CreateRef<Raven::GPUComputeResources>(encoder, capabilities), capabilities);
+    Check(plan.Prepare(*input, 0.5, 0.75, 0.01, Load(Shader::AMRDiffusion1D)) && plan.Record(*encoder) &&
+        encoder->Barrier(Raven::RHIComputeConsumer::BufferReadback), "amr");
+    const auto actual = Read<float>(encoder->RequestBufferReadback(plan.GetResult(), 0, plan.GetResultBytes()));
+    double error = 0.0;
+    std::size_t offset = 0;
+    for (const auto& level : cpu.GetLevels())
+    {
+        for (const double value : level.m_Values)
+        {
+            error = std::max(error, std::abs(actual[offset++] - value));
+        }
+    }
+    std::printf("AMR: error %.3g\n", error);
+    Check(error < 1e-5, "amr matches the CPU");
+}
+
+// 1つのContextの開始から終了まで。登録の有無で、所属を持つResourceと持たないResourceの両方を通す。
+void RunContext(bool shouldRegister)
+{
+    GLFWwindow* pWindow = CreateContext();
+    std::printf("OpenGL: %s / %s\n", reinterpret_cast<const char*>(glGetString(GL_RENDERER)),
+        reinterpret_cast<const char*>(glGetString(GL_VERSION)));
+    const auto domain = Raven::CreateRHILifetimeToken();
+    const auto context = Raven::CreateRHILifetimeToken();
+    if (shouldRegister)
+    {
+        Raven::RegisterOpenGLContext(pWindow, {domain, context});
+    }
+    {
+        const auto capabilities = Raven::QueryOpenGLComputeCapabilities();
+        const auto encoder = Raven::CreateOpenGLComputeCommandEncoder();
+        const auto other = Raven::CreateOpenGLComputeCommandEncoder();
+        Check(capabilities.Supported && encoder != nullptr && other != nullptr, "OpenGL compute");
+        TestSph(encoder, capabilities);
+        TestFields(encoder, other);
+        TestPoisson(encoder, capabilities);
+        TestAMR(encoder, capabilities);
+
+        // コンパイルできないShaderは、Autoなら理由を残してCPUへ切り替わる。
+        const Execution::GpuDevice broken{encoder, capabilities, "#version 430\nbroken", std::nullopt};
+        Execution automatic;
+        Check(automatic.Initialize(std::vector<Physics::FluidParticle>(1), {}, 0.01f, Mode::Auto, &broken), "broken shader");
+        Check(automatic.GetBackend() == Execution::Backend::CPU &&
+            automatic.GetSelectionReason() == Execution::Reason::PrepareFailed, "broken shader fallback");
+        Check(glGetError() == GL_NO_ERROR, "no OpenGL error");
+    }
+    Check(Raven::RHIResource::GetLiveWrapperCount() == 0, "all OpenGL objects are released before the context");
+    Raven::UnregisterOpenGLContext(pWindow);
+    glfwDestroyWindow(pWindow);
+}
+} // namespace
+
+int main()
+{
+    // Shaderはカレントフォルダに依存しない。
+    std::filesystem::current_path(std::filesystem::temp_directory_path());
+    Check(glfwInit() == GLFW_TRUE, "initialize GLFW");
+    Check(Raven::QueryOpenGLComputeCapabilities().Supported == false &&
+        Raven::CreateOpenGLComputeCommandEncoder() == nullptr, "no context");
+    RunContext(false);
+    // Contextを作り直しても、同じ手順で使える。
+    RunContext(true);
+    glfwTerminate();
+    std::printf("PHS08 OpenGL tests passed\n");
+    return 0;
+}
