@@ -119,7 +119,8 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
     m_NeighborhoodWords = 0u;
     m_Neighborhood = neighborhood;
     if (encoder == nullptr || capabilities.Supported == false || capabilities.MaxStorageBufferSlots < (adaptiveSubsteps > 0u ? 5u : 4u)
-        || capabilities.MaxLocalSize[0] < GroupSize || capabilities.MaxInvocations < GroupSize)
+        || capabilities.MaxLocalSize[0] < GroupSize || capabilities.MaxInvocations < GroupSize
+        || (adaptiveSubsteps > 0u && capabilities.SupportsShaderFloat64 == false))
     {
         return PrepareResult::Unsupported;
     }

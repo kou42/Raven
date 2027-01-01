@@ -170,13 +170,15 @@ def verify_gpu_manifest(root, cpu_sources):
     """GPU側の一覧が、CPUの一覧と重ならず、MSBuildの所属と一致することを確認する。"""
     text = (root / "cmake/RavenPhysicsGPUSources.cmake").read_text(encoding="utf-8")
     lists = {}
-    for name in ("RAVEN_PHYSICS_GPU_SOURCES", "RAVEN_PHYSICS_GPU_OPENGL_SOURCES"):
+    for name in ("RAVEN_PHYSICS_GPU_SOURCES", "RAVEN_PHYSICS_GPU_OPENGL_SOURCES", "RAVEN_PHYSICS_GPU_VULKAN_SOURCES"):
         match = re.search(rf"set\({name}\s+(.*?)\)", text, re.DOTALL)
         if match is None:
             raise ValueError(f"Missing {name}")
-        lists[name] = match.group(1).split()
-    neutral, opengl = lists.values()
-    if set(neutral) & set(cpu_sources) or set(opengl) & set(cpu_sources) or set(neutral) & set(opengl):
+        # 一覧の中の説明行は除く。
+        lists[name] = re.sub(r"#.*", "", match.group(1)).split()
+    neutral, opengl, vulkan = lists.values()
+    combined = [*cpu_sources, *neutral, *opengl, *vulkan]
+    if len(combined) != len(set(combined)):
         raise ValueError("GPU manifest overlaps another manifest")
     if any(source.startswith("Platform/") for source in neutral):
         raise ValueError("Backend source in the backend-neutral GPU manifest")
@@ -185,11 +187,11 @@ def verify_gpu_manifest(root, cpu_sources):
         for item in ET.parse(props).iter():
             if item.tag.endswith("Source"):
                 owners.setdefault(item.attrib.get("Include", "").replace("\\", "/"), []).append(props.name)
-    for source in neutral + opengl:
+    for source in neutral + opengl + vulkan:
         expected = "Raven.Runtime.Items.props" if source.startswith("Physics/") else "Raven.Graphics.Items.props"
         if owners.get(f"Raven/{source}") != [expected]:
             raise ValueError(f"Unexpected MSBuild owners: {source}: {owners.get(f'Raven/{source}')}")
-    print(f"GPU manifest PASS: neutral {len(neutral)}, OpenGL {len(opengl)}", flush=True)
+    print(f"GPU manifest PASS: neutral {len(neutral)}, OpenGL {len(opengl)}, Vulkan {len(vulkan)}", flush=True)
 
 
 def audit_gpu_linux(build):
@@ -199,6 +201,15 @@ def audit_gpu_linux(build):
     if forbidden:
         raise ValueError(f"Backend symbol in the GPU archive: {forbidden.group(0)}")
     print("GPU archive audit PASS", flush=True)
+
+
+def audit_windowless_linux(executable):
+    """Vulkanだけを使う実行ファイルが、ウィンドウのためのライブラリを必要としないことを確認する。"""
+    dynamic = subprocess.check_output(["readelf", "-d", str(executable)], text=True, errors="replace")
+    needed = re.findall(r"Shared library: \[([^]]+)\]", dynamic)
+    if any(re.match(r"lib(glfw|X11|xcb|wayland|GL|EGL)", name) for name in needed):
+        raise ValueError(f"Window or OpenGL dependency in the Vulkan configuration: {needed}")
+    print(f"Windowless audit PASS: NEEDED={needed}", flush=True)
 
 
 def run(command, log):
@@ -272,8 +283,9 @@ def main():
     parser.add_argument("--output", type=Path, required=True, help="New output directory outside the Raven checkout")
     parser.add_argument("--configuration", choices=("Debug", "Release", "both"), default="both")
     parser.add_argument("--backend", choices=("jobs", "serial", "jobs-std", "serial-heap"), default="jobs")
-    parser.add_argument("--gpu", choices=("off", "neutral", "opengl"), default="off",
-                        help="Also build the optional GPU target; opengl needs GLFW 3 and an OpenGL 4.3 context")
+    parser.add_argument("--gpu", choices=("off", "neutral", "opengl", "vulkan"), default="off",
+                        help="Also build the optional GPU target; opengl needs GLFW 3 and an OpenGL 4.3 context, "
+                             "vulkan needs the Vulkan SDK (glslc) and a Vulkan device")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--cmake", default="cmake", help="CMake executable (ctest must be alongside it)")
     options = parser.parse_args()
@@ -292,7 +304,7 @@ def main():
                        f"-DRAVEN_PHYSICS_USE_RAVEN_HEAP={'ON' if heap_enabled else 'OFF'}"]
     # GPUを使わない構成では、GPUのoptionを渡さない。既定がOFFであることも確認するため。
     gpu_options = [] if options.gpu == "off" else ["-DRAVEN_PHYSICS_ENABLE_GPU=ON"]
-    backend_options = ["-DRAVEN_PHYSICS_ENABLE_GPU_OPENGL=ON"] if options.gpu == "opengl" else []
+    backend_options = [f"-DRAVEN_PHYSICS_ENABLE_GPU_{options.gpu.upper()}=ON"] if options.gpu in ("opengl", "vulkan") else []
     print(f"CPU configuration: {options.backend}, {len(sources)} sources", flush=True)
     cmake = shutil.which(options.cmake)
     if cmake is None:
@@ -323,6 +335,8 @@ def main():
             report[config]["cpu_dependency_audit"] = "Linux depfile/ELF audit not applicable; whole archive test remains enabled"
         if options.gpu != "off" and sys.platform.startswith("linux"):
             audit_gpu_linux(build)
+            if options.gpu == "vulkan":
+                audit_windowless_linux(output / f"root-{config}/Root/Tests/PhysicsStandalone/PhysicsStandalonePGB03Vulkan")
         elif options.gpu == "off" and any("PhysicsGPU" in path.name for path in build.rglob("*.*")):
             raise ValueError("GPU target exists in the CPU-only configuration")
         consumers = [("consumer", consumer, external, [])]

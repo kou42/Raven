@@ -164,10 +164,36 @@ if(RAVEN_PHYSICS_ENABLE_GPU)
         list(APPEND gpu_headers ${RAVEN_PHYSICS_GPU_OPENGL_HEADERS})
         list(APPEND gpu_header_libraries Raven::PhysicsGPUOpenGL)
         # OpenGL 4.3以上のContextを作れる環境でだけ実行できる。作れない場合は、成功扱いにせず失敗する。
-        raven_physics_test(PhysicsStandalonePHS08OpenGL PHS08OpenGLTests.cpp)
+        raven_physics_test(PhysicsStandalonePHS08OpenGL PHS08OpenGLTests.cpp GPUBackendComparison.cpp)
         target_link_libraries(PhysicsStandalonePHS08OpenGL PRIVATE Raven::PhysicsGPUOpenGL)
         target_compile_definitions(PhysicsStandalonePHS08OpenGL PRIVATE
             RAVEN_PHYSICS_SHADER_DIRECTORY="${raven_shader_directory}"
+        )
+    endif()
+    if(RAVEN_PHYSICS_ENABLE_GPU_VULKAN AND RAVEN_PHYSICS_BUILD_VULKAN_SHADERS)
+        list(APPEND gpu_headers ${RAVEN_PHYSICS_GPU_VULKAN_HEADERS})
+        list(APPEND gpu_header_libraries Raven::PhysicsGPUVulkan)
+        # PGB03 / PGB04: ウィンドウは不要。計算に対応するVulkanのDeviceがない環境では、成功扱いにせず失敗する。
+        raven_physics_test(PhysicsStandalonePGB03Vulkan PGB03VulkanTests.cpp GPUBackendComparison.cpp)
+        # テストは、送信の失敗を起こすために一部のVulkanの関数を置き換える。
+        target_link_libraries(PhysicsStandalonePGB03Vulkan PRIVATE Raven::PhysicsGPUVulkan Vulkan::Vulkan)
+        set(test_shader_directory "${CMAKE_CURRENT_BINARY_DIR}/test-shaders")
+        file(MAKE_DIRECTORY "${test_shader_directory}")
+        set(test_shader "${CMAKE_CURRENT_SOURCE_DIR}/PGB03Indirect.comp")
+        add_custom_command(
+            OUTPUT "${test_shader_directory}/PGB03IndirectWrite.spv" "${test_shader_directory}/PGB03IndirectCount.spv"
+            COMMAND "${RAVEN_PHYSICS_GLSLC}" -DWRITE_ARGUMENTS "${test_shader}" -o "${test_shader_directory}/PGB03IndirectWrite.spv"
+            COMMAND "${RAVEN_PHYSICS_GLSLC}" "${test_shader}" -o "${test_shader_directory}/PGB03IndirectCount.spv"
+            DEPENDS "${test_shader}"
+            VERBATIM
+        )
+        target_sources(PhysicsStandalonePGB03Vulkan PRIVATE
+            "${test_shader_directory}/PGB03IndirectWrite.spv" "${test_shader_directory}/PGB03IndirectCount.spv"
+        )
+        target_compile_definitions(PhysicsStandalonePGB03Vulkan PRIVATE
+            RAVEN_PHYSICS_SHADER_DIRECTORY="${raven_shader_directory}"
+            RAVEN_PHYSICS_SHADER_BINARY_DIRECTORY="${RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY}"
+            RAVEN_PHYSICS_TEST_SHADER_DIRECTORY="${test_shader_directory}"
         )
     endif()
     set(gpu_header_checks)

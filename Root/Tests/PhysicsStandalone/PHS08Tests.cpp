@@ -186,6 +186,7 @@ Raven::RHIComputeCapabilities MakeCapabilities()
     capabilities.MaxStorageImageSlots = 8;
     capabilities.MaxStorageTexture3DSize = 2048;
     capabilities.MaxStorageBufferBytes = 1u << 27;
+    capabilities.SupportsShaderFloat64 = true;
     return capabilities;
 }
 

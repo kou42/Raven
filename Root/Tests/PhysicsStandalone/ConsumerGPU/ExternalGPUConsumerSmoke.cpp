@@ -7,6 +7,9 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #endif
+#if CONSUMER_USES_VULKAN
+#include "Raven/Platform/Vulkan/VulkanComputeContext.h"
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -39,6 +42,26 @@ bool Simulate(const Execution::GpuDevice* pDevice, Execution::Backend expected)
     return execution.GetBackend() == expected && execution.GetCompletedSteps() == 10 &&
         execution.GetConfirmedParticles()[0].Position.y < 0.5f;
 }
+
+#if CONSUMER_USES_VULKAN
+bool SimulateWithVulkan()
+{
+    // この確認はGPUのない環境でも動かすため、CPUで動くDeviceも許可する。通常は既定値のままでよい。
+    Raven::VulkanComputeContextSpecification specification;
+    specification.m_IsCpuDeviceAllowed = true;
+    Raven::VulkanComputeError error = Raven::VulkanComputeError::None;
+    const auto context = Raven::VulkanComputeContext::Create(specification, &error);
+    const auto binaries = Physics::LoadGPUSPHShaderBinaries(CONSUMER_SHADER_BINARY_DIRECTORY,
+        Physics::GPUPhysicsShaderFormat::VulkanSpirv);
+    if (context == nullptr || binaries == nullptr)
+    {
+        std::fprintf(stderr, "Vulkan error=%d, shaders=%d\n", static_cast<int>(error), binaries != nullptr);
+        return false;
+    }
+    const Execution::GpuDevice device{context->CreateCommandEncoder(), context->GetCapabilities(), {}, std::nullopt, binaries};
+    return Simulate(&device, Execution::Backend::GPU);
+}
+#endif
 } // namespace
 
 int main(int argumentCount, char** pArguments)
@@ -53,6 +76,12 @@ int main(int argumentCount, char** pArguments)
     {
         return 1;
     }
+#if CONSUMER_USES_VULKAN
+    if (SimulateWithVulkan() == false)
+    {
+        return 1;
+    }
+#endif
 #if CONSUMER_USES_OPENGL
     if (glfwInit() == GLFW_FALSE)
     {
