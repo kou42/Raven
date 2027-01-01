@@ -17,6 +17,7 @@
 #include "Raven/Physics/Collision/CollisionDetection.h"
 #include "Raven/Physics/Collision/OBB.h"
 #include "Raven/Physics/Collision/StaticSDFCollider.h"
+#include "Raven/Physics/RigidBody/ContactPersistence.h"
 #include "Raven/Physics/Solver/ContactSolver.h"
 
 namespace Raven
@@ -27,71 +28,6 @@ namespace
 {
 // PhysicsWorld内ユーティリティ:
 // 接触再利用やRayCast共通処理を局所化し、Step本体の見通しを保ちます。
-// 次のシミュレーションステップで参加するように、剛体を起床させます。
-void WakeRigidBody(RigidBodyComponent& rigidBody)
-{
-    rigidBody.IsSleeping = false;
-    rigidBody.SleepTimer = 0.0f;
-}
-
-// 接触ペアの順序が入れ替わっていても、同じ接触として扱えるようにします。
-bool IsSamePair(const ContactManifold& a, const ContactManifold& b)
-{
-    return (a.A == b.A && a.B == b.B)
-        || (a.A == b.B && a.B == b.A);
-}
-
-// 剛体に明示的なQuaternion姿勢がある場合はその向きを使用し、
-// 未初期化ならTransformのEuler角から接触計算用の姿勢を求めます。
-// そうでない場合は Transform のオイラー角から接触向きを求めます。
-math::Quat GetContactOrientation(
-    const TransformComponent& transform,
-    const RigidBodyComponent* body)
-{
-    return (body && body->OrientationInitialized)
-        ? body->Orientation.Normalized()
-        : PhysicsOrientationFromEuler(transform.Rotation);
-}
-
-// ワールド空間の接触点を剛体ローカル空間へ変換します。
-// Persistent Contactで回転後も同じ接触を対応付けるために使用します。
-// 回転や微小な移動後でも永続接触を正しく対応付けできるようにします。
-math::Vec3 ContactLocalAnchor(
-    const TransformComponent& transform,
-    const RigidBodyComponent* body,
-    const math::Vec3& worldPoint)
-{
-    return GetContactOrientation(transform, body)
-        .Conjugate()
-        .Rotate(worldPoint - transform.Position);
-}
-
-// 2つの接触特徴量が同じ幾何特徴の組み合わせを指しているかを確認します。
-// これにより、回転しても Warm Start 用の接触点を安定して再利用できます。
-// -----------------------------------------------------------------------
-// Feature IDが同じ幾何特徴を表すか確認します。
-// Entity順序が前フレームと逆転している場合はA/Bを入れ替えて比較します。
-bool FeatureMatches(
-    const ContactFeatureID& current,
-    const ContactFeatureID& previous,
-    bool sameOrder)
-{
-    if (!current.IsValid() || !previous.IsValid())
-    {
-        return false;
-    }
-
-    if (sameOrder)
-    {
-        return current == previous;
-    }
-
-    return current.TypeA == previous.TypeB
-        && current.IndexA == previous.IndexB
-        && current.TypeB == previous.TypeA
-        && current.IndexB == previous.IndexA;
-}
-
 // Plane Colliderに対するRayCastです。
 // Planeは無限形状なのでBroad Phase Treeには載せず直接判定します。
 // 従来どおり、平面の位置にはPositionとOffsetだけを使います（PlaneOffsetは加えません）。
@@ -245,28 +181,11 @@ void PhysicsWorld::ApplyForces(Scene& scene, float dt)
     {
         static_cast<void>(entity);
 
-        if (rigidBody.Type != BodyType::Dynamic
-            || rigidBody.IsSleeping || rigidBody.IsCenterOfMassBlocked()
-            || rigidBody.InverseMass <= 0.0f)
+        if (rigidBody.IsCenterOfMassBlocked())
         {
             continue;
         }
-
-        math::Vec3 acceleration{};
-        if (rigidBody.UseGravity == true)
-        {
-            // GravityFieldはForceではなくworld-space加速度を返します。
-            // 位置をField契約へ渡し、将来の非一様重力場でも積分経路を変更せず利用できるようにします。
-            acceleration += m_GravityField.Evaluate(GetWorldCenterOfMass(&rigidBody, transform, &collider));
-        }
-
-        acceleration += rigidBody.Force * rigidBody.InverseMass;
-        rigidBody.LinearVelocity += acceleration * dt;
-
-        // Torqueはworld-space逆慣性テンソルを通して角加速度へ変換します。
-        EnsurePhysicsOrientation(transform, rigidBody);
-        rigidBody.AngularVelocity +=
-            (ComputeWorldInverseInertia(&transform, &rigidBody, &collider) * rigidBody.Torque) * dt;
+        ApplyRigidBodyForces(MakeRigidBodyView(transform, &rigidBody, &collider), m_GravityField, dt);
     }
 }
 
@@ -280,57 +199,12 @@ void PhysicsWorld::IntegrateVelocities(Scene& scene, float dt)
     {
         static_cast<void>(entity);
 
-        if (rigidBody.Type != BodyType::Dynamic || rigidBody.IsSleeping || rigidBody.IsCenterOfMassBlocked())
+        if (rigidBody.IsCenterOfMassBlocked())
         {
             continue;
         }
-
-        rigidBody.LinearVelocity *=
-            1.0f / (1.0f + std::max(rigidBody.LinearDamping, 0.0f) * dt);
-        rigidBody.AngularVelocity *=
-            1.0f / (1.0f + std::max(rigidBody.AngularDamping, 0.0f) * dt);
+        ApplyRigidBodyDamping(rigidBody, dt);
     }
-}
-
-namespace
-{
-math::Vec3 ComputeAngularVelocity(const math::Quat& orientation, const math::Vec3& inverseInertia,
-    const math::Vec3& angularMomentum)
-{
-    const math::Mat3 rotation = orientation.ToMat3();
-    const math::Vec3 local = rotation.Transposed() * angularMomentum;
-    return rotation * math::Vec3{ local.x * inverseInertia.x, local.y * inverseInertia.y, local.z * inverseInertia.z };
-}
-
-// 主慣性が軸ごとに異なる剛体は、外力がなくても姿勢とともに角速度が変わります。角速度を固定して姿勢だけを進めると
-// 角運動量が変わるため、角運動量を固定し、進めた姿勢から角速度を求め直します（ジャイロ項に相当します）。
-void IntegrateOrientation(TransformComponent& transform, RigidBodyComponent& body, const ColliderComponent* pCollider, float dt)
-{
-    const math::Mat3 inverse = ComputeLocalInverseInertia(&body, pCollider);
-    const math::Vec3 inverseInertia{ inverse[0][0], inverse[1][1], inverse[2][2] };
-    const bool canRotate = inverseInertia.x > 0.0f && inverseInertia.y > 0.0f && inverseInertia.z > 0.0f;
-    const bool isIsotropic = inverseInertia.x == inverseInertia.y && inverseInertia.y == inverseInertia.z;
-    if (dt <= 0.0f || canRotate == false || isIsotropic)
-    {
-        // Kinematicは指定された角速度を保ち、等方的な慣性では角速度が変わりません。
-        IntegratePhysicsOrientation(transform, body, dt);
-        return;
-    }
-
-    EnsurePhysicsOrientation(transform, body);
-    const math::Quat initialOrientation = body.Orientation.Normalized();
-    const math::Mat3 rotation = initialOrientation.ToMat3();
-    const math::Vec3 local = rotation.Transposed() * body.AngularVelocity;
-    const math::Vec3 angularMomentum = rotation
-        * math::Vec3{ local.x / inverseInertia.x, local.y / inverseInertia.y, local.z / inverseInertia.z };
-
-    // Step開始時の角速度で進めると運動エネルギーが増え続けるため、中間の姿勢の角速度を使います（中点法）。
-    IntegratePhysicsOrientation(transform, body, 0.5f * dt);
-    body.AngularVelocity = ComputeAngularVelocity(body.Orientation, inverseInertia, angularMomentum);
-    body.Orientation = initialOrientation;
-    IntegratePhysicsOrientation(transform, body, dt);
-    body.AngularVelocity = ComputeAngularVelocity(body.Orientation, inverseInertia, angularMomentum);
-}
 }
 
 // 現在の速度をTransformへ積分します。
@@ -342,29 +216,12 @@ void PhysicsWorld::IntegratePositions(Scene& scene, float dt)
     for (auto [entity, transform, rigidBody]
         : scene.View<TransformComponent, RigidBodyComponent>())
     {
-        static_cast<void>(entity);
-
-        if (rigidBody.Type == BodyType::Static || rigidBody.IsCenterOfMassBlocked()
-            || (rigidBody.Type == BodyType::Dynamic && rigidBody.IsSleeping))
+        if (rigidBody.IsCenterOfMassBlocked())
         {
             continue;
         }
-
-        if (UsesShapeCenter(&rigidBody))
-        {
-            const auto* pCollider = scene.TryGetComponent<ColliderComponent>(entity.GetIndex());
-            if (pCollider != nullptr)
-            {
-                const math::Vec3 center = GetWorldCenterOfMass(&rigidBody, transform, pCollider)
-                    + rigidBody.LinearVelocity * dt;
-                IntegrateOrientation(transform, rigidBody, pCollider, dt);
-                SetOriginFromCenter(transform, rigidBody, *pCollider, center);
-            }
-            continue;
-        }
-
-        transform.Position += rigidBody.LinearVelocity * dt;
-        IntegrateOrientation(transform, rigidBody, scene.TryGetComponent<ColliderComponent>(entity.GetIndex()), dt);
+        IntegrateRigidBodyPose(MakeRigidBodyView(transform, &rigidBody,
+            scene.TryGetComponent<ColliderComponent>(entity.GetIndex())), dt);
     }
 }
 
@@ -692,152 +549,15 @@ void PhysicsWorld::DetectCollisions(Scene& scene)
 void PhysicsWorld::RestorePersistentContacts(Scene& scene)
 {
     RAVEN_PROFILE_SCOPE("Physics.RestorePersistentContacts");
-    constexpr float WorldDistanceSq = 0.05f * 0.05f;
-    constexpr float LocalAnchorDistanceSq = 0.075f * 0.075f;
-    constexpr float NormalThreshold = 0.9f;
-
-    for (auto& current : m_Manifolds)
-    {
-        if (current.IsTrigger || current.PointCount == 0)
+    const ContactPersistenceStatistics statistics = RestoreContactImpulses(m_Manifolds, m_PreviousManifolds,
+        [&scene](Entity entity)
         {
-            continue;
-        }
-
-        const ContactManifold* previous = nullptr;
-        bool sameOrder = true;
-
-        // 前フレームの接触点と現在の接触点を対応付け、同じ接触として再利用できるかを確認します。
-        for (const auto& candidate : m_PreviousManifolds)
-        {
-            if (candidate.IsTrigger
-                || candidate.PointCount == 0
-                || !IsSamePair(current, candidate))
-            {
-                continue;
-            }
-
-            const bool same = current.A == candidate.A && current.B == candidate.B;
-            const math::Vec3 previousNormal = same ? candidate.Normal : -candidate.Normal;
-
-            // 法線が大きく変化した接触は同じContactとして再利用しません。
-            if (math::Vec3::Dot(
-                    current.Normal.Normalized(),
-                    previousNormal.Normalized()) >= NormalThreshold)
-            {
-                previous = &candidate;
-                sameOrder = same;
-                break;
-            }
-        }
-
-        if (!previous)
-        {
-            continue;
-        }
-
-        ++m_SolverDebugStatistics.PersistentManifoldCount;
-
-        auto* transformA = scene.TryGetComponent<TransformComponent>(current.A.GetIndex());
-        auto* transformB = scene.TryGetComponent<TransformComponent>(current.B.GetIndex());
-        auto* bodyA = scene.TryGetComponent<RigidBodyComponent>(current.A.GetIndex());
-        auto* bodyB = scene.TryGetComponent<RigidBodyComponent>(current.B.GetIndex());
-
-        bool used[ContactManifold::MaxContactPointCount]{};
-
-        for (std::size_t i = 0; i < current.PointCount; ++i)
-        {
-            std::size_t best = ContactManifold::MaxContactPointCount;
-            float bestScore = std::numeric_limits<float>::max();
-
-            const math::Vec3 currentLocalA = transformA
-                ? ContactLocalAnchor(*transformA, bodyA, current.Points[i].Position)
-                : math::Vec3{};
-            const math::Vec3 currentLocalB = transformB
-                ? ContactLocalAnchor(*transformB, bodyB, current.Points[i].Position)
-                : math::Vec3{};
-
-            for (std::size_t j = 0; j < previous->PointCount; ++j)
-            {
-                if (used[j])
-                {
-                    continue;
-                }
-
-                const ContactPoint& old = previous->Points[j];
-                float score = std::numeric_limits<float>::max();
-
-                // まずは接触特徴 ID が一致するものを優先し、回転しても Warm Start が維持されるようにします。
-                // --------------------------------------------------------------------------------------------
-                // 1. Feature ID一致を最優先します。
-                if (FeatureMatches(current.Points[i].Feature, old.Feature, sameOrder))
-                {
-                    score = 0.0f;
-                }
-
-                // 接触特徴 ID が一致しない場合は、ローカルアンカーの近さで候補を探します。
-                // ---------------------------------------------------------------------------------------------
-                // 2. Feature IDで決まらなければLocal Anchorの近さを使います。
-                if (score == std::numeric_limits<float>::max()
-                    && old.PositionAnchorsInitialized
-                    && transformA
-                    && transformB)
-                {
-                    const math::Vec3 oldA = sameOrder ? old.LocalAnchorA : old.LocalAnchorB;
-                    const math::Vec3 oldB = sameOrder ? old.LocalAnchorB : old.LocalAnchorA;
-                    const float distanceA = (currentLocalA - oldA).LengthSq();
-                    const float distanceB = (currentLocalB - oldB).LengthSq();
-
-                    if (distanceA <= LocalAnchorDistanceSq
-                        && distanceB <= LocalAnchorDistanceSq)
-                    {
-                        score = 1.0f + distanceA + distanceB;
-                    }
-                }
-
-                // それでも見つからない場合は、ワールド空間上の接触点の距離で最後の判定を行います。
-                // -----------------------------------------------------------------------------------------------
-                // 3. 最後のfallbackとしてWorld接触点距離を使います。
-                if (score == std::numeric_limits<float>::max())
-                {
-                    const float distance =
-                        (current.Points[i].Position - old.Position).LengthSq();
-                    if (distance <= WorldDistanceSq)
-                    {
-                        score = 2.0f + distance;
-                    }
-                }
-
-                // scoreが小さいほど同一接触の確度が高いという単純序列で選択します。
-
-                if (score < bestScore)
-                {
-                    bestScore = score;
-                    best = j;
-                }
-            }
-
-            if (best == ContactManifold::MaxContactPointCount)
-            {
-                continue;
-            }
-
-            used[best] = true;
-            // ほぼ同じ接触であれば、前フレームのインパルスを初期値として引き継ぎます。
-            // -------------------------------------------------------------------------
-            // 同じ接触と判断できた場合、前フレームImpulseを引き継いでWarm Startします。
-            const ContactPoint& source = previous->Points[best];
-            ContactPoint& destination = current.Points[i];
-            destination.AccumulatedNormalImpulse = source.AccumulatedNormalImpulse;
-            // A/B交換ではBへ加えるWorld摩擦Impulseを一度だけ反転します。
-            // 接線とスカラーを両方反転すると元の方向へ戻ってしまいます。
-            destination.AccumulatedTangentImpulse = source.AccumulatedTangentImpulse;
-            destination.CachedTangent = sameOrder
-                ? source.CachedTangent
-                : -source.CachedTangent;
-
-            ++m_SolverDebugStatistics.PersistentContactPointCount;
-        }
-    }
+            auto* pTransform = scene.TryGetComponent<TransformComponent>(entity.GetIndex());
+            auto* pBody = scene.TryGetComponent<RigidBodyComponent>(entity.GetIndex());
+            return pTransform != nullptr ? MakeRigidBodyView(*pTransform, pBody, nullptr) : RigidBodyView{};
+        });
+    m_SolverDebugStatistics.PersistentManifoldCount += statistics.ManifoldCount;
+    m_SolverDebugStatistics.PersistentContactPointCount += statistics.PointCount;
 }
 
 // フィルタを省略したRayCastは、現在の主用途であるMouse Picking向けに
@@ -1122,46 +842,11 @@ void PhysicsWorld::UpdateSleeping(Scene& scene, float dt)
     {
         static_cast<void>(entity);
 
-        if (rigidBody.Type != BodyType::Dynamic || rigidBody.IsCenterOfMassBlocked())
+        if (rigidBody.IsCenterOfMassBlocked())
         {
             continue;
         }
-
-        if (!rigidBody.AllowSleep)
-        {
-            WakeRigidBody(rigidBody);
-            continue;
-        }
-
-        if (rigidBody.IsSleeping)
-        {
-            rigidBody.LinearVelocity = {};
-            rigidBody.AngularVelocity = {};
-            continue;
-        }
-
-        const float linearThreshold = std::max(rigidBody.SleepThreshold, 0.0f);
-        const float angularThreshold = std::max(rigidBody.AngularSleepThreshold, 0.0f);
-
-        // 速度が十分に小さければ睡眠候補と見なし、しきい値を超えたら実際に睡眠状態へ移行します。
-        if (rigidBody.LinearVelocity.LengthSq() <= linearThreshold * linearThreshold
-            && rigidBody.AngularVelocity.LengthSq() <= angularThreshold * angularThreshold)
-        {
-            rigidBody.SleepTimer += dt;
-
-            const float threshold = std::max(rigidBody.SleepTimeThreshold, 0.0f);
-            if (rigidBody.SleepTimer >= threshold)
-            {
-                rigidBody.IsSleeping = true;
-                rigidBody.LinearVelocity = {};
-                rigidBody.AngularVelocity = {};
-                rigidBody.SleepTimer = threshold;
-            }
-        }
-        else
-        {
-            rigidBody.SleepTimer = 0.0f;
-        }
+        UpdateRigidBodySleep(rigidBody, dt);
     }
 }
 
@@ -1174,8 +859,7 @@ void PhysicsWorld::ClearForces(Scene& scene)
     for (auto [entity, rigidBody] : scene.View<RigidBodyComponent>())
     {
         static_cast<void>(entity);
-        rigidBody.Force = {};
-        rigidBody.Torque = {};
+        ClearRigidBodyForces(rigidBody);
     }
 }
 

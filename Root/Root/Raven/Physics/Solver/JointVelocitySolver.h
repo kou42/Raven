@@ -2,9 +2,8 @@
 
 #include <vector>
 
-#include "Raven/Math/MathQuaternion.h"
-#include "Raven/Math/MathVector.h"
 #include "Raven/Physics/Contact.h"
+#include "Raven/Physics/RigidBody/JointConstraintSolver.h"
 #include "Raven/Physics/Solver/ContactSolver.h"
 #include "Raven/Scene/Entity.h"
 
@@ -18,20 +17,15 @@ namespace ph
 
 class PhysicsWorld;
 
-// 親子の剛体を1点でつなぐ関節。Swing/Twistの可動域はRagdollJointConstraintと同じ定義。
-struct JointVelocityConstraint
+// 親子の剛体を1点でつなぐ関節。アンカーと可動域はJointConstraintFrameが持ち、ここではEntityの組を加える。
+struct JointVelocityConstraint : JointConstraintFrame
 {
     Entity Parent;
     Entity Child;
-    math::Vec3 ParentLocalAnchor{};
-    math::Vec3 ChildLocalAnchor{};
-    math::Quat ReferenceRelativeRotation = math::Quat::Identity();
-    math::Vec3 TwistAxisLocal{ 0.0f, 1.0f, 0.0f };
-    float SwingLimitRadians = 0.0f;
-    float TwistMinRadians = 0.0f;
-    float TwistMaxRadians = 0.0f;
 };
 
+// 計算はRigidBody/JointConstraintSolver.hにあります。ここではEntityから剛体の参照と静的な形状を集めて渡します。
+//
 // 位置積分の直前に、関節のアンカー速度、可動域、接触の速度をまとめて解く。
 // 接触だけを解いた速度で積分すると、床に止められた剛体と落ち続ける剛体の間で関節がずれ、
 // 積分後の位置補正が毎Step重力位置エネルギーを戻して、倒れた後も動き続けるため。

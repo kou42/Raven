@@ -34,13 +34,6 @@ TransformComponent* TryGetAliveTransform(Scene& scene, Entity entity)
     }
     return scene.TryGetComponent<TransformComponent>(entity.GetIndex());
 }
-
-// 外部入力で速度/力が入った剛体は即起床させ、次stepで確実に解かせます。
-void WakeRigidBody(RigidBodyComponent& rigidBody)
-{
-    rigidBody.IsSleeping = false;
-    rigidBody.SleepTimer = 0.0f;
-}
 } // namespace
 
 void PhysicsWorld::AddTorque(Scene& scene, Entity entity, const math::Vec3& torque)
@@ -122,25 +115,7 @@ void PhysicsWorld::AddImpulseAtPoint(Scene& scene, Entity entity, const math::Ve
     {
         return;
     }
-    WakeRigidBody(*rigidBody);
-    EnsurePhysicsOrientation(*transform, *rigidBody);
-
-    // Linear impulseは通常のAddImpulseと同じです。
-    rigidBody->LinearVelocity += impulse * rigidBody->InverseMass;
-
-    // ------------------------------------------------------------------------
-    // Angular impulse
-    // ------------------------------------------------------------------------
-    // r: 剛体重心からImpulse作用点までのworld-space腕ベクトル
-    // L = r x J: Impulseによる角運動量変化
-    // deltaOmega = I_world^-1 * L
-    //
-    // 作用点が重心ならr=0となり角速度は変化しません。箱の端を押す・爆発で
-    // オブジェクトを回す、といったゲーム側の操作をCollision Solverと同じ式で扱えます。
-    const math::Vec3 r = worldPoint - GetWorldCenterOfMass(rigidBody, *transform, collider);
-    const math::Vec3 angularImpulse = math::Vec3::Cross(r, impulse);
-    const math::Mat3 inverseInertia = ComputeWorldInverseInertia(transform, rigidBody, collider);
-    rigidBody->AngularVelocity += inverseInertia * angularImpulse;
+    ApplyRigidBodyImpulseAtPoint(MakeRigidBodyView(*transform, rigidBody, collider), impulse, worldPoint);
 }
 
 void PhysicsWorld::AddAngularImpulse(Scene& scene, Entity entity, const math::Vec3& angularImpulse)
@@ -160,9 +135,7 @@ void PhysicsWorld::AddAngularImpulse(Scene& scene, Entity entity, const math::Ve
     {
         return;
     }
-    WakeRigidBody(*pBody);
-    EnsurePhysicsOrientation(*pTransform, *pBody);
-    pBody->AngularVelocity += ComputeWorldInverseInertia(pTransform, pBody, pCollider) * angularImpulse;
+    ApplyRigidBodyAngularImpulse(MakeRigidBodyView(*pTransform, pBody, pCollider), angularImpulse);
 }
 
 void PhysicsWorld::SetLinearVelocity(Scene& scene, Entity entity, const math::Vec3& velocity)

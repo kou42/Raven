@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Raven/Math/MathVector.h"
+#include "Raven/Physics/RigidBody/RigidBodyState.h"
 
 namespace Raven
 {
@@ -10,12 +11,6 @@ struct TransformComponent;
 
 namespace ph
 {
-enum class CenterOfMassMode
-{
-    LegacyOrigin,
-    ShapeCenter
-};
-
 enum class CenterOfMassChangeResult
 {
     Applied,
