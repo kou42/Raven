@@ -1,12 +1,12 @@
 #pragma once
 
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
-#include "Raven/Renderer/RHI/RHICompute.h"
 #include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 
 #include "DX12Adapter.h"
 #include "DX12CommandList.h"
 #include "DX12CommandQueue.h"
+#include "DX12Compute.h"
 #include "DX12Device.h"
 #include "DX12Factory.h"
 #include "DX12Fence.h"
@@ -26,7 +26,7 @@ class DX12OffscreenRenderTarget;
 class DX12SceneRHITexture;
 // Clear DemoとGPU Resourceを共有しないDX12 Scene専用Frame Contextです。
 // DX12SceneRuntimeが所有し、ApplicationのExplicit Scene経路からFrame境界を借用します。
-class DX12SceneContext final : public RHISceneFrameLifecycle
+class DX12SceneContext final : public RHISceneFrameLifecycle, public DX12ComputeHost
 {
 public:
     ~DX12SceneContext() override;
@@ -34,16 +34,20 @@ public:
     // sharedContextのDevice/Queueを共有し、SwapChainとFenceはWindowごとに所有します。
     bool Init(Window& window, DX12SceneContext* sharedContext = nullptr);
     RHIFrameResult BeginFrame() override;
-    bool QueueComputeWork(const Ref<RHIComputeFrameWork>& work);
-    ID3D12GraphicsCommandList* GetComputeCommandList() const;
-    bool CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const;
-    bool GetGraphicsTimestampFrequency(std::uint64_t& frequency) const;
+    bool QueueComputeWork(const Ref<RHIComputeFrameWork>& work) override;
+    // 命令の記録中は、PipelineとResourceを作成できません。
+    bool CanPrepareComputeResources() const override { return GetActiveCommandList() == nullptr; }
+    // 計算は予約したFrameだけで記録するため、直接記録できるFrameはありません。
+    RHIExplicitComputeFrame* GetImmediateComputeFrame() override { return nullptr; }
+    ID3D12GraphicsCommandList* GetComputeCommandList() const override;
+    bool CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const override;
+    bool GetGraphicsTimestampFrequency(std::uint64_t& frequency) const override;
     RHIFrameResult EndFrame() override;
     void AbortFrame() override;
     RHIFrameResult Present() override;
     bool Resize(uint32_t width, uint32_t height) override;
     void Shutdown();
-    RHIContextIdentity GetIdentity() const;
+    RHIContextIdentity GetIdentity() const override;
 
     // Scene DrawのRasterizer領域とScissorを同時に設定します。
     bool SetViewport(uint32_t x, uint32_t y, uint32_t width, uint32_t height);
@@ -53,11 +57,11 @@ public:
     void SetClearColor(const float color[4]);
     // 描画途中のClearを現在のRTVへ記録します（次FrameのClear色は変更しません）。
     bool ClearColorAttachment(const float color[4]);
-    ID3D12GraphicsCommandList* GetActiveCommandList() const;
+    ID3D12GraphicsCommandList* GetActiveCommandList() const override;
 
     // Scene用Buffer/PipelineはClear DemoとDeviceを共有せず、このContextから生成します。
     // Context終了後に取得したnative pointerを保持しないでください。
-    ID3D12Device* GetNativeDevice() const;
+    ID3D12Device* GetNativeDevice() const override;
 
     // Draw命令が参照するBufferを対応FrameのFence完了まで保持します。
     bool RetainDrawBuffers(const Ref<RHIBuffer>& vertexBuffer,

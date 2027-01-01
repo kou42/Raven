@@ -1,5 +1,8 @@
-#include "DX12SceneRHIDevice.h"
+#include "DX12Compute.h"
+
 #include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
+
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <cstring>
@@ -38,10 +41,12 @@ struct Readback final : RHIComputeReadback
 {
     ComPtr<ID3D12Resource> Staging;
     std::size_t Size = 0;
+    std::weak_ptr<RHIComputeProgress> Progress;
     RHIComputeReadbackStatus Status = RHIComputeReadbackStatus::Pending;
 
     RHIComputeReadbackStatus Poll(std::vector<std::byte>& data) override
     {
+        AdvancePendingCompute(Status, Progress);
         if (Status != RHIComputeReadbackStatus::Ready)
         {
             return Status;
@@ -157,8 +162,8 @@ class DX12Encoder final : public RHIComputeCommandEncoder,
     public std::enable_shared_from_this<DX12Encoder>
 {
 public:
-    explicit DX12Encoder(DX12SceneContext& context)
-        : m_Context(context), m_Identity(context.GetIdentity()), m_Device(context.GetNativeDevice()), m_Caps(Capabilities(m_Device.Get()))
+    explicit DX12Encoder(DX12ComputeHost& host)
+        : m_Host(host), m_Identity(host.GetIdentity()), m_Device(host.GetNativeDevice()), m_Caps(Capabilities(m_Device.Get()))
     {
     }
 
@@ -167,7 +172,7 @@ public:
         timestamp.reset();
         auto* commands = GetCommands();
         std::uint64_t frequency = 0;
-        if (commands == nullptr || m_Context.GetGraphicsTimestampFrequency(frequency) == false || frequency == 0)
+        if (commands == nullptr || m_Host.GetGraphicsTimestampFrequency(frequency) == false || frequency == 0)
         {
             return work(*this);
         }
@@ -185,9 +190,9 @@ public:
             return work(*this);
         }
 
-        const auto result = CreateRef<RHICompletedComputeTimestamp>();
+        const auto result = CreateRef<RHICompletedComputeTimestamp>(GetFrame()->GetProgress());
         // Frame の完了通知まで Query Heap と resolve 先を保持する。
-        m_ActiveFrame->OnCompletion([result, heap, staging, frequency](bool completed) noexcept
+        GetFrame()->OnCompletion([result, heap, staging, frequency](bool completed) noexcept
         {
             std::uint64_t ticks[2]{};
             const D3D12_RANGE read{ 0, sizeof(ticks) };
@@ -217,7 +222,7 @@ public:
 
     Ref<RHIComputeCompletion> TrackCompletion() override
     {
-        return GetCommands() != nullptr ? m_ActiveFrame->TrackCompletion() : nullptr;
+        return GetCommands() != nullptr ? GetFrame()->TrackCompletion() : nullptr;
     }
 
     bool QueueFrame(FrameRecorder recorder) override
@@ -234,9 +239,10 @@ public:
                 self->m_ActiveFrame = nullptr;
                 self->m_StorageImages.clear();
                 self->m_UsedBuffers.clear();
+                self->m_UsedFrame.reset();
                 return recorded;
             });
-        return m_Context.QueueComputeWork(frame);
+        return m_Host.QueueComputeWork(frame);
     }
 
     Ref<RHIComputePipeline> CreatePipeline(const RHIComputePipelineSpecification& spec) override
@@ -396,8 +402,8 @@ public:
         }
         BeginBufferUse(*resource);
         Transition(*pCommands, *resource, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
-        resource->m_PreparedFrame = m_ActiveFrame->weak_from_this();
-        m_ActiveFrame->Retain(resource);
+        resource->m_PreparedFrame = GetFrame()->weak_from_this();
+        GetFrame()->Retain(resource);
         return true;
     }
 
@@ -410,11 +416,11 @@ public:
             return false;
         }
         const auto frame = resource->m_PreparedFrame.lock();
-        if (frame == nullptr || m_Context.CanDrawComputeIndirect(frame.get()) == false)
+        if (frame == nullptr || m_Host.CanDrawComputeIndirect(frame.get()) == false)
         {
             return false;
         }
-        auto* pCommands = m_Context.GetActiveCommandList();
+        auto* pCommands = m_Host.GetActiveCommandList();
         pCommands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         pCommands->ExecuteIndirect(resource->m_IndirectSignature.Get(), 1, resource->Native.Get(), 0, nullptr, 0);
         return true;
@@ -422,11 +428,11 @@ public:
 
     bool DrawInstanced(std::uint32_t vertices, std::uint32_t instances) override
     {
-        if (IsValid() == false || m_Context.CanDrawComputeIndirect(nullptr) == false)
+        if (IsValid() == false || m_Host.CanDrawComputeIndirect(nullptr) == false)
         {
             return false;
         }
-        auto* pCommands = m_Context.GetActiveCommandList();
+        auto* pCommands = m_Host.GetActiveCommandList();
         pCommands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         pCommands->DrawInstanced(vertices, instances, 0, 0);
         return true;
@@ -442,9 +448,9 @@ public:
         const Ref<RHIComputeResource>& arguments) override
     {
         const auto resource = std::dynamic_pointer_cast<Resource>(arguments);
-        return m_ActiveFrame != nullptr && resource != nullptr && resource->Owner == m_Owner &&
+        return GetFrame() != nullptr && resource != nullptr && resource->Owner == m_Owner &&
             resource->m_IndirectType == RHIIndirectCommand::Dispatch && resource->State == D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT &&
-            resource->m_PreparedFrame.lock().get() == m_ActiveFrame &&
+            resource->m_PreparedFrame.lock().get() == GetFrame() &&
             DispatchInternal(pipeline, bindings, {}, resource.get());
     }
 
@@ -494,8 +500,8 @@ public:
                 ++m_Statistics.DescriptorAllocations;
             }
         }
-        m_ActiveFrame->Retain(native);
-        m_ActiveFrame->Retain(work);
+        GetFrame()->Retain(native);
+        GetFrame()->Retain(work);
         for (const auto& resource : work->Bindings)
         {
             BeginBufferUse(*resource);
@@ -583,14 +589,15 @@ public:
         }
         auto ticket = CreateRef<Readback>();
         ticket->Size = size;
+        ticket->Progress = GetFrame()->GetProgress();
         ticket->Staging = Allocate(*m_Device.Get(), BufferDescription(size, D3D12_RESOURCE_FLAG_NONE),
             D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST);
         if (ticket->Staging == nullptr)
         {
             return nullptr;
         }
-        m_ActiveFrame->Retain(source);
-        m_ActiveFrame->OnCompletion([ticket](bool completed)
+        GetFrame()->Retain(source);
+        GetFrame()->OnCompletion([ticket](bool completed)
         {
             ticket->Status = completed ? RHIComputeReadbackStatus::Ready : RHIComputeReadbackStatus::Failed;
         });
@@ -605,6 +612,13 @@ public:
 private:
     void BeginBufferUse(Resource& resource)
     {
+        // 送信の単位が変わると、それまでに使ったBufferの状態も失効します。
+        const auto* pFrame = GetFrame();
+        if (m_UsedFrame.lock().get() != pFrame)
+        {
+            m_UsedBuffers.clear();
+            m_UsedFrame = pFrame->weak_from_this();
+        }
         if (resource.Type == RHIComputeBindingType::StorageBuffer &&
             std::find(m_UsedBuffers.begin(), m_UsedBuffers.end(), &resource) == m_UsedBuffers.end())
         {
@@ -617,12 +631,21 @@ private:
 
     bool IsValid() const
     {
-        return m_Identity.IsLive() && m_Context.GetIdentity().IsLive();
+        return m_Identity.IsLive() && m_Host.GetIdentity().IsLive();
     }
-    bool CanPrepare() const { return IsValid() && m_Context.GetActiveCommandList() == nullptr; }
+    bool CanPrepare() const { return IsValid() && m_Host.CanPrepareComputeResources(); }
     ID3D12GraphicsCommandList* GetCommands() const
     {
-        return m_ActiveFrame != nullptr && IsValid() ? m_Context.GetComputeCommandList() : nullptr;
+        return GetFrame() != nullptr ? m_Host.GetComputeCommandList() : nullptr;
+    }
+    // QueueFrameの実行中は予約したFrame、それ以外はHostが直接記録を許すFrameです。
+    RHIExplicitComputeFrame* GetFrame() const
+    {
+        if (IsValid() == false)
+        {
+            return nullptr;
+        }
+        return m_ActiveFrame != nullptr ? m_ActiveFrame : m_Host.GetImmediateComputeFrame();
     }
 
     bool PrepareDescriptors(DispatchResources& work)
@@ -660,7 +683,7 @@ private:
     }
 
     std::weak_ptr<DispatchResources> m_LastDescriptors;
-    DX12SceneContext& m_Context;
+    DX12ComputeHost& m_Host;
     RHIContextIdentity m_Identity;
     ComPtr<ID3D12Device> m_Device;
     RHIComputeCapabilities m_Caps;
@@ -668,12 +691,13 @@ private:
     RHIExplicitComputeFrame* m_ActiveFrame = nullptr;
     std::vector<Ref<Resource>> m_StorageImages;
     std::vector<Resource*> m_UsedBuffers;
+    std::weak_ptr<const RHIExplicitComputeFrame> m_UsedFrame;
 };
 } // namespace
 
-RHIComputeCapabilities DX12SceneRHIDevice::QueryComputeCapabilities() const
+RHIComputeCapabilities QueryDX12ComputeCapabilities(ID3D12Device* pDevice)
 {
-    return GetIdentity().IsLive() ? Capabilities(m_Context.GetNativeDevice()) : RHIComputeCapabilities{};
+    return Capabilities(pDevice);
 }
 
 ID3D12Resource* GetDX12ComputeTexture(const Ref<RHIComputeResource>& resource, ID3D12Device* device)
@@ -688,8 +712,9 @@ ID3D12Resource* GetDX12ComputeTexture(const Ref<RHIComputeResource>& resource, I
     return native->Native.Get();
 }
 
-Ref<RHIComputeCommandEncoder> DX12SceneRHIDevice::CreateComputeCommandEncoder()
+Ref<RHIComputeCommandEncoder> CreateDX12ComputeCommandEncoder(DX12ComputeHost& host)
 {
-    return QueryComputeCapabilities().Supported ? CreateRef<DX12Encoder>(m_Context) : nullptr;
+    const bool isSupported = host.GetIdentity().IsLive() && Capabilities(host.GetNativeDevice()).Supported;
+    return isSupported ? CreateRef<DX12Encoder>(host) : nullptr;
 }
 } // namespace Raven

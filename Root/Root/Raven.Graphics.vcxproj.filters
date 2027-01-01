@@ -51,6 +51,7 @@
     <ClCompile Include="Raven\Platform\DirectX12\DX12CommandQueue.cpp"><Filter>Raven\Platform\DirectX12</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\DirectX12\DX12CommandQueue.h"><Filter>Raven\Platform\DirectX12</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\DirectX12\DX12Compute.cpp"><Filter>Raven\Platform\DirectX12</Filter></ClCompile>
+    <ClInclude Include="Raven\Platform\DirectX12\DX12Compute.h"><Filter>Raven\Platform\DirectX12</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\DirectX12\DX12Device.cpp"><Filter>Raven\Platform\DirectX12</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\DirectX12\DX12Device.h"><Filter>Raven\Platform\DirectX12</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\DirectX12\DX12Factory.cpp"><Filter>Raven\Platform\DirectX12</Filter></ClCompile>
