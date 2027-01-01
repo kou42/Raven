@@ -2387,11 +2387,11 @@ bool ReadDX12Frame(ParityDrawing source, uint32_t width, uint32_t height, Parity
     barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
     barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
     cmd->ResourceBarrier(1, &barrier);
-    D3D12_TEXTURE_COPY_LOCATION source{}, destination{};
-    source.pResource = native->GetColorResource(); source.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    D3D12_TEXTURE_COPY_LOCATION copySource{}, destination{};
+    copySource.pResource = native->GetColorResource(); copySource.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     destination.pResource = readback.Get(); destination.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     destination.PlacedFootprint = footprint;
-    cmd->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
+    cmd->CopyTextureRegion(&destination, 0, 0, 0, &copySource, nullptr);
     std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
     cmd->ResourceBarrier(1, &barrier);
     if (context.EndFrame() != Raven::RHIFrameResult::Success || context.Present() == Raven::RHIFrameResult::FatalError ||
