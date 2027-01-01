@@ -222,7 +222,7 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 | [Raven_GPU_Physics_Optimization_Roadmap.md](physics/Raven_GPU_Physics_Optimization_Roadmap.md) | roadmap | in-progress | GPU物理最適化。冒頭は計画案、M1検証結果・採用方針を本文に追記。全計画完了は未認定。 |
 | [Raven_NumericalPhysicsCore_Roadmap.md](physics/Raven_NumericalPhysicsCore_Roadmap.md) | roadmap | unreviewed | 旧数値物理共通化計画。設計提案と実装記録が混在。docs/Physics/Roadmap側の設計修正・進捗との対応を再確認する。 |
 | [Raven_Physics_Demo_Roadmap.md](physics/Raven_Physics_Demo_Roadmap.md) | roadmap | validating | D1〜D4の列挙済みデモ。冒頭：D1-1〜D4-2の実装記録、Windows目視確認記録なし。 |
-| [Raven_Physics_Standalone_Roadmap.md](physics/Raven_Physics_Standalone_Roadmap.md) | roadmap | in-progress | 既存PhysicsのCPU独立ビルド、実行・データ・Scene/RHI境界、外部利用API、および任意のGPU/Integration提供。；根拠: 本文§2.3・§8、PHS00 Baseline。継続調査・Linux CPU部分検証済み。PHS00レビュー待ち、PHS01以降の製品実装は未承認・未着手。；検証: partial；確認日: 2027-01-01 |
+| [Raven_Physics_Standalone_Roadmap.md](physics/Raven_Physics_Standalone_Roadmap.md) | roadmap | in-progress | 既存PhysicsのCPU独立ビルド、実行・データ・Scene/RHI境界、外部利用API、および任意のGPU/Integration提供。；根拠: 本文§2.3〜§2.4・§8、PHS00 Baseline §9。Linux 33/57 cpp・23回帰×2・外部main・ASan/UBSan部分検証、既存Windows build CI確認済み。PHS00レビュー待ち、PHS01以降未承認。；検証: partial；確認日: 2027-01-01 |
 | [Raven_PhysicsField_Visualization_Roadmap.md](physics/Raven_PhysicsField_Visualization_Roadmap.md) | roadmap | draft | Field可視化計画。末尾に実装・ビルド検証未着手と記載。現行機能の有無は別途照合。 |
 | [Raven_SPH_Optimization_Roadmap.md](physics/Raven_SPH_Optimization_Roadmap.md) | roadmap | in-progress | CPU SPH最適化。Phase 1〜8の実装・実測記録あり。Phase 9は将来候補。本文の計測条件を参照。 |
 | [Raven_NumericalPhysicsCore_Phase0_Baseline.md](physics/Raven_NumericalPhysicsCore_Phase0_Baseline.md) | baseline | — | — |

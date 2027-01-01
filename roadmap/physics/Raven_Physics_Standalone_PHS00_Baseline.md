@@ -8,7 +8,7 @@ parent_id: raven-physics-standalone
 verification: partial
 reviewed_at: "2027-01-01"
 scope: "Physics の静的依存閉包・MSBuild 所属、Linux CPU の独立リンク試験、PHS01 の初期ソース集合と未検証事項。"
-status_evidence: "本文§1〜§8。静的監査、Linux の三つの回帰、公開候補64ヘッダー、試験用静的ライブラリを検証。Windows/GPU/全体回帰・正式レビューは未実施。"
+status_evidence: "本文§1〜§9。静的監査、Linux 33/57 cpp archive、64 h、拡張23回帰×2、外部main、ASan/UBSan部分検証、既存Windows build CIを確認。Windows独立・GPU・Scene全回帰、正式レビューは未完了。"
 tags: [physics, standalone, baseline, dependency, cpu]
 ---
 
@@ -199,7 +199,7 @@ readelf -d /tmp/phs00/numerical
 nm -C -u /tmp/phs00/numerical
 ```
 
-§4.1の直接リンク再現は同じmainを使い、Massには MassProperties/*.cpp（3件）、Continuumには ContinuumTypes/LinearElasticMaterial.cpp（2件）、Numericalには上の33行からMass3とContinuum2を除いた28件を直接渡す。最適化なしとRelease相当でそれぞれ実行する。上のarchiveはRelease相当のみ実施。CMake target、install/export、独立ディレクトリ用正式ConsumerはPHS01/PHS09で追加する。一時生成物はリポジトリに登録しない。
+§4.1の直接リンク再現は同じmainを使い、Massには MassProperties/*.cpp（3件）、Continuumには ContinuumTypes/LinearElasticMaterial.cpp（2件）、Numericalには上の33行からMass3とContinuum2を除いた28件を直接渡す。最適化なしとRelease相当でそれぞれ実行する。初回時点の上のarchiveはRelease相当のみ実施（追加のDebug相当・外部main等は§9を参照）。CMake target、install/export、独立ディレクトリ用正式ConsumerはPHS01/PHS09で追加する。一時生成物はリポジトリに登録しない。
 
 ## 5. ヘッダー候補・有効なプリプロセッサ依存
 
@@ -254,7 +254,7 @@ g++ "${flags[@]}" Root/Tests/ContinuumBenchmarks.cpp \
 | cube n=8 | 3,072 / 2,187 | 2,114,656 | 30.436 | 0.322 | 4.078 | 59 / 4.870e-13 |
 | beam 10x2x2 | 240 / 297 | 133,456 | 0.892 | 0.023 | 2.270 | 155 / 8.995e-13 |
 
-正式性能基準には同一PC・compiler/flags・CPU affinity/電源モード・同一入力/seed/dt・ウォームアップと反復、solve p50/p95、割当数とworkspace/peakを揃えた前後比較が必要。既存 ContinuumBenchmarks（通常サイズ）、AdvancedNumericalBenchmarks、SPH/SoftBody/JobGraph 計測、Profiler有無の比較は未実行。親計画§6の p95 +5%以内は暫定目安であり、今回の共有環境の値を合否閾値に設定・緩和していない。
+正式性能基準には同一PC・compiler/flags・CPU affinity/電源モード・同一入力/seed/dt・ウォームアップと反復、solve p50/p95、割当数とworkspace/peakを揃えた前後比較が必要。既存 ContinuumBenchmarks（通常サイズ）、AdvancedNumericalBenchmarks、SPH/SoftBody/JobGraph 計測、Profiler有無の比較は初回時点では未実行（JobGraphの追加計測は§9.5）。親計画§6の p95 +5%以内は暫定目安であり、今回の共有環境の値を合否閾値に設定・緩和していない。
 
 ## 7. PHS01開始時の推奨仕様（承認待ち）
 
@@ -269,12 +269,173 @@ g++ "${flags[@]}" Root/Tests/ContinuumBenchmarks.cpp \
 | 検証軸 | 現在の結果 | 残り |
 | --- | --- | --- |
 | 全Physics静的include / MSBuild所属 | PASS（監査条件内） | 実ビルド時の条件評価、公開候補の契約レビュー |
-| Linux CPU単体h と3回帰 | PASS（64×2、3×2） | Linux全Domain、Clang、別アーキテクチャ、sanitizer |
-| Linux候補archive | PASS（33 object、3 consumer tests、whole archive） | CMake正式target/独立Consumer/install、Debug archive |
-| 所有権・外部依存 | 主要境界調査済み | 全呼出元・状態遷移・ライフタイムの実行比較 |
-| Windows x64/MSVC | NOT_RUN | 既存build-windows.ps1、test-windows-advanced-numerical/continuum.ps1、Root.sln/Scene/Muninn回帰 |
+| Linux CPU単体h と回帰 | PASS（64×2、拡張23×2、§9） | Linux全Domain、Clang、別アーキテクチャ、全回帰sanitizer |
+| Linux候補archive | PASS（33/57 object、両構成・whole archive・Checkout外main、§9） | CMake正式target / 正式Consumer / install |
+| 所有権・外部依存 | 主要境界、Continuum登録/破棄・状態、CPU 4mode、ASan/UBSan部分確認（§9） | Domain全経路、Scene/Muninn、リーク/スレッド検査 |
+| Windows x64/MSVC | 既存Root.sln CI Debug/Release PASS（基準SHA）、独立ビルドと実行回帰 NOT_RUN（§9） | 独立CPU/MSVC、test-windows-advanced-numerical/continuum/jobs.ps1、Scene/Muninn回帰 |
 | GPU | NOT_RUN | GPUの既存計測結果・Backend/SDK/実機条件を別軸に記録 |
-| 性能 | PARTIAL（起動込・Continuum quick） | 代表workload、Profiler on/off、JobGraph on/off、割当・p95・peakの条件固定と承認 |
+| 性能 | PARTIAL（起動込、Continuum quick、JobGraph/Serial比較とprofile計測、§9） | 同一実機の代表workload、Raven CPUProfiler on/off、割当・p95・peakの条件固定と承認 |
 | 外部配布 | 未対応 | ライセンス/依存配布条件の確認、PHS09 |
 
-本資料の追加と監査スクリプトで現状を固定した。PHS00完了の正式レビュー、Windows/GPU/既存実行回帰の取扱いと性能基準の確定は残る。未検証を PASS と扱わず、ユーザーの確認後に次のマイルストーンの開始承認を得る。
+本資料の追加・監査スクリプトと§9の再現ハーネスで現状を固定した。PHS00完了の正式レビュー、Windows独立/GPU/既存実行回帰の取扱いと性能基準の確定は残る。未検証を PASS と扱わず、ユーザーの確認後に次のマイルストーンの開始承認を得る。
+
+## 9. 同一PRでの追加調査・再現ハーネス（2027-01-01 JST）
+
+[#681](https://github.com/kou42/Raven/pull/681) が未マージの状態で、ユーザーから継続調査・同一PRへの集約依頼を受領。製品基準は変更なし（master ee55b92e、調査開始時のPR head 179ff19da460981044fbf2d43119ee7530cb6557）。前回の記録（§1〜§6）を保持し、Linux の追加検証、既存Windows CIの確認、所有権契約、警告・性能の基準を補足する。**PHS01のCMake/製品実装には着手していない。**
+
+固定SHAの実内容を Git blob SHA で検証した1,036ファイルだけを別の作業ディレクトリに復元して使用した。依存先をファイル名だけで補った空ファイルはコンパイル環境に含めていない。Linux GCC 14.2/C++23 x86-64、同じ33ソース候補と、以下の拡張候補を実行した。
+
+### 9.1 最小33 cppと拡張57 cpp — 両方の独立性
+
+拡張候補は Conservation の製品11 cpp、Continuum の製品14 cpp、Numerical のGPU実装4 cppを除くCPU製品24 cpp（Physics計49）、既存 Foundation側8 cppの計57。Debug/Tests/Scene/RHIを入れない。33 cppは従来の最小候補のまま保持する。追加24 cpp（`Root/Root/Raven/` 相対）は以下の通り。
+
+```text
+Physics/Conservation/Balance/ConservationBudget.cpp
+Physics/Conservation/Balance/ConservationLedger.cpp
+Physics/Conservation/Core/ConservationContext.cpp
+Physics/Conservation/Core/ConservedQuantity.cpp
+Physics/Conservation/Diagnostics/ConservationResidual.cpp
+Physics/Conservation/Observation/ConservationCollector.cpp
+Physics/Conservation/Observation/ConservationSnapshot.cpp
+Physics/Continuum/AveragedNodalPressure.cpp
+Physics/Continuum/ContinuumConservation.cpp
+Physics/Continuum/ContinuumDynamicsParticipant.cpp
+Physics/Continuum/ContinuumWorld.cpp
+Physics/Continuum/HyperelasticStatic.cpp
+Physics/Continuum/HyperelasticTetElement.cpp
+Physics/Continuum/LinearElasticAssembly.cpp
+Physics/Continuum/LinearElasticDynamics.cpp
+Physics/Continuum/LinearElasticMatrixFree.cpp
+Physics/Continuum/LinearElasticStatic.cpp
+Physics/Continuum/LinearTetElement.cpp
+Physics/Continuum/NeoHookeanMaterial.cpp
+Physics/Numerical/Interpolation/GridSampling.cpp
+Physics/Numerical/Linear/GeometricMultigrid.cpp
+Physics/Numerical/Linear/MultigridKernels.cpp
+Physics/Numerical/Operators/Stencil/Laplacian7Point.cpp
+Physics/Numerical/Stochastic/LangevinParticle.cpp
+```
+
+| 構成 | cpp | -O0 -g archive | -O2 -DNDEBUG archive | 全object強制リンク実行 |
+| --- | ---: | ---: | ---: | --- |
+| 最小 | 33 | 15,610,144 B | 485,588 B | 両方 PASS |
+| 拡張 | 57 | 31,621,076 B | 1,020,016 B | 両方 PASS |
+
+全57 cppが両構成で個別コンパイル成功。最小archiveは同じ57個のobjectから33個だけ、拡張archiveは57個すべてを登録。Debug相当のサイズはデバッグ情報を含むので、配布サイズの推測には使用しない。全objectのリンク・空mainの実行が0で完了。拡張側の `-MMD` 実依存は両構成とも202ファイル（Physics115、Math56、Core22、Graph9、cppを含む）。Scene/Renderer/Platform/UI/Assets/Audio/Raven Diagnosticsなし。Releaseの全objectリンク実行ファイルの ELF NEEDED は libstdc++.so.6 / libm.so.6 / libgcc_s.so.1 / libc.so.6 のみ。 `nm -C -u` に Raven/GLFW/Vulkan/D3D 対象記号なし、archiveの定義済み対象シンボルにも Scene/Renderer/RHI/Application/Raven Diagnostics を検出しない。静的 include の到達と有効なヘッダー/リンク閉包を別々に検証できた。
+
+この拡張集合には ContinuumWorld / ContinuumDynamicsParticipant の独立World、Conservation の Observation / Balance、Numerical の Multigrid / Langevin まで含められる。ただし、全関数の動作、全Domain、正式なABI/公開APIの保証ではない。NumericalのGPU4 cppは非採用。
+
+### 9.2 独立リンク回帰・外部main・sanitizer
+
+| 検証（同一ソース、既存閾値維持） | -O0 -g | -O2 -DNDEBUG |
+| --- | --- | --- |
+| 最小33 cpp: 既存3テスト | 3/3 PASS | 3/3 PASS |
+| 拡張57 cpp: 既存19テスト（上の3件を含む） | 19/19 PASS | 19/19 PASS |
+| 拡張57 cpp: Conservation Core / Budget / Ledger / Snapshot（別mainに4 self-testsをリンク） | 4/4 PASS | 4/4 PASS |
+| Checkout外の独自main / 最小archive | PASS | PASS |
+| Checkout外の独自main / 拡張archive | PASS | PASS |
+| 既存19テスト＋4 self-tests の重複なし対象 | **23/23** | **23/23** |
+
+既存19件: MassPropertiesSelfTests、ConservationNumericalTests、ContinuumMaterialTests、ContinuumAssemblyTests、ContinuumElementTests、ContinuumDynamicsTests、ContinuumConservationTests、ContinuumHyperelasticTests、ContinuumLockingTests、ContinuumMatrixFreeTests、ContinuumNeoHookeanTests、PhysicsNumericalComparisonTests、AdvancedNumericalGmresTests、AdvancedNumericalTransportTests、AdvancedCandidatesBiCGStabTests、AdvancedCandidatesEigenTests、AdvancedCandidatesIncompleteFactorizationTests、AdvancedCandidatesLeastSquaresTests、AdvancedCandidatesMinresTests。Mathのヘッダーのみの回帰も含まれるので、19件すべてが物理Domain実行とは言わない。
+
+保存則4追加テストの内訳は CC01-01〜11、B01〜B09、L01〜L10、S01〜S10（合計40ケース）。PhysicsNumericalComparisonTests は N11〜N14、N14計68 records（計画68、収束26、非収束42）。非収束を含む既存の失敗契約の判定が成功したのであり、全68求解が収束したわけではない。ContinuumElasticityTests は Geometry Volumetric の別製品ソースをテスト入力生成で要求するため、この57 cpp構成の回帰には含めていない。Scene/Muninn連携、全Domain、GPUは別軸。
+
+外部mainは repository の外の作業ディレクトリに作成し、Checkoutのinclude rootとarchiveだけを指定（テストヘッダー、Scene、Rendererなし）。確認事項:
+
+- 球の質量・中心慣性、負の半径を拒否。材料の作成と Poisson比0.5拒否。GridGeometry の上端排他、SparseTileGrid の値・active tile追加/削除・削除後の背景0。
+- CPU Serial / Simd / Jobs / JobGraph の4モードで奇数長の内積が同じ70。長さ不一致はNaN、Jobsポインタnullの直列fallback、JobSystemの明示Stop。
+- 拡張側では1四面体の固定拘束/荷重による ContinuumDynamicsParticipant を Prepare して固定stepを採用・公開、異なるdtで拒否し採用済み状態を保持、次step採用、RuntimeStateのCapture/CanRestore/Restore、重複/異なるWorldへの登録拒否、参加者先破棄時の自動解除、World先破棄後にも参加者が準備済み、Resetで未準備に戻ることを確認。既存コードの runtime state 借用ポインタを無効化後に使用する試験は行わない。World/Scene統合のRewind回帰とは別のテスト。
+
+ASan/UBSan の拡張57 cppを `-O0 -g1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer` で個別コンパイル。57/57、最小3既存テストを拡張archiveから実行、4 Conservation self-tests、拡張外部mainはPASS。さらに Release相当（-O2 -DNDEBUG）の AdvancedNumericalGmresTests をASan/UBSan付きで別実行しPASS。今回の対象で sanitizer error はなし。空mainのASan初期確認では LeakSanitizer が環境の制約で fatal error となり、`ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1` で再実行した。**漏れ検査を無効化しているのでリーク無しとは判定しない。** ThreadSanitizer/Windows ASan/全23回帰のsanitizer実行は未実施。
+
+### 9.3 既存Warningと採用時の取り扱い
+
+| 発生箇所 | Warning数と内容 | 判断・対応候補 |
+| --- | --- | --- |
+| Physics/Conservation/Diagnostics/ConservationResidual.cpp | 拡張の -O0/-O2 各48件、sanitizerも48件。GCC -Wmissing-field-initializers | invalid returnの集成体初期化で optional が省略される。既定の disengaged / NotEvaluated の契約を変えずに明示初期化できるか確認。33件最小archiveにはこのcppを含まない。 |
+| Root/Tests/AdvancedNumericalGmresTests.cpp:148 | -O2 1件、-Warray-bounds | MaxDifference は left.size() で両方にアクセスする。既存テストの実行とsanitizerは成功したが、最適化診断の真偽やサイズ一致契約までは未確定。サイズの明示検証とコンパイラ別再現を後続の承認範囲で行う。 |
+| Root/Tests/JobGraphTests.cpp / JobGraphBenchmarks.cpp | -O2 52件 / 16件、-Wmismatched-new-delete | テスト/計測のグローバル割当フック（new/delete/malloc/free）に関するGCC診断。製品33/57 objectには該当しない。計測フックの対応保証を確認し、無条件のwarning抑制はしない。 |
+
+製品最小33 cppのwarningは0、拡張57 cppは上の既存48件。コンパイルエラーは0。警告収束を目的とした製品コードの改変はPHS00の対象外で、今回のPRでは行わない。
+
+### 9.4 API契約・ライフタイムと移植時の追加注意点
+
+| API | コード上の実情 | 外部環境での契約・対応 |
+| --- | --- | --- |
+| ConservationCollector / Selection / Snapshot | Selectionのexpected/verifiedEmpty/unsupportedは借用span、Collectorは作業vectorを自分で保持、Snapshotは固定配列を値で所有する。Findの戻り値はsnapshot内部へのポインタ。 | Collectの間は入力を維持し、並行呼び出しは別Collector、Find参照はSnapshot寿命内。欠落と既知ゼロを混同しない。PHS01拡張候補。 |
+| DenseGridView / FieldView / SparseTileGrid | FieldViewはspanを借用し、layoutとstrideは値保持。SparseTileGridはtileを所有するがGetActiveTilesは借用spanで追加/削除後は取り直し。 | 配列を再確保/破棄する前にviewを解放。格子演算中のactive変更なし。viewを所有データと誤認しない。 |
+| CpuDotProduct / CpuExecution / DotWorkspace | JobSystem* は借用。Jobs/JobGraphはspanを分割し同期完了後戻る。Graphの同一Worker再入は直列fallbackがある一方、Jobsの分岐は個別Submit＋future待ちで同一Worker再入のガードがない。ヘッダーの契約では両方禁止。 | PHS01で既存契約を明記し、同一pool workerから同期Jobs呼出を許可しない。PHS02で安全なfallback/拒否と再入試験、Workspaceの同時共有禁止、JobSystemの生存期間を定義。今回、意図的なデッドロック誘発は行っていない。 |
+| ContinuumWorld / DynamicsParticipant | 一参加者一World、双方非コピー、Participantデストラクタで登録解除、WorldのClearで所属ポインタを解除。Prepareは入力spanの借用だけで準備済みモデルを所有。GetAcceptedState/GetOutputは次の更新までの借用。RestoreはCanRestore成功が条件。 | 試験mainで正順/逆順破棄・複数World・状態拒否/復元を確認。独立利用に有力。ただし Scene/Muninn や並行 step の契約は別。 |
+| ThermalWorld | h単体はScene/Renderer非依存だが cpp が ThermalExchange.h → FluidRigidBodyExchange.h → Scene/Entity.h に到達。交換ログの Begin/Complete/Recordを実際に呼ぶ。ThermalBodyの登録はraw pointer、UnregisterBodyで関連接触を消す。Clearでも非所有ExchangeLogの紐付けは残る。 | PHS06AでGeneric ExchangeStepLogをDomain非依存ヘッダーへ限定分離し、熱単体の記録契約/adapterを分ける。ログnullptrを渡すだけでは実リンクの切断にならない。Body破棄前に解除、Log破棄前にSetExchangeLog(nullptr)。WorldとParticipantの相互デストラクタ解除と同一視しない。 |
+| GPU / Scene type contamination | DenseSDFGridはRHIComputeExtent、形状はComponents、AstroBodyStateはEntityHandle。 | CPUデータ・GPU資源/lifetime・Scene識別と抽出を各後続Stageで分離。CPU独立性だけでGPU/Scene互換を保証しない。 |
+
+所有権については、上記の主要な公開候補の実装・ドキュメントを読み、外部mainで確認できた経路と未実行の制約を分けた。特に Thermal の依存は header-only 監査やログ未使用の実行設定だけでは検出できない。
+
+### 9.5 JobGraph / CPU実行方式の参考性能
+
+固定基準の [JobGraphTests.cpp](../../Root/Tests/JobGraphTests.cpp) を既存 [test-windows-jobs.ps1](../../scripts/test-windows-jobs.ps1) の JobGraph用ソース集合・`RAVEN_JOB_GRAPH_TESTS` 定義に合わせて Linux Release相当で直接ビルド・実行し、DG01–09 / OPT01–02 PASS。テスト用マクロを持つオブジェクトは実験用archiveに重複リンクしない。既存 [JobGraphBenchmarks.cpp](../../Root/Tests/JobGraphBenchmarks.cpp) は拡張archiveと別の JobGraphProfile.cpp をリンクし、4 workers、affinity指定なしで実行、全判定PASS。
+
+```bash
+# §9.6 のハーネスで作成した Release の expanded archive を指定する。
+r=Root/Root/Raven
+lib=/tmp/phs00-followup/release/libPhysics_expanded.a
+g++ -std=c++23 -pthread -O2 -DNDEBUG -Wall -Wextra -IRoot/Root \
+  Root/Tests/JobGraphBenchmarks.cpp "$r/Core/Jobs/Graph/JobGraphProfile.cpp" \
+  "$lib" -o /tmp/phs00-jobs-bench
+/tmp/phs00-jobs-bench 4
+```
+
+内積の p50/p95 [µs]（既存 benchmark、5回ウォームアップ＋100サンプル、4方式を順序交替。割当数は別の1回の計測、全方式で既存の結果照合を維持）。
+
+| N | Serial p50/p95 | Jobs p50/p95 | JobGraph p50/p95 | Compiled reuse p50/p95 |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 0.05 / 0.09 | 22.13 / 44.44 | 41.02 / 56.36 | 42.71 / 57.03 |
+| 1,024 | 3.38 / 3.56 | 22.22 / 77.36 | 41.55 / 56.10 | 41.83 / 45.27 |
+| 65,536 | 213.30 / 240.71 | 64.02 / 87.15 | 72.33 / 110.84 | 65.05 / 91.79 |
+| 1,048,576 | 3,640.11 / 5,563.08 | 344.43 / 631.88 | 364.00 / 603.16 | 329.45 / 548.57 |
+
+N=1,048,576の割当数/bytes: Serial 0/0、Jobs 16/672、JobGraph 34/2912、Compiled reuse 2/216。Compiled reuseはbenchmarkの再利用方式であり、現行DotProductに新しい公開モードがあるという意味ではない。N=4〜1024は起動/スケジュール負担が大きくSerialが有利、観測した大規模入力では並列方式が有利。PHS02でworkloadに応じた切替・再利用の評価を推奨するが、ここで自動閾値は決めない。
+
+JobGraphのprofile on/offの参考（chain micro、V=256/A=255、workers4、200サンプル＋5 warmup）:
+
+| 方式 | p50 [µs] | p95 [µs] | alloc / bytes |
+| --- | ---: | ---: | ---: |
+| rebuild | 78.40 | 143.82 | 295 / 102600 |
+| reuse（profile off） | 41.52 | 88.11 | 2 / 216 |
+| profile（reuse） | 61.00 | 154.22 | 3 / 10456 |
+
+この測定は共有実験環境で他の検証と並行しており、CPU affinity/周波数/負荷を固定していない。JobGraph自身のprofile切替を見たもので、Raven全体のCPUProfiler/Diagnostics有効・無効の比較ではない。PHS02の測定プロトコルとして形状・題材・回数・割当を固定するが、現値を正式合否閾値として採用しない。Solverの通常サイズ/SPH/SoftBody/GPUの基準、ピークメモリは別途必要。
+
+### 9.6 再現ハーネスとWindows/GPU確認
+
+[Linux調査用ハーネス](../../scripts/test-linux-physics-standalone-baseline.py) を追加。明示33/57リストを使い、GCCで各翻訳単位をcompile → GNU arでarchive → 全objectリンク → 既存CPU回帰 → Checkout外consumer実行を再現する。生成物・ログ・実依存一覧・コマンド/終了コードはリポジトリ外の新規directoryに置く。ソースの一括glob追加、製品変更、MSBuildの変更、CI登録、install/export、既存閾値改変は行わない。旧テストの判定を使用し、警告はreportに残す。実行結果は `report.json` で追跡する。合成mainは調査用であり正式なCMake Consumerの代わりではない。
+
+```bash
+# Linux/GCC: 最小・拡張 Debug/Release 相当
+python scripts/test-linux-physics-standalone-baseline.py \
+  --scope both --configuration both --jobs 4 --output /tmp/phs00-followup
+# ASan/UBSan: LeakSanitizer を実行できない環境のみ次のオプションを使用
+python scripts/test-linux-physics-standalone-baseline.py \
+  --scope expanded --configuration sanitizer --disable-leak-check \
+  --jobs 4 --output /tmp/phs00-followup-san
+```
+
+追加ハーネス自体を固定SHAに一致するソース集合で `--scope both --configuration release --jobs 6` により再実行し、57/57 object、最小5/5・拡張22/22 executable（最小3回帰＋外部main＋whole-archive、拡張19回帰＋4保存則selftestをまとめた1 executable＋外部main＋whole-archive）のcompile/link/runが成功した。実依存は129/202ファイルで、いずれもCore/Graph/Math/Physicsのみ。archiveサイズ485,588/1,020,016 bytes。拡張objectの48 warningとGMRESテストの1 warningも再現した。Debug/ASan・UBSanについては§9.2〜9.4の個別コマンドで検証済みで、この新ハーネス自体をその構成で再実行した結果ではない。生成したreport.json/ログは一時ディレクトリにのみ保存（リポジトリへは追加しない）。
+
+GitHub Actions の既存記録を確認（調査時点、実際のWindowsコマンドを当地で実行したのではない）。
+
+| 対象 | 状況 | 意味 |
+| --- | --- | --- |
+| 基準 master ee55b92e Windows Build [run 53111908707](https://github.com/kou42/Raven/actions/runs/53111908707) | Debug x64 / Release x64 とも success | 現行 Root.sln の既存ビルドに関する証拠。物理独立archive/実行テストではない。 |
+| 基準 master Roadmap validation [run 53111908688](https://github.com/kou42/Raven/actions/runs/53111908688) | success | 基準文書のCI |
+| #681 初回head 179ff19d Roadmap validation [run 53113300935](https://github.com/kou42/Raven/actions/runs/53113300935) | success | 追記前のPR head。今回の追加コミットのCIではない。 |
+| #681 初回head Windows Build [run 53113300901](https://github.com/kou42/Raven/actions/runs/53113300901) | in_progress（確認時点） | 完了とみなさない。追記後の新head CIを再確認する。 |
+| Windows GPU Integration Tests | workflow_dispatch、self-hosted Windows X64 raven-gpu | 今回の基準SHA/PR head に実施記録なし。OpenGL GPU実機が必要。DX12/Vulkan実行保証ではない。 |
+
+Windows Build は bootstrap（Vulkan SDK含む）と MSBuild の既存Root.sln build、ログuploadだけで、Continuum/Advanced Numerical/Jobs/Scene/Muninnの独立回帰実行とは異なる。[windows-build.yml](../../.github/workflows/windows-build.yml)、[windows-gpu-tests.yml](../../.github/workflows/windows-gpu-tests.yml)、[build-windows.ps1](../../scripts/build-windows.ps1)。Windowsの独立ビルドにはVS/MSVC、CPU standaloneにGraphics SDKを要求しない条件が必要。PHS01でWindows実機または承認済みCIに CPU独立target/Consumer の Debug/Release を追加確認。既存回帰は test-windows-continuum/advanced-numerical/jobs/scene/scene-rewind/engine-integration の対象条件に沿い、GPUは専用実機の別確認とする。
+
+### 9.7 PHS00のレビュー判断と次の範囲
+
+- PHS00の現行設計監査、固定SHA・独立source set・Linux CPUの基準、公開候補、既存Windows build証拠、warning、回帰と性能の参考値、未検証一覧はレビューに提出可能。保留していた Debug archive/独立main/代表CPU回帰/ASan・UBSan（リーク除外）/JobGraph比較を追加確認した。
+- PHS01の最初の提案は引き続き33 cpp最小構成。57 cppは確認済みの拡張候補として同じmanifestで管理できるため、33が成立してからユーザーが承認した範囲で拡張を検討する。Core/Graphの8 cppはPHS02まで暫定許容。既存Runtimeと同じプロセスに二重リンクする設計、無条件のglob、未確認のABI/配布は避ける。
+- PHS00の完了判定はレビュー承認を待つ。全体の検証はpartialのまま（Windows独立/Scene/Muninn/実機GPU、正式性能閾値、ライセンス・配布、漏れ検査は未検証）。後続マイルストーンを先行実装しない。
