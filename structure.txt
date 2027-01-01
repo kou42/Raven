@@ -2121,6 +2121,8 @@ D:.
     |   |   |   |       DX12CommandQueue.h
     |   |   |   |       DX12Compute.cpp
     |   |   |   |       DX12Compute.h
+    |   |   |   |       DX12ComputeContext.cpp
+    |   |   |   |       DX12ComputeContext.h
     |   |   |   |       DX12Device.cpp
     |   |   |   |       DX12Device.h
     |   |   |   |       DX12Factory.cpp

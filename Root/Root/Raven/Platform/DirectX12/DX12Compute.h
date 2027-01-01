@@ -31,6 +31,13 @@ public:
     virtual RHIExplicitComputeFrame* GetImmediateComputeFrame() = 0;
     // 計算の命令を記録できる間だけ、記録先を返します。それ以外はnullptrです。
     virtual ID3D12GraphicsCommandList* GetComputeCommandList() const = 0;
+    // trueなら、QueueFrameを使わず、呼ばれた順に記録します。Encoderの作成時に1回だけ参照します。
+    virtual bool RecordsComputeImmediately() const { return false; }
+    // Dispatchを1件記録した後に呼びます。この中で送信できます。
+    virtual void OnComputeDispatched() {}
+    // この間は、記録中の命令を送信してはいけません。入れ子で呼ばれる場合があります。
+    virtual void BeginComputeMeasurement() {}
+    virtual void EndComputeMeasurement() {}
 
     // 間接描画用です。描画を持たないHostは、CanDrawComputeIndirectでfalseを返します。
     virtual bool CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const = 0;

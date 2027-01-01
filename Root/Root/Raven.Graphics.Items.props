@@ -14,6 +14,7 @@
     <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12CommandList.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12CommandQueue.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12Compute.cpp" />
+    <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12ComputeContext.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12Device.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12Factory.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12Fence.cpp" />
@@ -112,6 +113,7 @@
     <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12CommandList.h" />
     <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12CommandQueue.h" />
     <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12Compute.h" />
+    <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12ComputeContext.h" />
     <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12Device.h" />
     <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12Factory.h" />
     <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12Fence.h" />
