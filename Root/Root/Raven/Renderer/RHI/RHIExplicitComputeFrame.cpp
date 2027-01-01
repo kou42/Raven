@@ -9,7 +9,16 @@ namespace
 class FrameCompletion final : public RHIComputeCompletion
 {
 public:
-    RHIComputeReadbackStatus Poll() const override { return m_Status.load(); }
+    explicit FrameCompletion(std::weak_ptr<RHIComputeProgress> progress)
+        : m_Progress(std::move(progress))
+    {
+    }
+
+    RHIComputeReadbackStatus Poll() const override
+    {
+        AdvancePendingCompute(m_Status.load(), m_Progress);
+        return m_Status.load();
+    }
 
     void Complete(bool isGpuCompleted)
     {
@@ -17,12 +26,13 @@ public:
     }
 
 private:
+    std::weak_ptr<RHIComputeProgress> m_Progress;
     std::atomic<RHIComputeReadbackStatus> m_Status{RHIComputeReadbackStatus::Pending};
 };
 } // namespace
 
-RHIExplicitComputeFrame::RHIExplicitComputeFrame(RecordFunction record)
-    : m_Record(std::move(record))
+RHIExplicitComputeFrame::RHIExplicitComputeFrame(RecordFunction record, std::weak_ptr<RHIComputeProgress> progress)
+    : m_Record(std::move(record)), m_Progress(std::move(progress))
 {
 }
 
@@ -57,12 +67,17 @@ void RHIExplicitComputeFrame::OnCompletion(std::function<void(bool)> completion)
 
 Ref<RHIComputeCompletion> RHIExplicitComputeFrame::TrackCompletion()
 {
-    auto completion = CreateRef<FrameCompletion>();
+    auto completion = CreateRef<FrameCompletion>(m_Progress);
     OnCompletion([completion](bool isGpuCompleted)
     {
         completion->Complete(isGpuCompleted);
     });
     return completion;
+}
+
+RHICompletedComputeTimestamp::RHICompletedComputeTimestamp(std::weak_ptr<RHIComputeProgress> progress)
+    : m_Progress(std::move(progress))
+{
 }
 
 void RHICompletedComputeTimestamp::Complete(bool success, double nanoseconds) noexcept
@@ -73,12 +88,25 @@ void RHICompletedComputeTimestamp::Complete(bool success, double nanoseconds) no
 
 RHIComputeReadbackStatus RHICompletedComputeTimestamp::Poll(double& nanoseconds)
 {
+    AdvancePendingCompute(m_Status.load(), m_Progress);
     const auto status = m_Status.load();
     if (status == RHIComputeReadbackStatus::Ready)
     {
         nanoseconds = m_Nanoseconds;
     }
     return status;
+}
+
+void AdvancePendingCompute(RHIComputeReadbackStatus status, const std::weak_ptr<RHIComputeProgress>& progress)
+{
+    if (status != RHIComputeReadbackStatus::Pending)
+    {
+        return;
+    }
+    if (const auto owner = progress.lock())
+    {
+        owner->Advance();
+    }
 }
 
 } // namespace Raven
