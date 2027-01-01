@@ -1,0 +1,59 @@
+# PHS00 で独立リンクを確認した最小33 cpp。Root/Root/Raven 相対。
+# glob は使用しない。Debug/Tests/GPU や未承認 Domain を追加しない。
+set(RAVEN_PHYSICS_STANDALONE_SOURCES
+    Core/Jobs/Graph/CompiledJobGraph.cpp
+    Core/Jobs/Graph/JobGraphBuilder.cpp
+    Core/Jobs/Graph/JobGraphExecution.cpp
+    Core/Jobs/Graph/JobGraphExecutor.cpp
+    Core/Jobs/JobSystem.cpp
+    Core/Memory/HeapAllocator.cpp
+    Graph/Core/AdjacencySnapshot.cpp
+    Graph/Core/GraphResult.cpp
+    Physics/Conservation/Diagnostics/ConservationTolerance.cpp
+    Physics/Conservation/MassProperties/CompositeMassProperties.cpp
+    Physics/Conservation/MassProperties/InertiaTensor.cpp
+    Physics/Conservation/MassProperties/PrimitiveMassProperties.cpp
+    Physics/Continuum/ContinuumTypes.cpp
+    Physics/Continuum/LinearElasticMaterial.cpp
+    Physics/Numerical/AMR/AMRFluxRegister.cpp
+    Physics/Numerical/AMR/AMRHierarchy.cpp
+    Physics/Numerical/AMR/AMRPatch.cpp
+    Physics/Numerical/AMR/AMRTransfer.cpp
+    Physics/Numerical/Execution/CPU/CpuDotProduct.cpp
+    Physics/Numerical/Grid/GridGeometry.cpp
+    Physics/Numerical/Grid/GridLayout.cpp
+    Physics/Numerical/Grid/SparseTileGrid.cpp
+    Physics/Numerical/Interpolation/Interpolation.cpp
+    Physics/Numerical/Linear/LinearSolver.cpp
+    Physics/Numerical/Linear/PoissonOperator.cpp
+    Physics/Numerical/NumericalConservation.cpp
+    Physics/Numerical/Operators/GridDifferential.cpp
+    Physics/Numerical/Transport/AMRDiffusion1D.cpp
+    Physics/Numerical/Transport/AMRDiffusion2D.cpp
+    Physics/Numerical/Transport/AMRDiffusion3D.cpp
+    Physics/Numerical/Transport/GridTransport.cpp
+    Physics/Numerical/Transport/ImplicitGridTransportOperator.cpp
+    Physics/Numerical/Transport/Scheme/TransportSchemes.cpp
+)
+
+# この段階の単独 include 確認対象。安定公開APIの宣言ではない。
+set(RAVEN_PHYSICS_STANDALONE_HEADERS
+    Physics/Conservation/MassProperties/PrimitiveMassProperties.h
+    Physics/Conservation/MassProperties/CompositeMassProperties.h
+    Physics/Conservation/MassProperties/InertiaTensor.h
+    Physics/Continuum/ContinuumTypes.h
+    Physics/Continuum/LinearElasticMaterial.h
+    Physics/Numerical/NumericalConservation.h
+    Physics/Numerical/Grid/GridGeometry.h
+    Physics/Numerical/Grid/GridLayout.h
+    Physics/Numerical/Grid/FieldView.h
+    Physics/Numerical/Grid/SparseTileGrid.h
+    Physics/Numerical/Execution/CPU/CpuDotProduct.h
+    Physics/Numerical/Linear/PoissonOperator.h
+    Physics/Numerical/Linear/LinearSolver.h
+    Physics/Numerical/Transport/GridTransport.h
+    Physics/Numerical/Transport/ImplicitGridTransportOperator.h
+    Physics/Numerical/Transport/AMRDiffusion1D.h
+    Physics/Numerical/Transport/AMRDiffusion2D.h
+    Physics/Numerical/Transport/AMRDiffusion3D.h
+)

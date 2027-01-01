@@ -8,7 +8,7 @@ status: in-progress
 verification: partial
 reviewed_at: "2027-01-01"
 scope: "既存PhysicsのCPU独立ビルド、実行・データ・Scene/RHI境界、外部利用API、および任意のGPU/Integration提供。"
-status_evidence: "本文§2.3〜§2.4・§8、PHS00 Baseline §9。Linux 33/57 cpp・23回帰×2・外部main・ASan/UBSan部分検証、既存Windows build CI確認済み。PHS00レビュー待ち、PHS01以降未承認。"
+status_evidence: "本文§2.3〜§2.5・§8、PHS00 Baseline、PHS01 Implementation。#681マージ、PHS01の33 cpp CMake CPU static target・Linux Debug/Releaseの各4+1 CTest・18 header×2・実依存監査成功。Windows独立CI/完了レビュー待ち、PHS02以降未承認。"
 tags:
   - physics
   - standalone
@@ -24,7 +24,7 @@ tags:
 - 対象: `kou42/Raven` / `master` / [基準コミット 2defbb6569b4b2bc6583a4a69455361b4bba32fe](https://github.com/kou42/Raven/commit/2defbb6569b4b2bc6583a4a69455361b4bba32fe)（PR #678 マージ後）
 - 前回調査基準: [79859168d0b02f1803e426ff620e76c36c800aa3](https://github.com/kou42/Raven/commit/79859168d0b02f1803e426ff620e76c36c800aa3)。比較した差分はロードマップ・一覧・legacy分類のみで、Physics製品コードに変更なし。
 - 主対象: `Root/Root/Raven/Physics`、その依存する Math / Core / Graph、Scene / RHI / Diagnostics の接続境界、MSBuild / CMake / テスト。
-- ステータス: **in-progress（PHS00 継続調査・部分検証、PHS01以降の製品実装は未承認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
+- ステータス: **in-progress（PHS00基準調査をマージ済み、PHS01実装・Linux検証済み、Windows独立CI/レビュー待ち、PHS02以降未承認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
 
 ## 1. 目的・採用範囲
 
@@ -134,6 +134,14 @@ tags:
 
 初期候補33 cppは変更せず、57 cppは PHS01の追加採用を承認する際の実証済み候補にする。ThermalWorldのcpp→ThermalExchange→FluidRigidBodyExchange→Scene/Entity の間接依存、CpuDotProductのJobs同期再入制約を後続PHS06A/PHS02に反映する。PHS00は追加調査をレビューに提出できる状態、全体検証はpartial。
 
+### 2.5 PHS01 独立CPUターゲット実装（2027-01-01 JST）
+
+[#681](https://github.com/kou42/Raven/pull/681) マージ後の [master cd602ad7](https://github.com/kou42/Raven/commit/cd602ad7f8aef83029480a49c2497acf0c954b8e) を基準とし、ユーザーのPHS01開始依頼に基づき実装。詳細は [PHS01 Implementation](Raven_Physics_Standalone_PHS01_Implementation.md) を参照。
+
+- `Raven::PhysicsCPU`（static library、明示33 cpp）をopt-in CMakeで追加。既存製品C++・Root.sln・MSBuild Itemsの変更なし。
+- Linux GCC 14.2 / CMake 4.5.2 Debug/Release: 各4 CTest、別CMake Consumer各1件、単独ヘッダー18件ずつ成功。実依存129ファイル・ELF/所有監査合格。
+- CPU専用Windows/Linux CIを追加したが、Windows独立構成と新PRの既存Root.sln CIは確認待ち。57 cpp拡張・PHS02以降は未承認。
+
 ## 3. 目標アーキテクチャ・依存規約
 
 物理フォルダ名とターゲット名を1:1対応させる必要はない。名前は提案。CMake側の論理TargetとMSBuild側の静的ライブラリはPHS00で対応表を確定する。
@@ -221,7 +229,7 @@ target_link_libraries(MySimulation PRIVATE Raven::PhysicsCPU)
 
 ## 5. 実装マイルストーンと開始条件
 
-PHS00は継続調査・部分検証中、PHS01以降は未着手。各IDを1つの承認単位とし、個別にPRを作成する。PHS00の結果で候補名/スコープ/検証閾値を確定。表の依存は技術的な前提であり自動着手許可ではない。
+PHS00の基準調査はマージ済み、PHS01は実装・部分検証済み、PHS02以降は未着手。各IDを1つの承認単位とし、個別にPRを作成する。PHS00の結果で候補名/スコープ/検証閾値を確定。表の依存は技術的な前提であり自動着手許可ではない。
 
 | ID | 目的 | 依存 | 優先 | ゲート |
 | --- | --- | --- | --- | --- |
@@ -384,21 +392,18 @@ PHS00で条件を固定する。下表は計画段階の最小構成で、現時
 | Packaging | install先だけ参照した外部main、移動可能なprefix、No absolute path | CMake config/export/installとConsumer再現。依存・ライセンス確認 |
 | Repo | .props/.filters/Root.sln、ソース所有の重複なし、structure.txt、roadmap metadata/index | 既存監査＋追加監査、git diff、変更範囲一致 |
 
-CMake導入後の実行例（ターゲット/オプション名は提案、現段階では実行不可）:
+PHS01で実装済みのCPU-only CMake/CTest（詳細は [PHS01 Implementation](Raven_Physics_Standalone_PHS01_Implementation.md)）:
 
 ```bash
 cmake -S . -B build/physics -DCMAKE_BUILD_TYPE=Release \
-  -DRAVEN_BUILD_PHYSICS_STANDALONE=ON -DRAVEN_PHYSICS_GPU=OFF
+  -DRAVEN_BUILD_PHYSICS_STANDALONE=ON -DRAVEN_PHYSICS_BUILD_TESTS=ON
 cmake --build build/physics --parallel
 ctest --test-dir build/physics --output-on-failure
-cmake --install build/physics --prefix /tmp/raven-physics-install
-cmake -S external-consumer -B build/consumer \
-  -DCMAKE_PREFIX_PATH=/tmp/raven-physics-install
-cmake --build build/consumer --parallel
-ctest --test-dir build/consumer --output-on-failure
+# checkout外からの別CMake Consumerも含めた一括検証
+python scripts/test-physics-standalone.py --configuration both --output /tmp/raven-physics-check
 ```
 
-WindowsではVisual Studio generator/構成指定と `--config Release`（CTestは `-C Release`）を使う。既存MSBuild/PowerShell回帰は既存スクリプトで行い、同じソース集合を二重リンクしない。PHS00で実装用コマンドを確定する。
+WindowsではVisual Studio generator/構成指定と `--config Release`（CTestは `-C Release`）を使う。一括検証ではVS2022 x64を選択。既存MSBuild/PowerShell回帰は既存スクリプトで行い、同じソース集合を二重リンクしない。`find_package` / install/exportはPHS09で実装予定であり、現段階ではソース利用の `add_subdirectory` を利用する。
 
 ## 7. 移行・運用ルールとリスク
 
@@ -413,8 +418,8 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 
 | ID | 承認 | 実装 | 検証 | 証拠 |
 | --- | --- | --- | --- | --- |
-| PHS00 | 継続調査・記録の依頼あり | IN_PROGRESS（追加調査済み・完了レビュー待ち） | PARTIAL | [PHS00 Baseline](Raven_Physics_Standalone_PHS00_Baseline.md) |
-| PHS01 | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
+| PHS00 | #681マージ・PHS01開始依頼 | 基準調査承認済み | PARTIAL | [PHS00 Baseline](Raven_Physics_Standalone_PHS00_Baseline.md) |
+| PHS01 | #681マージ後に開始依頼（2027-01-01） | IMPLEMENTED（レビュー待ち） | PARTIAL（Linux PASS、Windows CI確認待ち） | [PHS01 Implementation](Raven_Physics_Standalone_PHS01_Implementation.md) |
 | PHS02 | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
 | PHS03 | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
 | PHS04A | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
@@ -434,10 +439,9 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 
 2027-01-01: #681 へPHS00追加調査を集約。33/57 cpp Debug/Release archive・23回帰・外部main・ASan/UBSan部分検証、既存Windows build CI確認、JobGraph計測、再現ハーネスを追加。PHS01は未実装。
 
-### 次の確認 — PHS00のレビュー・残課題とPHS01開始承認
+2027-01-01: #681マージ後にPHS01開始依頼。CMake 33 cpp static target、別consumer、3既存回帰＋whole-archive＋18ヘッダー、独立CPU CIを実装。Linux Debug/Releaseのroot CTest 8/8・外部CTest 2/2・ヘッダー36/36、依存/所有監査成功。Windows独立CI・新PR既存Windows Build結果は未確認。製品アルゴリズム変更なし。
 
-- PHS00の確認: [Baseline](Raven_Physics_Standalone_PHS00_Baseline.md) の調査結果・未検証条件と性能基準をレビューし、Windows/GPUなど未実施条件の扱いを確定する。
-- PHS01開始承認候補: §5 PHS01とBaseline §7。33 cppの明示manifest / CPU-only CMake / 既存の3回帰 / 外部mainを対象にする。57 cpp拡張セットの追加採用は採用する場合のみ対象を承認する。既存MSBuildのソース所有は変更しない案。
-- 予定検証: Linux Debug/Release、利用可能なWindows MSVC x64 Debug/Release、公開候補単独include、実依存・全オブジェクトリンク、外部mainと既存回帰。リスクは重複定義、MSVC差、Jobs実依存の欠落。
-- PHS01は未承認・未着手。PHS00レビュー後、実装範囲を個別承認する。PHS02以降に自動で進まない。初期成果はCoreの独立利用を最優先とする。
+### 次の確認 — PHS01完了レビュー・PHS02開始承認
 
+- [PHS01 Implementation](Raven_Physics_Standalone_PHS01_Implementation.md) の採用33 cpp、Linux実績、Windows CI、既存Runtimeの差分なしをレビューする。
+- PHS02はCPU Execution / Jobs / Allocator / Diagnosticsの任意化に限定した開始承認を得る。57 cppへの拡張・PHS03以降は自動着手しない。

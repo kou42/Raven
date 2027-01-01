@@ -1,0 +1,127 @@
+#include "Raven/Physics/Conservation/MassProperties/PrimitiveMassProperties.h"
+#include "Raven/Physics/Continuum/LinearElasticMaterial.h"
+#include "Raven/Physics/Numerical/Execution/CPU/CpuDotProduct.h"
+#include "Raven/Physics/Numerical/Grid/FieldView.h"
+#include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
+#include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
+#include "Raven/Core/Jobs/JobSystem.h"
+
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <span>
+#include <vector>
+
+namespace Conservation = Raven::ph::conservation;
+namespace Continuum = Raven::ph::continuum;
+namespace Numerical = Raven::ph::numerical;
+
+namespace
+{
+// NDEBUG でもチェックを無効にしない。失敗時は CTest に非ゼロ終了を返す。
+void Check(bool isValid, const char* pLabel)
+{
+    if (isValid == false)
+    {
+        std::fprintf(stderr, "FAIL: %s\n", pLabel);
+        std::exit(EXIT_FAILURE);
+    }
+}
+
+void TestMassAndMaterial()
+{
+    const auto sphere = Conservation::ComputeSphereMassProperties(2.0, {Conservation::MassInputKind::Mass, 5.0});
+    Check(sphere.m_Validity == Conservation::ConservationValidity::Valid && sphere.m_Value.has_value(), "sphere");
+    Check(std::abs(sphere.m_Value->m_InertiaAtCenter.m_XX - 8.0) < 1e-12, "sphere inertia");
+    Check(Conservation::ComputeSphereMassProperties(-2.0, {Conservation::MassInputKind::Mass, 5.0}).m_Value.has_value() == false, "invalid radius");
+
+    const auto material = Continuum::MakeLinearElasticMaterial(100000.0, 0.3);
+    Check(material.HasValue(), "material");
+    Check(Continuum::MakeLinearElasticMaterial(100000.0, 0.5).HasValue() == false, "invalid poisson ratio");
+}
+
+void TestGridAndView()
+{
+    const auto geometry = Numerical::GridGeometry::Create({}, {0.5, 0.5, 0.5}, {2, 2, 2});
+    Check(geometry.has_value(), "geometry");
+    Check(geometry->FindCell({0.99, 0.1, 0.1}) == Numerical::GridIndex{1, 0, 0}, "cell");
+    Check(geometry->FindCell({1.0, 0.1, 0.1}).has_value() == false, "upper bound");
+
+    const auto layout = Numerical::GridLayout::Create(*geometry, Numerical::GridPlacement::CellCentered);
+    Check(layout.has_value(), "layout");
+    std::array<double, 8> storage{};
+    const auto view = Numerical::FieldView<double>::Create(storage, *layout);
+    Check(view.has_value(), "view");
+    double* pSample = view->TryGet({1, 1, 1});
+    Check(pSample != nullptr, "view sample");
+    *pSample = 3.0;
+    Check(storage[7] == 3.0, "borrowed storage write");
+    Check(view->TryGet({2, 0, 0}) == nullptr, "view out of range");
+    Check(Numerical::FieldView<double>::Create(std::span(storage).first(7), *layout).has_value() == false, "short storage");
+
+    const std::array<Numerical::GridIndex, 1> tiles{{{0, 0, 0}}};
+    auto grid = Numerical::SparseTileGrid::Create({16, 8, 8}, tiles);
+    Check(grid.has_value(), "sparse grid");
+    Check(grid->Set({7, 2, 3}, 2.0) && grid->Sample({7, 2, 3}) == 2.0, "sparse sample");
+    Check(grid->AddTile({1, 0, 0}), "add tile");
+    Check(grid->GetActiveTiles().size() == 2, "tile count");
+    Check(grid->RemoveTile({0, 0, 0}) && grid->Sample({7, 2, 3}) == 0.0, "remove tile");
+}
+
+void TestLinearSolve()
+{
+    // 2セルの Neumann Poisson。x0=0 の基準値に対し source=(-2,2) の解は (0,2)。
+    const auto geometry = Numerical::GridGeometry::Create({}, {1.0, 1.0, 1.0}, {2, 1, 1});
+    Check(geometry.has_value(), "poisson geometry");
+    const auto xLayout = Numerical::GridLayout::Create(*geometry, Numerical::GridPlacement::FaceCentered, Numerical::GridAxis::X);
+    const auto yLayout = Numerical::GridLayout::Create(*geometry, Numerical::GridPlacement::FaceCentered, Numerical::GridAxis::Y);
+    const auto zLayout = Numerical::GridLayout::Create(*geometry, Numerical::GridPlacement::FaceCentered, Numerical::GridAxis::Z);
+    Check(xLayout.has_value() && yLayout.has_value() && zLayout.has_value(), "face layouts");
+    const std::vector<double> xWeights(xLayout->GetSampleCount(), 1.0);
+    const std::vector<double> yWeights(yLayout->GetSampleCount(), 1.0);
+    const std::vector<double> zWeights(zLayout->GetSampleCount(), 1.0);
+    const auto x = Numerical::ScalarGridView::Create(xWeights, *xLayout);
+    const auto y = Numerical::ScalarGridView::Create(yWeights, *yLayout);
+    const auto z = Numerical::ScalarGridView::Create(zWeights, *zLayout);
+    Check(x.has_value() && y.has_value() && z.has_value(), "face views");
+    const Numerical::VectorGridView coefficients{*x, *y, *z};
+    const auto op = Numerical::PoissonOperator::Create(*geometry, coefficients, {}, 0.0);
+    Check(op.has_value(), "poisson operator");
+    const std::array<double, 2> source{-2.0, 2.0};
+    const auto rhs = op->PrepareRhs(source);
+    Check(rhs.has_value(), "poisson rhs");
+    std::array<double, 2> solution{};
+    Numerical::LinearWorkspace workspace;
+    const auto result = Numerical::Solve(*op, Numerical::LinearMethod::ConjugateGradient, *rhs, solution, {}, workspace);
+    Check(result.m_Status == Numerical::LinearStatus::Converged, "linear solve");
+    Check(std::abs(solution[0]) < 1e-10 && std::abs(solution[1] - 2.0) < 1e-10, "linear solution");
+}
+
+void TestExecution()
+{
+    const std::array<double, 5> a{1, 2, 3, 4, 5};
+    const std::array<double, 5> b{2, 3, 4, 5, 6};
+    Numerical::DotWorkspace workspace;
+    Check(Numerical::DotProduct(a, b, {}, workspace) == 70.0, "serial without jobs");
+    Raven::JobSystem jobs(2);
+    for (const auto mode : {Numerical::CpuExecutionMode::Serial, Numerical::CpuExecutionMode::Simd,
+                            Numerical::CpuExecutionMode::Jobs, Numerical::CpuExecutionMode::JobGraph})
+    {
+        Check(Numerical::DotProduct(a, b, {mode, &jobs}, workspace) == 70.0, "dot mode");
+    }
+    Check(std::isnan(Numerical::DotProduct(a, std::span(b).first(2), {}, workspace)), "invalid dot length");
+    Check(Numerical::DotProduct(a, b, {Numerical::CpuExecutionMode::Jobs, nullptr}, workspace) == 70.0, "null jobs fallback");
+    Check(jobs.Stop(), "stop jobs");
+}
+} // namespace
+
+int main()
+{
+    TestMassAndMaterial();
+    TestGridAndView();
+    TestLinearSolve();
+    TestExecution();
+    std::puts("Physics standalone external consumer PASS");
+    return EXIT_SUCCESS;
+}

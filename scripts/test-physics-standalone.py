@@ -1,0 +1,158 @@
+"""Build and test PHS01, including a separately configured external consumer."""
+import argparse
+import ast
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+
+ALLOWED_MODULES = {"Physics", "Math", "Core", "Graph"}
+
+
+def verify_manifest(root):
+    """Keep the PHS00 baseline and current MSBuild ownership in sync."""
+    cmake = (root / "cmake/RavenPhysicsSources.cmake").read_text(encoding="utf-8")
+    match = re.search(r"set\(RAVEN_PHYSICS_STANDALONE_SOURCES\s+([^)]*)\)", cmake)
+    if match is None:
+        raise ValueError("Missing explicit CMake source manifest")
+    sources = match.group(1).split()
+    baseline = ast.parse((root / "scripts/test-linux-physics-standalone-baseline.py").read_text(encoding="utf-8"))
+    expected = next(ast.literal_eval(node.value) for node in baseline.body
+                    if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "MINIMAL"
+                                                           for target in node.targets))
+    if tuple(sources) != expected or len(set(sources)) != 33:
+        raise ValueError("PHS01 manifest does not match the approved PHS00 33-source set")
+    owners = {source: [] for source in sources}
+    project_root = root / "Root/Root"
+    for props in project_root.glob("*.Items.props"):
+        for item in ET.parse(props).iter():
+            if not item.tag.endswith("Source"):
+                continue
+            path = item.attrib.get("Include", "").replace("\\", "/")
+            if path.startswith("Raven/") and path[6:] in owners:
+                owners[path[6:]].append(props.name)
+    for source, actual in owners.items():
+        if not (project_root / "Raven" / source).is_file():
+            raise ValueError(f"Missing source: {source}")
+        expected_owner = "Raven.Runtime.Items.props" if source.startswith("Physics/") else "Raven.Foundation.Items.props"
+        if actual != [expected_owner]:
+            raise ValueError(f"Unexpected MSBuild owners: {source}: {actual}")
+    counts = Counter(source.split("/")[0] for source in sources)
+    print(f"Manifest and MSBuild ownership PASS: {dict(counts)}", flush=True)
+    return sources
+
+
+def run(command, log):
+    print("+ " + subprocess.list2cmdline([str(value) for value in command]), flush=True)
+    with log.open("w", encoding="utf-8") as stream:
+        result = subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, check=False)
+    if result.returncode:
+        print(log.read_text(encoding="utf-8", errors="replace")[-12000:], file=sys.stderr)
+        raise RuntimeError(f"exit {result.returncode}: {log}")
+
+
+def audit_linux(root, build, sources):
+    """Check actual GNU/Clang Makefile dependencies for the CPU archive, not test TUs."""
+    dependency_dir = build / "CMakeFiles/RavenPhysicsCPU.dir"
+    depfiles = sorted(dependency_dir.rglob("*.o.d"))
+    if len(depfiles) != len(sources):
+        raise ValueError(f"Expected {len(sources)} CPU dependency files, found {len(depfiles)}")
+    raven_root = root / "Root/Root/Raven"
+    actual_sources = set()
+    dependencies = set()
+    for depfile in depfiles:
+        # CMake's Makefile generator writes one object depfile per translation unit.
+        data = depfile.read_text(encoding="utf-8").replace("\\\n", " ")
+        _, separator, value = data.partition(":")
+        if not separator:
+            raise ValueError(f"Invalid depfile: {depfile}")
+        for token in shlex.split(value):
+            path = (build / token).resolve()
+            if not path.is_relative_to(root):
+                continue
+            if not path.is_relative_to(raven_root):
+                raise ValueError(f"Unexpected repository dependency: {path}")
+            relative = path.relative_to(raven_root).as_posix()
+            module = relative.split("/")[0]
+            if module not in ALLOWED_MODULES or "/Debug/" in relative or "/Tests/" in relative:
+                raise ValueError(f"Forbidden CPU dependency: {relative}")
+            dependencies.add(relative)
+            if path.suffix == ".cpp":
+                actual_sources.add(relative)
+    if actual_sources != set(sources):
+        raise ValueError(f"CPU sources differ from manifest: {actual_sources ^ set(sources)}")
+    archive = build / "libRavenPhysicsCPU.a"
+    consumer = build / "Root/Tests/PhysicsStandalone/PhysicsStandaloneWholeArchive"
+    symbols = subprocess.check_output(["nm", "-C", "--defined-only", str(archive)], text=True, errors="replace")
+    unresolved = subprocess.check_output(["nm", "-C", "-u", str(consumer)], text=True, errors="replace")
+    dynamic = subprocess.check_output(["readelf", "-d", str(consumer)], text=True, errors="replace")
+    forbidden = re.compile(r"Raven::(?:Scene|Renderer|RHI|Application|Diagnostics|Platform|UI|Audio)\b|\b(?:glfw\w+|vk[A-Z]\w+|D3D\w+)", re.IGNORECASE)
+    if forbidden.search(symbols) or forbidden.search(unresolved):
+        raise ValueError("Unexpected engine/graphics symbol in CPU archive or linked consumer")
+    needed = re.findall(r"Shared library: \[([^]]+)\]", dynamic)
+    if any(not re.match(r"^(libstdc\+\+|libc\+\+|libgcc_s|libm|libc|libpthread|libatomic|libdl|librt|libunwind)\.so(?:\.|$)", name) for name in needed):
+        raise ValueError(f"Unexpected shared-library dependency: {needed}")
+    modules = Counter(path.split("/")[0] for path in dependencies)
+    print(f"CPU dependency/link audit PASS: {len(dependencies)} files, {dict(modules)}, NEEDED={needed}", flush=True)
+    return {"modules": dict(modules), "dependencies": sorted(dependencies), "needed": needed,
+            "archive_bytes": archive.stat().st_size}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--output", type=Path, required=True, help="New output directory outside the Raven checkout")
+    parser.add_argument("--configuration", choices=("Debug", "Release", "both"), default="both")
+    parser.add_argument("--jobs", type=int, default=4)
+    parser.add_argument("--cmake", default="cmake", help="CMake executable (ctest must be alongside it)")
+    options = parser.parse_args()
+    root = options.root.resolve()
+    output = options.output.resolve()
+    if output == root or output.is_relative_to(root) or options.jobs < 1:
+        parser.error("Choose a new output directory outside the checkout and positive --jobs")
+    sources = verify_manifest(root)
+    cmake = shutil.which(options.cmake)
+    if cmake is None:
+        parser.error("CMake not found; use CMake 3.24+ or --cmake")
+    ctest = str(Path(cmake).with_name("ctest.exe" if sys.platform == "win32" else "ctest"))
+    output.mkdir(parents=True, exist_ok=False)
+    # コピーした Consumer は Raven checkout 内のテストの include path を一切使用しない。
+    consumer = output / "consumer-source"
+    shutil.copytree(root / "Root/Tests/PhysicsStandalone/Consumer", consumer)
+    configs = ("Debug", "Release") if options.configuration == "both" else (options.configuration,)
+    generator = ["-G", "Visual Studio 17 2022", "-A", "x64"] if sys.platform == "win32" else ["-G", "Unix Makefiles"]
+    report = {}
+    for config in configs:
+        build = output / f"root-{config}"
+        external = output / f"consumer-{config}"
+        config_options = [f"-DCMAKE_BUILD_TYPE={config}"] if sys.platform != "win32" else []
+        run([cmake, "-S", str(root), "-B", str(build), *generator, *config_options,
+             "-DRAVEN_BUILD_PHYSICS_STANDALONE=ON", "-DRAVEN_PHYSICS_BUILD_TESTS=ON"], output / f"configure-{config}.log")
+        run([cmake, "--build", str(build), "--config", config, "--parallel", str(options.jobs)], output / f"build-{config}.log")
+        run([ctest, "--test-dir", str(build), "-C", config, "--output-on-failure", "--no-tests=error"], output / f"ctest-{config}.log")
+        report[config] = {"root_tests": "passed"}
+        if sys.platform.startswith("linux"):
+            report[config]["cpu_dependency_audit"] = audit_linux(root, build, sources)
+        else:
+            report[config]["cpu_dependency_audit"] = "Linux depfile/ELF audit not applicable; whole archive test remains enabled"
+        run([cmake, "-S", str(consumer), "-B", str(external), *generator, *config_options,
+             f"-DRAVEN_SOURCE_DIR={root}"], output / f"consumer-configure-{config}.log")
+        run([cmake, "--build", str(external), "--config", config, "--parallel", str(options.jobs)], output / f"consumer-build-{config}.log")
+        run([ctest, "--test-dir", str(external), "-C", config, "--output-on-failure", "--no-tests=error"], output / f"consumer-ctest-{config}.log")
+        report[config]["external_consumer"] = "passed"
+        (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"PHS01 PASS: {', '.join(configs)}", flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)
