@@ -6,9 +6,9 @@ category: physics
 document_type: roadmap
 status: in-progress
 verification: partial
-reviewed_at: "2027-01-01"
+reviewed_at: "2027-01-02"
 scope: "既存PhysicsのCPU独立ビルド、実行・データ・Scene/RHI境界、外部利用API、および任意のGPU/Integration提供。"
-status_evidence: "本文§2.3〜§2.11・§8。#682マージ、PHS01独立Windows/Linux CI 4/4×2成功。PHS02の33/25 cpp、Linux4構成24+4 CTest、混合2構成、Jobs/Allocator/計測比較・依存監査成功。#683マージ、PHS02独立CPU CI成功。PHS03はField/Grid/SDFの7 cppを追加した40/32 cppでLinux Debug/Release・依存監査・分割前後のビット一致を確認。#684マージ、PHS03のWindows/Linux独立CPU CIとWindows Build成功。PHS04A/PHS04Bは衝突形状・接触・衝突候補の11 cppを追加した51/43 cppでLinux Debug/Release・依存監査・変更前後のビット一致を確認。#685マージ、PHS04のWindows/Linux独立CPU CIとWindows Build成功。PHS05A/PHS05Bは剛体計算と独立RigidBodyWorldの9 cppを追加した60/52 cppでLinux Debug/Release・依存監査・変更前後と新旧Worldのビット一致を確認。#686マージ、PHS05のWindows/Linux独立CPU CIとWindows Build成功。PHS06A/PHS06Bは各Domainの63 cppを追加した124/116 cppでLinux Debug/Release・依存監査・変更前後のScene経路のビット一致を確認。#688マージ、PHS06のWindows/Linux独立CPU CIとWindows Build成功。PHS07は流体と剛体の連成、剛体接触の熱伝導、固定Step、保存量の観測の7 cppを追加した131/123 cppでLinux Debug/Release・依存監査・変更前後のScene経路のビット一致を確認。GPU実機、Windowsでの全体回帰は未確認。"
+status_evidence: "本文§2.3〜§2.12・§8。#682マージ、PHS01独立Windows/Linux CI 4/4×2成功。PHS02の33/25 cpp、Linux4構成24+4 CTest、混合2構成、Jobs/Allocator/計測比較・依存監査成功。#683マージ、PHS02独立CPU CI成功。PHS03はField/Grid/SDFの7 cppを追加した40/32 cppでLinux Debug/Release・依存監査・分割前後のビット一致を確認。#684マージ、PHS03のWindows/Linux独立CPU CIとWindows Build成功。PHS04A/PHS04Bは衝突形状・接触・衝突候補の11 cppを追加した51/43 cppでLinux Debug/Release・依存監査・変更前後のビット一致を確認。#685マージ、PHS04のWindows/Linux独立CPU CIとWindows Build成功。PHS05A/PHS05Bは剛体計算と独立RigidBodyWorldの9 cppを追加した60/52 cppでLinux Debug/Release・依存監査・変更前後と新旧Worldのビット一致を確認。#686マージ、PHS05のWindows/Linux独立CPU CIとWindows Build成功。PHS06A/PHS06Bは各Domainの63 cppを追加した124/116 cppでLinux Debug/Release・依存監査・変更前後のScene経路のビット一致を確認。#688マージ、PHS06のWindows/Linux独立CPU CIとWindows Build成功。PHS07は流体と剛体の連成、剛体接触の熱伝導、固定Step、保存量の観測の7 cppを追加した131/123 cppでLinux Debug/Release・依存監査・変更前後のScene経路のビット一致を確認。#689マージ、PHS07のWindows/Linux独立CPU CIとWindows Build成功。PHS08はGPU計算13 cppとOpenGLの実行環境3 cppを、CPUライブラリから分けた任意ターゲットとして追加し、失敗時のCPU切り替えと、ソフトウェア描画でのCPU計算との一致を確認。GPU実機、Windowsでの全体回帰は未確認。"
 tags:
   - physics
   - standalone
@@ -24,7 +24,7 @@ tags:
 - 対象: `kou42/Raven` / `master` / [基準コミット 2defbb6569b4b2bc6583a4a69455361b4bba32fe](https://github.com/kou42/Raven/commit/2defbb6569b4b2bc6583a4a69455361b4bba32fe)（PR #678 マージ後）
 - 前回調査基準: [79859168d0b02f1803e426ff620e76c36c800aa3](https://github.com/kou42/Raven/commit/79859168d0b02f1803e426ff620e76c36c800aa3)。比較した差分はロードマップ・一覧・legacy分類のみで、Physics製品コードに変更なし。
 - 主対象: `Root/Root/Raven/Physics`、その依存する Math / Core / Graph、Scene / RHI / Diagnostics の接続境界、MSBuild / CMake / テスト。
-- ステータス: **in-progress（PHS00/PHS01マージ済み、PHS01 Windows/Linux独立CI成功、PHS02マージ済み・独立CI成功、PHS03マージ済み・CI成功、PHS04A/PHS04Bマージ済み・CI成功、PHS05A/PHS05Bマージ済み・CI成功、反発係数とSleepの修正（#687）マージ済み・CI成功、PHS06A/PHS06Bマージ済み・CI成功、PHS07をレビュー待ち、GPU実機/全体回帰は未確認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
+- ステータス: **in-progress（PHS00/PHS01マージ済み、PHS01 Windows/Linux独立CI成功、PHS02マージ済み・独立CI成功、PHS03マージ済み・CI成功、PHS04A/PHS04Bマージ済み・CI成功、PHS05A/PHS05Bマージ済み・CI成功、反発係数とSleepの修正（#687）マージ済み・CI成功、PHS06A/PHS06Bマージ済み・CI成功、PHS07マージ済み・CI成功、PHS08をレビュー待ち、GPU実機/全体回帰は未確認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
 
 ## 1. 目的・採用範囲
 
@@ -191,6 +191,15 @@ tags:
 - 柔体と剛体、格子の流体と熱、SDFの境界は採用していない。Scene側の `PhysicsSimulationWorld` の順序と数値は変えていない。
 - `Raven::PhysicsCPU` に7 cppを追加し、Jobs/Heap有効で131 cpp、両方無効で123 cpp。
 
+### 2.12 PHS08 GPU計算の任意ターゲット（2027-01-02 JST）
+
+#689マージ後のユーザーの依頼を受けて実装。詳細: [PHS08 Implementation](Raven_Physics_Standalone_PHS08_Implementation.md)。
+
+- GPUの計算13 cppを `Raven::PhysicsGPU`、OpenGLの実行環境3 cppを `Raven::PhysicsGPUOpenGL` として、既定で無効のターゲットに分けた。`Raven::PhysicsCPU` の範囲は変えていない。
+- Shaderは、利用側が渡すフォルダから読む。カレントフォルダに依存しない。
+- 自動でCPUへ切り替わるのは、固定刻みのSPHだけである。
+- Vulkan / DirectX 12の独立したBackendは採用していない。実機のGPUでは確認していない。
+
 ## 3. 目標アーキテクチャ・依存規約
 
 物理フォルダ名とターゲット名を1:1対応させる必要はない。名前は提案。CMake側の論理TargetとMSBuild側の静的ライブラリはPHS00で対応表を確定する。
@@ -278,7 +287,7 @@ target_link_libraries(MySimulation PRIVATE Raven::PhysicsCPU)
 
 ## 5. 実装マイルストーンと開始条件
 
-PHS00〜PHS06Bはマージ済み、PHS07はレビュー待ち、PHS08以降は未着手。各IDを1つの承認単位とし、個別にPRを作成する（PHS04A・PHS04B、PHS05A・PHS05B、PHS06A・PHS06Bは、ユーザーの依頼によりそれぞれ1つのPRにまとめた）。PHS00の結果で候補名/スコープ/検証閾値を確定。表の依存は技術的な前提であり自動着手許可ではない。
+PHS00〜PHS07はマージ済み、PHS08はレビュー待ち、PHS09以降は未着手。各IDを1つの承認単位とし、個別にPRを作成する（PHS04A・PHS04B、PHS05A・PHS05B、PHS06A・PHS06Bは、ユーザーの依頼によりそれぞれ1つのPRにまとめた）。PHS00の結果で候補名/スコープ/検証閾値を確定。表の依存は技術的な前提であり自動着手許可ではない。
 
 | ID | 目的 | 依存 | 優先 | ゲート |
 | --- | --- | --- | --- | --- |
@@ -477,8 +486,8 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 | PHS05B | #685マージ後にPHS05A・PHS05Bをまとめて開始依頼（2027-01-01 21:06 JST） | MERGED（#686） | PARTIAL（Linux・Windows独立CPU CIとWindows Build PASS、全体実行回帰は未確認） | [PHS05 Implementation](Raven_Physics_Standalone_PHS05_Implementation.md) |
 | PHS06A | 反発係数とSleepの修正後にPHS06A・PHS06Bを対応する依頼（2027-01-01 21:51 JST） | MERGED（#688） | PARTIAL（Linux・Windows独立CPU CIとWindows Build PASS、全体実行回帰は未確認） | [PHS06 Implementation](Raven_Physics_Standalone_PHS06_Implementation.md) |
 | PHS06B | 反発係数とSleepの修正後にPHS06A・PHS06Bを対応する依頼（2027-01-01 21:51 JST） | MERGED（#688） | PARTIAL（Linux・Windows独立CPU CIとWindows Build PASS、全体実行回帰は未確認） | [PHS06 Implementation](Raven_Physics_Standalone_PHS06_Implementation.md) |
-| PHS07 | #688マージ後に開始依頼（2027-01-01 23:02 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（Linux PASS、Windows CI・Windows実行は未確認） | [PHS07 Implementation](Raven_Physics_Standalone_PHS07_Implementation.md) |
-| PHS08 | 未承認 | NOT_STARTED | NOT_RUN | 任意の採用候補 |
+| PHS07 | #688マージ後に開始依頼（2027-01-01 23:02 JST） | MERGED（#689） | PARTIAL（Linux・Windows独立CPU CIとWindows Build PASS、全体実行回帰は未確認） | [PHS07 Implementation](Raven_Physics_Standalone_PHS07_Implementation.md) |
+| PHS08 | #689マージ後に開始依頼（2027-01-01 23:52 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（Linux PASS、Shaderはソフトウェア描画のみ。GPU実機・Windowsは未確認） | [PHS08 Implementation](Raven_Physics_Standalone_PHS08_Implementation.md) |
 | PHS09 | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
 | PHS10 | 未承認 | NOT_STARTED | NOT_RUN | 後続採用候補 |
 
@@ -504,7 +513,10 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 
 2027-01-01: #688マージ、独立CPU CIとWindows Build（Debug/Release）の成功を確認。ユーザーの依頼（23:02 JST）により、PHS07を実装。流体と剛体の連成と、剛体の接触による熱伝導の計算をSceneから分け、独立した `SimulationWorld` と剛体の観測を加えて、CPUライブラリへ7 cppを追加。Linuxの各構成・既存自己テスト・Scene経路の変更前後のビット一致を確認。
 
-### 次の確認 — PHS07レビュー
+2027-01-02: #689マージ、独立CPU CIとWindows Build（Debug/Release）の成功を確認。ユーザーの依頼（2027-01-01 23:52 JST）により、PHS08を実装。GPU計算とOpenGLの実行環境を、既定で無効の2つのターゲットに分けた。失敗時のCPU切り替え、ソフトウェア描画でのCPU計算との一致、既存のOpenGL統合テストの変更前後の一致を確認。GPU実機では未実行。
 
-- [PHS07 Implementation](Raven_Physics_Standalone_PHS07_Implementation.md) の変更内容とWindows CIをレビューする。
-- PHS08（GPUの任意ターゲット）とPHS09（配布・CI・公開API）は未着手。開始にはそれぞれ別途承認を得る。
+### 次の確認 — PHS08レビュー
+
+- [PHS08 Implementation](Raven_Physics_Standalone_PHS08_Implementation.md) の変更内容とCIをレビューする。
+- GPU実機での `PhysicsStandalonePHS08OpenGL` と既存のGPU統合テストは未実行。
+- PHS09（配布・CI・公開API）は未着手。開始には別途承認を得る。
