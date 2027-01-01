@@ -1,5 +1,6 @@
 # PHS00 で独立リンクを確認した最小33 cpp、PHS03 の Field / Grid / SDF 7 cpp、PHS04A の衝突形状 8 cpp、
-# PHS04B の衝突候補 3 cpp、PHS05A の剛体計算 5 cpp（ほかにSleepの判定 1 cpp）、PHS05B の剛体World 4 cpp。Root/Root/Raven 相対。
+# PHS04B の衝突候補 3 cpp、PHS05A の剛体計算 5 cpp（ほかにSleepの判定 1 cpp）、PHS05B の剛体World 4 cpp、
+# PHS06A の熱・電磁気・天体 28 cpp、PHS06B の流体・柔体・連続体 35 cpp。Root/Root/Raven 相対。
 # glob は使用しない。Debug/Tests/GPU や未承認 Domain を追加しない。
 # PHS02 のオプションはこの一覧からJobs/Graph、HeapAllocatorだけを除外する。
 set(RAVEN_PHYSICS_STANDALONE_SOURCES
@@ -8,9 +9,17 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Core/Jobs/Graph/JobGraphExecution.cpp
     Core/Jobs/Graph/JobGraphExecutor.cpp
     Core/Jobs/JobSystem.cpp
+    Core/Memory/FrameAllocator.cpp
     Core/Memory/HeapAllocator.cpp
+    Core/Memory/LinearAllocator.cpp
     Graph/Core/AdjacencySnapshot.cpp
     Graph/Core/GraphResult.cpp
+    Physics/Astro/AstroConservation.cpp
+    Physics/Astro/AstroGravityWorld.cpp
+    Physics/Astro/Gravity/BarnesHutGravitySolver.cpp
+    Physics/Astro/Gravity/DirectGravitySolver.cpp
+    Physics/Astro/OrbitalDiagnostics.cpp
+    Physics/Astro/Spatial/AstroOctree.cpp
     Physics/Collision/DynamicAABBTree.cpp
     Physics/Collision/DynamicAABBTreeValidation.cpp
     Physics/Collision/Geometry/BoxContact.cpp
@@ -23,17 +32,51 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Physics/Collision/Geometry/TriangleMeshView.cpp
     Physics/Collision/ProxyBroadPhase.cpp
     Physics/Collision/StaticSDFCollider.cpp
+    Physics/Conservation/Balance/ConservationBudget.cpp
+    Physics/Conservation/Balance/ConservationLedger.cpp
+    Physics/Conservation/Core/ConservationContext.cpp
+    Physics/Conservation/Core/ConservedQuantity.cpp
+    Physics/Conservation/Diagnostics/ConservationResidual.cpp
     Physics/Conservation/Diagnostics/ConservationTolerance.cpp
     Physics/Conservation/MassProperties/CompositeMassProperties.cpp
     Physics/Conservation/MassProperties/InertiaTensor.cpp
     Physics/Conservation/MassProperties/PrimitiveMassProperties.cpp
+    Physics/Conservation/Observation/ConservationCollector.cpp
+    Physics/Conservation/Observation/ConservationSnapshot.cpp
+    Physics/Continuum/AveragedNodalPressure.cpp
+    Physics/Continuum/ContinuumConservation.cpp
+    Physics/Continuum/ContinuumDynamicsParticipant.cpp
     Physics/Continuum/ContinuumTypes.cpp
+    Physics/Continuum/ContinuumWorld.cpp
+    Physics/Continuum/HyperelasticStatic.cpp
+    Physics/Continuum/HyperelasticTetElement.cpp
+    Physics/Continuum/LinearElasticAssembly.cpp
+    Physics/Continuum/LinearElasticDynamics.cpp
     Physics/Continuum/LinearElasticMaterial.cpp
+    Physics/Continuum/LinearElasticMatrixFree.cpp
+    Physics/Continuum/LinearElasticStatic.cpp
+    Physics/Continuum/LinearTetElement.cpp
+    Physics/Continuum/NeoHookeanMaterial.cpp
     Physics/Coupling/ConservativeGridTransfer.cpp
+    Physics/Coupling/ThermalExchange.cpp
+    Physics/Electromagnetism/BarnesHutCoulombSolver.cpp
+    Physics/Electromagnetism/CoulombForce.cpp
+    Physics/Electromagnetism/ElectricField.cpp
+    Physics/Electromagnetism/ElectricPotentialField.cpp
+    Physics/Electromagnetism/ElectromagneticConservation.cpp
+    Physics/Electromagnetism/ElectromagneticWorld.cpp
     Physics/Electromagnetism/GridElectromagnetism.cpp
+    Physics/Electromagnetism/MagneticField.cpp
+    Physics/Electromagnetism/Spatial/CoulombOctree.cpp
+    Physics/Electromagnetism/YeeFDTD.cpp
     Physics/Field/DenseSDFGrid.cpp
     Physics/Field/DenseSDFSource.cpp
     Physics/Field/SparseSDFSnapshot.cpp
+    Physics/Fluid/FluidConservation.cpp
+    Physics/Fluid/FluidSpatialHashGrid.cpp
+    Physics/Fluid/MacFluidReference.cpp
+    Physics/Fluid/SPHKernel.cpp
+    Physics/Fluid/SPHSolver.cpp
     Physics/Numerical/AMR/AMRFluxRegister.cpp
     Physics/Numerical/AMR/AMRHierarchy.cpp
     Physics/Numerical/AMR/AMRPatch.cpp
@@ -42,6 +85,7 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Physics/Numerical/Grid/GridGeometry.cpp
     Physics/Numerical/Grid/GridLayout.cpp
     Physics/Numerical/Grid/SparseTileGrid.cpp
+    Physics/Numerical/Interpolation/GridSampling.cpp
     Physics/Numerical/Interpolation/Interpolation.cpp
     Physics/Numerical/Linear/LinearSolver.cpp
     Physics/Numerical/Linear/PoissonOperator.cpp
@@ -53,6 +97,7 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Physics/Numerical/Transport/GridTransport.cpp
     Physics/Numerical/Transport/ImplicitGridTransportOperator.cpp
     Physics/Numerical/Transport/Scheme/TransportSchemes.cpp
+    Physics/Particle/ParticleSpatialHashGrid.cpp
     Physics/RigidBody/ContactConstraintSolver.cpp
     Physics/RigidBody/ContactPersistence.cpp
     Physics/RigidBody/JointConstraintSolver.cpp
@@ -63,7 +108,26 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Physics/RigidBody/RigidBodyWorldQuery.cpp
     Physics/RigidBody/RigidBodyWorldStep.cpp
     Physics/RigidBodyMassProperties.cpp
+    Physics/SoftBody/SoftBodyCloth.cpp
+    Physics/SoftBody/SoftBodyConservation.cpp
+    Physics/SoftBody/SoftBodyIntegratedStep.cpp
+    Physics/SoftBody/SoftBodyJelly.cpp
+    Physics/SoftBody/SoftBodyJellySurface.cpp
+    Physics/SoftBody/SoftBodyParticleTriangleSelfCollision.cpp
+    Physics/SoftBody/SoftBodySelfCollision.cpp
+    Physics/SoftBody/SoftBodySolver.cpp
+    Physics/SoftBody/SoftBodySpatialHashGrid.cpp
+    Physics/SoftBody/SoftBodyTemporaryCandidateOutput.cpp
+    Physics/SoftBody/SoftBodyTriangleSpatialHashGrid.cpp
+    Physics/SoftBody/SoftBodyTriangleSpatialHashGridDebug.cpp
+    Physics/SoftBody/SoftBodyVolumeStep.cpp
+    Physics/SoftBody/XPBDVolumeConstraint.cpp
+    Physics/Spatial/LongRangeOctree.cpp
     Physics/Thermal/GridTemperatureField.cpp
+    Physics/Thermal/TemperatureField.cpp
+    Physics/Thermal/TemperatureFieldRegistry.cpp
+    Physics/Thermal/ThermalConservation.cpp
+    Physics/Thermal/ThermalWorld.cpp
 )
 
 # この段階の単独 include 確認対象。安定公開APIの宣言ではない。
@@ -124,4 +188,77 @@ set(RAVEN_PHYSICS_STANDALONE_HEADERS
     Physics/Numerical/Transport/AMRDiffusion1D.h
     Physics/Numerical/Transport/AMRDiffusion2D.h
     Physics/Numerical/Transport/AMRDiffusion3D.h
+    Core/Memory/FrameAllocator.h
+    Core/Memory/LinearAllocator.h
+    Physics/Astro/AstroConservation.h
+    Physics/Astro/AstroGravityWorld.h
+    Physics/Astro/AstroStatistics.h
+    Physics/Astro/AstroVector.h
+    Physics/Astro/Gravity/BarnesHutGravitySolver.h
+    Physics/Astro/Gravity/DirectGravitySolver.h
+    Physics/Astro/Gravity/GravitySolver.h
+    Physics/Astro/OrbitalDiagnostics.h
+    Physics/Astro/Spatial/AstroOctree.h
+    Physics/Conservation/Balance/ConservationBudget.h
+    Physics/Conservation/Balance/ConservationLedger.h
+    Physics/Conservation/Core/ConservationContext.h
+    Physics/Conservation/Core/ConservedQuantity.h
+    Physics/Conservation/Diagnostics/ConservationResidual.h
+    Physics/Conservation/Observation/ConservationCollector.h
+    Physics/Conservation/Observation/ConservationSnapshot.h
+    Physics/Continuum/AveragedNodalPressure.h
+    Physics/Continuum/ContinuumConservation.h
+    Physics/Continuum/ContinuumDynamicsParticipant.h
+    Physics/Continuum/ContinuumWorld.h
+    Physics/Continuum/HyperelasticStatic.h
+    Physics/Continuum/HyperelasticTetElement.h
+    Physics/Continuum/LinearElasticAssembly.h
+    Physics/Continuum/LinearElasticDynamics.h
+    Physics/Continuum/LinearElasticMatrixFree.h
+    Physics/Continuum/LinearElasticStatic.h
+    Physics/Continuum/LinearTetElement.h
+    Physics/Continuum/NeoHookeanMaterial.h
+    Physics/Coupling/ExchangeStepLog.h
+    Physics/Coupling/ThermalExchange.h
+    Physics/Electromagnetism/BarnesHutCoulombSolver.h
+    Physics/Electromagnetism/CoulombForce.h
+    Physics/Electromagnetism/ElectricField.h
+    Physics/Electromagnetism/ElectricPotentialField.h
+    Physics/Electromagnetism/ElectromagneticConservation.h
+    Physics/Electromagnetism/ElectromagneticStatistics.h
+    Physics/Electromagnetism/ElectromagneticWorld.h
+    Physics/Electromagnetism/MagneticField.h
+    Physics/Electromagnetism/Spatial/CoulombOctree.h
+    Physics/Electromagnetism/YeeFDTD.h
+    Physics/Fluid/FluidConservation.h
+    Physics/Fluid/FluidParticle.h
+    Physics/Fluid/FluidSimulationParticipant.h
+    Physics/Fluid/FluidSpatialHashGrid.h
+    Physics/Fluid/MacFluidReference.h
+    Physics/Fluid/SPHKernel.h
+    Physics/Fluid/SPHSettings.h
+    Physics/Fluid/SPHSolver.h
+    Physics/Numerical/Interpolation/GridSampling.h
+    Physics/Particle/ParticleSpatialHashGrid.h
+    Physics/SoftBody/SoftBodyCloth.h
+    Physics/SoftBody/SoftBodyConservation.h
+    Physics/SoftBody/SoftBodyJelly.h
+    Physics/SoftBody/SoftBodyJellySurface.h
+    Physics/SoftBody/SoftBodyParticle.h
+    Physics/SoftBody/SoftBodyParticleTriangleSelfCollision.h
+    Physics/SoftBody/SoftBodySelfCollision.h
+    Physics/SoftBody/SoftBodySimulationParticipant.h
+    Physics/SoftBody/SoftBodySolver.h
+    Physics/SoftBody/SoftBodySpatialHashGrid.h
+    Physics/SoftBody/SoftBodyTriangleSpatialHashGrid.h
+    Physics/SoftBody/XPBDDihedralConstraint.h
+    Physics/SoftBody/XPBDDistanceConstraint.h
+    Physics/SoftBody/XPBDVolumeConstraint.h
+    Physics/Spatial/LongRangeOctree.h
+    Physics/Thermal/TemperatureField.h
+    Physics/Thermal/TemperatureFieldRegistry.h
+    Physics/Thermal/ThermalBody.h
+    Physics/Thermal/ThermalConservation.h
+    Physics/Thermal/ThermalMaterial.h
+    Physics/Thermal/ThermalWorld.h
 )

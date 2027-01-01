@@ -1,4 +1,4 @@
-"""Build and test the standalone CPU physics library (PHS01-PHS05B), including a separately configured external consumer."""
+"""Build and test the standalone CPU physics library (PHS01-PHS06B), including a separately configured external consumer."""
 import argparse
 import ast
 from collections import Counter
@@ -50,7 +50,76 @@ PHS05_SOURCES = {
     "Physics/RigidBody/RigidBodyWorldStep.cpp",
     "Physics/RigidBodyMassProperties.cpp",
 }
-ADDED_SOURCES = PHS03_SOURCES | PHS04_SOURCES | PHS05_SOURCES
+# PHS06Aで加えた熱・電磁気・天体と、それらが使う保存量の記録。
+PHS06A_SOURCES = {
+    "Physics/Astro/AstroConservation.cpp",
+    "Physics/Astro/AstroGravityWorld.cpp",
+    "Physics/Astro/Gravity/BarnesHutGravitySolver.cpp",
+    "Physics/Astro/Gravity/DirectGravitySolver.cpp",
+    "Physics/Astro/OrbitalDiagnostics.cpp",
+    "Physics/Astro/Spatial/AstroOctree.cpp",
+    "Physics/Conservation/Balance/ConservationBudget.cpp",
+    "Physics/Conservation/Balance/ConservationLedger.cpp",
+    "Physics/Conservation/Core/ConservationContext.cpp",
+    "Physics/Conservation/Core/ConservedQuantity.cpp",
+    "Physics/Conservation/Diagnostics/ConservationResidual.cpp",
+    "Physics/Conservation/Observation/ConservationCollector.cpp",
+    "Physics/Conservation/Observation/ConservationSnapshot.cpp",
+    "Physics/Coupling/ThermalExchange.cpp",
+    "Physics/Electromagnetism/BarnesHutCoulombSolver.cpp",
+    "Physics/Electromagnetism/CoulombForce.cpp",
+    "Physics/Electromagnetism/ElectricField.cpp",
+    "Physics/Electromagnetism/ElectricPotentialField.cpp",
+    "Physics/Electromagnetism/ElectromagneticConservation.cpp",
+    "Physics/Electromagnetism/ElectromagneticWorld.cpp",
+    "Physics/Electromagnetism/MagneticField.cpp",
+    "Physics/Electromagnetism/Spatial/CoulombOctree.cpp",
+    "Physics/Electromagnetism/YeeFDTD.cpp",
+    "Physics/Spatial/LongRangeOctree.cpp",
+    "Physics/Thermal/TemperatureField.cpp",
+    "Physics/Thermal/TemperatureFieldRegistry.cpp",
+    "Physics/Thermal/ThermalConservation.cpp",
+    "Physics/Thermal/ThermalWorld.cpp",
+}
+# PHS06Bで加えた流体・柔体・連続体と、柔体が使うFrameAllocator。
+PHS06B_SOURCES = {
+    "Core/Memory/FrameAllocator.cpp",
+    "Core/Memory/LinearAllocator.cpp",
+    "Physics/Continuum/AveragedNodalPressure.cpp",
+    "Physics/Continuum/ContinuumConservation.cpp",
+    "Physics/Continuum/ContinuumDynamicsParticipant.cpp",
+    "Physics/Continuum/ContinuumWorld.cpp",
+    "Physics/Continuum/HyperelasticStatic.cpp",
+    "Physics/Continuum/HyperelasticTetElement.cpp",
+    "Physics/Continuum/LinearElasticAssembly.cpp",
+    "Physics/Continuum/LinearElasticDynamics.cpp",
+    "Physics/Continuum/LinearElasticMatrixFree.cpp",
+    "Physics/Continuum/LinearElasticStatic.cpp",
+    "Physics/Continuum/LinearTetElement.cpp",
+    "Physics/Continuum/NeoHookeanMaterial.cpp",
+    "Physics/Fluid/FluidConservation.cpp",
+    "Physics/Fluid/FluidSpatialHashGrid.cpp",
+    "Physics/Fluid/MacFluidReference.cpp",
+    "Physics/Fluid/SPHKernel.cpp",
+    "Physics/Fluid/SPHSolver.cpp",
+    "Physics/Numerical/Interpolation/GridSampling.cpp",
+    "Physics/Particle/ParticleSpatialHashGrid.cpp",
+    "Physics/SoftBody/SoftBodyCloth.cpp",
+    "Physics/SoftBody/SoftBodyConservation.cpp",
+    "Physics/SoftBody/SoftBodyIntegratedStep.cpp",
+    "Physics/SoftBody/SoftBodyJelly.cpp",
+    "Physics/SoftBody/SoftBodyJellySurface.cpp",
+    "Physics/SoftBody/SoftBodyParticleTriangleSelfCollision.cpp",
+    "Physics/SoftBody/SoftBodySelfCollision.cpp",
+    "Physics/SoftBody/SoftBodySolver.cpp",
+    "Physics/SoftBody/SoftBodySpatialHashGrid.cpp",
+    "Physics/SoftBody/SoftBodyTemporaryCandidateOutput.cpp",
+    "Physics/SoftBody/SoftBodyTriangleSpatialHashGrid.cpp",
+    "Physics/SoftBody/SoftBodyTriangleSpatialHashGridDebug.cpp",
+    "Physics/SoftBody/SoftBodyVolumeStep.cpp",
+    "Physics/SoftBody/XPBDVolumeConstraint.cpp",
+}
+ADDED_SOURCES = PHS03_SOURCES | PHS04_SOURCES | PHS05_SOURCES | PHS06A_SOURCES | PHS06B_SOURCES
 
 
 def verify_manifest(root):
@@ -65,8 +134,8 @@ def verify_manifest(root):
                     if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "MINIMAL"
                                                            for target in node.targets))
     baseline_sources = tuple(source for source in sources if source not in ADDED_SOURCES)
-    if baseline_sources != expected or len(expected) != 33 or len(sources) != 61 or not ADDED_SOURCES <= set(sources):
-        raise ValueError("Manifest does not match the PHS00 33-source baseline plus the PHS03, PHS04 and PHS05 sources")
+    if baseline_sources != expected or len(expected) != 33 or len(sources) != 124 or not ADDED_SOURCES <= set(sources):
+        raise ValueError("Manifest does not match the PHS00 33-source baseline plus the PHS03, PHS04, PHS05 and PHS06 sources")
     owners = {source: [] for source in sources}
     project_root = root / "Root/Root"
     for props in project_root.glob("*.Items.props"):
@@ -138,7 +207,8 @@ def audit_linux(root, build, sources, jobs_enabled, heap_enabled):
     forbidden = re.compile(r"Raven::(?:Scene|Renderer|RHI|Application|Diagnostics|Platform|UI|Audio)\b|\b(?:glfw\w+|vk[A-Z]\w+|D3D\w+)", re.IGNORECASE)
     if forbidden.search(symbols) or forbidden.search(unresolved):
         raise ValueError("Unexpected engine/graphics symbol in CPU archive or linked consumer")
-    if not jobs_enabled and re.search(r"Raven::(?:JobSystem|JobGraph\w*)\b", symbols + unresolved):
+    # SPHSolver::Stepの引数は、Jobsなしでも前方宣言のJobSystem*を含む。型名ではなく、実体のメンバーだけを調べる。
+    if not jobs_enabled and re.search(r"Raven::(?:JobSystem|JobGraph\w*)::", symbols + unresolved):
         raise ValueError("Jobs symbols in serial CPU archive")
     if not heap_enabled and "Raven::HeapAllocator::" in symbols + unresolved:
         raise ValueError("HeapAllocator symbols in standard CPU archive")
