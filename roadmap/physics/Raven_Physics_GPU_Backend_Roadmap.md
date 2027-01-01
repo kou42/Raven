@@ -8,7 +8,7 @@ status: in-progress
 verification: partial
 reviewed_at: "2027-01-02"
 scope: "GPUの物理計算を、Scene描画なしのVulkanとDirectX 12で外部から使えるようにする。"
-status_evidence: "本文§2（コード調査とシェーダーのコンパイル確認）・§7（承認記録）。PGB00で実行の契約と既存テストの基準を記録。PGB01でEncoderをScene描画用Contextから分離。PGB02〜PGB04でシェーダーの供給とVulkanの独立実行環境を追加。GPU実機は未確認。"
+status_evidence: "本文§2（コード調査とシェーダーのコンパイル確認）・§7（承認記録）。PGB00で実行の契約と既存テストの基準を記録。PGB01でEncoderをScene描画用Contextから分離。PGB02〜PGB04でシェーダーの供給とVulkanの独立実行環境を追加。PGB05・PGB06でDirectX 12の独立実行環境とHLSLの流体を追加。GPU実機は未確認。"
 dependencies:
   - raven-physics-standalone
 tags: [physics, gpu, vulkan, directx12, rhi, compute, standalone]
@@ -20,9 +20,9 @@ tags: [physics, gpu, vulkan, directx12, rhi, compute, standalone]
 - 基準: `da2c6c96`（[#690](https://github.com/kou42/Raven/pull/690) マージ後）
 - 親計画: [Raven_Physics_Standalone_Roadmap.md](Raven_Physics_Standalone_Roadmap.md)。PHS08で見送った範囲を引き継ぐ。
 - 関連: [GPU Compute Foundation](../rhi/Raven_GPU_Compute_Foundation_Roadmap.md)、[RHI統一](../rhi/RAVEN_RHI_UNIFICATION_ROADMAP.md)
-- ステータス: **in-progress**。PGB00（契約と基準）とPGB01（Encoderの分離）はマージ済み。PGB02〜PGB04（シェーダーの供給、Vulkanの独立実行環境、Vulkanでの流体）をレビュー待ち。PGB05〜PGB08は未承認・未着手である。
+- ステータス: **in-progress**。PGB00〜PGB04（契約と基準、Encoderの分離、シェーダーの供給、Vulkanの独立実行環境と流体）はマージ済み。PGB05・PGB06（DirectX 12の独立実行環境と流体）をレビュー待ち。PGB07・PGB08は未承認・未着手である。
 - 契約と計測結果: [PGB00 基準と契約](Raven_Physics_GPU_Backend_PGB00_Contract.md)
-- 実装記録: [PGB01](Raven_Physics_GPU_Backend_PGB01_Implementation.md)、[PGB02〜PGB04](Raven_Physics_GPU_Backend_PGB02_PGB04_Implementation.md)
+- 実装記録: [PGB01](Raven_Physics_GPU_Backend_PGB01_Implementation.md)、[PGB02〜PGB04](Raven_Physics_GPU_Backend_PGB02_PGB04_Implementation.md)、[PGB05・PGB06](Raven_Physics_GPU_Backend_PGB05_PGB06_Implementation.md)
 
 ## 1. 目的と範囲
 
@@ -234,11 +234,11 @@ RHI統一ロードマップは、2027-01-02時点でRU10〜RU13が「実装済�
 | --- | --- | --- | --- | --- |
 | PGB00 | 開始依頼（2027-01-02 00:34 JST） | MERGED（[#692](https://github.com/kou42/Raven/pull/692)） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB00 基準と契約](Raven_Physics_GPU_Backend_PGB00_Contract.md) |
 | PGB01 | 開始依頼（2027-01-02 04:25 JST） | MERGED（[#693](https://github.com/kou42/Raven/pull/693)） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB01 実装記録](Raven_Physics_GPU_Backend_PGB01_Implementation.md) |
-| PGB02 | 開始依頼（2027-01-02 05:24 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB02〜PGB04 実装記録](Raven_Physics_GPU_Backend_PGB02_PGB04_Implementation.md) |
-| PGB03 | 開始依頼（2027-01-02 05:24 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB02〜PGB04 実装記録](Raven_Physics_GPU_Backend_PGB02_PGB04_Implementation.md) |
-| PGB04 | 開始依頼（2027-01-02 05:24 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB02〜PGB04 実装記録](Raven_Physics_GPU_Backend_PGB02_PGB04_Implementation.md) |
-| PGB05 | 未承認 | NOT_STARTED | NOT_RUN | — |
-| PGB06 | 未承認 | NOT_STARTED | NOT_RUN | — |
+| PGB02 | 開始依頼（2027-01-02 05:24 JST） | MERGED（[#694](https://github.com/kou42/Raven/pull/694)） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB02〜PGB04 実装記録](Raven_Physics_GPU_Backend_PGB02_PGB04_Implementation.md) |
+| PGB03 | 開始依頼（2027-01-02 05:24 JST） | MERGED（[#694](https://github.com/kou42/Raven/pull/694)） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB02〜PGB04 実装記録](Raven_Physics_GPU_Backend_PGB02_PGB04_Implementation.md) |
+| PGB04 | 開始依頼（2027-01-02 05:24 JST） | MERGED（[#694](https://github.com/kou42/Raven/pull/694)） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB02〜PGB04 実装記録](Raven_Physics_GPU_Backend_PGB02_PGB04_Implementation.md) |
+| PGB05 | 開始依頼（2027-01-02 06:40 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB05・PGB06 実装記録](Raven_Physics_GPU_Backend_PGB05_PGB06_Implementation.md) |
+| PGB06 | 開始依頼（2027-01-02 06:40 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB05・PGB06 実装記録](Raven_Physics_GPU_Backend_PGB05_PGB06_Implementation.md) |
 | PGB07 | 未承認 | NOT_STARTED | NOT_RUN | — |
 | PGB08 | 未承認 | NOT_STARTED | NOT_RUN | — |
 
@@ -250,10 +250,12 @@ RHI統一ロードマップは、2027-01-02時点でRU10〜RU13が「実装済�
 
 2027-01-02: ユーザーの依頼（05:24 JST、「PGB04までまとめて対応」）により、PGB02〜PGB04を1つのPRで実施。コンパイル済みシェーダーの供給、ウィンドウを使わないVulkanの計算Context、Vulkanでの流体を加えた。可変刻みのSPHは、倍精度に対応するGPUだけで有効にした。
 
+2027-01-02: ユーザーの依頼（06:40 JST、「PGB06までまとめて対応」）により、PGB05とPGB06を1つのPRで実施。ウィンドウを使わないDirectX 12の計算Context、HLSLで書いたSPHと格子の流体、GLSLとHLSLの片方だけの変更の検出、WARPでのCIを加えた。
+
 ### 次の確認
 
-- PGB02〜PGB04の変更をレビューする。GPU実機で、`PhysicsStandalonePGB03Vulkan` と、既存のVulkan / DirectX 12の統合テストを実行する。
-- PGB05は、別途承認を得てから始める。
+- PGB05・PGB06の変更をレビューする。GPU実機で、`PhysicsStandalonePGB03Vulkan`、`PhysicsStandalonePGB05DX12` と、既存のVulkan / DirectX 12の統合テストを実行する。
+- PGB07は、別途承認を得てから始める。
 
 ## 8. 参照
 
