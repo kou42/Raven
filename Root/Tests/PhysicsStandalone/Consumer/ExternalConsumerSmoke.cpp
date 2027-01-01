@@ -7,6 +7,8 @@
 #include "Raven/Physics/Electromagnetism/ElectromagneticWorld.h"
 #include "Raven/Physics/Field/DenseSDFGrid.h"
 #include "Raven/Physics/Field/DenseSDFSource.h"
+#include "Raven/Physics/Fluid/FluidCouplingBinding.h"
+#include "Raven/Physics/Fluid/FluidSimulationParticipant.h"
 #include "Raven/Physics/Fluid/SPHSolver.h"
 #include "Raven/Physics/Numerical/Execution/CPU/CpuDotProduct.h"
 #include "Raven/Physics/Numerical/Grid/FieldView.h"
@@ -14,6 +16,7 @@
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
 #include "Raven/Physics/RigidBody/RigidBodyWorld.h"
 #include "Raven/Physics/SoftBody/SoftBodyCloth.h"
+#include "Raven/Physics/Standalone/SimulationWorld.h"
 #include "Raven/Physics/Thermal/ThermalWorld.h"
 #if RAVEN_PHYSICS_ENABLE_JOBS
 #include "Raven/Core/Jobs/JobSystem.h"
@@ -245,6 +248,47 @@ void TestStateDomains()
     Check(Continuum::AssembleLinearElasticStiffness(points, cells, *material).HasValue(), "continuum stiffness");
 }
 
+// 利用側が粒子と計算方法を所有し、SimulationWorldへ1回のStepとして組み込む例。
+class ConsumerFluid final : public Raven::ph::FluidSimulationParticipant
+{
+public:
+    ConsumerFluid()
+    {
+        m_Binding.Particles = &m_Particles;
+        m_Binding.RigidBodySettings.ParticleRadius = 0.1f;
+        Raven::ph::FluidParticle particle{};
+        particle.Position = { 0.0f, 0.55f, 0.0f };
+        particle.Velocity = { 0.0f, -2.0f, 0.0f };
+        particle.Mass = 1.0f;
+        m_Particles.push_back(particle);
+    }
+
+    void SimulateFluid(float fixedDeltaTime) override { m_Solver.Step(m_Particles, fixedDeltaTime); }
+    Raven::ph::FluidCouplingBinding* GetFluidCouplingBinding() override { return &m_Binding; }
+    void SynchronizeFluidOutput() override {}
+
+private:
+    Raven::ph::SPHSolver m_Solver{ Raven::ph::SPHSettings{} };
+    std::vector<Raven::ph::FluidParticle> m_Particles;
+    Raven::ph::FluidCouplingBinding m_Binding{};
+};
+
+void TestCoupledWorld()
+{
+    Raven::ph::SimulationWorld world;
+    Raven::ph::RigidBodyDescription sphere{};
+    sphere.Shape.Type = Raven::ColliderType::Sphere;
+    sphere.Shape.Radius = 0.5f;
+    sphere.UseGravity = false;
+    const Raven::ph::RigidBodyId body = world.GetRigidBodyWorld().CreateBody(sphere);
+    ConsumerFluid fluid;
+    Check(world.RegisterFluid(fluid), "register consumer fluid");
+    const auto advanced = world.Advance(1.0f / 64.0f, 1.0f / 64.0f, 4);
+    Check(advanced.Result == Raven::ph::SimulationStepResult::Completed && advanced.CompletedSteps == 1, "coupled step");
+    Raven::ph::RigidBodyState state{};
+    Check(world.GetRigidBodyWorld().TryGetState(body, state) && state.LinearVelocity.y < 0.0f, "fluid pushes the body");
+}
+
 void TestLinearSolve()
 {
     // 2セルの Neumann Poisson。x0=0 の基準値に対し source=(-2,2) の解は (0,2)。
@@ -336,6 +380,7 @@ int main()
     TestRigidBodyWorld();
     TestForceDomains();
     TestStateDomains();
+    TestCoupledWorld();
     TestLinearSolve();
     TestExecution();
     std::puts("Physics standalone external consumer PASS");

@@ -1,4 +1,4 @@
-"""Build and test the standalone CPU physics library (PHS01-PHS06B), including a separately configured external consumer."""
+"""Build and test the standalone CPU physics library (PHS01-PHS07), including a separately configured external consumer."""
 import argparse
 import ast
 from collections import Counter
@@ -119,7 +119,17 @@ PHS06B_SOURCES = {
     "Physics/SoftBody/SoftBodyVolumeStep.cpp",
     "Physics/SoftBody/XPBDVolumeConstraint.cpp",
 }
-ADDED_SOURCES = PHS03_SOURCES | PHS04_SOURCES | PHS05_SOURCES | PHS06A_SOURCES | PHS06B_SOURCES
+# PHS07で加えた流体と剛体の連成、接触による熱伝導、剛体の観測、固定Stepの入口。
+PHS07_SOURCES = {
+    "Physics/Coupling/FluidColliderContact.cpp",
+    "Physics/Coupling/FluidRigidBodyExchange.cpp",
+    "Physics/Coupling/FluidRigidBodyKernel.cpp",
+    "Physics/Coupling/FluidRigidBodyWorldCoupling.cpp",
+    "Physics/Coupling/RigidThermalContact.cpp",
+    "Physics/RigidBody/RigidBodyObservation.cpp",
+    "Physics/Standalone/SimulationWorld.cpp",
+}
+ADDED_SOURCES = PHS03_SOURCES | PHS04_SOURCES | PHS05_SOURCES | PHS06A_SOURCES | PHS06B_SOURCES | PHS07_SOURCES
 
 
 def verify_manifest(root):
@@ -134,8 +144,8 @@ def verify_manifest(root):
                     if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "MINIMAL"
                                                            for target in node.targets))
     baseline_sources = tuple(source for source in sources if source not in ADDED_SOURCES)
-    if baseline_sources != expected or len(expected) != 33 or len(sources) != 124 or not ADDED_SOURCES <= set(sources):
-        raise ValueError("Manifest does not match the PHS00 33-source baseline plus the PHS03, PHS04, PHS05 and PHS06 sources")
+    if baseline_sources != expected or len(expected) != 33 or len(sources) != 131 or not ADDED_SOURCES <= set(sources):
+        raise ValueError("Manifest does not match the PHS00 33-source baseline plus the PHS03, PHS04, PHS05, PHS06 and PHS07 sources")
     owners = {source: [] for source in sources}
     project_root = root / "Root/Root"
     for props in project_root.glob("*.Items.props"):

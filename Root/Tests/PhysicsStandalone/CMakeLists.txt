@@ -118,3 +118,6 @@ raven_physics_test(PhysicsStandaloneContinuumAssembly ../ContinuumAssemblyTests.
 raven_physics_test(PhysicsStandaloneContinuumConservation ../ContinuumConservationTests.cpp)
 raven_physics_test(PhysicsStandaloneContinuumDynamics ../ContinuumDynamicsTests.cpp)
 raven_physics_test(PhysicsStandaloneContinuumHyperelastic ../ContinuumHyperelasticTests.cpp)
+
+# PHS07: 製品archiveとCPU公開ヘッダーだけで、連成、固定Step、保存量の台帳を評価する。
+raven_physics_test(PhysicsStandalonePHS07 PHS07Tests.cpp)
