@@ -94,7 +94,7 @@ void CollectStaticShapes(Scene& scene, std::vector<StaticSupport>& shapes, std::
 
 void SolveJointVelocities(Scene& scene, const PhysicsWorld& world,
     const std::vector<JointVelocityConstraint>& joints, std::vector<ContactManifold>& manifolds,
-    const ContactSolverSettings& settings, float dt)
+    float dt)
 {
     if (joints.empty() || dt <= 0.0f)
     {
@@ -145,7 +145,7 @@ void SolveJointVelocities(Scene& scene, const PhysicsWorld& world,
         return world.IsCollisionPairIgnored(bodyEntities[body], supportEntities[support]);
     };
     input.Contacts = related;
-    SolveJointConstraintVelocities(bodies, constraints, input, settings, dt);
+    SolveJointConstraintVelocities(bodies, constraints, input, dt);
 }
 
 } // namespace ph

@@ -75,7 +75,6 @@ void SolveJointConstraintVelocities(
     std::span<const JointBody> bodies,
     std::span<const JointConstraint> joints,
     const JointContactInput& input,
-    const ContactSolverSettings& settings,
     float dt);
 
 // 位置積分の後に、親子のアンカーを重ねるように位置と姿勢を補正します。速度と可動域は扱いません。

@@ -33,6 +33,9 @@ struct ContactPoint
     math::Vec3 LocalAnchorA{0.0f, 0.0f, 0.0f};
     math::Vec3 LocalAnchorB{0.0f, 0.0f, 0.0f};
     float InitialSeparation = 0.0f;
+
+    // 衝突後に離れる速さの目標 [m/s] です。SolveContactConstraints()が、インパルスを加える前の速度から求めます。
+    float RestitutionSpeed = 0.0f;
     bool PositionAnchorsInitialized = false;
 };
 

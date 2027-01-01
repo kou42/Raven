@@ -397,8 +397,7 @@ void RigidBodyWorld::SolveJoints(float dt)
         return IsPairExcluded(m_Scratch.JointBodySlots[body], m_Scratch.SupportSlots[support]);
     };
     input.Contacts = scratch.JointContacts;
-    SolveJointConstraintVelocities(scratch.JointBodies, scratch.JointConstraints, input,
-        m_Settings.ContactSolver, dt);
+    SolveJointConstraintVelocities(scratch.JointBodies, scratch.JointConstraints, input, dt);
 }
 
 // ============================================================================

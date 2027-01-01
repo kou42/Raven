@@ -38,7 +38,6 @@ void SolveJointVelocities(
     const PhysicsWorld& world,
     const std::vector<JointVelocityConstraint>& joints,
     std::vector<ContactManifold>& manifolds,
-    const ContactSolverSettings& settings,
     float dt);
 
 } // namespace ph

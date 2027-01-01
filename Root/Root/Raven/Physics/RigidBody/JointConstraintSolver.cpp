@@ -339,7 +339,6 @@ void SolveJointConstraintVelocities(
     std::span<const JointBody> jointBodies,
     std::span<const JointConstraint> joints,
     const JointContactInput& input,
-    const ContactSolverSettings& settings,
     float dt)
 {
     if (joints.empty() || dt <= 0.0f)
@@ -413,7 +412,7 @@ void SolveJointConstraintVelocities(
         }
         return true;
     };
-    SolveContactConstraintVelocities(input.Contacts, settings, VelocityIterations, solveJoints);
+    SolveContactConstraintVelocities(input.Contacts, VelocityIterations, solveJoints);
 }
 
 void CorrectJointAnchors(const RigidBodyView& parentView, const RigidBodyView& childView, const JointConstraintFrame& frame)

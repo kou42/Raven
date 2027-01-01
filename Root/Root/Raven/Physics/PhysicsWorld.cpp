@@ -805,7 +805,7 @@ void PhysicsWorld::SolveJoints(Scene& scene, float dt)
     // 登録元が解除せずにEntityを破棄した場合も、再利用されたIndexを古い関節で動かさない。
     std::erase_if(m_JointVelocityConstraints, [&](const JointVelocityConstraint& constraint)
         { return scene.IsEntityAlive(constraint.Parent) == false || scene.IsEntityAlive(constraint.Child) == false; });
-    SolveJointVelocities(scene, *this, m_JointVelocityConstraints, m_Manifolds, m_SolverSettings, dt);
+    SolveJointVelocities(scene, *this, m_JointVelocityConstraints, m_Manifolds, dt);
     UpdateSolverDebugStatisticsAfterSolve();
 }
 

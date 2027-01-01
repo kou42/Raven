@@ -40,17 +40,17 @@ struct ContactSolverSettings
 // 非有限値は検査しません。呼んでいる間は、参照先の剛体と接触を移動・解放しないでください。
 
 // Warm Start -> Velocity Iteration -> Position Iteration を実行します。dtが0以下なら何もしません。
+// 反発で離れる速さは、呼んだ時点の近づく速さから接触点ごとに一度だけ決めます。反復回数によって変わりません。
 void SolveContactConstraints(
     std::span<const ContactConstraint> constraints,
     float dt,
     const ContactSolverSettings& settings = ContactSolverSettings{});
 
 // 関節など、ほかの拘束と交互に接触の速度を解きます。1反復ごとにsolveOthersを先に呼び、falseを返したら終了します。
-// 累積インパルスを引き継ぎ、Warm Startと位置補正は行いません。姿勢と慣性は最初に一度だけ求めるため、
+// SolveContactConstraints()が求めた反発の速さと累積インパルスを引き継ぎ、Warm Startと位置補正は行いません。姿勢と慣性は最初に一度だけ求めるため、
 // solveOthersの中で姿勢を変えないでください。
 void SolveContactConstraintVelocities(
     std::span<const ContactConstraint> constraints,
-    const ContactSolverSettings& settings,
     std::uint32_t iterations,
     const std::function<bool()>& solveOthers);
 
