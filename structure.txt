@@ -1991,6 +1991,8 @@ D:.
     |   |   |   |       LongRangeOctree.h
     |   |   |   |
     |   |   |   +---Standalone
+    |   |   |   |       GPUPhysicsShader.cpp
+    |   |   |   |       GPUPhysicsShader.h
     |   |   |   |       SimulationWorld.cpp
     |   |   |   |       SimulationWorld.h
     |   |   |   |

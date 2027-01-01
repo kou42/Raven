@@ -703,7 +703,9 @@
     <ClInclude Include="Raven\Physics\Solver\SolverTemporaryAllocationCounter.h"><Filter>Raven\Physics\Solver</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Spatial\LongRangeOctree.cpp"><Filter>Raven\Physics\Spatial</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Spatial\LongRangeOctree.h"><Filter>Raven\Physics\Spatial</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Standalone\GPUPhysicsShader.cpp"><Filter>Raven\Physics\Standalone</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Standalone\SimulationWorld.cpp"><Filter>Raven\Physics\Standalone</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Standalone\GPUPhysicsShader.h"><Filter>Raven\Physics\Standalone</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\Standalone\SimulationWorld.h"><Filter>Raven\Physics\Standalone</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Thermal\Debug\ThermalContactScene.cpp"><Filter>Raven\Physics\Thermal\Debug</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Thermal\Debug\ThermalContactScene.h"><Filter>Raven\Physics\Thermal\Debug</Filter></ClInclude>

@@ -1,32 +1,36 @@
 #include "Raven/Physics/Fluid/SceneFluidSimulation.h"
+#include "Raven/Physics/Standalone/GPUPhysicsShader.h"
 
 #include <fstream>
 #include <iterator>
 
 namespace Raven::ph
 {
+namespace
+{
+// Ravenのアプリは、Raven/Assetsのあるフォルダから実行する。
+constexpr const char* s_pShaderDirectory = "Raven/Assets/Shaders/";
+}
+
 std::string ReadFluidShader(const char* pName)
 {
-    std::ifstream file(std::string("Raven/Assets/Shaders/") + pName, std::ios::binary);
+    std::ifstream file(std::string(s_pShaderDirectory) + pName, std::ios::binary);
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 
 bool PrepareGridFluidShaders(RHIComputePipelineSpecification& sdf, RHIComputePipelineSpecification& grid,
     RHIComputePipelineSpecification& particles)
 {
-    sdf.OpenGLSource = ReadFluidShader("DenseSDF.comp");
-    const auto common = ReadFluidShader("DenseSDF.inc");
-    const std::string include = "#include \"DenseSDF.inc\"";
-    const auto marker = sdf.OpenGLSource.find(include);
-    particles.OpenGLSource = ReadFluidShader("GPUGridFluid.comp");
-    const auto line = particles.OpenGLSource.find('\n');
-    if (marker == std::string::npos || common.empty() || line == std::string::npos)
+    const auto distance = LoadGPUPhysicsShader(s_pShaderDirectory, GPUPhysicsShader::DenseSDF);
+    const auto velocity = LoadGPUPhysicsShader(s_pShaderDirectory, GPUPhysicsShader::GridFluidVelocity);
+    const auto particle = LoadGPUPhysicsShader(s_pShaderDirectory, GPUPhysicsShader::GridFluidParticles);
+    if (distance.has_value() == false || velocity.has_value() == false || particle.has_value() == false)
     {
         return false;
     }
-    sdf.OpenGLSource.replace(marker, include.size(), common);
-    grid.OpenGLSource = particles.OpenGLSource;
-    grid.OpenGLSource.insert(line + 1, "#define RAVEN_GRID\n");
+    sdf.OpenGLSource = distance->OpenGLSource;
+    grid.OpenGLSource = velocity->OpenGLSource;
+    particles.OpenGLSource = particle->OpenGLSource;
     return true;
 }
 

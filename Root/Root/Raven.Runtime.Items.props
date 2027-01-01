@@ -311,6 +311,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Solver\ContactSolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Solver\JointVelocitySolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Spatial\LongRangeOctree.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Standalone\GPUPhysicsShader.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Standalone\SimulationWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\Debug\ThermalContactScene.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\Debug\JouleHeatingScene.cpp" />
@@ -687,6 +688,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Solver\PhysicsMeasurement.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Solver\SolverTemporaryAllocationCounter.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Spatial\LongRangeOctree.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Standalone\GPUPhysicsShader.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Standalone\SimulationWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\Debug\ThermalContactScene.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\Debug\JouleHeatingScene.h" />
