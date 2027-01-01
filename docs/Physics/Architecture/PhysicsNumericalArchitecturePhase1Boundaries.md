@@ -59,7 +59,7 @@ flowchart LR
 | `Electromagnetism/GridElectromagnetism.cpp` | Domain 内で材料・電極・ソースから線形演算子と右辺を組み立てて `numerical::Solve` に渡す。物理単位の診断は Domain 側で計算する。 |
 | `Electromagnetism/YeeFDTD.cpp` | 辺・面の配置に合う curl を呼ぶ。媒質と時間積分、吸収境界の扱いは Yee 側にある。 |
 | `Fluid/MacFluidReference.cpp` | 面速度から圧力問題を作り、`PoissonOperator` と線形求解を使用して速度を補正する。 |
-| `Field/DenseSDF.h` | Numerical の `FieldView` を使う。依存方向は Field から Grid。 |
+| `Field/DenseSDFGrid.h`（PHS03以前は `Field/DenseSDF.h`） | Numerical の `FieldView` を使う。依存方向は Field から Grid。 |
 
 ## 静的確認
 
