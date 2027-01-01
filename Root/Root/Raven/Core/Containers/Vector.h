@@ -16,7 +16,9 @@ namespace Raven
 // Phase 3では既存のSTLAllocatorAdapterを活用し、Allocator対応と
 // std::vectorの例外安全性・Iterator互換性を維持します。
 // 独自Storageへの移行時もPublic APIを維持できるよう、実装型は公開しません。
-// 注意: AllocatorはVectorより長生きし、異なるAllocator間の代入は行わないでください。
+// 注意: AllocatorはVectorより長生きする必要があります。
+// 代入では代入先のAllocatorを維持します。同じAllocator間のmoveは領域を移譲し、
+// 異なるAllocator間のmoveは代入先のAllocatorから確保した領域へ要素を個別に移します。
 template<typename T>
 class Vector
 {
@@ -32,8 +34,9 @@ public:
 
     Vector(const Vector&) = default;
     Vector(Vector&&) = default;
-    Vector& operator=(const Vector&) = delete;
-    Vector& operator=(Vector&&) = delete;
+    Vector& operator=(const Vector&) = default;
+    // 異なるAllocator間では確保が発生し得るため、noexceptではありません。
+    Vector& operator=(Vector&&) = default;
     ~Vector() = default;
 
     [[nodiscard]] size_type size() const noexcept;
@@ -68,6 +71,18 @@ public:
     T& emplace_back(Args&&... args);
 
     void pop_back();
+
+    // positionの直前へ追加し、追加した要素を指すIteratorを返します。
+    // 再確保時は全Iterator、それ以外でもposition以降のIteratorが無効になります。
+    iterator insert(const_iterator position, const T& value);
+    iterator insert(const_iterator position, T&& value);
+
+    template<typename... Args>
+    iterator emplace(const_iterator position, Args&&... args);
+
+    // 順序を維持して削除し、削除した範囲の直後を指すIteratorを返します。
+    iterator erase(const_iterator position);
+    iterator erase(const_iterator first, const_iterator last);
 
     [[nodiscard]] Allocator* GetAllocator() const noexcept;
 

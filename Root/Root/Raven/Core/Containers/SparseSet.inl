@@ -3,6 +3,40 @@
 namespace Raven
 {
 
+inline SparseSet::SparseSet(Allocator& allocator)
+    : m_Dense(allocator),
+      m_SparsePages(allocator)
+{
+}
+
+inline SparseSet& SparseSet::operator=(SparseSet&& other)
+{
+    if (this == &other)
+    {
+        return *this;
+    }
+    if (GetAllocator() == other.GetAllocator())
+    {
+        // 同じAllocatorなら両配列の領域をそのまま移譲でき、otherは空になります。
+        m_Dense = std::move(other.m_Dense);
+        m_SparsePages = std::move(other.m_SparsePages);
+        return *this;
+    }
+
+    // Pageは確保元のAllocatorへ返す必要があるため、そのまま移すと代入元のAllocatorの寿命に
+    // 依存してしまいます。代入先のAllocatorで全内容を構築してから切り替えます。
+    SparseSet rebuilt(*GetAllocator());
+    rebuilt.m_Dense.reserve(other.size());
+    for (key_type key : other)
+    {
+        static_cast<void>(rebuilt.insert(key));
+    }
+    m_Dense = std::move(rebuilt.m_Dense);
+    m_SparsePages = std::move(rebuilt.m_SparsePages);
+    other.clear();
+    return *this;
+}
+
 inline SparseSet::size_type SparseSet::FindPagePosition(key_type pageIndex) const noexcept
 {
     size_type first = 0;
@@ -66,13 +100,13 @@ inline bool SparseSet::insert(key_type key)
     SparsePage* page = FindPage(pageIndex);
     if (page == nullptr)
     {
-        auto newPage = std::make_unique<SparsePage>();
+        auto newPage = MakeUnique<SparsePage>(*GetAllocator());
         newPage->pageIndex = pageIndex;
         newPage->denseIndices.fill(InvalidIndex);
 
         const size_type position = FindPagePosition(pageIndex);
         // vector拡張やPage確保が失敗してもDense側へはまだ追加していないため、
-        // Setの論理状態は変化しません。unique_ptrの移動はnoexceptです。
+        // Setの論理状態は変化しません。UniquePtrの移動はnoexceptです。
         const auto inserted = m_SparsePages.insert(
             m_SparsePages.begin() + static_cast<std::ptrdiff_t>(position), std::move(newPage));
         page = inserted->get();
@@ -153,6 +187,11 @@ inline SparseSet::key_type SparseSet::operator[](size_type index) const noexcept
 {
     assert(index < m_Dense.size());
     return m_Dense[index];
+}
+
+inline Allocator* SparseSet::GetAllocator() const noexcept
+{
+    return m_Dense.GetAllocator();
 }
 
 } // namespace Raven

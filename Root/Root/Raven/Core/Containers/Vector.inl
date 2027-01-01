@@ -128,6 +128,32 @@ void Vector<T>::pop_back()
 }
 
 template<typename T>
+typename Vector<T>::iterator Vector<T>::insert(const_iterator position, const T& value)
+{ return m_Values.insert(position, value); }
+
+template<typename T>
+typename Vector<T>::iterator Vector<T>::insert(const_iterator position, T&& value)
+{ return m_Values.insert(position, std::move(value)); }
+
+template<typename T>
+template<typename... Args>
+typename Vector<T>::iterator Vector<T>::emplace(const_iterator position, Args&&... args)
+{
+    return m_Values.emplace(position, std::forward<Args>(args)...);
+}
+
+template<typename T>
+typename Vector<T>::iterator Vector<T>::erase(const_iterator position)
+{
+    assert(position != cend());
+    return m_Values.erase(position);
+}
+
+template<typename T>
+typename Vector<T>::iterator Vector<T>::erase(const_iterator first, const_iterator last)
+{ return m_Values.erase(first, last); }
+
+template<typename T>
 Allocator* Vector<T>::GetAllocator() const noexcept
 {
     return m_Values.get_allocator().GetAllocator();

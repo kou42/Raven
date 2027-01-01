@@ -83,6 +83,10 @@ T* UniquePtr<T>::operator->() const noexcept
 template<typename T>
 void UniquePtr<T>::reset() noexcept
 {
+    // クラス定義時ではなく実際に破棄する箇所で検査し、不完全型のメンバーを宣言可能にします。
+    static_assert(sizeof(T) > 0, "UniquePtr requires a complete T to destroy it");
+    static_assert(std::is_nothrow_destructible_v<T>, "UniquePtr requires noexcept destructible T");
+
     T* pointer = m_Pointer;
     Allocator* allocator = m_Allocator;
 
