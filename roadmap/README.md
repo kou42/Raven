@@ -5,8 +5,8 @@
 - 初回一覧の調査基準: [master 8b54c428](https://github.com/kou42/Raven/commit/8b54c428cde14e0b2a62708ae4b50e02466b94d5)（PR #673 マージ後）。
 - 初回一覧作成日: 2027-01-01（JST）。
 <!-- roadmap:summary:start -->
-- 現在の一覧: 91件（Markdown 90、その他 1）。計画43件、付随資料48件。本READMEは別集計。
-- 計画の状態: unreviewed 2、draft 5、planned 0、in-progress 16、validating 6、completed 14、on-hold 0、cancelled 0、superseded 0。付随資料は集計対象外。
+- 現在の一覧: 92件（Markdown 91、その他 1）。計画44件、付随資料48件。本READMEは別集計。
+- 計画の状態: unreviewed 2、draft 6、planned 0、in-progress 16、validating 6、completed 14、on-hold 0、cancelled 0、superseded 0。付随資料は集計対象外。
 <!-- roadmap:summary:end -->
 - 初回ステータスは文書本文・付随記録に基づく**文書上の暫定分類**であり、現行コードの再監査、ビルド・再計測、開始・終了の新規承認ではない。本文の確定範囲・承認・検証結果を優先する。
 - `completed` は明示された採用範囲のみを対象とし、未採用・追加診断・未検証条件を消去しない。古い記録と後続の検証は区別する。
@@ -25,7 +25,7 @@
 | [`geometry/`](geometry/) | Geometry | 2 |
 | [`infrastructure/`](infrastructure/) | プロジェクト構成・ビルド・開発ツール（launcher / project_organization） | 9 |
 | [`math/`](math/) | Math | 4 |
-| [`physics/`](physics/) | Physics（破壊表現は destruction/） | 8 |
+| [`physics/`](physics/) | Physics（破壊表現は destruction/） | 9 |
 | [`raven_ai_lab/`](raven_ai_lab/) | AI / Lab / Experiment（既存の統合計画を維持） | 6 |
 | [`rhi/`](rhi/) | Renderer/RHI・Compute・PlatformのGPU基盤 | 6 |
 | [`scene/`](scene/) | Scene / ECS / Runtime / Muninn | 13 |
@@ -222,6 +222,7 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 | [Raven_GPU_Physics_Optimization_Roadmap.md](physics/Raven_GPU_Physics_Optimization_Roadmap.md) | roadmap | in-progress | GPU物理最適化。冒頭は計画案、M1検証結果・採用方針を本文に追記。全計画完了は未認定。 |
 | [Raven_NumericalPhysicsCore_Roadmap.md](physics/Raven_NumericalPhysicsCore_Roadmap.md) | roadmap | unreviewed | 旧数値物理共通化計画。設計提案と実装記録が混在。docs/Physics/Roadmap側の設計修正・進捗との対応を再確認する。 |
 | [Raven_Physics_Demo_Roadmap.md](physics/Raven_Physics_Demo_Roadmap.md) | roadmap | validating | D1〜D4の列挙済みデモ。冒頭：D1-1〜D4-2の実装記録、Windows目視確認記録なし。 |
+| [Raven_Physics_Standalone_Roadmap.md](physics/Raven_Physics_Standalone_Roadmap.md) | roadmap | draft | 既存PhysicsのCPU独立ビルド、実行・データ・Scene/RHI境界、外部利用API、および任意のGPU/Integration提供。；根拠: 本文§1・§8。設計案のみ。実装マイルストーンは未承認・未着手。；検証: not-run；確認日: 2027-01-01 |
 | [Raven_PhysicsField_Visualization_Roadmap.md](physics/Raven_PhysicsField_Visualization_Roadmap.md) | roadmap | draft | Field可視化計画。末尾に実装・ビルド検証未着手と記載。現行機能の有無は別途照合。 |
 | [Raven_SPH_Optimization_Roadmap.md](physics/Raven_SPH_Optimization_Roadmap.md) | roadmap | in-progress | CPU SPH最適化。Phase 1〜8の実装・実測記録あり。Phase 9は将来候補。本文の計測条件を参照。 |
 | [Raven_NumericalPhysicsCore_Phase0_Baseline.md](physics/Raven_NumericalPhysicsCore_Phase0_Baseline.md) | baseline | — | — |
