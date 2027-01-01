@@ -6,7 +6,7 @@
 #include <vector>
 
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA07: 四面体複体（DecComplex3D）の対角 Hodge star です。
-// 計画は roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA07、記録は Raven_DEC_Roadmap.md §20 です。
+// 計画は roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA07、記録は Raven_DEC_Roadmap.md §20 です。
 //
 // 構成の選択（DA00 Baseline の「⋆ の構成は DA01・DA02 の結果で決める」への決定）:
 // 2 次元では、⋆0 を barycentric（面積 / 3）・⋆1 を cotan（= circumcentric）にした既存の構成（DE02）で Poisson の L2 誤差比が

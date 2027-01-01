@@ -10,7 +10,7 @@
 | Core直下 | Base、CPUProfiler、汎用JSONの字句処理・値・パーサー・ライター |
 | Coreのサブディレクトリ | Containers、割り当て器とMemoryTracker、JobSystem |
 
-[所有一覧](../../Root/Root/Raven.Foundation.Items.props) はC++ソース21本、ヘッダー41本、`.inl` 15本を明示する。RootのワイルドカードとFoundationの項目はこの一覧を共有する。ヘッダーから参照するテンプレート定義も一覧に登録し、既存のincludeパスで利用する。
+[所有一覧](../../../Root/Root/Raven.Foundation.Items.props) はC++ソース21本、ヘッダー41本、`.inl` 15本を明示する。RootのワイルドカードとFoundationの項目はこの一覧を共有する。ヘッダーから参照するテンプレート定義も一覧に登録し、既存のincludeパスで利用する。
 
 Application、Window、Input、テストとベンチマークの入口はRootが保持する。割り当て計測の `AllocationMeasurement.cpp` もRootに置く。計測時にグローバル `new/delete` を置換する翻訳単位を実行ファイルに直接リンクし、通常・CPU UI・GPUそれぞれの入口でアーカイブからの抽出条件が変わる影響を避けるため。Foundationは計測フラグに依存せず、計測付き構成でも同じ設定で利用する。
 

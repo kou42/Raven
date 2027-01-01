@@ -49,7 +49,7 @@ Legacy / Explicit RHI に分かれている公開API、Resource生成・更新�
 | Frame / 複数Window | `Core/Application.cpp`, `Renderer/RHI/ISceneRuntime.h`, `Renderer/RHI/RHISceneFrameLifecycle.h`: 3 Backendとも `ISceneRuntime` でFrameと補助Windowを進める。 | 実機でのResize・最小化・終了の確認。RU11 |
 | Compute | `Renderer/RHI/RHICompute.h`, `RHIExplicitComputeFrame.h`, 各BackendのCompute実装、`Renderer/Compute/`。 | RHI Computeを再実装せずGraphicsとの利用状態、Completion、Capabilityを守る。RU01/RU12 |
 | 水面描画 | `Physics/Fluid/Debug/FluidSurfaceRenderer.cpp`: R32F深度、R16F厚み、平滑化、合成、native GL状態退避・GPU時間。 `DamBreakScene.cpp` はExplicit時に水面生成を行わない。 | Format、Sampling/Attachment兼用、複数Texture、非Indexed Draw、Pass、Barrier、Timestamp。RU12 |
-| Dear ImGui | [UI M7記録](../../docs/UI_MODERNIZATION_M7_VIEWPORT.md) および [撤去記録](../close/RAVEN_IMGUI_PHASE7_VALIDATION.md) に製品から撤去済みと記載。 | 再対応不要。Raven UIの機能維持が対象。RU10/RU13 |
+| Dear ImGui | [UI M7記録](../../docs/UI_MODERNIZATION_M7_VIEWPORT.md) および [撤去記録](../ui/RAVEN_IMGUI_PHASE7_VALIDATION.md) に製品から撤去済みと記載。 | 再対応不要。Raven UIの機能維持が対象。RU10/RU13 |
 
 ### Backend別の共通契約（実装存在の判定）
 
@@ -91,7 +91,7 @@ Legacy / Explicit RHI に分かれている公開API、Resource生成・更新�
 | [RHI_MAINLINE_ROADMAP.md](RHI_MAINLINE_ROADMAP.md) | 通常Applicationへの本流統合方針・履歴（DX12/VulkanにLegacy CommandListを新設しない） |
 | [RHI_MIGRATION_CHECKLIST.md](RHI_MIGRATION_CHECKLIST.md) | Legacy移行・OpenGL互換State等の過去チェックリスト |
 | [RHI_COMPUTE_SDF_ROADMAP.md](RHI_COMPUTE_SDF_ROADMAP.md) | Compute / SDF / Fieldの実装と実機検証記録。既存演算の再計画は行わない |
-| [RAVEN_UI_ROADMAP.md](RAVEN_UI_ROADMAP.md) | Raven UI機能・Widget・入力等 |
+| [RAVEN_UI_ROADMAP.md](../ui/RAVEN_UI_ROADMAP.md) | Raven UI機能・Widget・入力等 |
 | [phase7-backend-comparison.md](../../docs/phase7-backend-comparison.md) | 固定Scene比較、補助Window、30分操作・性能測定の検証方法 |
 | [Explicit Frameテスト](../../Root/Root/Raven/Core/Tests/README.md) | Frame結果のCPU Mock回帰、Shutdown/終端状態 |
 

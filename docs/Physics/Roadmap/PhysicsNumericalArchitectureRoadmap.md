@@ -137,4 +137,4 @@ Phase 0〜2から開始。回帰・性能基準→依存整理→Concepts→Fiel
 ## 19. 最終方針
 Physics Model、Numerical Algorithm、Discretization、Grid/Storage、Executionを独立させる。数学的に成立し検証済みの組み合わせだけを提供する。柔軟性、精度、保存則、性能を両立し、テンプレート化そのものを目的としない。
 
-本計画の完了は、計算科学の後続計画や保存則の全候補、多次元動的 AMR、一般化 GPU PCG / Multigrid、外部互換性、実 VRAM のすべてを検証したことを意味しない。後続実装は [計算科学 Master Roadmap](../../../roadmap/new/computational_science/Raven_Computational_Science_Roadmap.md) と [保存則の現行実装状況](../Conservation/Audit/ConservationImplementationStatus.md) に接続し、独立した計画番号と完了条件を維持する。
+本計画の完了は、計算科学の後続計画や保存則の全候補、多次元動的 AMR、一般化 GPU PCG / Multigrid、外部互換性、実 VRAM のすべてを検証したことを意味しない。後続実装は [計算科学 Master Roadmap](../../../roadmap/computational_science/Raven_Computational_Science_Roadmap.md) と [保存則の現行実装状況](../Conservation/Audit/ConservationImplementationStatus.md) に接続し、独立した計画番号と完了条件を維持する。

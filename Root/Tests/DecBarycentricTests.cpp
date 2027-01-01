@@ -1,5 +1,5 @@
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA02 のテストです
-// （roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA02）。
+// （roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA02）。
 // barycentric の対角 Hodge star（BuildBarycentricHodgeStar）について、解析値、⋆1 が常に正であること、⋆0・⋆2 が既存
 // BuildDiagonalHodgeStar とビット一致すること、正三角形で既存（circumcentric）の ⋆1 と一致すること、DEC Laplacian の
 // 対称性と定数零空間、失敗入力を確かめ、DE03 の Poisson で ⋆1 を差し替えたときの誤差を既存と並べて記録します。

@@ -2,7 +2,7 @@
 
 測定日: 2026-12-05（JST）。設計基準は `0ff34ce68a266702b70ab58db92e53c9c656e2a1`、実測対象は `07416a07d109d5c8057bb5361d7f660e07f7085a`。両コミット間の差分は `docs/Physics` の文書のみ。
 
-[従来の数値物理基盤ロードマップ](../../../roadmap/new/Raven_NumericalPhysicsCore_Roadmap.md) と [従来の Phase 0 ベースライン](../../../roadmap/new/Raven_NumericalPhysicsCore_Phase0_Baseline.md) は履歴として参照する。本記録は [設計修正ロードマップ](PhysicsNumericalArchitectureRoadmap.md) の Phase 0 に対応する。
+[従来の数値物理基盤ロードマップ](../../../roadmap/physics/Raven_NumericalPhysicsCore_Roadmap.md) と [従来の Phase 0 ベースライン](../../../roadmap/physics/Raven_NumericalPhysicsCore_Phase0_Baseline.md) は履歴として参照する。本記録は [設計修正ロードマップ](PhysicsNumericalArchitectureRoadmap.md) の Phase 0 に対応する。
 
 実行環境は Windows 11 Home（10.0.26300）、Intel Core i9-10900K、GeForce RTX 3080（ドライバー 32.0.16.1060）、可視物理メモリ約 31.8 GiB、Visual Studio 18 Community の MSBuild、Vulkan SDK 1.4.357.0。新規作業ツリーで初回ビルドを実行し、同じツリーで GPU 統合テストターゲットを追加ビルドした。
 

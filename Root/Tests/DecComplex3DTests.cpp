@@ -1,5 +1,5 @@
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA06 のテストです
-// （roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA06）。
+// （roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA06）。
 // TetMesh から作る 3 次元の向き付き複体 DecComplex3D について、番号と向きの規約、d1 d0 = 0・d2 d1 = 0、離散 Stokes、
 // 境界面と TetMesh::m_Boundary（外向き）の一致、セルの向き反転、セルの並びに依存しない番号、実数上の階数による
 // Betti 数と ComputeHomology（F2）の Betti 数・境界列 mod 2 の一致、失敗入力を確かめます。判定は Check で数えるため Release でも有効です。

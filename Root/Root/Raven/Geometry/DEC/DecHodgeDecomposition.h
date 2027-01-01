@@ -5,7 +5,7 @@
 #include <vector>
 
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA05: 1-form の離散 Hodge 分解（Application）です。
-// 計画は roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA05、記録は Raven_DEC_Roadmap.md §18 です。
+// 計画は roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA05、記録は Raven_DEC_Roadmap.md §18 です。
 //
 // 1-form ω（辺ごとの値）を、⋆1 で重み付けした内積 ⟨a, b⟩⋆1 = Σ_e a_e ⋆1_e b_e について互いに直交する 3 成分
 //   ω = d0 α + δ2 β + h

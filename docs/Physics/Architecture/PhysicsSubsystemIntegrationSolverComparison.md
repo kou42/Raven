@@ -6,7 +6,7 @@ Math と Physics の線形解法を、同じ問題、同じ停止条件、同じ
 - 試験: [PhysicsNumericalComparisonTests.cpp](../../../Root/Tests/PhysicsNumericalComparisonTests.cpp)（N11〜N14）
 - 実行: `scripts/test-windows-continuum.ps1 -Configuration Release`
 - 環境: Intel Core i9-10900K、Windows 11 Home 10.0.26300、cl 19.51.36260、x64 Release（`/O2`）
-- 以前の判断: [CSV05 の ADR](../../../roadmap/new/computational_science/Raven_Computational_Science_CS0_Solver_Results.md)（「現状維持」）
+- 以前の判断: [CSV05 の ADR](../../../roadmap/computational_science/Raven_Computational_Science_CS0_Solver_Results.md)（「現状維持」）
 
 ## 条件
 

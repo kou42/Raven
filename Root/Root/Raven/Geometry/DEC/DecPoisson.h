@@ -7,7 +7,7 @@
 #include <vector>
 
 // Computational Science ロードマップ Phase 4（DEC）DE03: 曲面上の Dirichlet Poisson 問題（Application）です。
-// 設計の正は roadmap/new/computational_science/Raven_DEC_DE00_Baseline.md §6 です。
+// 設計の正は roadmap/computational_science/Raven_DEC_DE00_Baseline.md §6 です。
 //
 // 解く問題: 0-form u について
 //   (d0ᵀ ⋆1 d0 u)_i = ⋆0_i · f_i   （Dirichlet でない頂点 i）
@@ -46,7 +46,7 @@ struct DecPoissonResult
     std::span<const std::uint32_t> dirichletVertices, std::span<const double> dirichletValues,
     const math::IterativeSolveOptions<double>& options = {});
 
-// DA07（roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA07、記録は Raven_DEC_Roadmap.md §20）:
+// DA07（roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA07、記録は Raven_DEC_Roadmap.md §20）:
 // 四面体複体での同じ問題（体積の Dirichlet Poisson）です。式・入力・失敗・結果は上の 2 次元版と同じで、⋆0 は双対体積
 // （BuildDiagonalHodgeStar3D の体積 / 4）、⋆1 は P1 剛性と一致する cot 重みです。d0ᵀ ⋆1 d0 は四面体の P1 剛性と同じなので、
 // Dirichlet 頂点を含まない連結成分がなければ対称正定値です（⋆1 が 0 以下の辺があっても）。実装は 2 次元版と共有しています。

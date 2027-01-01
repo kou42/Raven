@@ -32,7 +32,7 @@
 
 ### 既存ロードマップとの関係
 
-- `roadmap/proceed/RHI_MAINLINE_ROADMAP.md` を **RHI 本流統合の正本** とする。
+- `roadmap/rhi/RHI_MAINLINE_ROADMAP.md` を **RHI 本流統合の正本** とする。
 - この文書は Compute / Field / SDF の **追加機能ロードマップ** とし、既存ロードマップの完了判定を上書きしない。
 - 既存ロードマップには Debug / Release ビルドと Backend Smoke Test の未完了記録がある。着手時に最新 HEAD と実測で再判定する。
 

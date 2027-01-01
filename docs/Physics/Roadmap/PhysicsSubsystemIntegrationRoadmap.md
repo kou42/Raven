@@ -143,6 +143,6 @@ Observation/Balance は新規候補であり既存の同責務型が見つかれ
 
 ## 8. 参照と次の行動
 
-既存の [Numerical Architecture](../Architecture/NumericalArchitecture.md)、[ConservationBudget 理論仕様](../Conservation/Multiphysics/ConservationBudget.md)、[Continuumロードマップ](../../../roadmap/new/computational_science/Raven_Continuum_Roadmap.md)、[Advanced Numerical](../../../roadmap/new/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[Stochastic](../../../roadmap/new/computational_science/Raven_Stochastic_Roadmap.md)、[Engine Integration](../../../roadmap/new/computational_science/Raven_Engine_Integration_Roadmap.md) を正本とし、結果の重複記録はリンクで避ける。
+既存の [Numerical Architecture](../Architecture/NumericalArchitecture.md)、[ConservationBudget 理論仕様](../Conservation/Multiphysics/ConservationBudget.md)、[Continuumロードマップ](../../../roadmap/computational_science/Raven_Continuum_Roadmap.md)、[Advanced Numerical](../../../roadmap/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[Stochastic](../../../roadmap/computational_science/Raven_Stochastic_Roadmap.md)、[Engine Integration](../../../roadmap/computational_science/Raven_Engine_Integration_Roadmap.md) を正本とし、結果の重複記録はリンクで避ける。
 
 （計画作成時の記述。現在の次の候補は[終了監査の7.5](../Conservation/Audit/ConservationImplementationStatus.md#75-次に承認を求める候補)を参照。）次は **PSI00 の開始承認**。固定SHAの検証を実施し、既存API契約・診断対象・観測タイミング・性能基準を確定した後、PSI01 の開始票を提出する。本計画作成時点では、基準コード・既存文書・プロジェクト登録・テスト入口の静的照合のみ。新規C++、実行結果、API採用、工数/日程は未確定。

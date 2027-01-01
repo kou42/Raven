@@ -19,7 +19,7 @@ C++ ソースとヘッダーの差にはサンプルの削除を含む。`struct
 
 [構成別ソース一覧](RAVEN_PROJECT_ORGANIZATION_M0_SOURCES.csv) は MSBuild の評価済み `ClCompile` 項目が基準。1はコンパイル対象、0は対象外。現行の所有プロジェクトは Root で、ビルド設定としては同じプロジェクト内で入口を切り替える。一覧は製品コード363本、テスト81本、デモ14本、ベンチマーク5本、アプリ入口と外部コード各1本。`role` はファイルの主な用途であり、分割後の所有先を確定するものではない。たとえば `RunGPUGridFluidDemo.cpp` はデモとGPU検証の入口を兼ね、Coreのコンテナベンチマークには `main.cpp` から呼ぶヘッダー実装がある。
 
-`SceneStorageTests.cpp` と `TransformMathTests.cpp` は `test-windows-scene.ps1` が個別にコンパイルする。`VulkanEntityPickingGPUIntegrationTests.cpp` は [独立GPUテストの手順](../../Root/Tests/README.md) で実行する。この3件も一覧に含めている。
+`SceneStorageTests.cpp` と `TransformMathTests.cpp` は `test-windows-scene.ps1` が個別にコンパイルする。`VulkanEntityPickingGPUIntegrationTests.cpp` は [独立GPUテストの手順](../../../Root/Tests/README.md) で実行する。この3件も一覧に含めている。
 
 ## 構成
 
@@ -73,7 +73,7 @@ msbuild Root/Root.sln -p:Configuration=Debug -p:Platform=x64 `
     "-p:IntDir=$PWD\artifacts\pm0\app-debug\obj\" "-p:OutDir=$PWD\artifacts\pm0\app-debug\bin\"
 ```
 
-GPUの既定入口はテクスチャ転送、フォントアトラス、補助ウィンドウを検証する。Compute は個別の引数で実行する。DX12 と Vulkan の Compute には [GPU Compute 検証用シェーダーの生成手順](../proceed/RHI_COMPUTE_SDF_ROADMAP.md#phase-04--directx-12--vulkan-compute) にある追加の SPIR-V・DXIL が必要。
+GPUの既定入口はテクスチャ転送、フォントアトラス、補助ウィンドウを検証する。Compute は個別の引数で実行する。DX12 と Vulkan の Compute には [GPU Compute 検証用シェーダーの生成手順](../../rhi/RHI_COMPUTE_SDF_ROADMAP.md#phase-04--directx-12--vulkan-compute) にある追加の SPIR-V・DXIL が必要。
 
 ## 2026-11-21の結果
 

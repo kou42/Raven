@@ -32,7 +32,7 @@ CPUテストでHUDとTitle Menuを同じUINavigationManagerへ接続し、UIAnim
 
 ## Dear ImGuiの完全撤去
 
-Dear ImGuiは[脱ImGui Phase 8](../roadmap/close/RAVEN_IMGUI_PHASE7_VALIDATION.md#phase-8-dear-imgui依存の撤去2026-11-12)で製品から撤去済みです。M7の要件は、EditorとRuntimeのUIをRaven UIで賄い、この撤去状態を維持することです。
+Dear ImGuiは[脱ImGui Phase 8](../roadmap/ui/RAVEN_IMGUI_PHASE7_VALIDATION.md#phase-8-dear-imgui依存の撤去2026-11-12)で製品から撤去済みです。M7の要件は、EditorとRuntimeのUIをRaven UIで賄い、この撤去状態を維持することです。
 
 既存の依存計測スクリプトで、依存ファイル、API呼び出し、Visual Studio設定の参照、実行時切替を確認し、すべて0件でした。追跡中のファイル名とCI／ビルド設定も確認し、製品に同梱されるDear ImGuiソースや設定参照は見つかりませんでした。移行履歴と監査用スクリプトは検証記録として残しています。
 

@@ -14,7 +14,7 @@
 
 `GPUSPH.comp` に CFL 用 Workgroup 最大値集計、整数 Atomic によるセル集計・配置、64 セル単位の局所 Exclusive Scan と 1 Invocation でのブロック Prefix 計算がある。これらは流体データのレイアウトと実行順に依存する。調査対象の RHI、Physics、Shader には独立した共通 Reduction、Scan、Compaction、Radix Sort、Histogram の API は見つからなかった。
 
-GPU 物理 M1 の既存計測では、RTX 3080 の OpenGL Release x64 で均一 5,120 粒子の Linked Cell が中央値 0.562 ms、p95 0.899 ms、AoSoA が 0.408 ms、0.412 ms だった。疎な 64 粒子では Linked Cell 0.037 ms、AoSoA 0.047 ms（中央値）だった。C3 で Scan を共通化する際は、局所 Scan だけでなく、ブロック Prefix、Scatter、後続の近傍探索まで含めて比較する。[GPU 物理 M1 の計測条件と結果](Raven_GPU_Physics_Optimization_Roadmap.md#m1の検証結果と採用方針)
+GPU 物理 M1 の既存計測では、RTX 3080 の OpenGL Release x64 で均一 5,120 粒子の Linked Cell が中央値 0.562 ms、p95 0.899 ms、AoSoA が 0.408 ms、0.412 ms だった。疎な 64 粒子では Linked Cell 0.037 ms、AoSoA 0.047 ms（中央値）だった。C3 で Scan を共通化する際は、局所 Scan だけでなく、ブロック Prefix、Scatter、後続の近傍探索まで含めて比較する。[GPU 物理 M1 の計測条件と結果](../physics/Raven_GPU_Physics_Optimization_Roadmap.md#m1の検証結果と採用方針)
 
 ## Capability
 
@@ -49,7 +49,7 @@ GPU 時間は `MeasureGpuWork`、CPU 記録時間は Recorder 内の `steady_clo
 
 最初の Dispatch に付随する初期 Upload や状態遷移は測定に含まれうる。Explicit の Readback 観測時間には既存テストの描画と Frame 完了確認も含まれる。性能比較では Warmup 後に同じ演算・同じ Dispatch 数を計測し、GPU 時間、CPU 記録時間、Readback 観測時間を独立に集計する。
 
-リポジトリルートで SDF ロードマップの Phase 04〜06 に従ってテスト Shader を生成し、`scripts/build-windows.ps1 -RavenUIGPUTest` でビルドする。実行時は `Root/Root` を作業ディレクトリにし、`../x64/<構成>/RavenUIGPUTests.exe` に `--opengl-compute`、`--vulkan-compute`、`--dx12-compute`、または `--dense-sdf=<backend>`／`--sparse-sdf=<backend>` を指定する。SDF の Backend 名には `opengl`、`vulkan`、`dx12` を使う。 [Shader 生成と Validation の設定](../proceed/RHI_COMPUTE_SDF_ROADMAP.md#phase-04--directx-12--vulkan-compute)
+リポジトリルートで SDF ロードマップの Phase 04〜06 に従ってテスト Shader を生成し、`scripts/build-windows.ps1 -RavenUIGPUTest` でビルドする。実行時は `Root/Root` を作業ディレクトリにし、`../x64/<構成>/RavenUIGPUTests.exe` に `--opengl-compute`、`--vulkan-compute`、`--dx12-compute`、または `--dense-sdf=<backend>`／`--sparse-sdf=<backend>` を指定する。SDF の Backend 名には `opengl`、`vulkan`、`dx12` を使う。 [Shader 生成と Validation の設定](RHI_COMPUTE_SDF_ROADMAP.md#phase-04--directx-12--vulkan-compute)
 
 ## 実機検証（2026-12-01）
 

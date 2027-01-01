@@ -16,7 +16,7 @@ Debug/Release通常・CPU UI、Debug Frame Self Test、Release OpenGLの補助3 
 最小化/復帰3回と復帰後の編集・履歴・正常終了を確認した。
 通常起動のOpenGL/DX12でEntity数・Scene色にも差があるため正式性能比較は未成立。
 Debug/Release通常・CPU UI、Release 3 Backend GPU回帰は成功。各30分操作とDPI確認は未完了。
-手順: [Phase 7 Backend比較・長時間操作](docs/phase7-backend-comparison.md)。
+手順: [Phase 7 Backend比較・長時間操作](../../docs/phase7-backend-comparison.md)。
 通常起動の共有RuntimeUIFont未注入とDock Tabへの未伝播を修正し、OpenGL Releaseで文字表示を確認。
 Tab本文の残り領域への配置とStatistics Scroll追従、Fluid Debugの背景を修正済み。
 OpenGL Releaseで本文表示・選択・記録の開始/停止/非表示継続/CSV保存を確認し、参考性能CSVを採取。

@@ -53,7 +53,7 @@ CPU回帰テスト全体の成功とBaselineの時間を別々に記録する。
 
 ## 継続検証
 
-既存ロードマップ`roadmap/proceed/RAVEN_UI_ROADMAP.md`の未完了を維持する。
+既存ロードマップ`roadmap/ui/RAVEN_UI_ROADMAP.md`の未完了を維持する。
 Text DemoのASCII/日本語/改行/Resize/配置/Clip/DPI別実描画、IME、Popup Focus、
 異DPIモニター移動、Multi-Viewport入力/Clip、Vulkan/DX12の描画Target・Close統合・CIの個別記録は別途必要。
 今回のFontなし単一Context結果から、これらの成功や性能を推論しない。

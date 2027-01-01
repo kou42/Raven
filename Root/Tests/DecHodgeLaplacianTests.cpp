@@ -1,5 +1,5 @@
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA04 のテストです
-// （roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA04）。
+// （roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA04）。
 // codifferential δ1・δ2 と 1-form の Hodge Laplacian Δ1 について、⋆ 内積での随伴、Δ1 d0 = d0 Δ0、弱形式の対称性と
 // 正半定値性、閉曲面での核の次元 = 1 次の Betti 数、⋆1 ≤ 0・⋆0 ≤ 0 などの失敗を確かめます。
 // 判定は Check で数えるため Release でも有効です。

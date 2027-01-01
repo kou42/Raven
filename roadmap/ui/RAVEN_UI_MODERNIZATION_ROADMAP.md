@@ -12,7 +12,7 @@ RE:UIの公開情報から得られた設計思想（MVVC、View-driven Get/Set�
 
 ## 既存実装と前提
 
-既存の [RAVEN_UI_ROADMAP.md](../proceed/RAVEN_UI_ROADMAP.md) を正とし、未完了項目を完了扱いしない。
+既存の [RAVEN_UI_ROADMAP.md](RAVEN_UI_ROADMAP.md) を正とし、未完了項目を完了扱いしない。
 
 - `UIContext`: BeginFrame/EndFrame、入力配送、Capture、Focus、Drag & Drop、Popup/Tooltip、Window別Context、`UIFrameMetrics`。
 - `UIElement`: Retained Tree、Measure/Arrange、既存Measure/Arrange Dirty、Transform、Clip、Opacity。
@@ -162,7 +162,7 @@ Raven Editor / Runtime
 ## 関連資料
 
 - [Raven UI実装ロードマップ](RAVEN_UI_ROADMAP.md)
-- [RHI移行チェックリスト](RHI_MIGRATION_CHECKLIST.md)
+- [RHI移行チェックリスト](../rhi/RHI_MIGRATION_CHECKLIST.md)
 - [RE:UIに関するCAPCOM Open Conference RE:2026取材記事](https://gamebiz.jp/news/433531)
 - [RE:UI / REXの技術解説（ゲームメーカーズ）](https://gamemakers.jp/)
 

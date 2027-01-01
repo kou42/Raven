@@ -1,5 +1,5 @@
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA07 のテスト（Hodge star）です
-// （roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA07）。
+// （roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA07）。
 // 四面体複体の対角 Hodge star について、d0ᵀ ⋆1 d0 と独立に組んだ P1 剛性の一致、⋆0 の総和 = 総体積、⋆3 = 1/体積、
 // ⋆2 の角錐分割の恒等式（Σ ⋆2·面積²/3 = 総体積）、正四面体での閉形式の値、⋆ ≤ 0 の件数、失敗入力を確かめます。
 // 判定は Check で数えるため Release でも有効です。

@@ -1,5 +1,5 @@
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA07 のテスト（体積 Poisson）です
-// （roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA07）。
+// （roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA07）。
 // 単位立方体の製造解 u = sin(πx)sin(πy)sin(πz)（f = 3π²u、境界で 0）での誤差と誤差比、独立に組んだ P1 剛性への代入残差、
 // 1 次関数の再現、PCG の未収束が失敗ではなく結果で返ること、Dirichlet 頂点のない成分の失敗を確かめます。
 // 判定は Check で数えるため Release でも有効です。

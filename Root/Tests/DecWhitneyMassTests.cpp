@@ -1,5 +1,5 @@
 // Computational Science ロードマップ Phase 4（DEC）Advanced Candidates DA03 のテストです
-// （roadmap/new/computational_science/Raven_DEC_DA00_Baseline.md §4 DA03）。
+// （roadmap/computational_science/Raven_DEC_DA00_Baseline.md §4 DA03）。
 // Whitney/Galerkin 質量行列（BuildWhitneyMass）について、求積による独立な参照値との一致、M0 の行和 = ⋆0、
 // d0ᵀ M1 d0 = 既存 DifferentialTriangleMesh の K、対称正定値性、一定の 1-form の再現、失敗入力を確かめ、
 // 対角 Hodge star ⋆1 との差を記録します。判定は Check で数えるため Release でも有効です。

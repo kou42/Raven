@@ -32,13 +32,13 @@ MP01 の Exact Capsule の計算と、既存 Solver の LegacyCylinder 互換性
 | G01 | CC01 の量種別・scope / frame / clock / validity が実装済み | 物理自由度の所有者・範囲、単位換算、世代と識別子管理を各 Domain で接続 |
 | G02 | CC01 の scalar/vector residual・tolerance が実装済み | 独立 Snapshot / Collector / Budget、実適用交換の測定、長時間累積 |
 | G03 | MP01〜03 の質量特性・慣性計算・限定 COM 接続 | 任意 mesh / 複合 Solver、厳密 Capsule の採否、全利用条件、P/L/E の独立比較 |
-| G04 | Ragdoll の半陰的 motor・関節接触速度 solve・慣性更新の発展は確認（[RC18](../../../../roadmap/new/computational_science/Raven_Ragdoll_Contact_Roadmap.md)） | 非主軸自由回転のジャイロ項を含む旧 RB06 は別問題。解析解・長時間 L/E を再検証 |
+| G04 | Ragdoll の半陰的 motor・関節接触速度 solve・慣性更新の発展は確認（[RC18](../../../../roadmap/computational_science/Raven_Ragdoll_Contact_Roadmap.md)） | 非主軸自由回転のジャイロ項を含む旧 RB06 は別問題。解析解・長時間 L/E を再検証 |
 | G05 | 旧 SPH/MAC 監査・共有面経路を維持 | 異密度 SPH 粘性の対合力を CPU/GPU の現行経路で再確認 |
 | G06 | 旧 Astro / EM 監査・OrbitalDiagnostics 等を維持 | 距離 clamp で力とポテンシャルの整合を再確認。観測時刻・近似とエネルギーの定義 |
 | G07 | 旧 EM / Thermal の面 flux・Joule 熱経路 | 面仕事と体積熱源の積分量の照合・実適用時刻 |
 | G08 | MP03 の重心基準と SoftBody 連成の更新・破棄時の修正 | scale / clamp / 作用点・角力積を実際に計測し旧仮説を再検証 |
 | G09 | 既存熱・燃焼、格子伝導 | 潜熱・境界熱・化学・外部仕事・エントロピー収支の範囲と測定 |
-| G10 | 旧 AMR reflux・転送の試験、AN02 の陰的輸送の保存性試験記録（[Advanced Numerical](../../../../roadmap/new/computational_science/Raven_Advanced_Numerical_Roadmap.md)） | 被覆・正規化・零空間・境界・Poisson 補正、同じ物理条件の CPU/GPU 収支。汎用動的多次元/GPU AMR は未認定 |
+| G10 | 旧 AMR reflux・転送の試験、AN02 の陰的輸送の保存性試験記録（[Advanced Numerical](../../../../roadmap/computational_science/Raven_Advanced_Numerical_Roadmap.md)） | 被覆・正規化・零空間・境界・Poisson 補正、同じ物理条件の CPU/GPU 収支。汎用動的多次元/GPU AMR は未認定 |
 | G11 | 既存 World の tick / generation、更新順と連成、MP03 の対応経路 | 実適用の Ledger と時刻・stage の照合、部分失敗の公開規約 |
 | G12 | 旧監査の二重計上論点を維持 | Astro/Rigid、場/粒子、AMR 被覆、熱格子/Body、外部 reservoir の所有者別集計 |
 | G13 | Fracture の理論・質量特性・FEM は前提資産 | 分裂機構の新規採用・破面仕事・散逸・各破片の独立収支は未認定 |
@@ -52,7 +52,7 @@ MP01 の Exact Capsule の計算と、既存 Solver の LegacyCylinder 互換性
 | Numerical / 陰的輸送 | AN02 で I−T の列和と GMRES による解の検証 | 閉領域の物理単位に換算した総量、境界流束、実残差と誤差・非負性を分離。既存 Runtime の全輸送への採用を仮定しない。 |
 | Stochastic / Langevin | ST / STA、自由粒子・OU 遷移と統計検証、GPU アンサンブルの採用範囲 | 熱浴との交換または統計的収支、確率的な許容範囲を別途設計。軌道ごとの孤立系 E 保存を要求しない。 |
 
-既存の実行記録は [Continuum](../../../../roadmap/new/computational_science/Raven_Continuum_Roadmap.md)、[Advanced Numerical](../../../../roadmap/new/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[Stochastic](../../../../roadmap/new/computational_science/Raven_Stochastic_Roadmap.md)、[Engine Integration](../../../../roadmap/new/computational_science/Raven_Engine_Integration_Roadmap.md) にある。FEM の反力検証は全物理分野を統合した保存則実行合格ではない。Ragdoll RC18 の数値基準合格は固定条件の安定性・性能の採用判定であり全 P/L/E の保存性認定ではない。
+既存の実行記録は [Continuum](../../../../roadmap/computational_science/Raven_Continuum_Roadmap.md)、[Advanced Numerical](../../../../roadmap/computational_science/Raven_Advanced_Numerical_Roadmap.md)、[Stochastic](../../../../roadmap/computational_science/Raven_Stochastic_Roadmap.md)、[Engine Integration](../../../../roadmap/computational_science/Raven_Engine_Integration_Roadmap.md) にある。FEM の反力検証は全物理分野を統合した保存則実行合格ではない。Ragdoll RC18 の数値基準合格は固定条件の安定性・性能の採用判定であり全 P/L/E の保存性認定ではない。
 
 ## 5. 次の作業候補と検証ゲート
 
