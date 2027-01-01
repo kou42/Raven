@@ -1,5 +1,6 @@
 #include "Raven/Physics/Tests/FluidRigidBodyExchangeSelfTests.h"
 
+#include "Raven/Physics/Coupling/SceneRigidBodyImpulse.h"
 #include "Raven/Physics/Coupling/FluidRigidBodyCoupling.h"
 #include "Raven/Physics/Coupling/FluidRigidBodyExchange.h"
 #include "Raven/Physics/Coupling/FluidStaticColliderCoupling.h"
@@ -83,7 +84,7 @@ Recording RecordInterval(const FluidRigidBodyExchangeLog& log, std::span<const F
     }
     for (const auto& rigid : rigids)
     {
-        owners.push_back({rigid.m_OwnerId, GetExchangeOwnerGeneration(rigid.m_Entity)});
+        owners.push_back({rigid.m_OwnerId, GetExchangeOwnerGeneration(rigid.m_Body)});
     }
     const auto interval = MakeInterval();
     const std::array producers{
@@ -191,7 +192,7 @@ bool TestSinglePair()
         log.CompleteStep();
     });
     const FluidExchangeOwner fluid{particles, FluidOwner, 1};
-    const RigidBodyExchangeOwner rigid{body.GetHandle(), RigidOwner};
+    const RigidBodyExchangeOwner rigid{ToExchangeBodyId(body.GetHandle()), RigidOwner};
     const auto recording = RecordInterval(log, {&fluid, 1}, {&rigid, 1});
 
     // 位置補正(0,0.05,0)×(1,-1,0)による粒子の角運動量の変化。剛体は逆向きの角力積を受け、角速度が0.05×1.5になる。
@@ -240,7 +241,7 @@ bool TestAllForces()
         log.CompleteStep();
     });
     const FluidExchangeOwner fluid{particles, FluidOwner, 1};
-    const RigidBodyExchangeOwner rigid{body.GetHandle(), RigidOwner};
+    const RigidBodyExchangeOwner rigid{ToExchangeBodyId(body.GetHandle()), RigidOwner};
     const auto recording = RecordInterval(log, {&fluid, 1}, {&rigid, 1});
     const auto* pLinear = recording.m_Ledger.Find(Quantity::LinearMomentum);
     const auto* pAngular = recording.m_Ledger.Find(Quantity::AngularMomentum);
@@ -281,7 +282,7 @@ bool TestStaticBoundary()
     coupling.ResolveScene(scene, particles);
     log.CompleteStep();
     const FluidExchangeOwner fluid{particles, FluidOwner, 1};
-    const RigidBodyExchangeOwner rigid{wall.GetHandle(), RigidOwner};
+    const RigidBodyExchangeOwner rigid{ToExchangeBodyId(wall.GetHandle()), RigidOwner};
     const auto recording = RecordInterval(log, {&fluid, 1}, {&rigid, 1});
     const auto* pLinear = recording.m_Ledger.Find(Quantity::LinearMomentum);
     return recording.m_Report.m_Error == Error::None && recording.m_Report.m_Records == 1 && pLinear != nullptr
@@ -309,7 +310,7 @@ bool TestRejectedBody()
         transform, rigidBody, collider, DeltaTime);
     log.CompleteStep();
     const FluidExchangeOwner fluid{particles, FluidOwner, 1};
-    const RigidBodyExchangeOwner rigid{handle, RigidOwner};
+    const RigidBodyExchangeOwner rigid{ToExchangeBodyId(handle), RigidOwner};
     const auto recording = RecordInterval(log, {&fluid, 1}, {&rigid, 1});
     const auto* pLinear = recording.m_Ledger.Find(Quantity::LinearMomentum);
     return recording.m_Report.m_Error == Error::None && pLinear != nullptr
@@ -369,7 +370,7 @@ bool TestBindingsAndGenerations()
 
     const std::array fluids{FluidExchangeOwner{logged.m_First, FluidOwner, 1},
         FluidExchangeOwner{logged.m_Second, SecondFluidOwner, 1}};
-    const RigidBodyExchangeOwner rigid{loggedBody.GetHandle(), RigidOwner};
+    const RigidBodyExchangeOwner rigid{ToExchangeBodyId(loggedBody.GetHandle()), RigidOwner};
     const auto recording = RecordInterval(log, fluids, {&rigid, 1});
     const auto change = [](const FluidParticle& after, const FluidParticle& before)
     {
@@ -393,7 +394,7 @@ bool TestBindingsAndGenerations()
     };
     auto staleHandle = loggedBody.GetHandle();
     ++staleHandle.m_Generation;
-    const RigidBodyExchangeOwner stale{staleHandle, RigidOwner};
+    const RigidBodyExchangeOwner stale{ToExchangeBodyId(staleHandle), RigidOwner};
     FluidRigidBodyExchangeLog small(1);
     Scene smallScene;
     auto smallState = initial;

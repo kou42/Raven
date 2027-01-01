@@ -1654,10 +1654,16 @@ D:.
     |   |   |   +---Coupling
     |   |   |   |       FluidColliderContact.cpp
     |   |   |   |       FluidColliderContact.h
+    |   |   |   |       FluidCouplingSettings.h
     |   |   |   |       FluidRigidBodyCoupling.cpp
     |   |   |   |       FluidRigidBodyCoupling.h
     |   |   |   |       FluidRigidBodyExchange.cpp
     |   |   |   |       FluidRigidBodyExchange.h
+    |   |   |   |       FluidRigidBodyKernel.cpp
+    |   |   |   |       FluidRigidBodyKernel.h
+    |   |   |   |       FluidRigidBodyKernel.inl
+    |   |   |   |       FluidRigidBodyWorldCoupling.cpp
+    |   |   |   |       FluidRigidBodyWorldCoupling.h
     |   |   |   |       FluidStaticColliderCoupling.cpp
     |   |   |   |       FluidStaticColliderCoupling.h
     |   |   |   |       GridThermalCoupling.cpp
@@ -1665,6 +1671,10 @@ D:.
     |   |   |   |       ConservativeGridTransfer.h
     |   |   |   |       ExchangeStepLog.h
     |   |   |   |       GridThermalCoupling.h
+    |   |   |   |       RigidThermalContact.cpp
+    |   |   |   |       RigidThermalContact.h
+    |   |   |   |       SceneRigidBodyImpulse.cpp
+    |   |   |   |       SceneRigidBodyImpulse.h
     |   |   |   |       SoftRigidBodyExchange.cpp
     |   |   |   |       SoftRigidBodyExchange.h
     |   |   |   |       ThermalExchange.cpp
@@ -1911,6 +1921,8 @@ D:.
     |   |   |   |       RigidBodyMesh.cpp
     |   |   |   |       RigidBodySleep.cpp
     |   |   |   |       RigidBodyMesh.h
+    |   |   |   |       RigidBodyObservation.cpp
+    |   |   |   |       RigidBodyObservation.h
     |   |   |   |       RigidBodySleep.h
     |   |   |   |       RigidBodySleep.inl
     |   |   |   |       RigidBodyShape.h
@@ -1977,6 +1989,10 @@ D:.
     |   |   |   +---Spatial
     |   |   |   |       LongRangeOctree.cpp
     |   |   |   |       LongRangeOctree.h
+    |   |   |   |
+    |   |   |   +---Standalone
+    |   |   |   |       SimulationWorld.cpp
+    |   |   |   |       SimulationWorld.h
     |   |   |   |
     |   |   |   +---Tests
     |   |   |   |       AstroConservationSelfTests.cpp

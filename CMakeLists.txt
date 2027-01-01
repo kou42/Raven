@@ -27,7 +27,7 @@ if(RAVEN_BUILD_PHYSICS_STANDALONE)
         list(APPEND raven_physics_sources "${raven_include_root}/Raven/${source}")
     endforeach()
 
-    # 既定はPHS01の33 cpp、PHS03のField / Grid / SDF 7 cpp、PHS04A/04Bの衝突形状・候補11 cpp、PHS05A/05Bの剛体10 cpp、PHS06A/06Bの各Domain 63 cpp。Jobs/GraphとHeapAllocatorは独立に選択できる。
+    # 既定はPHS01の33 cpp、PHS03のField / Grid / SDF 7 cpp、PHS04A/04Bの衝突形状・候補11 cpp、PHS05A/05Bの剛体10 cpp、PHS06A/06Bの各Domain 63 cpp、PHS07の連成・固定Step 7 cpp。Jobs/GraphとHeapAllocatorは独立に選択できる。
     add_library(RavenPhysicsCPU STATIC ${raven_physics_sources})
     add_library(Raven::PhysicsCPU ALIAS RavenPhysicsCPU)
     target_compile_features(RavenPhysicsCPU PUBLIC cxx_std_23)

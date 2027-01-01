@@ -812,6 +812,38 @@ bool RigidBodyWorld::TryGetUserValue(RigidBodyId id, std::uint64_t& outValue) co
     return true;
 }
 
+bool RigidBodyWorld::TryGetCollider(RigidBodyId id, RigidBodyColliderState& outCollider) const
+{
+    const Body* pBody = FindBody(id);
+    if (pBody == nullptr)
+    {
+        return false;
+    }
+    outCollider.Shape = pBody->Shape;
+    outCollider.Material = pBody->Material;
+    outCollider.IsTrigger = pBody->IsTrigger;
+    outCollider.CenterMode = pBody->CenterMode;
+    return true;
+}
+
+void RigidBodyWorld::GetBodies(std::vector<RigidBodyId>& outBodies) const
+{
+    outBodies.clear();
+    outBodies.reserve(m_BodyCount);
+    for (std::uint32_t slot = 0; slot < m_Bodies.size(); ++slot)
+    {
+        if (m_Bodies[slot].IsAlive == true)
+        {
+            outBodies.push_back(MakeBodyId(slot));
+        }
+    }
+}
+
+math::Vec3 RigidBodyWorld::EvaluateGravity(const math::Vec3& worldPosition) const
+{
+    return m_pGravity->Evaluate(worldPosition);
+}
+
 std::size_t RigidBodyWorld::GetAllocatedBytes() const
 {
     const auto vectorBytes = [](const auto& container)

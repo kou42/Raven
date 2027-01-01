@@ -1,6 +1,7 @@
 # PHS00 で独立リンクを確認した最小33 cpp、PHS03 の Field / Grid / SDF 7 cpp、PHS04A の衝突形状 8 cpp、
 # PHS04B の衝突候補 3 cpp、PHS05A の剛体計算 5 cpp（ほかにSleepの判定 1 cpp）、PHS05B の剛体World 4 cpp、
-# PHS06A の熱・電磁気・天体 28 cpp、PHS06B の流体・柔体・連続体 35 cpp。Root/Root/Raven 相対。
+# PHS06A の熱・電磁気・天体 28 cpp、PHS06B の流体・柔体・連続体 35 cpp、
+# PHS07 の連成・固定Step・剛体の観測 7 cpp。Root/Root/Raven 相対。
 # glob は使用しない。Debug/Tests/GPU や未承認 Domain を追加しない。
 # PHS02 のオプションはこの一覧からJobs/Graph、HeapAllocatorだけを除外する。
 set(RAVEN_PHYSICS_STANDALONE_SOURCES
@@ -58,6 +59,11 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Physics/Continuum/LinearTetElement.cpp
     Physics/Continuum/NeoHookeanMaterial.cpp
     Physics/Coupling/ConservativeGridTransfer.cpp
+    Physics/Coupling/FluidColliderContact.cpp
+    Physics/Coupling/FluidRigidBodyExchange.cpp
+    Physics/Coupling/FluidRigidBodyKernel.cpp
+    Physics/Coupling/FluidRigidBodyWorldCoupling.cpp
+    Physics/Coupling/RigidThermalContact.cpp
     Physics/Coupling/ThermalExchange.cpp
     Physics/Electromagnetism/BarnesHutCoulombSolver.cpp
     Physics/Electromagnetism/CoulombForce.cpp
@@ -103,6 +109,7 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Physics/RigidBody/JointConstraintSolver.cpp
     Physics/RigidBody/RigidBodyKernel.cpp
     Physics/RigidBody/RigidBodyMesh.cpp
+    Physics/RigidBody/RigidBodyObservation.cpp
     Physics/RigidBody/RigidBodySleep.cpp
     Physics/RigidBody/RigidBodyWorld.cpp
     Physics/RigidBody/RigidBodyWorldQuery.cpp
@@ -123,6 +130,7 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Physics/SoftBody/SoftBodyVolumeStep.cpp
     Physics/SoftBody/XPBDVolumeConstraint.cpp
     Physics/Spatial/LongRangeOctree.cpp
+    Physics/Standalone/SimulationWorld.cpp
     Physics/Thermal/GridTemperatureField.cpp
     Physics/Thermal/TemperatureField.cpp
     Physics/Thermal/TemperatureFieldRegistry.cpp
@@ -167,6 +175,7 @@ set(RAVEN_PHYSICS_STANDALONE_HEADERS
     Physics/RigidBody/RigidBodyHandle.h
     Physics/RigidBody/RigidBodyKernel.h
     Physics/RigidBody/RigidBodyMesh.h
+    Physics/RigidBody/RigidBodyObservation.h
     Physics/RigidBody/RigidBodySleep.h
     Physics/RigidBody/RigidBodyShape.h
     Physics/RigidBody/RigidBodyState.h
@@ -219,6 +228,12 @@ set(RAVEN_PHYSICS_STANDALONE_HEADERS
     Physics/Continuum/LinearTetElement.h
     Physics/Continuum/NeoHookeanMaterial.h
     Physics/Coupling/ExchangeStepLog.h
+    Physics/Coupling/FluidColliderContact.h
+    Physics/Coupling/FluidCouplingSettings.h
+    Physics/Coupling/FluidRigidBodyExchange.h
+    Physics/Coupling/FluidRigidBodyKernel.h
+    Physics/Coupling/FluidRigidBodyWorldCoupling.h
+    Physics/Coupling/RigidThermalContact.h
     Physics/Coupling/ThermalExchange.h
     Physics/Electromagnetism/BarnesHutCoulombSolver.h
     Physics/Electromagnetism/CoulombForce.h
@@ -231,6 +246,7 @@ set(RAVEN_PHYSICS_STANDALONE_HEADERS
     Physics/Electromagnetism/Spatial/CoulombOctree.h
     Physics/Electromagnetism/YeeFDTD.h
     Physics/Fluid/FluidConservation.h
+    Physics/Fluid/FluidCouplingBinding.h
     Physics/Fluid/FluidParticle.h
     Physics/Fluid/FluidSimulationParticipant.h
     Physics/Fluid/FluidSpatialHashGrid.h
@@ -255,6 +271,7 @@ set(RAVEN_PHYSICS_STANDALONE_HEADERS
     Physics/SoftBody/XPBDDistanceConstraint.h
     Physics/SoftBody/XPBDVolumeConstraint.h
     Physics/Spatial/LongRangeOctree.h
+    Physics/Standalone/SimulationWorld.h
     Physics/Thermal/TemperatureField.h
     Physics/Thermal/TemperatureFieldRegistry.h
     Physics/Thermal/ThermalBody.h

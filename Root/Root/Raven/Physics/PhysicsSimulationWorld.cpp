@@ -3,6 +3,7 @@
 #include "Raven/Physics/RigidBodyDynamics.h"
 #include "Raven/Physics/Coupling/FluidRigidBodyExchange.h"
 #include "Raven/Physics/Coupling/GridThermalCoupling.h"
+#include "Raven/Physics/Coupling/SceneRigidBodyImpulse.h"
 #include "Raven/Physics/Coupling/SoftRigidBodyExchange.h"
 
 #include <algorithm>
@@ -904,7 +905,7 @@ void PhysicsSimulationWorld::ApplySoftBodyReactionsToRigidBodies(Scene& scene)
         sample.m_pSolver = binding.TargetSolver;
         sample.m_ColliderIndex = binding.TargetColliderIndex;
         sample.m_Soft = binding.TargetSolver->TakeSphereExchange(binding.TargetColliderIndex);
-        sample.m_Rigid.m_Entity = binding.SourceRigidEntity;
+        sample.m_Rigid.m_Body = ToExchangeBodyId(binding.SourceRigidEntity);
         if (scene.IsEntityAlive(binding.TargetSoftBodyEntity))
         {
             const auto* pTransform = scene.TryGetComponent<TransformComponent>(binding.TargetSoftBodyEntity.m_Index);

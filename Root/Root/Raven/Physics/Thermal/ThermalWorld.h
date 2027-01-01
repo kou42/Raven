@@ -75,6 +75,8 @@ public:
     bool RegisterEnvironmentContact(const ThermalEnvironmentContact& contact);
     bool RegisterRadiationContact(const ThermalRadiationContact& contact);
     void ClearContacts();
+    // 登録順の先頭count個の物体間の熱接触だけを残します。1 Stepだけ有効な接触を取り除くために使います。
+    void TruncateContacts(std::size_t count);
     void Clear();
 
     // TemperatureField RegistryはECS由来のTransient Contactと異なりfixed-step間で維持します。

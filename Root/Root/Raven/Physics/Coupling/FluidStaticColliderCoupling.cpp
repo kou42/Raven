@@ -1,38 +1,14 @@
 #include "Raven/Physics/Coupling/FluidStaticColliderCoupling.h"
 
-#include <algorithm>
-
 #include "Raven/Core/CPUProfiler.h"
-#include "Raven/Math/Math.h"
+#include "Raven/Physics/Collision/ColliderGeometry.h"
 #include "Raven/Physics/Collision/StaticSDFCollider.h"
-#include "Raven/Physics/Coupling/FluidColliderContact.h"
-#include "Raven/Physics/Coupling/FluidRigidBodyExchange.h"
+#include "Raven/Physics/Coupling/FluidRigidBodyKernel.h"
+#include "Raven/Physics/Coupling/SceneRigidBodyImpulse.h"
 #include "Raven/Scene/Scene.h"
 
 namespace Raven::ph
 {
-namespace
-{
-constexpr float MinimumParticleRadius = 0.0f;
-
-void RecordStaticExchange(FluidRigidBodyExchangeLog* pLog, EntityHandle entity, const FluidParticle& particle,
-    const FluidParticleMotion& before)
-{
-    if (pLog == nullptr)
-    {
-        return;
-    }
-    FluidExchangeSample sample;
-    sample.m_Kind = FluidExchangeKind::StaticCollider;
-    sample.m_pParticle = &particle;
-    sample.m_ParticleMass = std::max(0.0f, particle.Mass);
-    sample.m_Before = before;
-    sample.m_After = {particle.Position, particle.Velocity};
-    sample.m_Rigid.m_Entity = entity;
-    pLog->Record(sample);
-}
-}
-
 FluidStaticColliderCoupling::FluidStaticColliderCoupling(
     const FluidStaticColliderCouplingSettings& settings)
 {
@@ -42,9 +18,7 @@ FluidStaticColliderCoupling::FluidStaticColliderCoupling(
 void FluidStaticColliderCoupling::SetSettings(
     const FluidStaticColliderCouplingSettings& settings)
 {
-    m_Settings = settings;
-    m_Settings.ParticleRadius = std::max(MinimumParticleRadius, settings.ParticleRadius);
-    m_Settings.Restitution = std::clamp(settings.Restitution, 0.0f, 1.0f);
+    m_Settings = ClampFluidCouplingSettings(settings);
 }
 
 void FluidStaticColliderCoupling::ResolveScene(
@@ -79,32 +53,8 @@ void FluidStaticColliderCoupling::ResolveScene(
             continue;
         }
 
-        ++m_LastStatistics.SupportedColliderCount;
-        FluidColliderBroadPhaseBounds broadPhaseBounds{};
-        if (ComputeFluidColliderBroadPhaseBounds(
-            m_Settings.ParticleRadius,
-            transform,
-            collider,
-            broadPhaseBounds) == false)
-        {
-            continue;
-        }
-
-        for (FluidParticle& particle : particles)
-        {
-            ++m_LastStatistics.CandidatePairCount;
-            if (broadPhaseBounds.Contains(particle.Position) == false)
-            {
-                ++m_LastStatistics.BroadPhaseRejectedPairCount;
-                continue;
-            }
-            const FluidParticleMotion before{particle.Position, particle.Velocity};
-            if (ResolveParticleAgainstCollider(particle, transform, collider))
-            {
-                RecordStaticExchange(m_pExchangeLog, entity.GetHandle(), particle, before);
-                ++m_LastStatistics.ResolvedContactCount;
-            }
-        }
+        ResolveFluidParticlesAgainstStaticShape({ m_Settings, m_LastStatistics, m_pExchangeLog }, particles,
+            MakeShapePose(transform), collider, collider.Restitution, ToExchangeBodyId(entity.GetHandle()));
     }
 
     for (auto [entity, boundary] : scene.View<StaticSDFColliderComponent>())
@@ -123,8 +73,9 @@ void FluidStaticColliderCoupling::ResolveScene(
             {
                 const FluidParticleMotion before{particle.Position, particle.Velocity};
                 particle.Position += contact.OutwardNormal * contact.Penetration;
-                ResolveVelocity(particle, contact.OutwardNormal, boundary.Restitution);
-                RecordStaticExchange(m_pExchangeLog, entity.GetHandle(), particle, before);
+                ResolveFluidStaticVelocity(
+                    particle, contact.OutwardNormal, m_Settings.Restitution, boundary.Restitution);
+                RecordFluidStaticExchange(m_pExchangeLog, ToExchangeBodyId(entity.GetHandle()), particle, before);
                 ++m_LastStatistics.ResolvedContactCount;
             }
         }
@@ -150,38 +101,12 @@ bool FluidStaticColliderCoupling::ResolveParticleAgainstCollider(
     const TransformComponent& transform,
     const ColliderComponent& collider) const
 {
-    FluidColliderContact contact{};
-    if (GenerateFluidParticleColliderContact(
-        particle,
-        m_Settings.ParticleRadius,
-        transform,
-        collider,
-        contact) == false)
+    if (collider.IsTrigger == true)
     {
         return false;
     }
-
-    // Static側は動かないため、位置補正量をFluid Particleへ全量適用します。
-    particle.Position = contact.CorrectedParticlePosition;
-    ResolveVelocity(particle, contact.Normal, collider.Restitution);
-    return true;
-}
-
-void FluidStaticColliderCoupling::ResolveVelocity(
-    FluidParticle& particle,
-    const math::Vec3& outwardNormal,
-    float colliderRestitution) const
-{
-    const float normalVelocity = math::Vec3::Dot(particle.Velocity, outwardNormal);
-    if (normalVelocity >= 0.0f)
-    {
-        return;
-    }
-
-    const float restitution = std::min(
-        m_Settings.Restitution,
-        std::clamp(colliderRestitution, 0.0f, 1.0f));
-    particle.Velocity -= outwardNormal * ((1.0f + restitution) * normalVelocity);
+    return ResolveFluidParticleAgainstStaticShape(
+        m_Settings, particle, MakeShapePose(transform), collider, collider.Restitution);
 }
 
 } // namespace Raven::ph

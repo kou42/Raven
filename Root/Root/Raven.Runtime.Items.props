@@ -126,9 +126,13 @@
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidColliderContact.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidRigidBodyExchange.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidRigidBodyKernel.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidRigidBodyWorldCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\GridThermalCoupling.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\ConservativeGridTransfer.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Coupling\RigidThermalContact.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Coupling\SceneRigidBodyImpulse.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\SoftRigidBodyExchange.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Coupling\ThermalExchange.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Continuum\AveragedNodalPressure.cpp" />
@@ -230,6 +234,7 @@
     <RavenRuntimeInline Include="Raven\AI\Numerics\BatchMatrix.inl" />
     <RavenRuntimeInline Include="Raven\AI\Numerics\MatrixView.inl" />
     <RavenRuntimeInline Include="Raven\AI\Numerics\StableMath.inl" />
+    <RavenRuntimeInline Include="Raven\Physics\Coupling\FluidRigidBodyKernel.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Linear\LinearSolver.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Continuum\ContinuumTypes.inl" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Linear\MultigridKernels.cpp" />
@@ -277,6 +282,7 @@
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\JointConstraintSolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyKernel.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyMesh.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyObservation.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodySleep.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyWorldQuery.cpp" />
@@ -305,6 +311,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Solver\ContactSolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Solver\JointVelocitySolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Spatial\LongRangeOctree.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Standalone\SimulationWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\Debug\ThermalContactScene.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\Debug\JouleHeatingScene.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Thermal\GridTemperatureField.cpp" />
@@ -530,12 +537,17 @@
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\LinearTetElement.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Continuum\NeoHookeanMaterial.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidColliderContact.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidCouplingSettings.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyExchange.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyKernel.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidRigidBodyWorldCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\FluidStaticColliderCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\GridThermalCoupling.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\ConservativeGridTransfer.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\ExchangeStepLog.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Coupling\RigidThermalContact.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Coupling\SceneRigidBodyImpulse.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\SoftRigidBodyExchange.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Coupling\ThermalExchange.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Debug\ConservationDebugPanel.h" />
@@ -640,6 +652,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyHandle.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyKernel.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyMesh.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyObservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodySleep.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyShape.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyState.h" />
@@ -674,6 +687,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Solver\PhysicsMeasurement.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Solver\SolverTemporaryAllocationCounter.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Spatial\LongRangeOctree.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Standalone\SimulationWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\Debug\ThermalContactScene.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\Debug\JouleHeatingScene.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\GridTemperatureField.h" />

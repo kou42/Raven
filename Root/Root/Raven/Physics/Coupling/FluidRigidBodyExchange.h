@@ -4,20 +4,29 @@
 #include "Raven/Physics/Conservation/Balance/ConservationLedger.h"
 #include "Raven/Physics/Coupling/ExchangeStepLog.h"
 #include "Raven/Physics/Fluid/FluidParticle.h"
-#include "Raven/Scene/Entity.h"
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
 
-namespace Raven
-{
-class Scene;
-}
-
 namespace Raven::ph
 {
+// 交換の相手の剛体を区別する番号。記録と台帳の照合だけに使い、剛体の参照には使わない。
+// SceneのEntityではm_WorldIdを0とし、独立したRigidBodyWorldではWorldの番号を入れる。
+// 変換にはSceneRigidBodyImpulse.hかFluidRigidBodyWorldCoupling.hのToExchangeBodyId()を使う。
+struct ExchangeBodyId
+{
+    static constexpr std::uint32_t InvalidIndex = std::numeric_limits<std::uint32_t>::max();
+
+    std::uint32_t m_Index = InvalidIndex;
+    std::uint32_t m_Generation = 0;
+    std::uint64_t m_WorldId = 0;
+
+    constexpr bool operator==(const ExchangeBodyId& other) const = default;
+};
+
 struct RigidBodyVelocitySample
 {
     math::Vec3 m_Linear{};
@@ -27,7 +36,7 @@ struct RigidBodyVelocitySample
 // 力積の適用直前と直後に読んだ剛体の状態。適用側の成否は、予定量ではなくこの差から判断する。
 struct RigidBodyImpulseSample
 {
-    EntityHandle m_Entity{};
+    ExchangeBodyId m_Body{};
     bool m_HasBody = false; // 適用時に剛体が存在しなければfalse。受け取った量はゼロで確定する。
     float m_InverseMass = 0.0f;
     math::Mat3 m_InverseInertia{};
@@ -35,9 +44,6 @@ struct RigidBodyImpulseSample
     RigidBodyVelocitySample m_Before;
     RigidBodyVelocitySample m_After;
 };
-
-RigidBodyImpulseSample BeginRigidBodyImpulse(const Scene& scene, EntityHandle entity);
-void EndRigidBodyImpulse(const Scene& scene, RigidBodyImpulseSample& sample);
 
 enum class FluidExchangeKind { PositionCorrection, Normal, Pressure, Buoyancy, Drag, StaticCollider };
 
@@ -55,7 +61,7 @@ struct FluidExchangeSample
     float m_ParticleMass = 0.0f;
     FluidParticleMotion m_Before;
     FluidParticleMotion m_After;
-    RigidBodyImpulseSample m_Rigid; // StaticColliderではm_Entityだけを使う。
+    RigidBodyImpulseSample m_Rigid; // StaticColliderではm_Bodyだけを使う。
     math::Vec3 m_IntendedOnRigid{}; // 参考値。合計には使わない。
 };
 
@@ -67,12 +73,12 @@ public:
 
 struct RigidBodyExchangeOwner
 {
-    EntityHandle m_Entity{};
+    ExchangeBodyId m_Body{};
     std::uint64_t m_OwnerId = 0;
 };
 
-// 台帳の所有者は世代0を未設定とみなすが、Entityの世代は0から始まる。1を加えて区別する。
-std::uint64_t GetExchangeOwnerGeneration(EntityHandle entity);
+// 台帳の所有者は世代0を未設定とみなすが、SceneのEntityの世代は0から始まる。1を加えて区別する。
+std::uint64_t GetExchangeOwnerGeneration(ExchangeBodyId body);
 
 struct FluidExchangeOwner
 {
@@ -108,7 +114,7 @@ struct RigidBodyOwnerMatch
     bool m_IsStale = false; // 同じ番号の別世代を選択している。
 };
 
-RigidBodyOwnerMatch FindRigidBodyOwner(std::span<const RigidBodyExchangeOwner> owners, EntityHandle entity);
+RigidBodyOwnerMatch FindRigidBodyOwner(std::span<const RigidBodyExchangeOwner> owners, ExchangeBodyId body);
 MomentumEndpoint MeasureRigidBodyImpulse(const RigidBodyImpulseSample& sample,
     conservation::ConservationVector3 origin, const RigidBodyExchangeOwner* pOwner, std::uint64_t reservoirId,
     std::optional<conservation::ConservationVector3> intended);

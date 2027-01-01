@@ -92,6 +92,15 @@ struct RigidBodyContact : ContactConstraintData
     RigidBodyId B{};
 };
 
+// 作成時に決まる形状と材質です。PlaneとStaticMeshの向きや頂点は含みません。
+struct RigidBodyColliderState
+{
+    RigidBodyShape Shape{};
+    RigidBodyMaterial Material{};
+    bool IsTrigger = false;
+    CenterOfMassMode CenterMode = CenterOfMassMode::LegacyOrigin;
+};
+
 struct RigidBodyWorldSettings
 {
     ContactSolverSettings ContactSolver{};
@@ -237,6 +246,13 @@ public:
     bool TryGetPose(RigidBodyId id, ShapePose& outPose) const;
     bool TryGetCenterOfMass(RigidBodyId id, math::Vec3& outCenter) const;
     bool TryGetUserValue(RigidBodyId id, std::uint64_t& outValue) const;
+    bool TryGetCollider(RigidBodyId id, RigidBodyColliderState& outCollider) const;
+
+    // 登録中の剛体のIDを、番号の小さい順にoutBodiesへ入れ直します。
+    void GetBodies(std::vector<RigidBodyId>& outBodies) const;
+
+    // 指定した位置の重力加速度です。位置で変わる重力場では、その場所の値を返します。
+    math::Vec3 EvaluateGravity(const math::Vec3& worldPosition) const;
 
     // 最後に完了したStepの接触です。Triggerの重なりも含みます。Static同士の重なりは検出しません。
     // 参照は、次に変更する関数を呼ぶまで有効です。

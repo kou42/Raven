@@ -2,8 +2,7 @@
 
 #include <vector>
 
-#include "Raven/Physics/Coupling/FluidRigidBodyCoupling.h"
-#include "Raven/Physics/Coupling/FluidStaticColliderCoupling.h"
+#include "Raven/Physics/Coupling/FluidCouplingSettings.h"
 #include "Raven/Physics/Fluid/FluidParticle.h"
 
 namespace Raven::ph
