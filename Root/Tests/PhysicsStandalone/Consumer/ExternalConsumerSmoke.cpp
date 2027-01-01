@@ -1,3 +1,6 @@
+#include "Raven/Physics/Collision/Geometry/ShapeContact.h"
+#include "Raven/Physics/Collision/Geometry/TriangleMeshQuery.h"
+#include "Raven/Physics/Collision/ProxyBroadPhase.h"
 #include "Raven/Physics/Conservation/MassProperties/PrimitiveMassProperties.h"
 #include "Raven/Physics/Continuum/LinearElasticMaterial.h"
 #include "Raven/Physics/Field/DenseSDFGrid.h"
@@ -13,6 +16,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <span>
@@ -96,6 +100,43 @@ void TestSignedDistance()
     Check(view.has_value() && *view->TryGet({1, 1, 1}) == -1.0f && *view->TryGet({2, 1, 1}) == 0.0f, "sdf distance view");
     Raven::math::Vec3 normal{};
     Check(grid.TryGetNormal(distances, {1, 1, 1}, normal) == false, "sdf normal is undefined at the sphere center");
+}
+
+void TestCollision()
+{
+    // 候補の組から接触までを、Scene・Entity・MeshGeometryなしで求める。
+    const std::array<Raven::ph::SphereGeometry, 3> spheres{{
+        {{0.0f, 0.0f, 0.0f}, 1.0f}, {{1.5f, 0.0f, 0.0f}, 1.0f}, {{9.0f, 0.0f, 0.0f}, 1.0f}}};
+    Raven::ph::ProxyBroadPhase broadPhase;
+    for (std::size_t index = 0; index < spheres.size(); ++index)
+    {
+        Raven::ph::ProxyDescription description{};
+        description.Bounds = Raven::ph::ComputeBounds(spheres[index]);
+        description.UserValue = index;
+        Check(broadPhase.CreateProxy(description).IsValid(), "create proxy");
+    }
+    std::vector<Raven::ph::ProxyPair> pairs;
+    broadPhase.ComputePairs(pairs);
+    Check(pairs.size() == 1, "broad phase pair");
+    Raven::ph::ContactGeometry contact{};
+    Check(Raven::ph::GenerateSphereSphereContact(
+        spheres[broadPhase.GetUserValue(pairs[0].A)], spheres[broadPhase.GetUserValue(pairs[0].B)], contact), "narrow phase contact");
+    Check(contact.PointCount == 1 && std::abs(contact.Points[0].Penetration - 0.5f) < 1e-6f, "contact depth");
+
+    const std::array<Raven::math::Vec3, 4> positions{{
+        {-2.0f, 0.0f, -2.0f}, {2.0f, 0.0f, -2.0f}, {2.0f, 0.0f, 2.0f}, {-2.0f, 0.0f, 2.0f}}};
+    const std::array<std::uint32_t, 6> indices{{0, 2, 1, 0, 3, 2}};
+    const Raven::ph::TriangleMeshInstance mesh{{positions, indices}, {{0.0f, 1.0f, 0.0f}}};
+    Raven::ph::TriangleBVH bvh;
+    Check(bvh.Build(mesh.Mesh), "triangle bvh");
+    std::vector<std::uint32_t> candidates;
+    const Raven::math::Vec3 origin{0.5f, 5.0f, 0.25f};
+    const Raven::math::Vec3 direction{0.0f, -1.0f, 0.0f};
+    Check(Raven::ph::QueryTriangleBVHByWorldRay(origin, direction, 10.0f, mesh.Pose, mesh.Offset, bvh, candidates), "ray query");
+    float fraction = 0.0f;
+    Raven::math::Vec3 normal{};
+    Check(Raven::ph::RayCastTriangleMesh(origin, direction, 10.0f, mesh, bvh, candidates, fraction, normal), "mesh ray");
+    Check(std::abs(fraction - 4.0f) < 1e-5f && normal.y > 0.99f, "mesh ray hit");
 }
 
 void TestLinearSolve()
@@ -185,6 +226,7 @@ int main()
     TestMassAndMaterial();
     TestGridAndView();
     TestSignedDistance();
+    TestCollision();
     TestLinearSolve();
     TestExecution();
     std::puts("Physics standalone external consumer PASS");

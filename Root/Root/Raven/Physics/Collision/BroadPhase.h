@@ -8,6 +8,7 @@
 
 #include "Raven/Physics/Collision/AABB.h"
 #include "Raven/Physics/Collision/DynamicAABBTree.h"
+#include "Raven/Physics/Collision/ProxyBroadPhase.h"
 #include "Raven/Scene/Entity.h"
 
 namespace Raven
@@ -31,33 +32,18 @@ struct BroadPhasePair
 // EntityHandle::Value()を小さい順に並べた、順序非依存の衝突除外キーです。
 // GenerationもValue()へ含まれるため、Entity Indexが再利用されても古い除外設定が
 // 新しいEntityへ誤って引き継がれません。
-struct CollisionIgnorePairKey
-{
-    uint64_t A = 0;
-    uint64_t B = 0;
-
-    bool operator==(const CollisionIgnorePairKey& rhs) const
-    {
-        return A == rhs.A && B == rhs.B;
-    }
-};
-
-struct CollisionIgnorePairKeyHasher
-{
-    std::size_t operator()(const CollisionIgnorePairKey& key) const noexcept
-    {
-        std::size_t seed = std::hash<uint64_t>{}(key.A);
-        seed ^= std::hash<uint64_t>{}(key.B)
-            + static_cast<std::size_t>(0x9e3779b97f4a7c15ull)
-            + (seed << 6) + (seed >> 2);
-        return seed;
-    }
-};
+using CollisionIgnorePairKey = ProxyPairKey;
+using CollisionIgnorePairKeyHasher = ProxyPairKeyHasher;
 
 // ============================================================================
 // BroadPhase
 // ============================================================================
-// Dynamic AABB Treeを保持し、Scene内Colliderの追加・移動・削除をProxyへ同期します。
+// Scene内Colliderの追加・移動・削除をProxyへ同期するScene Adapterです。
+// Treeの更新と候補の生成はSceneに依存しないProxyBroadPhaseが行い、ここでは
+// Entity（世代を含むHandleの値）とProxyの対応、Entityで指定した衝突除外、計測だけを扱います。
+//
+// 候補を絞る条件は従来どおりです。Static同士の組も返し、Layer / Triggerでは絞りません。
+// Static / Dynamicの判定とTriggerの扱いは、Narrow Phase以降とPhysicsWorldのQuery Filterが行います。
 //
 // 以前のSweep-and-PruneはComputePairs()ごとに全Colliderを収集・sortしていました。
 // Dynamic TreeではFat AABB内の微小移動ならTree構造を変更せず、必要なLeafだけを
@@ -129,11 +115,14 @@ public:
     // 確保済みの領域の概算byte数です。
     std::size_t GetAllocatedBytes() const;
 
-    DynamicAABBTree& GetTree() { return m_Tree; }
-    const DynamicAABBTree& GetTree() const { return m_Tree; }
+    const DynamicAABBTree& GetTree() const { return m_ProxyBroadPhase.GetTree(); }
 
 private:
     static CollisionIgnorePairKey MakeIgnorePairKey(Entity a, Entity b);
+
+    // 対象のSceneを決めます。別のSceneへ切り替わった場合は、Handleの値が同じ別のEntityへ
+    // 古い対応と除外設定を引き継がないよう、すべて消してから切り替えます。
+    void BindScene(const Scene* pScene);
 
     // Scene -> Dynamic AABB Treeの同期処理です。
     // ComputePairs()から呼ぶ場合はPhysics FrameAllocatorを渡し、同期用seen Setも
@@ -142,7 +131,11 @@ private:
     void Synchronize(Scene& scene, Allocator* temporaryAllocator);
 
 private:
-    DynamicAABBTree m_Tree;
+    // ColliderのAABBが非有限になった場合も従来と同じ候補を返すため、登録時の検査を行いません。
+    ProxyBroadPhase m_ProxyBroadPhase{ ProxyBoundsPolicy::AllowInvalid };
+    const Scene* m_pScene = nullptr;
+
+    // EntityHandle::Value()から、TreeのNode番号（ProxyId::Index）への対応です。
     std::unordered_map<uint64_t, uint32_t> m_Proxies;
     std::unordered_map<uint64_t, math::Vec3> m_PreviousCenters;
 

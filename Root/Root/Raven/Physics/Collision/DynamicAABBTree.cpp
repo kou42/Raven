@@ -5,7 +5,7 @@ namespace Raven::ph
 
 uint32_t DynamicAABBTree::CreateProxy(
     const AABB& bounds,
-    Entity entity,
+    uint64_t userValue,
     const math::Vec3& displacement)
 {
     // Tight AABBを少し膨らませたFat AABBで登録し、微小移動時の再挿入回数を減らします。
@@ -16,7 +16,7 @@ uint32_t DynamicAABBTree::CreateProxy(
         m_FatMargin,
         displacement,
         m_DisplacementMultiplier);
-    node.EntityValue = entity;
+    node.UserValue = userValue;
     node.Height = 0;
 
     InsertLeaf(proxyId);
@@ -66,9 +66,9 @@ const AABB& DynamicAABBTree::GetFatAABB(uint32_t proxyId) const
     return m_Nodes[proxyId].Bounds;
 }
 
-Entity DynamicAABBTree::GetEntity(uint32_t proxyId) const
+uint64_t DynamicAABBTree::GetUserValue(uint32_t proxyId) const
 {
-    return m_Nodes[proxyId].EntityValue;
+    return m_Nodes[proxyId].UserValue;
 }
 
 uint32_t DynamicAABBTree::GetRoot() const

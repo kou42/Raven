@@ -138,9 +138,9 @@ void RunDynamicAABBTreeSelfTests()
     // 動的ツリーの作成・移動・削除と妥当性検証が壊れていないことを確認します。
     DynamicAABBTree tree;
 
-    const uint32_t a = tree.CreateProxy(AABB{ { -1.0f, -1.0f, -1.0f }, { 1.0f, 1.0f, 1.0f } }, Entity{});
-    const uint32_t b = tree.CreateProxy(AABB{ { 3.0f, -1.0f, -1.0f }, { 5.0f, 1.0f, 1.0f } }, Entity{});
-    const uint32_t c = tree.CreateProxy(AABB{ { 7.0f, -1.0f, -1.0f }, { 9.0f, 1.0f, 1.0f } }, Entity{});
+    const uint32_t a = tree.CreateProxy(AABB{ { -1.0f, -1.0f, -1.0f }, { 1.0f, 1.0f, 1.0f } }, 0u);
+    const uint32_t b = tree.CreateProxy(AABB{ { 3.0f, -1.0f, -1.0f }, { 5.0f, 1.0f, 1.0f } }, 0u);
+    const uint32_t c = tree.CreateProxy(AABB{ { 7.0f, -1.0f, -1.0f }, { 9.0f, 1.0f, 1.0f } }, 0u);
 
     assert(ValidateDynamicAABBTree(tree).IsValid());
     assert(tree.MoveProxy(a, AABB{ { -0.95f, -1.0f, -1.0f }, { 1.05f, 1.0f, 1.0f } }, { 0.05f, 0.0f, 0.0f }) == false);
@@ -148,7 +148,7 @@ void RunDynamicAABBTreeSelfTests()
 
     uint32_t count = 0;
     tree.Query(AABB{ { -2.0f, -2.0f, -2.0f }, { 2.0f, 2.0f, 2.0f } },
-        [&](Entity, uint32_t proxy)
+        [&](uint64_t, uint32_t proxy)
         {
             if (proxy == a)
             {

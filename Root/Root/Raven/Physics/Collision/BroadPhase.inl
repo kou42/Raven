@@ -62,59 +62,40 @@ void BroadPhase::ComputePairs(Scene& scene, PairContainer& outPairs)
     const auto generatePairs =
         [&](auto& emitted)
         {
-            // Pairの順序は接触を解く順序になり、計算結果に影響します。m_Proxiesの列挙順は複製すると
-            // 変わり得るため、巻き戻した後も同じ結果になるよう、複製しても変わらないNode番号の順に調べます。
-            // 番号の小さい順では、ThermalContactSceneの積んだ箱が落ち着くまでに一度離れるため、大きい順にします。
-            for (uint32_t proxyId = static_cast<uint32_t>(m_Tree.GetNodes().size()); proxyId-- > 0u; )
-            {
-                if (m_Tree.IsProxy(proxyId) == false)
+            // 従来と同じ候補集合を返すため、Static同士の組も含めます。
+            m_ProxyBroadPhase.GeneratePairs(
+                true,
+                emitted,
+                [&](ProxyId proxyA, ProxyId proxyB) -> bool
                 {
-                    continue;
-                }
-
-                const Entity entity(m_Tree.GetEntity(proxyId).GetHandle(), &scene);
-                if (scene.IsEntityAlive(entity) == false)
-                {
-                    continue;
-                }
-
-                // 自身のFat AABBで木を問合せ、重なり候補だけを抽出します。
-                const AABB queryBounds = m_Tree.GetFatAABB(proxyId);
-                m_Tree.Query(queryBounds,
-                    [&](Entity other, uint32_t otherProxy) -> bool
+                    const EntityHandle handleA = EntityHandle::FromValue(m_ProxyBroadPhase.GetUserValue(proxyA));
+                    const EntityHandle handleB = EntityHandle::FromValue(m_ProxyBroadPhase.GetUserValue(proxyB));
+                    if (scene.IsEntityAlive(handleA) == false || scene.IsEntityAlive(handleB) == false)
                     {
-                        if (otherProxy == proxyId || scene.IsEntityAlive(other) == false)
-                        {
-                            return true;
-                        }
+                        return false;
+                    }
 
-                        Entity a = entity;
-                        Entity b = other;
-                        if (a.GetValue() > b.GetValue())
-                        {
-                            std::swap(a, b);
-                        }
-
-                        const CollisionIgnorePairKey key = MakeIgnorePairKey(a, b);
-
-                        // ============================================================
-                        // Collision Ignore Pair Filter
-                        // ============================================================
-                        // Joint接続されたRagdoll BodyなどはAABBが重なりやすいですが、
-                        // Narrow Phaseへ渡す前にここで除外します。
-                        // Tree Proxy自体は維持するため、RayCast / QueryAABBでは通常通り検索できます。
-                        if (m_IgnorePairs.find(key) != m_IgnorePairs.end())
-                        {
-                            return true;
-                        }
-
-                        if (emitted.insert(key).second)
-                        {
-                            outPairs.push_back(BroadPhasePair{ a, b });
-                        }
-                        return true;
-                    });
-            }
+                    // ============================================================
+                    // Collision Ignore Pair Filter
+                    // ============================================================
+                    // Joint接続されたRagdoll BodyなどはAABBが重なりやすいですが、
+                    // Narrow Phaseへ渡す前にここで除外します。
+                    // Tree Proxy自体は維持するため、RayCast / QueryAABBでは通常通り検索できます。
+                    return m_IgnorePairs.empty() == true
+                        || m_IgnorePairs.contains(
+                            CollisionIgnorePairKey::Create(handleA.Value(), handleB.Value())) == false;
+                },
+                [&](ProxyId proxyA, ProxyId proxyB, bool)
+                {
+                    // 組の中の順序は、従来どおりEntityHandleの値の小さい側をAにします。
+                    Entity a(EntityHandle::FromValue(m_ProxyBroadPhase.GetUserValue(proxyA)), &scene);
+                    Entity b(EntityHandle::FromValue(m_ProxyBroadPhase.GetUserValue(proxyB)), &scene);
+                    if (a.GetValue() > b.GetValue())
+                    {
+                        std::swap(a, b);
+                    }
+                    outPairs.push_back(BroadPhasePair{ a, b });
+                });
         };
 
     std::size_t emittedCount = 0;
@@ -186,15 +167,16 @@ void BroadPhase::QueryAABB(Scene& scene, const AABB& queryBounds, Callback&& cal
     // このAPIはPhysicsWorldのFrameAllocatorを引数で受け取らないため、同期用Setは
     // 現段階では標準Allocatorへフォールバックします。呼び出し頻度はProfiler Counterで観測します。
     Synchronize(scene, nullptr);
-    m_Tree.Query(queryBounds,
-        [&](Entity entity, uint32_t proxyId) -> bool
+    m_ProxyBroadPhase.QueryAABB(queryBounds, ProxyQueryFilter{},
+        [&](ProxyId proxyId, uint64_t entityValue) -> bool
         {
+            const Entity entity(EntityHandle::FromValue(entityValue), &scene);
             if (scene.IsEntityAlive(entity) == false)
             {
                 // 破棄済みEntityは結果に含めず探索だけ継続します。
                 return true;
             }
-            return callback(entity, proxyId);
+            return callback(entity, proxyId.Index);
         });
 }
 
@@ -209,16 +191,18 @@ void BroadPhase::RayCast(
     // RayCastでも同期を先に行い、AABB Treeの状態とScene実体を一致させます。
     // QueryAABBと同様、現段階では同期用Setは標準Allocator経路です。
     Synchronize(scene, nullptr);
-    m_Tree.RayCast(
+    m_ProxyBroadPhase.RayCast(
         origin,
         direction,
         maxFraction,
-        [&](Entity entity,
-            uint32_t proxyId,
+        ProxyQueryFilter{},
+        [&](ProxyId proxyId,
+            uint64_t entityValue,
             float fraction,
             const math::Vec3& normal,
             float currentMaxFraction) -> float
         {
+            const Entity entity(EntityHandle::FromValue(entityValue), &scene);
             if (scene.IsEntityAlive(entity) == false)
             {
                 // 無効Entityは無視し、現在の最短距離制約をそのまま維持します。
@@ -228,7 +212,7 @@ void BroadPhase::RayCast(
             // callbackの戻り値で探索上限距離を更新し、早期枝刈りに利用します。
             return callback(
                 entity,
-                proxyId,
+                proxyId.Index,
                 fraction,
                 normal,
                 currentMaxFraction);

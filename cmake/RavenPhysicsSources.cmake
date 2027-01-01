@@ -1,4 +1,5 @@
-# PHS00 で独立リンクを確認した最小33 cpp と、PHS03 の Field / Grid / SDF 7 cpp。Root/Root/Raven 相対。
+# PHS00 で独立リンクを確認した最小33 cpp、PHS03 の Field / Grid / SDF 7 cpp、PHS04A の衝突形状 8 cpp、
+# PHS04B の衝突候補 3 cpp。Root/Root/Raven 相対。
 # glob は使用しない。Debug/Tests/GPU や未承認 Domain を追加しない。
 # PHS02 のオプションはこの一覧からJobs/Graph、HeapAllocatorだけを除外する。
 set(RAVEN_PHYSICS_STANDALONE_SOURCES
@@ -10,6 +11,17 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Core/Memory/HeapAllocator.cpp
     Graph/Core/AdjacencySnapshot.cpp
     Graph/Core/GraphResult.cpp
+    Physics/Collision/DynamicAABBTree.cpp
+    Physics/Collision/DynamicAABBTreeValidation.cpp
+    Physics/Collision/Geometry/BoxContact.cpp
+    Physics/Collision/Geometry/CapsuleContact.cpp
+    Physics/Collision/Geometry/PlaneContact.cpp
+    Physics/Collision/Geometry/ShapeGeometry.cpp
+    Physics/Collision/Geometry/SphereContact.cpp
+    Physics/Collision/Geometry/TriangleBVH.cpp
+    Physics/Collision/Geometry/TriangleMeshQuery.cpp
+    Physics/Collision/Geometry/TriangleMeshView.cpp
+    Physics/Collision/ProxyBroadPhase.cpp
     Physics/Collision/StaticSDFCollider.cpp
     Physics/Conservation/Diagnostics/ConservationTolerance.cpp
     Physics/Conservation/MassProperties/CompositeMassProperties.cpp
@@ -58,6 +70,20 @@ set(RAVEN_PHYSICS_STANDALONE_HEADERS
     Physics/Field/DenseSDFGrid.h
     Physics/Field/DenseSDFSource.h
     Physics/Field/SparseSDFSnapshot.h
+    Physics/Collision/CollisionProxy.h
+    Physics/Collision/DynamicAABBTree.h
+    Physics/Collision/DynamicAABBTreeNode.h
+    Physics/Collision/DynamicAABBTreeValidation.h
+    Physics/Collision/Geometry/AABBGeometry.h
+    Physics/Collision/Geometry/CapsuleGeometry.h
+    Physics/Collision/Geometry/ContactGeometry.h
+    Physics/Collision/Geometry/OBBGeometry.h
+    Physics/Collision/Geometry/ShapeContact.h
+    Physics/Collision/Geometry/ShapeGeometry.h
+    Physics/Collision/Geometry/TriangleBVH.h
+    Physics/Collision/Geometry/TriangleMeshQuery.h
+    Physics/Collision/Geometry/TriangleMeshView.h
+    Physics/Collision/ProxyBroadPhase.h
     Physics/Collision/StaticSDFCollider.h
     Physics/Coupling/ConservativeGridTransfer.h
     Physics/Electromagnetism/GridElectromagnetism.h

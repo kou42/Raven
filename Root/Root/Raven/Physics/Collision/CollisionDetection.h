@@ -1,13 +1,26 @@
 ﻿#pragma once
 
+#include "Raven/Physics/Collision/Geometry/ShapeContact.h"
 #include "Raven/Physics/Contact.h"
 #include "Raven/Scene/Components.h"
 
 namespace Raven::ph
 {
 
-struct Capsule;
-struct OBB;
+// 幾何計算はGeometry/ShapeContact.hとGeometry/TriangleMeshQuery.hにあります。
+// ここの関数は、Componentから形状を組み立てて委譲し、結果へEntityの組と材質を付けます。
+
+// 形状だけの接触結果を、Entityの組・合成した材質・Triggerを持つManifoldへ変換します。
+// 物理マテリアル合成則:
+// - Restitutionは過大反発を避けるため小さい方を採用
+// - 摩擦係数は幾何平均で滑り量の極端な偏りを抑制
+// - Triggerはどちらか片方でも有効なら非拘束接触として扱う
+ContactManifold BuildContactManifold(
+    Entity entityA,
+    const ColliderComponent& colliderA,
+    Entity entityB,
+    const ColliderComponent& colliderB,
+    const ContactGeometry& geometry);
 
 // Sphere-Sphere:
 // 中心距離と半径和から接触判定し、1接触点マニホールドを生成します。
@@ -132,16 +145,6 @@ bool GenerateCapsuleStaticMeshBVHManifold(
     const TransformComponent& staticMeshTransform,
     const ColliderComponent& staticMeshCollider,
     ContactManifold& outManifold);
-
-// Ray-Capsule:
-// 有限円柱と両端半球を評価し、最短fractionと表面法線を返します。
-bool RayCastCapsule(
-    const math::Vec3& origin,
-    const math::Vec3& direction,
-    float maxFraction,
-    const Capsule& capsule,
-    float& outFraction,
-    math::Vec3& outNormal);
 
 // ============================================================================
 // GenerateBoxBoxManifold

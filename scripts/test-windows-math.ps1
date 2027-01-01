@@ -287,7 +287,7 @@ if ($TestsOnly) {
         'if errorlevel 1 exit /b %errorlevel%'
         'GeometrySamplingBenchmarks.exe >> benchmarks.log 2>&1'
         'if errorlevel 1 exit /b %errorlevel%'
-        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometrySpatialBenchmarks.cpp`" $spatialSources `"$repo\Root\Root\Raven\Physics\Collision\StaticMeshTriangleBVH.cpp`" /Fe:GeometrySpatialBenchmarks.exe >> build.log 2>&1"
+        "cl $flags /I`"$repo\Root\Root`" `"$repo\Root\Tests\GeometrySpatialBenchmarks.cpp`" $spatialSources `"$repo\Root\Root\Raven\Physics\Collision\StaticMeshTriangleBVH.cpp`" `"$repo\Root\Root\Raven\Physics\Collision\Geometry\TriangleBVH.cpp`" `"$repo\Root\Root\Raven\Physics\Collision\Geometry\TriangleMeshView.cpp`" /Fe:GeometrySpatialBenchmarks.exe >> build.log 2>&1"
         'if errorlevel 1 exit /b %errorlevel%'
         'GeometrySpatialBenchmarks.exe >> benchmarks.log 2>&1'
         'if errorlevel 1 exit /b %errorlevel%'

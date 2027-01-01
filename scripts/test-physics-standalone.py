@@ -1,4 +1,4 @@
-"""Build and test the standalone CPU physics library (PHS01-PHS03), including a separately configured external consumer."""
+"""Build and test the standalone CPU physics library (PHS01-PHS04B), including a separately configured external consumer."""
 import argparse
 import ast
 from collections import Counter
@@ -23,6 +23,21 @@ PHS03_SOURCES = {
     "Physics/Field/SparseSDFSnapshot.cpp",
     "Physics/Thermal/GridTemperatureField.cpp",
 }
+# PHS04Aで加えた衝突形状・接触・三角形BVHと、PHS04Bで加えたTree・衝突候補。
+PHS04_SOURCES = {
+    "Physics/Collision/DynamicAABBTree.cpp",
+    "Physics/Collision/DynamicAABBTreeValidation.cpp",
+    "Physics/Collision/Geometry/BoxContact.cpp",
+    "Physics/Collision/Geometry/CapsuleContact.cpp",
+    "Physics/Collision/Geometry/PlaneContact.cpp",
+    "Physics/Collision/Geometry/ShapeGeometry.cpp",
+    "Physics/Collision/Geometry/SphereContact.cpp",
+    "Physics/Collision/Geometry/TriangleBVH.cpp",
+    "Physics/Collision/Geometry/TriangleMeshQuery.cpp",
+    "Physics/Collision/Geometry/TriangleMeshView.cpp",
+    "Physics/Collision/ProxyBroadPhase.cpp",
+}
+ADDED_SOURCES = PHS03_SOURCES | PHS04_SOURCES
 
 
 def verify_manifest(root):
@@ -36,9 +51,9 @@ def verify_manifest(root):
     expected = next(ast.literal_eval(node.value) for node in baseline.body
                     if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "MINIMAL"
                                                            for target in node.targets))
-    baseline_sources = tuple(source for source in sources if source not in PHS03_SOURCES)
-    if baseline_sources != expected or len(expected) != 33 or len(sources) != 40 or not PHS03_SOURCES <= set(sources):
-        raise ValueError("Manifest does not match the PHS00 33-source baseline plus the PHS03 sources")
+    baseline_sources = tuple(source for source in sources if source not in ADDED_SOURCES)
+    if baseline_sources != expected or len(expected) != 33 or len(sources) != 51 or not ADDED_SOURCES <= set(sources):
+        raise ValueError("Manifest does not match the PHS00 33-source baseline plus the PHS03 and PHS04 sources")
     owners = {source: [] for source in sources}
     project_root = root / "Root/Root"
     for props in project_root.glob("*.Items.props"):
