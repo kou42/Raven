@@ -657,6 +657,75 @@ void RunBoxStackStressTest()
 
 // Plane一覧はStep内だけ保持します。形状の種類・順序と、Step間のPlane移動/削除を
 // 全Collider走査の参照結果と比較し、キャッシュの取り残しと接触順の変化を防ぎます。
+// 反発の大きさが反復回数によらないことと、静止した剛体が接触したままSleepを続けることを確認します。
+void RunRestitutionAndRestSelfTests()
+{
+    constexpr float StepSeconds = 1.0f / 60.0f;
+    for (const uint32_t iterations : { 1u, 2u, 8u })
+    {
+        Scene scene;
+        PhysicsWorld world;
+        world.GetSolverSettings().VelocityIterations = iterations;
+        Entity floor = CreateBox(scene, { 0.0f, -0.5f, 0.0f }, BodyType::Static);
+        floor.GetComponent<ColliderComponent>().Restitution = 0.5f;
+        Entity ball = CreateBox(scene, { 0.0f, 0.499f, 0.0f }, BodyType::Dynamic);
+        auto& collider = ball.GetComponent<ColliderComponent>();
+        collider.Type = ColliderType::Sphere;
+        collider.Radius = 0.5f;
+        collider.Restitution = 0.5f;
+        ball.GetComponent<RigidBodyComponent>().LinearVelocity = { 0.0f, -4.0f, 0.0f };
+        world.Step(scene, StepSeconds);
+        assert(std::abs(ball.GetComponent<RigidBodyComponent>().LinearVelocity.y - 2.08f) < 0.02f);
+    }
+
+    Scene scene;
+    PhysicsWorld world;
+    Entity floor = CreateBox(scene, { 0.0f, -0.5f, 0.0f }, BodyType::Static);
+    Entity lower = CreateBox(scene, { 0.0f, 0.5f, 0.0f }, BodyType::Dynamic);
+    Entity upper = CreateBox(scene, { 0.0f, 1.5f, 0.0f }, BodyType::Dynamic);
+    const auto isSleeping = [](Entity entity)
+    {
+        return entity.GetComponent<RigidBodyComponent>().IsSleeping;
+    };
+    const auto step = [&](int count)
+    {
+        for (int index = 0; index < count; ++index)
+        {
+            world.Step(scene, StepSeconds);
+        }
+    };
+    lower.GetComponent<RigidBodyComponent>().AllowSleep = true;
+    upper.GetComponent<RigidBodyComponent>().AllowSleep = true;
+    step(300);
+    for (int index = 0; index < 60; ++index)
+    {
+        step(1);
+        assert(isSleeping(lower) && isSleeping(upper));
+    }
+
+    // Componentの速度やTransformを直接変えた場合も、Sleepしたまま取り残されません。
+    upper.GetComponent<RigidBodyComponent>().LinearVelocity = { 0.0f, 2.0f, 0.0f };
+    step(1);
+    assert(isSleeping(lower) == false && upper.GetComponent<RigidBodyComponent>().LinearVelocity.y > 1.5f);
+    step(600);
+    assert(isSleeping(lower) && isSleeping(upper));
+    floor.GetComponent<TransformComponent>().Position.y = -0.495f;
+    step(1);
+    assert(isSleeping(lower) == false && isSleeping(upper) == false);
+    step(600);
+    assert(isSleeping(lower) && isSleeping(upper));
+    const float height = upper.GetComponent<TransformComponent>().Position.y;
+    world.SetGravity({ 0.0f, 3.0f, 0.0f });
+    step(1);
+    assert(isSleeping(upper) == false);
+    world.SetGravity({ 0.0f, -9.81f, 0.0f });
+    step(600);
+    assert(isSleeping(upper));
+    scene.DestroyEntity(floor);
+    step(30);
+    assert(upper.GetComponent<TransformComponent>().Position.y < height - 0.5f);
+}
+
 void RunPlaneCollectionSelfTests()
 {
     Scene scene;
@@ -1221,6 +1290,7 @@ void RunPhysicsCollisionSelfTests()
     RunWarmStartFrictionBasisSelfTests();
     RunContactPersistenceWarmStartSelfTests();
     RunBoxStackStressTest();
+    RunRestitutionAndRestSelfTests();
 }
 
 } // namespace Raven::ph::tests

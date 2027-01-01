@@ -186,7 +186,7 @@ void PhysicsWorld::Teleport(Scene& scene, Entity entity, const math::Vec3& posit
     RigidBodyComponent* rigidBody = scene.TryGetComponent<RigidBodyComponent>(entity.GetIndex());
     if (UsesShapeCenter(rigidBody))
     {
-        InvalidateCenterOfMassContacts(entity);
+        InvalidateCenterOfMassContacts(scene, entity);
     }
     if (rigidBody != nullptr && rigidBody->Type == BodyType::Dynamic) WakeRigidBody(*rigidBody);
 }

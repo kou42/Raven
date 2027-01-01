@@ -13,7 +13,7 @@ namespace Raven::ph
 
 // 剛体物理が固定ステップを跨いで保持する状態の写しです。SceneSnapshotが所有します。
 //
-// 含む: 重力、BroadPhase（衝突除外の登録を含む）、接触、関節、重心モードの登録、物理の時刻、
+// 含む: 重力（変更後の起床の予約を含む）、BroadPhase（衝突除外の登録を含む）、接触、関節、重心モードの登録、物理の時刻、
 //       天体の重力のCache、クーロン力の計算方法の切り替え、格子の熱、連続体の変位と速度。
 // 電場・磁場・温度場は外部が所有するため、登録が同じことだけを確認し、場の設定値は戻しません。
 // 含まない: Componentの値と重心モードの実行時状態（SceneSnapshotが扱う）、Solverの設定、診断用の統計。
@@ -49,6 +49,7 @@ private:
     };
 
     UniformGravityField m_GravityField{};
+    bool m_ShouldWakeAllBodies = false;
     BroadPhase m_BroadPhase;
     std::vector<ContactManifold> m_Manifolds;
     std::vector<JointVelocityConstraint> m_JointVelocityConstraints;

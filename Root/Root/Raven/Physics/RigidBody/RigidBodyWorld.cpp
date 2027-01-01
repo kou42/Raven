@@ -207,7 +207,7 @@ bool RigidBodyWorld::DestroyBody(RigidBodyId id)
     }
 
     const std::uint32_t slot = id.Index;
-    WakeContactingBodies(slot);
+    WakeConnectedBodies(slot);
     EraseContacts(slot);
     for (std::uint32_t index = 0; index < m_Joints.size(); ++index)
     {
@@ -292,6 +292,7 @@ bool RigidBodyWorld::SetGravity(const math::Vec3& acceleration)
         return false;
     }
     m_pGravity = std::make_shared<UniformGravityField>(acceleration);
+    WakeAllBodies();
     return true;
 }
 
@@ -302,6 +303,7 @@ bool RigidBodyWorld::SetGravityField(std::shared_ptr<const GravityField> pField)
         return false;
     }
     m_pGravity = std::move(pField);
+    WakeAllBodies();
     return true;
 }
 
@@ -452,7 +454,7 @@ bool RigidBodyWorld::SetPose(RigidBodyId id, const math::Vec3& position, const m
     {
         WakeRigidBody(pBody->State);
     }
-    WakeContactingBodies(id.Index);
+    WakeConnectedBodies(id.Index);
     return true;
 }
 
@@ -712,7 +714,7 @@ bool RigidBodyWorld::TryBuildBodyPlane(const Body& body, PlaneGeometry& outPlane
 }
 
 // 支えや相手を失った剛体が、Sleepしたまま空中に残らないようにします。
-void RigidBodyWorld::WakeContactingBodies(std::uint32_t slot)
+void RigidBodyWorld::WakeConnectedBodies(std::uint32_t slot)
 {
     for (const RigidBodyContact& contact : m_Contacts)
     {
@@ -724,6 +726,30 @@ void RigidBodyWorld::WakeContactingBodies(std::uint32_t slot)
         if (other.State.Type == BodyType::Dynamic)
         {
             WakeRigidBody(other.State);
+        }
+    }
+    for (const Joint& joint : m_Joints)
+    {
+        if (joint.IsAlive == false || (joint.Parent != slot && joint.Child != slot))
+        {
+            continue;
+        }
+        Body& other = m_Bodies[joint.Parent == slot ? joint.Child : joint.Parent];
+        if (other.State.Type == BodyType::Dynamic)
+        {
+            WakeRigidBody(other.State);
+        }
+    }
+}
+
+// 重力を変えると、静止していた剛体の釣り合いも変わります。
+void RigidBodyWorld::WakeAllBodies()
+{
+    for (Body& body : m_Bodies)
+    {
+        if (body.IsAlive == true && body.State.Type == BodyType::Dynamic)
+        {
+            WakeRigidBody(body.State);
         }
     }
 }
@@ -807,7 +833,8 @@ std::size_t RigidBodyWorld::GetAllocatedBytes() const
         + vectorBytes(scratch.TriangleCandidates) + vectorBytes(scratch.JointBodies)
         + vectorBytes(scratch.JointBodySlots) + vectorBytes(scratch.SlotToJointBody)
         + vectorBytes(scratch.JointConstraints) + vectorBytes(scratch.Supports)
-        + vectorBytes(scratch.SupportSlots) + vectorBytes(scratch.Bounds);
+        + vectorBytes(scratch.SupportSlots) + vectorBytes(scratch.Bounds)
+        + scratch.SleepIslands.GetAllocatedBytes();
 }
 
 } // namespace Raven::ph

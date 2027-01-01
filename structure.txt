@@ -1904,7 +1904,10 @@ D:.
     |   |   |   |       RigidBodyKernel.cpp
     |   |   |   |       RigidBodyKernel.h
     |   |   |   |       RigidBodyMesh.cpp
+    |   |   |   |       RigidBodySleep.cpp
     |   |   |   |       RigidBodyMesh.h
+    |   |   |   |       RigidBodySleep.h
+    |   |   |   |       RigidBodySleep.inl
     |   |   |   |       RigidBodyShape.h
     |   |   |   |       RigidBodyState.h
     |   |   |   |       RigidBodyWorld.cpp

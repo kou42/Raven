@@ -11,6 +11,7 @@ void PhysicsWorldState::CopyFrom(const PhysicsSimulationWorld& world)
 {
     const PhysicsWorld& rigidWorld = world.m_RigidBodyWorld;
     m_GravityField = rigidWorld.m_GravityField;
+    m_ShouldWakeAllBodies = rigidWorld.m_ShouldWakeAllBodies;
     m_BroadPhase = rigidWorld.m_BroadPhase;
     m_Manifolds = rigidWorld.m_Manifolds;
     m_JointVelocityConstraints = rigidWorld.m_JointVelocityConstraints;
@@ -47,6 +48,7 @@ void PhysicsWorldState::SwapWith(PhysicsSimulationWorld& world) noexcept
     static_assert(std::is_nothrow_swappable_v<UniformGravityField>);
     PhysicsWorld& rigidWorld = world.m_RigidBodyWorld;
     std::swap(m_GravityField, rigidWorld.m_GravityField);
+    std::swap(m_ShouldWakeAllBodies, rigidWorld.m_ShouldWakeAllBodies);
     m_BroadPhase.Swap(rigidWorld.m_BroadPhase);
     m_Manifolds.swap(rigidWorld.m_Manifolds);
     // 捨てた未来の接触を残さないため、空にします。次のStepはm_Manifoldsから作り直します。

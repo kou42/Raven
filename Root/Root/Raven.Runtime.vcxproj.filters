@@ -621,7 +621,10 @@
     <ClCompile Include="Raven\Physics\RigidBody\RigidBodyKernel.cpp"><Filter>Raven\Physics\RigidBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\RigidBody\RigidBodyKernel.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\RigidBody\RigidBodyMesh.cpp"><Filter>Raven\Physics\RigidBody</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\RigidBody\RigidBodySleep.cpp"><Filter>Raven\Physics\RigidBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\RigidBody\RigidBodyMesh.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\RigidBody\RigidBodySleep.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
+    <None Include="Raven\Physics\RigidBody\RigidBodySleep.inl"><Filter>Raven\Physics\RigidBody</Filter></None>
     <ClInclude Include="Raven\Physics\RigidBody\RigidBodyShape.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\RigidBody\RigidBodyState.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\RigidBody\RigidBodyWorld.cpp"><Filter>Raven\Physics\RigidBody</Filter></ClCompile>

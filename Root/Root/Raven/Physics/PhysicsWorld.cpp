@@ -162,6 +162,8 @@ bool PassesRayCastFilter(
 void PhysicsWorld::SetGravity(const math::Vec3& gravity)
 {
     m_GravityField.SetAcceleration(gravity);
+    // この関数はSceneを受け取らないため、次のStepの最初に起こします。
+    m_ShouldWakeAllBodies = true;
     // 設定変更時のみ発行し、毎フレームのPhysics Hot Pathを汚染しません。
     RAVEN_MESSAGE(Diagnostics::Messages::PhysicsGravityUpdated,
         Diagnostics::Messages::MakePhysicsGravityUpdated(gravity.x, gravity.y, gravity.z));
@@ -741,6 +743,44 @@ void PhysicsWorld::QueryAABB(
         });
 }
 
+// 接触と関節でつながる剛体を組にし、起きている剛体に触れられた組や、支えが変わった組を起こします。
+// 起こさなかった剛体の接触はSolverが解かないため、Sleepが続きます。
+void PhysicsWorld::WakeTouchedBodies(Scene& scene)
+{
+    RAVEN_PROFILE_SCOPE("Physics.WakeTouchedBodies");
+    std::size_t bodyCount = 0;
+    for (auto [entity, rigidBody] : scene.View<RigidBodyComponent>())
+    {
+        static_cast<void>(rigidBody);
+        bodyCount = std::max(bodyCount, static_cast<std::size_t>(entity.GetIndex()) + 1u);
+    }
+    m_SleepIslands.Reset(bodyCount);
+    for (auto [entity, rigidBody] : scene.View<RigidBodyComponent>())
+    {
+        if (rigidBody.IsCenterOfMassBlocked() == false)
+        {
+            m_SleepIslands.SetBody(entity.GetIndex(), rigidBody);
+        }
+    }
+
+    const auto getIndex = [&scene](Entity entity)
+    {
+        // 前のStepの接触には、破棄済みのEntityが残る場合があります。
+        return scene.IsEntityAlive(entity) ? entity.GetIndex() : RigidBodySleepIslands::NoBody;
+    };
+    const auto getContactIndex = [&getIndex](const ContactManifold& manifold, bool isA)
+    {
+        return getIndex(isA ? manifold.A : manifold.B);
+    };
+    for (const JointVelocityConstraint& constraint : m_JointVelocityConstraints)
+    {
+        m_SleepIslands.Connect(getIndex(constraint.Parent), getIndex(constraint.Child));
+    }
+    ConnectContacts(m_SleepIslands, m_Manifolds, m_PreviousManifolds, getContactIndex);
+    m_SleepIslands.WakeDisturbedIslands();
+    MarkSleepingContacts(m_SleepIslands, m_Manifolds, getContactIndex);
+}
+
 // 有効な接触制約を解き、結果として得られたインパルスをデバッグ統計に反映します。
 // -----------------------------------------------------------------------------
 // 有効なContact Manifoldを解き、Solver統計を更新します。
@@ -805,7 +845,7 @@ void PhysicsWorld::SolveJoints(Scene& scene, float dt)
     // 登録元が解除せずにEntityを破棄した場合も、再利用されたIndexを古い関節で動かさない。
     std::erase_if(m_JointVelocityConstraints, [&](const JointVelocityConstraint& constraint)
         { return scene.IsEntityAlive(constraint.Parent) == false || scene.IsEntityAlive(constraint.Child) == false; });
-    SolveJointVelocities(scene, *this, m_JointVelocityConstraints, m_Manifolds, m_SolverSettings, dt);
+    SolveJointVelocities(scene, *this, m_JointVelocityConstraints, m_Manifolds, dt);
     UpdateSolverDebugStatisticsAfterSolve();
 }
 
@@ -835,19 +875,11 @@ void PhysicsWorld::UpdateSolverDebugStatisticsAfterSolve()
 // 設定された閾値まで静止した剛体を睡眠状態に移行させます。
 // ---------------------------------------------------------------------------------
 // 設定された閾値まで静止したDynamic BodyをSleepingへ移行します。
-void PhysicsWorld::UpdateSleeping(Scene& scene, float dt)
+// 接触や関節でつながる剛体は、全員が静止した場合だけ一緒に移行します。組はWakeTouchedBodies()が作ります。
+void PhysicsWorld::UpdateSleeping(float dt)
 {
     RAVEN_PROFILE_SCOPE("Physics.UpdateSleeping");
-    for (auto [entity, rigidBody] : scene.View<RigidBodyComponent>())
-    {
-        static_cast<void>(entity);
-
-        if (rigidBody.IsCenterOfMassBlocked())
-        {
-            continue;
-        }
-        UpdateRigidBodySleep(rigidBody, dt);
-    }
+    m_SleepIslands.UpdateSleep(dt);
 }
 
 // 1ステップの終わりに、蓄積済みの Force / Torque をクリアして二重加算を防ぎます。
@@ -965,7 +997,7 @@ void PhysicsWorld::Step(Scene& scene, float dt)
             && (body.m_CenterOfMass.m_pScene != &scene || body.m_CenterOfMass.m_Entity != entity.GetHandle()))
         {
             body.m_CenterOfMass.m_IsBlocked = true;
-            InvalidateCenterOfMassContacts(entity);
+            InvalidateCenterOfMassContacts(scene, entity);
             CPUProfiler::Get().AddCounter("Physics.CenterOfMass.InvalidBody", 1.0);
         }
         if (body.Type == BodyType::Kinematic && body.IsCenterOfMassBlocked() == false)
@@ -974,8 +1006,17 @@ void PhysicsWorld::Step(Scene& scene, float dt)
             body.Orientation = PhysicsOrientationFromEuler(transform.Rotation);
             body.OrientationInitialized = true;
         }
+        // Componentへ速度や力を直接書いた場合も、Sleepのまま無視せずに動かします。Sleep中の剛体はどちらも0です。
+        if (body.Type == BodyType::Dynamic && body.IsSleeping == true
+            && (m_ShouldWakeAllBodies == true
+                || body.LinearVelocity.LengthSq() > 0.0f || body.AngularVelocity.LengthSq() > 0.0f
+                || body.Force.LengthSq() > 0.0f || body.Torque.LengthSq() > 0.0f))
+        {
+            WakeRigidBody(body);
+        }
     }
 
+    m_ShouldWakeAllBodies = false;
     m_IsStepping = true;
     struct StepScope
     {
@@ -988,7 +1029,7 @@ void PhysicsWorld::Step(Scene& scene, float dt)
     // 1) Force/Torque反映
     // 2) Damping適用
     // 3) Collision Detection
-    // 4) Contact Solver
+    // 4) 触れられた剛体の起床とContact Solver
     // 5) 登録済みの関節と接触の速度を連立して解く
     // 6) Position/Orientation積分
     // 7) Sleeping更新
@@ -996,10 +1037,11 @@ void PhysicsWorld::Step(Scene& scene, float dt)
     ApplyForces(scene, dt);
     IntegrateVelocities(scene, dt);
     DetectCollisions(scene);
+    WakeTouchedBodies(scene);
     SolveCollisions(scene, dt);
     SolveJoints(scene, dt);
     IntegratePositions(scene, dt);
-    UpdateSleeping(scene, dt);
+    UpdateSleeping(dt);
     ClearForces(scene);
 
     // SolverのWorld出力からLocalを更新し、Coupling/Queryが読む子Colliderも同じ姿勢へ揃えます。

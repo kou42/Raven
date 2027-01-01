@@ -8,6 +8,7 @@
 #include "Raven/Physics/Contact.h"
 #include "Raven/Physics/Collision/BroadPhase.h"
 #include "Raven/Physics/Field/GravityField.h"
+#include "Raven/Physics/RigidBody/RigidBodySleep.h"
 #include "Raven/Physics/Solver/ContactSolver.h"
 #include "Raven/Physics/Solver/JointVelocitySolver.h"
 #include "Raven/Scene/Components.h"
@@ -289,7 +290,7 @@ private:
     std::vector<CenterOfMassEnrollment> m_CenterOfMassBodies;
     bool m_IsStepping = false;
 
-    void InvalidateCenterOfMassContacts(Entity entity);
+    void InvalidateCenterOfMassContacts(Scene& scene, Entity entity);
     void ValidateCenterOfMassBodies(Scene& scene);
     void ApplyForces(Scene& scene, float dt);
     void IntegrateVelocities(Scene& scene, float dt);
@@ -299,7 +300,8 @@ private:
     void SolveCollisions(Scene& scene, float dt);
     void SolveJoints(Scene& scene, float dt);
     void UpdateSolverDebugStatisticsAfterSolve();
-    void UpdateSleeping(Scene& scene, float dt);
+    void WakeTouchedBodies(Scene& scene);
+    void UpdateSleeping(float dt);
     void ClearForces(Scene& scene);
 
 private:
@@ -318,6 +320,10 @@ private:
     std::vector<ContactManifold> m_Manifolds;
     std::vector<ContactManifold> m_PreviousManifolds;
     std::vector<JointVelocityConstraint> m_JointVelocityConstraints;
+    // Step内だけで使うSleepの組です。毎Stepの確保を避けるために保持します。
+    RigidBodySleepIslands m_SleepIslands;
+    // 重力を変えた後、次のStepの最初にSleep中の剛体を起こします。
+    bool m_ShouldWakeAllBodies = false;
 };
 
 } // namespace ph

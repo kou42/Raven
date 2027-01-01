@@ -1,5 +1,5 @@
 # PHS00 で独立リンクを確認した最小33 cpp、PHS03 の Field / Grid / SDF 7 cpp、PHS04A の衝突形状 8 cpp、
-# PHS04B の衝突候補 3 cpp、PHS05A の剛体計算 5 cpp、PHS05B の剛体World 4 cpp。Root/Root/Raven 相対。
+# PHS04B の衝突候補 3 cpp、PHS05A の剛体計算 5 cpp（ほかにSleepの判定 1 cpp）、PHS05B の剛体World 4 cpp。Root/Root/Raven 相対。
 # glob は使用しない。Debug/Tests/GPU や未承認 Domain を追加しない。
 # PHS02 のオプションはこの一覧からJobs/Graph、HeapAllocatorだけを除外する。
 set(RAVEN_PHYSICS_STANDALONE_SOURCES
@@ -58,6 +58,7 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Physics/RigidBody/JointConstraintSolver.cpp
     Physics/RigidBody/RigidBodyKernel.cpp
     Physics/RigidBody/RigidBodyMesh.cpp
+    Physics/RigidBody/RigidBodySleep.cpp
     Physics/RigidBody/RigidBodyWorld.cpp
     Physics/RigidBody/RigidBodyWorldQuery.cpp
     Physics/RigidBody/RigidBodyWorldStep.cpp
@@ -102,6 +103,7 @@ set(RAVEN_PHYSICS_STANDALONE_HEADERS
     Physics/RigidBody/RigidBodyHandle.h
     Physics/RigidBody/RigidBodyKernel.h
     Physics/RigidBody/RigidBodyMesh.h
+    Physics/RigidBody/RigidBodySleep.h
     Physics/RigidBody/RigidBodyShape.h
     Physics/RigidBody/RigidBodyState.h
     Physics/RigidBody/RigidBodyWorld.h

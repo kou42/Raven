@@ -33,6 +33,9 @@ struct ContactPoint
     math::Vec3 LocalAnchorA{0.0f, 0.0f, 0.0f};
     math::Vec3 LocalAnchorB{0.0f, 0.0f, 0.0f};
     float InitialSeparation = 0.0f;
+
+    // 衝突後に離れる速さの目標 [m/s] です。SolveContactConstraints()が、インパルスを加える前の速度から求めます。
+    float RestitutionSpeed = 0.0f;
     bool PositionAnchorsInitialized = false;
 };
 
@@ -54,6 +57,9 @@ struct ContactConstraintData
 
     // true の場合、この接触は実体の衝突制約ではなく、トリガー領域の重なりとして扱われます。
     bool IsTrigger = false;
+
+    // 両側とも起きていないため、このStepで解かなかった接触です。次のStepで、接触が変わったかの判定に使います。
+    bool IsSleeping = false;
 
     // このボディペアに対して収集された接触点の配列です。
     std::array<ContactPoint, MaxContactPointCount> Points{};

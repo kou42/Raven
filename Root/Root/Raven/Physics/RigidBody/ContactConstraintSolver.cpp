@@ -24,6 +24,11 @@ float GetInverseMass(const RigidBodyState* body)
     return std::max(body->InverseMass, 0.0f);
 }
 
+bool IsAwakeDynamic(const RigidBodyState* body)
+{
+    return body != nullptr && body->Type == BodyType::Dynamic && body->IsSleeping == false;
+}
+
 void WakeIfSleeping(RigidBodyState* body)
 {
     if (body != nullptr
@@ -59,6 +64,12 @@ bool GetSolverBodies(const ContactConstraint& constraint, SolverBodies& outBodie
     const RigidBodyView& a = constraint.A;
     const RigidBodyView& b = constraint.B;
     if (a.pPosition == nullptr || a.pRotation == nullptr || b.pPosition == nullptr || b.pRotation == nullptr)
+    {
+        return false;
+    }
+
+    // 起きている剛体がなければ解きません。重力を加えていない剛体へ前のStepのインパルスを加えると、動き出すためです。
+    if (IsAwakeDynamic(a.pState) == false && IsAwakeDynamic(b.pState) == false)
     {
         return false;
     }
@@ -304,22 +315,56 @@ void SolvePositionConstraint(
     }
 }
 
-// Warm Startフェーズ: 前フレームの蓄積インパルスを初期値として先に適用します。
-void WarmStartConstraint(const ContactConstraint& constraint)
+// Warm Startと速度反復は位置と姿勢を変えないため、剛体の情報と法線は反復の前に一度だけ求めます。
+struct PreparedContact
+{
+    ContactConstraintData* pData = nullptr;
+    SolverBodies Bodies{};
+    math::Vec3 Normal{};
+};
+
+void PrepareContact(const ContactConstraint& constraint, std::vector<PreparedContact>& contacts)
 {
     ContactConstraintData& manifold = *constraint.pData;
     if (manifold.IsTrigger || manifold.PointCount == 0)
     {
         return;
     }
-
-    SolverBodies bodies{};
-    math::Vec3 normal{};
-    if (GetSolverBodies(constraint, bodies) == false || GetNormal(manifold, normal) == false)
+    PreparedContact contact{};
+    contact.pData = &manifold;
+    if (GetSolverBodies(constraint, contact.Bodies) && GetNormal(manifold, contact.Normal))
     {
-        return;
+        contacts.push_back(contact);
     }
+}
 
+// 反発で離れる速さを、インパルスを加える前の近づく速さから一度だけ決めます。
+// 反復のたびに現在の速度から求めると、2回目は離れる速度を0へ戻す計算になり、反発が消えるためです。
+void PrepareRestitution(std::vector<PreparedContact>& contacts, const ContactSolverSettings& settings)
+{
+    const float threshold = std::max(settings.RestitutionVelocityThreshold, 0.0f);
+    for (PreparedContact& contact : contacts)
+    {
+        const SolverBodies& bodies = contact.Bodies;
+        const float restitution = std::clamp(contact.pData->Restitution, 0.0f, 1.0f);
+        for (std::size_t index = 0; index < contact.pData->PointCount; ++index)
+        {
+            ContactPoint& point = contact.pData->Points[index];
+            const math::Vec3 relativeVelocity =
+                GetVelocityAtPoint(bodies.B.pState, bodies.CenterB, point.Position)
+                - GetVelocityAtPoint(bodies.A.pState, bodies.CenterA, point.Position);
+            const float normalVelocity = math::Vec3::Dot(relativeVelocity, contact.Normal);
+            point.RestitutionSpeed = normalVelocity < -threshold ? -restitution * normalVelocity : 0.0f;
+        }
+    }
+}
+
+// Warm Startフェーズ: 前フレームの蓄積インパルスを初期値として先に適用します。
+void WarmStartConstraint(PreparedContact& contact)
+{
+    ContactConstraintData& manifold = *contact.pData;
+    SolverBodies& bodies = contact.Bodies;
+    const math::Vec3& normal = contact.Normal;
     for (std::size_t i = 0; i < manifold.PointCount; ++i)
     {
         ContactPoint& point = manifold.Points[i];
@@ -345,8 +390,7 @@ void SolvePointVelocityConstraint(
     SolverBodies& bodies,
     ContactConstraintData& manifold,
     ContactPoint& point,
-    const math::Vec3& normal,
-    const ContactSolverSettings& settings)
+    const math::Vec3& normal)
 {
     // 法線方向の相対速度を先に解いて貫入側速度を抑え、
     // その後に接線方向を解いて摩擦を適用します。
@@ -356,19 +400,13 @@ void SolvePointVelocityConstraint(
 
     const float normalVelocity = math::Vec3::Dot(relativeVelocity, normal);
 
-    float restitution = 0.0f;
-    if (normalVelocity < -std::max(settings.RestitutionVelocityThreshold, 0.0f))
-    {
-        restitution = std::clamp(manifold.Restitution, 0.0f, 1.0f);
-    }
-
     const float normalDenominator = ComputeEffectiveMassDenominator(bodies, point.Position, normal);
     if (normalDenominator <= 1.0e-12f)
     {
         return;
     }
 
-    const float deltaImpulse = -(1.0f + restitution) * normalVelocity / normalDenominator;
+    const float deltaImpulse = -(normalVelocity - point.RestitutionSpeed) / normalDenominator;
     const float oldNormalImpulse = point.AccumulatedNormalImpulse;
     point.AccumulatedNormalImpulse = std::max(oldNormalImpulse + deltaImpulse, 0.0f);
 
@@ -412,38 +450,15 @@ void SolvePointVelocityConstraint(
     ApplyImpulseAtPoint(bodies, point.Position, newTangentImpulse - oldTangentImpulse);
 }
 
-// 速度反復は位置と姿勢を変えないため、剛体の情報と法線は反復の前に一度だけ求めます。
-struct PreparedContact
-{
-    ContactConstraintData* pData = nullptr;
-    SolverBodies Bodies{};
-    math::Vec3 Normal{};
-};
-
-void PrepareContact(const ContactConstraint& constraint, std::vector<PreparedContact>& contacts)
-{
-    ContactConstraintData& manifold = *constraint.pData;
-    if (manifold.IsTrigger || manifold.PointCount == 0)
-    {
-        return;
-    }
-    PreparedContact contact{};
-    contact.pData = &manifold;
-    if (GetSolverBodies(constraint, contact.Bodies) && GetNormal(manifold, contact.Normal))
-    {
-        contacts.push_back(contact);
-    }
-}
-
 // 速度制約フェーズ: 全接触の全接触点を1回ずつ更新します。
-void SolveVelocityConstraints(std::vector<PreparedContact>& contacts, const ContactSolverSettings& settings)
+void SolveVelocityConstraints(std::vector<PreparedContact>& contacts)
 {
     for (auto& contact : contacts)
     {
         auto& manifold = *contact.pData;
         for (std::size_t index = 0; index < manifold.PointCount; ++index)
         {
-            SolvePointVelocityConstraint(contact.Bodies, manifold, manifold.Points[index], contact.Normal, settings);
+            SolvePointVelocityConstraint(contact.Bodies, manifold, manifold.Points[index], contact.Normal);
         }
     }
 }
@@ -461,29 +476,31 @@ void SolveContactConstraints(
         return;
     }
 
+    std::vector<PreparedContact> contacts;
+    contacts.reserve(constraints.size());
+    for (const ContactConstraint& constraint : constraints)
+    {
+        PrepareContact(constraint, contacts);
+    }
+    PrepareRestitution(contacts, settings);
+
     {
         RAVEN_PHYSICS_PROFILE_SCOPE("Physics.ContactSolver.WarmStart");
         if (settings.EnableWarmStart)
         {
-            for (const ContactConstraint& constraint : constraints)
+            for (PreparedContact& contact : contacts)
             {
-                WarmStartConstraint(constraint);
+                WarmStartConstraint(contact);
             }
         }
     }
     {
         RAVEN_PHYSICS_PROFILE_SCOPE("Physics.ContactSolver.VelocityIterations");
         const uint32_t velocityIterations = std::max(settings.VelocityIterations, 1u);
-        std::vector<PreparedContact> contacts;
-        contacts.reserve(constraints.size());
-        for (const ContactConstraint& constraint : constraints)
-        {
-            PrepareContact(constraint, contacts);
-        }
         // Gauss-Seidel反復: 新しい速度を即時反映しながら順次収束させます。
         for (uint32_t iteration = 0; iteration < velocityIterations; ++iteration)
         {
-            SolveVelocityConstraints(contacts, settings);
+            SolveVelocityConstraints(contacts);
         }
     }
     {
@@ -502,7 +519,6 @@ void SolveContactConstraints(
 
 void SolveContactConstraintVelocities(
     std::span<const ContactConstraint> constraints,
-    const ContactSolverSettings& settings,
     std::uint32_t iterations,
     const std::function<bool()>& solveOthers)
 {
@@ -518,7 +534,7 @@ void SolveContactConstraintVelocities(
         {
             return;
         }
-        SolveVelocityConstraints(contacts, settings);
+        SolveVelocityConstraints(contacts);
     }
 }
 

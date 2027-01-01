@@ -275,6 +275,7 @@
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\JointConstraintSolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyKernel.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyMesh.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodySleep.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyWorld.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyWorldQuery.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyWorldStep.cpp" />
@@ -634,6 +635,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyHandle.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyKernel.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyMesh.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodySleep.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyShape.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyState.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyWorld.h" />
@@ -790,6 +792,7 @@
     <RavenRuntimeInline Include="Raven\Physics\Collision\Geometry\TriangleMeshView.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Collision\ProxyBroadPhase.inl" />
     <RavenRuntimeInline Include="Raven\Physics\RigidBody\ContactPersistence.inl" />
+    <RavenRuntimeInline Include="Raven\Physics\RigidBody\RigidBodySleep.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Grid\FieldView.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Grid\DenseGridView.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Operators\Stencil\GridDifferentialStencil.inl" />

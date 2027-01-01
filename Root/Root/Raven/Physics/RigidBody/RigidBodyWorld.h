@@ -18,6 +18,7 @@
 #include "Raven/Physics/RigidBody/RigidBodyHandle.h"
 #include "Raven/Physics/RigidBody/RigidBodyKernel.h"
 #include "Raven/Physics/RigidBody/RigidBodyMesh.h"
+#include "Raven/Physics/RigidBody/RigidBodySleep.h"
 
 namespace Raven::ph
 {
@@ -64,7 +65,7 @@ struct RigidBodyDescription
     float AngularDamping = 0.01f;
     bool UseGravity = true;
 
-    // 接触している剛体は、Sleepしても次のStepの接触計算で起きます。
+    // 接触や関節でつながる剛体は、全員が静止した場合だけ一緒にSleepし、誰かが起きれば一緒に起きます。
     bool AllowSleep = true;
     float SleepThreshold = 0.01f;
     float AngularSleepThreshold = 0.01f;
@@ -318,6 +319,7 @@ private:
         std::vector<StaticSupport> Supports;
         std::vector<std::uint32_t> SupportSlots;
         std::vector<AABB> Bounds;
+        RigidBodySleepIslands SleepIslands;
     };
 
     // IDがこのWorldの登録中の剛体を指す場合だけ参照を返します。
@@ -334,7 +336,8 @@ private:
 
     // 速度と姿勢が有限なら値を確定し、起こします。
     static bool CommitState(Body& body, const RigidBodyState& state);
-    void WakeContactingBodies(std::uint32_t slot);
+    void WakeConnectedBodies(std::uint32_t slot);
+    void WakeAllBodies();
     void EraseContacts(std::uint32_t slot);
     void ReleaseBody(std::uint32_t slot);
     void ReleaseJoint(std::uint32_t index);
@@ -344,6 +347,7 @@ private:
     // 接触を調べ、あれば材質を合成してm_Scratch.Contactsへ加えます。
     void AddContact(std::uint32_t slotA, std::uint32_t slotB, const ContactGeometry& geometry);
     bool GenerateFiniteContact(const Body& bodyA, const Body& bodyB, ContactGeometry& outContact);
+    void WakeTouchedBodies();
     void SolveContacts(float dt);
     void SolveJoints(float dt);
     std::uint32_t AddJointBody(std::uint32_t slot);

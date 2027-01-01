@@ -424,7 +424,13 @@ void ApplyRigidBodyDamping(RigidBodyState& state, float dt);
 void IntegrateRigidBodyPose(const RigidBodyView& body, float dt);
 
 // 静止が続いたDynamicをSleepにし、Sleep中の速度を0にします。AllowSleepがfalseなら起こします。
+// ほかの剛体とつながる場合は、RigidBodySleepIslandsでまとめて判定してください。
 void UpdateRigidBodySleep(RigidBodyState& state, float dt);
+
+// 起きているDynamicの静止時間を進め、Sleepにできる状態ならtrueを返します。Sleep中もtrueです。
+bool UpdateRigidBodySleepTimer(RigidBodyState& state, float dt);
+// DynamicをSleepにし、速度を0にします。
+void PutRigidBodyToSleep(RigidBodyState& state);
 
 inline void ClearRigidBodyForces(RigidBodyState& state)
 {
