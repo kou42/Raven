@@ -10,8 +10,6 @@
 namespace Raven
 {
 
-ID3D12Resource* GetDX12ComputeTexture(const Ref<RHIComputeResource>& resource, ID3D12Device* device);
-
 // DX12SceneContextが所有するDeviceを借用し、Entity MeshのGPU Bufferを生成します。
 // 通常Textureの初期RGBA8転送に加え、Editor Viewport用のRTV / SRV共有Targetも生成します。
 class DX12SceneRHIDevice final : public RHIDevice
@@ -33,8 +31,16 @@ public:
         return m_Identity.IsLive() ? m_Context.GetIdentity() : RHIContextIdentity{};
     }
 
-    RHIComputeCapabilities QueryComputeCapabilities() const override;
-    Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() override;
+    RHIComputeCapabilities QueryComputeCapabilities() const override
+    {
+        return GetIdentity().IsLive()
+            ? QueryDX12ComputeCapabilities(m_Context.GetNativeDevice()) : RHIComputeCapabilities{};
+    }
+
+    Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() override
+    {
+        return GetIdentity().IsLive() ? CreateDX12ComputeCommandEncoder(m_Context) : nullptr;
+    }
 
     Ref<RHIBuffer> CreateBuffer(
         const RHIBufferSpecification& specification,

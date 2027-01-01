@@ -2120,6 +2120,7 @@ D:.
     |   |   |   |       DX12CommandQueue.cpp
     |   |   |   |       DX12CommandQueue.h
     |   |   |   |       DX12Compute.cpp
+    |   |   |   |       DX12Compute.h
     |   |   |   |       DX12Device.cpp
     |   |   |   |       DX12Device.h
     |   |   |   |       DX12Factory.cpp
@@ -2190,6 +2191,7 @@ D:.
     |   |   |   |       VulkanCommandBuffer.cpp
     |   |   |   |       VulkanCommandBuffer.h
     |   |   |   |       VulkanCompute.cpp
+    |   |   |   |       VulkanCompute.h
     |   |   |   |       VulkanDevice.cpp
     |   |   |   |       VulkanDevice.h
     |   |   |   |       VulkanFrameRenderer.cpp

@@ -51,6 +51,7 @@
     <ClCompile Include="Raven\Platform\DirectX12\DX12CommandQueue.cpp"><Filter>Raven\Platform\DirectX12</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\DirectX12\DX12CommandQueue.h"><Filter>Raven\Platform\DirectX12</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\DirectX12\DX12Compute.cpp"><Filter>Raven\Platform\DirectX12</Filter></ClCompile>
+    <ClInclude Include="Raven\Platform\DirectX12\DX12Compute.h"><Filter>Raven\Platform\DirectX12</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\DirectX12\DX12Device.cpp"><Filter>Raven\Platform\DirectX12</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\DirectX12\DX12Device.h"><Filter>Raven\Platform\DirectX12</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\DirectX12\DX12Factory.cpp"><Filter>Raven\Platform\DirectX12</Filter></ClCompile>
@@ -106,6 +107,7 @@
     <ClCompile Include="Raven\Platform\Vulkan\VulkanCommandBuffer.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\Vulkan\VulkanCommandBuffer.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanCompute.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
+    <ClInclude Include="Raven\Platform\Vulkan\VulkanCompute.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanDevice.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\Vulkan\VulkanDevice.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanFrameRenderer.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
