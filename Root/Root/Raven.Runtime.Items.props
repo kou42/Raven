@@ -305,6 +305,7 @@
     <RavenRuntimeSource Include="Raven\Scene\Components.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\Debug\EditorBackendComparisonScene.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\Entity.cpp" />
+    <RavenRuntimeSource Include="Raven\Experiment\Environments\SceneEnvironmentAdapter.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\Scene.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneCamera.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneCameraSystem.cpp" />
@@ -650,6 +651,7 @@
     <RavenRuntimeHeader Include="Raven\Scene\Debug\EditorBackendComparisonScene.h" />
     <RavenRuntimeHeader Include="Raven\Scene\Entity.h" />
     <RavenRuntimeHeader Include="Raven\Scene\ExplicitCubeSceneDemo.h" />
+    <RavenRuntimeHeader Include="Raven\Experiment\Environments\SceneEnvironmentAdapter.h" />
     <RavenRuntimeHeader Include="Raven\Scene\Scene.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneCamera.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneCameraSystem.h" />

@@ -6,7 +6,7 @@
 - 初回一覧作成日: 2027-01-01（JST）。
 <!-- roadmap:summary:start -->
 - 現在の一覧: 91件（Markdown 90、その他 1）。計画43件、付随資料48件。本READMEは別集計。
-- 計画の状態: unreviewed 2、draft 7、planned 0、in-progress 14、validating 6、completed 14、on-hold 0、cancelled 0、superseded 0。付随資料は集計対象外。
+- 計画の状態: unreviewed 2、draft 6、planned 0、in-progress 15、validating 6、completed 14、on-hold 0、cancelled 0、superseded 0。付随資料は集計対象外。
 <!-- roadmap:summary:end -->
 - 初回ステータスは文書本文・付随記録に基づく**文書上の暫定分類**であり、現行コードの再監査、ビルド・再計測、開始・終了の新規承認ではない。本文の確定範囲・承認・検証結果を優先する。
 - `completed` は明示された採用範囲のみを対象とし、未採用・追加診断・未検証条件を消去しない。古い記録と後続の検証は区別する。
@@ -231,7 +231,7 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 | 文書 | 種別 | 状態 | 判定範囲・根拠（計画のみ） |
 | --- | --- | --- | --- |
 | [RavenAI_Implementation_Roadmap.md](raven_ai_lab/RavenAI_Implementation_Roadmap.md) | roadmap | draft | RA実装計画。冒頭：承認前提案。計画書の配置承認は実装承認ではない。 |
-| [RavenAI_RavenLab_Integrated_Roadmap.md](raven_ai_lab/RavenAI_RavenLab_Integrated_Roadmap.md) | roadmap | draft | RC共通基盤。冒頭：承認前設計案。各Phaseの開始承認は個別。 |
+| [RavenAI_RavenLab_Integrated_Roadmap.md](raven_ai_lab/RavenAI_RavenLab_Integrated_Roadmap.md) | roadmap | in-progress | RC共通実験基盤。今回の更新はRC02Aの純CPU RunnerとRC02BのScene adapter。；根拠: 本文のRC02A・RC02B実装・検証記録と進捗チェックリスト。；検証: partial；確認日: 2027-01-01 |
 | [RavenLab_Implementation_Roadmap.md](raven_ai_lab/RavenLab_Implementation_Roadmap.md) | roadmap | draft | RL実装計画。冒頭：版0.2、承認前提案。 |
 | [RA00_Baseline.md](raven_ai_lab/RA00_Baseline.md) | baseline | — | — |
 | [RavenLab_RL00_Baseline.md](raven_ai_lab/RavenLab_RL00_Baseline.md) | baseline | — | — |

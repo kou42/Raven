@@ -1,3 +1,16 @@
+---
+schema_version: 1
+id: raven-ai-lab-integrated
+title: "RavenAI / RavenLab — 統合実装ロードマップ・共通実験基盤"
+category: raven_ai_lab
+document_type: roadmap
+status: in-progress
+verification: partial
+reviewed_at: "2027-01-01"
+scope: "RC共通実験基盤。今回の更新はRC02Aの純CPU RunnerとRC02BのScene adapter。"
+status_evidence: "本文のRC02A・RC02B実装・検証記録と進捗チェックリスト。"
+---
+
 # RavenAI / RavenLab — 統合実装ロードマップ・共通実験基盤
 
 - 作成日: 2026-12-30 (JST)
@@ -251,6 +264,29 @@ RunIdは不変、EpisodeIdはrun内一意、BranchIdは分岐結果、epochはSc
 - テスト: seed固定で同じstep結果、異なるseed、毎decision stepのtick+1、horizon/truncated、terminal、NaN、budget、同じaction replay、UI frame rateの違い、pause、0〜4 fixedstep、errorでstepを確定しない。
 **完了条件:** CPU-onlyで同一fixtureをDebug/Release実行、x/vの参照誤差、step/seed再現、RunnerでScene特有の二重stepなし。Scene adapterはA終了後に承認・検証し、headless CPUとHeadless rendererを混同しない。
 
+#### RC02A 実装・検証記録
+
+- 開始承認: ユーザーがこの作業でRC02Aを承認。基準は [master 5cd5b4f9](https://github.com/kou42/Raven/commit/5cd5b4f97e5bc76cb8871914c79eaaf34bf02027)。
+- 純CPU環境は既存の固定刻みRK4を使い、位置・速度・目標位置を返す。初期位置のばらつきはエピソードseedから再現する。Runnerは成功したstepのみdecision/physics tickとrun予算を進める。キャンセルと時間上限は処理境界で判定する。メモリ上限は環境の作業領域見積もりに適用し、呼び出し側の履歴保持は含めない。
+- Linux/GCCのデバッグ相当（`-O0 -g`）と最適化（`-O2 -DNDEBUG`）で各3,333件成功。解析解との最大絶対誤差は位置 `7.10e-10 m`、速度 `1.81e-9 m/s` 未満（許容値は各 `1e-8`）。同一seed・1,000 actionの再実行、tick、予算、終端・打ち切り、数値エラー時の状態維持を確認。
+- Windows/MSBuildは実行環境がなく未検証。Sceneのpause、フレームレート差、0〜4 fixedstepでのaction消費はRC02Bの検証項目。
+
+```bash
+g++ -std=c++20 -Wall -Wextra -Werror -O0 -g -I Root/Root \
+  Root/Tests/ExperimentRunnerTests.cpp \
+  Root/Root/Raven/Experiment/{Contracts/ExperimentSchema,Core/ExperimentRunner,Core/SeedSequence,Environments/OscillatorEnvironment}.cpp \
+  -o /tmp/raven-experiment-runner-tests
+/tmp/raven-experiment-runner-tests
+```
+
+#### RC02B 実装・検証記録
+
+- 開始・同一PRへの集約をユーザーが承認。基準はRC02Aと同じmaster。
+- Sceneが既存の仮想更新入口、GameLogic、Animation、物理前後フック、物理出力同期、Scene-owned Layer更新を担当する。アダプターは1 decisionにつき1固定物理ステップ分のactionを供給し、物理前に適用し、物理後に観測する。観測は描画同期前のシミュレーション状態を読む。
+- 停止中・0ステップではactionを消費しない。catch-upは入力順に消費し、action欠乏・終端・エラーで停止する。実行されなかった整数ステップの時間はSceneの既存方針に従い破棄する。適用後の観測失敗は消費件数を返し、Episodeの再初期化を求める。巻き戻しやアダプター外の物理更新を検出した場合も再初期化が必要。
+- Linux/GCC 14.2のデバッグ構成で `SceneRewindTests --experiment-only` を実行し、31件成功。0〜4固定ステップ、pause、フレーム分割の違い、GameLogic/Layer更新、エラー、終端、巻き戻し後の失効を検証した。既存Linux Sceneテストと同じ描画側の未解決シンボル許容リンクを使用した。RC02AのCPU単独リンクは別に実行済み。
+- Windows/MSBuildの実測は未実施。Characterの通常入力経路への接続と巻き戻し時の方策状態復元は後続フェーズの対象。
+
 ### RC03 — 記録・検証付きReplay・バッチRunner
 
 **依存:** RC01/RC02A。**対象:** EpisodeRecord/EpisodeWriter/EpisodeReaderの拡張、ReplayVerifier、Batch/ExperimentBatchRunner、RunMetrics、ExperimentReplayTests、ExperimentBatchTests。Jobs/Graph利用は独立環境/値計算のみ。
@@ -391,8 +427,8 @@ bash scripts/test-linux-scene-rewind.sh Release
 
 - [ ] RC00 基準確定（まず開始承認）
 - [ ] RC01 値契約・IO
-- [ ] RC02A 純CPU runner
-- [ ] RC02B Scene adapter（別承認）
+- [x] RC02A 純CPU runner（Linuxの2構成で検証済み、Windowsは未検証）
+- [x] RC02B Scene adapter（RC02Aと同一PR、Linuxで検証済み、Windowsは未検証）
 - [ ] RC03 記録・replay・batch
 - [ ] RC04A MN06 preview操作
 - [ ] RC04B 実験状態・分岐（別承認）
