@@ -3,8 +3,7 @@
 #include <cstdint>
 #include <limits>
 
-#include "Raven/Physics/Collision/AABB.h"
-#include "Raven/Scene/Entity.h"
+#include "Raven/Physics/Collision/Geometry/AABBGeometry.h"
 
 namespace Raven::ph
 {
@@ -18,14 +17,14 @@ inline constexpr uint32_t InvalidTreeNode = std::numeric_limits<uint32_t>::max()
 // DynamicAABBTreeNode
 // ============================================================================
 // Leafの場合:
-//   - Bounds     : ColliderのFat AABB
-//   - EntityValue: 対応するScene Entity
-//   - Child1/2   : Invalid
+//   - Bounds   : ColliderのFat AABB
+//   - UserValue: 登録した側の番号。Treeは解釈しません（Scene AdapterではEntityHandleの値）
+//   - Child1/2 : Invalid
 //
 // Branchの場合:
-//   - Bounds     : Child1とChild2をCombineしたAABB
-//   - EntityValue: 使用しない
-//   - Child1/2   : 子Node Index
+//   - Bounds   : Child1とChild2をCombineしたAABB
+//   - UserValue: 使用しない
+//   - Child1/2 : 子Node Index
 //
 // HeightはTree balance判定用です。Leaf=0、free node=-1という規約にすると、
 // 後でNode Poolを導入した際にも再利用判定を簡単にできます。
@@ -38,7 +37,7 @@ struct DynamicAABBTreeNode
     uint32_t Child2 = InvalidTreeNode;
 
     int32_t Height = 0;
-    Entity EntityValue{};
+    uint64_t UserValue = 0;
 
     bool IsLeaf() const
     {

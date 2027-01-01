@@ -106,6 +106,7 @@
     <RavenRuntimeSource Include="Raven\Physics\Collision\Geometry\TriangleMeshQuery.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Collision\Geometry\TriangleMeshView.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Collision\PlaneCollision.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Collision\ProxyBroadPhase.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Collision\SphereCollision.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Collision\StaticMeshTriangleBVH.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Collision\StaticMeshTriangleBVHQuery.cpp" />
@@ -467,6 +468,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Collision\Capsule.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\ColliderGeometry.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\CollisionDetection.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Collision\CollisionProxy.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\DynamicAABBTree.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\DynamicAABBTreeNode.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\DynamicAABBTreeValidation.h" />
@@ -480,6 +482,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Collision\Geometry\TriangleMeshQuery.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\Geometry\TriangleMeshView.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\OBB.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Collision\ProxyBroadPhase.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\StaticMeshTriangleBVH.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\StaticMeshTriangleBVHQuery.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\StaticSDFCollider.h" />
@@ -767,6 +770,7 @@
     <RavenRuntimeHeader Include="Raven\UI\Widgets\UIWindow.h" />
     <RavenRuntimeInline Include="Raven\Physics\Collision\BroadPhase.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Collision\Geometry\TriangleMeshView.inl" />
+    <RavenRuntimeInline Include="Raven\Physics\Collision\ProxyBroadPhase.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Grid\FieldView.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Grid\DenseGridView.inl" />
     <RavenRuntimeInline Include="Raven\Physics\Numerical\Operators\Stencil\GridDifferentialStencil.inl" />

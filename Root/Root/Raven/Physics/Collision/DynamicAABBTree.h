@@ -32,7 +32,7 @@ public:
 
     uint32_t CreateProxy(
         const AABB& bounds,
-        Entity entity,
+        uint64_t userValue,
         const math::Vec3& displacement = math::Vec3{});
 
     void DestroyProxy(uint32_t proxyId);
@@ -46,7 +46,7 @@ public:
 
     const AABB& GetFatAABB(uint32_t proxyId) const;
 
-    Entity GetEntity(uint32_t proxyId) const;
+    uint64_t GetUserValue(uint32_t proxyId) const;
 
     // 番号がProxy(使用中のLeaf)を指すかを返します。Tree内部のNodeと空きNodeはfalseです。
     bool IsProxy(uint32_t nodeId) const { return IsAllocated(nodeId) == true && m_Nodes[nodeId].IsLeaf() == true; }
@@ -60,7 +60,7 @@ public:
     void SetDisplacementMultiplier(float multiplier);
 
     // AABBと重なるLeafをTree traversalで列挙します。
-    // callback(Entity, proxyId) がfalseを返した時点で探索を終了します。
+    // callback(userValue, proxyId) がfalseを返した時点で探索を終了します。
     template <class Callback>
     void Query(const AABB& bounds, Callback&& callback) const
     {
@@ -85,7 +85,7 @@ public:
 
             if (node.IsLeaf())
             {
-                if (!callback(node.EntityValue, nodeId))
+                if (!callback(node.UserValue, nodeId))
                 {
                     return;
                 }
@@ -99,7 +99,7 @@ public:
     }
 
     // Tree全体に対するRay Castです。
-    // callback(Entity, proxyId, fraction, normal, currentMaxFraction) は、
+    // callback(userValue, proxyId, fraction, normal, currentMaxFraction) は、
     // 次の探索上限fractionを返します。
     //   0以下             : 探索終了
     //   currentMax以下    : それより遠いNodeを枝刈り
@@ -136,7 +136,7 @@ public:
             if (node.IsLeaf())
             {
                 const float requestedMax = callback(
-                    node.EntityValue,
+                    node.UserValue,
                     nodeId,
                     fraction,
                     normal,

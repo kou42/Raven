@@ -27,8 +27,8 @@ bool ContainsSeen(const SetType& seen, uint64_t entityValue)
 
 void BroadPhase::Swap(BroadPhase& other) noexcept
 {
-    static_assert(std::is_nothrow_swappable_v<DynamicAABBTree>);
-    std::swap(m_Tree, other.m_Tree);
+    m_ProxyBroadPhase.Swap(other.m_ProxyBroadPhase);
+    std::swap(m_pScene, other.m_pScene);
     // unordered_mapの移動構築は実装によって確保を行うため、std::swapではなくメンバー関数で交換します。
     m_Proxies.swap(other.m_Proxies);
     m_PreviousCenters.swap(other.m_PreviousCenters);
@@ -45,21 +45,31 @@ std::size_t BroadPhase::GetAllocatedBytes() const
         return container.size() * (sizeof(ValueType) + 2u * sizeof(void*))
             + container.bucket_count() * sizeof(void*);
     };
-    return m_Tree.GetAllocatedBytes() + estimate(m_Proxies) + estimate(m_PreviousCenters)
+    return m_ProxyBroadPhase.GetAllocatedBytes() + estimate(m_Proxies) + estimate(m_PreviousCenters)
         + estimate(m_IgnorePairs) + m_LastPairs.capacity() * sizeof(BroadPhasePair);
 }
 
 CollisionIgnorePairKey BroadPhase::MakeIgnorePairKey(Entity a, Entity b)
 {
-    uint64_t valueA = a.GetValue();
-    uint64_t valueB = b.GetValue();
+    return CollisionIgnorePairKey::Create(a.GetValue(), b.GetValue());
+}
 
-    if (valueA > valueB)
+void BroadPhase::BindScene(const Scene* pScene)
+{
+    if (m_pScene == pScene)
     {
-        std::swap(valueA, valueB);
+        return;
     }
 
-    return CollisionIgnorePairKey{ valueA, valueB };
+    if (m_pScene != nullptr)
+    {
+        m_ProxyBroadPhase.Clear();
+        m_Proxies.clear();
+        m_PreviousCenters.clear();
+        m_IgnorePairs.clear();
+        m_LastPairs.clear();
+    }
+    m_pScene = pScene;
 }
 
 void BroadPhase::AddIgnorePair(Entity a, Entity b)
@@ -73,6 +83,7 @@ void BroadPhase::AddIgnorePair(Entity a, Entity b)
         return;
     }
 
+    BindScene(a.GetScene());
     m_IgnorePairs.insert(MakeIgnorePairKey(a, b));
 }
 
@@ -131,6 +142,8 @@ void BroadPhase::Synchronize(Scene& scene, Allocator* temporaryAllocator)
     // 「同期そのものの重複実行」を削減する価値があるか判断できるようにします。
     CPUProfiler::Get().AddCounter("Physics.BroadPhase.SynchronizeCallCount", 1.0);
 
+    BindScene(&scene);
+
     // 実際のScene同期処理はSet実装に依存しないようlambdaへまとめます。
     // FrameAllocator経路ではFlatHashSet、Allocatorを持たないQuery系では
     // 従来どおりstd::unordered_setを使用します。
@@ -153,8 +166,11 @@ void BroadPhase::Synchronize(Scene& scene, Allocator* temporaryAllocator)
                 if (found == m_Proxies.end())
                 {
                     // 新規Entityはプロキシ作成。次フレームの移動量計算用に中心も保存します。
-                    const uint32_t proxy = m_Tree.CreateProxy(tightBounds, entity);
-                    m_Proxies.emplace(entityValue, proxy);
+                    ProxyDescription description{};
+                    description.Bounds = tightBounds;
+                    description.UserValue = entityValue;
+                    const ProxyId proxy = m_ProxyBroadPhase.CreateProxy(description);
+                    m_Proxies.emplace(entityValue, proxy.Index);
                     m_PreviousCenters[entityValue] = tightBounds.GetCenter();
                     continue;
                 }
@@ -164,27 +180,31 @@ void BroadPhase::Synchronize(Scene& scene, Allocator* temporaryAllocator)
                 const math::Vec3 displacement = center - previousCenter;
 
                 // 既存Entityはtight AABBと移動量で更新。Fat AABB内ならTree再挿入は省略されます。
-                m_Tree.MoveProxy(found->second, tightBounds, displacement);
+                m_ProxyBroadPhase.UpdateProxy(
+                    m_ProxyBroadPhase.GetProxyId(found->second),
+                    tightBounds,
+                    displacement);
                 m_PreviousCenters[entityValue] = center;
             }
 
             // Sceneから消えたEntityのプロキシを破棄し、孤立ノードを残さないようにします。
             // 破棄の順序はTreeの形と空きNodeの順序を決めます。m_Proxiesの列挙順は複製すると変わり得るため、
             // 複製しても変わらないNode番号の順に処理します。DestroyProxyはNodeの追加と番号の変更をしません。
-            for (uint32_t proxyId = 0u; proxyId < m_Tree.GetNodes().size(); ++proxyId)
+            for (uint32_t nodeIndex = 0u; nodeIndex < GetTree().GetNodes().size(); ++nodeIndex)
             {
-                if (m_Tree.IsProxy(proxyId) == false)
+                const ProxyId proxyId = m_ProxyBroadPhase.GetProxyId(nodeIndex);
+                if (proxyId.IsValid() == false)
                 {
                     continue;
                 }
 
-                const uint64_t entityValue = m_Tree.GetEntity(proxyId).GetValue();
+                const uint64_t entityValue = m_ProxyBroadPhase.GetUserValue(proxyId);
                 if (ContainsSeen(seen, entityValue) == true)
                 {
                     continue;
                 }
 
-                m_Tree.DestroyProxy(proxyId);
+                m_ProxyBroadPhase.DestroyProxy(proxyId);
                 m_PreviousCenters.erase(entityValue);
                 m_Proxies.erase(entityValue);
             }

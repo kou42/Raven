@@ -321,6 +321,10 @@
     <ClInclude Include="Raven\Physics\Collision\StaticSDFCollider.h"><Filter>Raven\Physics\Collision</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Collision\ColliderGeometry.cpp"><Filter>Raven\Physics\Collision</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Collision\ColliderGeometry.h"><Filter>Raven\Physics\Collision</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\Collision\CollisionProxy.h"><Filter>Raven\Physics\Collision</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Collision\ProxyBroadPhase.cpp"><Filter>Raven\Physics\Collision</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Collision\ProxyBroadPhase.h"><Filter>Raven\Physics\Collision</Filter></ClInclude>
+    <None Include="Raven\Physics\Collision\ProxyBroadPhase.inl"><Filter>Raven\Physics\Collision</Filter></None>
     <ClInclude Include="Raven\Physics\Collision\Geometry\AABBGeometry.h"><Filter>Raven\Physics\Collision\Geometry</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Collision\Geometry\BoxContact.cpp"><Filter>Raven\Physics\Collision\Geometry</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Collision\Geometry\CapsuleContact.cpp"><Filter>Raven\Physics\Collision\Geometry</Filter></ClCompile>

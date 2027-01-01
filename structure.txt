@@ -1542,6 +1542,7 @@ D:.
     |   |   |   |   |   ColliderGeometry.h
     |   |   |   |   |   CollisionDetection.cpp
     |   |   |   |   |   CollisionDetection.h
+    |   |   |   |   |   CollisionProxy.h
     |   |   |   |   |   DynamicAABBTree.cpp
     |   |   |   |   |   DynamicAABBTree.h
     |   |   |   |   |   DynamicAABBTreeNode.h
@@ -1549,6 +1550,9 @@ D:.
     |   |   |   |   |   DynamicAABBTreeValidation.h
     |   |   |   |   |   OBB.h
     |   |   |   |   |   PlaneCollision.cpp
+    |   |   |   |   |   ProxyBroadPhase.cpp
+    |   |   |   |   |   ProxyBroadPhase.h
+    |   |   |   |   |   ProxyBroadPhase.inl
     |   |   |   |   |   SphereCollision.cpp
     |   |   |   |   |   StaticMeshTriangleBVH.cpp
     |   |   |   |   |   StaticMeshTriangleBVH.h
