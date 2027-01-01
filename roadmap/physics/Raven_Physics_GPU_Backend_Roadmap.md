@@ -8,7 +8,7 @@ status: in-progress
 verification: partial
 reviewed_at: "2027-01-02"
 scope: "GPUの物理計算を、Scene描画なしのVulkanとDirectX 12で外部から使えるようにする。"
-status_evidence: "本文§2（コード調査とシェーダーのコンパイル確認）・§7（承認記録）。PGB00で実行の契約と既存テストの基準を記録。製品コードの実装とGPU実機の確認は未着手。"
+status_evidence: "本文§2（コード調査とシェーダーのコンパイル確認）・§7（承認記録）。PGB00で実行の契約と既存テストの基準を記録。PGB01でEncoderをScene描画用Contextから分離。GPU実機は未確認。"
 dependencies:
   - raven-physics-standalone
 tags: [physics, gpu, vulkan, directx12, rhi, compute, standalone]
@@ -20,8 +20,9 @@ tags: [physics, gpu, vulkan, directx12, rhi, compute, standalone]
 - 基準: `da2c6c96`（[#690](https://github.com/kou42/Raven/pull/690) マージ後）
 - 親計画: [Raven_Physics_Standalone_Roadmap.md](Raven_Physics_Standalone_Roadmap.md)。PHS08で見送った範囲を引き継ぐ。
 - 関連: [GPU Compute Foundation](../rhi/Raven_GPU_Compute_Foundation_Roadmap.md)、[RHI統一](../rhi/RAVEN_RHI_UNIFICATION_ROADMAP.md)
-- ステータス: **in-progress**。PGB00（契約と基準）をレビュー待ち。PGB01〜PGB08は未承認・未着手である。
+- ステータス: **in-progress**。PGB00（契約と基準）はマージ済み。PGB01（Encoderの分離）をレビュー待ち。PGB02〜PGB08は未承認・未着手である。
 - 契約と計測結果: [PGB00 基準と契約](Raven_Physics_GPU_Backend_PGB00_Contract.md)
+- 実装記録: [PGB01](Raven_Physics_GPU_Backend_PGB01_Implementation.md)
 
 ## 1. 目的と範囲
 
@@ -231,8 +232,8 @@ RHI統一ロードマップは、2027-01-02時点でRU10〜RU13が「実装済�
 
 | ID | 承認 | 実装 | 検証 | 証拠 |
 | --- | --- | --- | --- | --- |
-| PGB00 | 開始依頼（2027-01-02 00:34 JST） | DOCUMENTED（レビュー待ち） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB00 基準と契約](Raven_Physics_GPU_Backend_PGB00_Contract.md) |
-| PGB01 | 未承認 | NOT_STARTED | NOT_RUN | — |
+| PGB00 | 開始依頼（2027-01-02 00:34 JST） | MERGED（[#692](https://github.com/kou42/Raven/pull/692)） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB00 基準と契約](Raven_Physics_GPU_Backend_PGB00_Contract.md) |
+| PGB01 | 開始依頼（2027-01-02 04:25 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB01 実装記録](Raven_Physics_GPU_Backend_PGB01_Implementation.md) |
 | PGB02 | 未承認 | NOT_STARTED | NOT_RUN | — |
 | PGB03 | 未承認 | NOT_STARTED | NOT_RUN | — |
 | PGB04 | 未承認 | NOT_STARTED | NOT_RUN | — |
@@ -245,11 +246,12 @@ RHI統一ロードマップは、2027-01-02時点でRU10〜RU13が「実装済�
 
 2027-01-02: ユーザーの依頼（00:34 JST）によりPGB00を実施。使い捨ての試作で、既存のSPHが即時実行の方式のままVulkanで動くことを確認し、契約を決めた。製品コードは変更していない。
 
+2027-01-02: ユーザーの依頼（04:25 JST）により、GPU統合テストのWindowsビルドエラーを直し、PGB01を実施。計算EncoderをScene描画用Contextから分離した。Raven本体の動作は変えていない。
+
 ### 次の確認
 
-- PGB00の契約（§3）と、必要な機能（§6）をレビューする。
-- GPU統合テストのWindowsビルドのエラーを直す。別途承認を得る。
-- PGB01は、別途承認を得てから始める。
+- PGB01の変更をレビューする。GPU実機で、既存のVulkan / DirectX 12の統合テストを実行する。
+- PGB02は、別途承認を得てから始める。
 
 ## 8. 参照
 
