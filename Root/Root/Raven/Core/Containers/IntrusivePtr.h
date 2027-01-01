@@ -55,6 +55,14 @@ public:
     IntrusivePtr(IntrusivePtr&& other) noexcept;
     IntrusivePtr& operator=(IntrusivePtr&& other) noexcept;
 
+    // 派生型から基底型など、U*からT*へ暗黙変換できる場合だけ変換を許可します。
+    // 参照カウンタはオブジェクト自身にあるため、変換後も同じカウンタを共有します。
+    template<typename U, std::enable_if_t<std::is_convertible_v<U*, T*>, int> = 0>
+    IntrusivePtr(const IntrusivePtr<U>& other) noexcept;
+
+    template<typename U, std::enable_if_t<std::is_convertible_v<U*, T*>, int> = 0>
+    IntrusivePtr(IntrusivePtr<U>&& other) noexcept;
+
     [[nodiscard]] T* get() const noexcept;
     [[nodiscard]] explicit operator bool() const noexcept;
     T& operator*() const noexcept;
@@ -63,6 +71,10 @@ public:
     void swap(IntrusivePtr& other) noexcept;
 
 private:
+    // 変換moveで参照数を増減させず所有権を移すため、別の型のIntrusivePtrへアクセスします。
+    template<typename>
+    friend class IntrusivePtr;
+
     T* m_Pointer = nullptr;
 };
 

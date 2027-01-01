@@ -92,6 +92,21 @@ IntrusivePtr<T>& IntrusivePtr<T>::operator=(IntrusivePtr&& other) noexcept
 }
 
 template<typename T>
+template<typename U, std::enable_if_t<std::is_convertible_v<U*, T*>, int>>
+IntrusivePtr<T>::IntrusivePtr(const IntrusivePtr<U>& other) noexcept
+    : IntrusivePtr(static_cast<T*>(other.m_Pointer))
+{
+}
+
+template<typename T>
+template<typename U, std::enable_if_t<std::is_convertible_v<U*, T*>, int>>
+IntrusivePtr<T>::IntrusivePtr(IntrusivePtr<U>&& other) noexcept
+    : m_Pointer(other.m_Pointer)
+{
+    other.m_Pointer = nullptr;
+}
+
+template<typename T>
 T* IntrusivePtr<T>::get() const noexcept
 {
     return m_Pointer;

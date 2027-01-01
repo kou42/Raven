@@ -12,11 +12,11 @@ namespace Raven
 // 個別解放可能なAllocatorから確保した単一オブジェクトを所有します。
 // Allocatorは所有ポインタより長生きし、Reset()は所有ポインタの破棄後に行ってください。
 // Frame/LinearのようにDeallocateがno-opのAllocatorは使用しないでください。
+// Tは不完全型でも宣言できます（pImplや自己参照Node）。ただし破棄・reset・move代入を
+// 行う箇所ではTの完全な定義が必要です。pImplでは所有側のデストラクタを.cppで定義してください。
 template<typename T>
 class UniquePtr
 {
-    static_assert(std::is_nothrow_destructible_v<T>, "UniquePtr requires noexcept destructible T");
-
 public:
     UniquePtr() noexcept = default;
     UniquePtr(std::nullptr_t) noexcept;

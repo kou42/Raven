@@ -284,6 +284,8 @@ Raven STL の最初の汎用 Sequence Container とします。
 
 初期段階では標準 `std::vector` の全 API 互換を要求しません。
 
+**追補（2027-01-01）:** copy / move代入、`insert()`、`emplace()`、`erase()`を追加しました。代入では代入先のAllocatorを維持します。
+
 ## 3-2. 実装戦略
 
 最初から独自 Storage 実装に固定しません。
@@ -447,6 +449,7 @@ Phase 6の固定長・非所有ContainerはC++17向けに実装済みです。`S
 256 ID単位のPageへ分割し、離れた大きなID 1件でID値に比例した巨大な連続確保が
 発生しない構成にしています。`HandlePool`のHandleはPool識別子を持たないため、異なる
 Pool間でHandleを混用しない所有境界は引き続き呼び出し側が管理します。
+`SparseSet`は密な配列とPageをコンストラクタで指定したRaven Allocatorから確保します。
 
 特に ECS / Physics / Rendering の要求が明確になった場合は `HandlePool` / `SparseSet` を優先します。
 
@@ -559,6 +562,8 @@ AnimatorStateMachine::Update全体の実workload Before / After計測は次の�
 **Phase 8-1:** `UniquePtr<T>` / `MakeUnique<T>` を追加。Allocatorの個別解放が必要です。Frame/Linearのno-op Deallocateでは利用しません。AllocatorのResetは所有Object破棄後に実行します。`release()`後は呼び出し側が明示的に破棄と解放を行います。Memory Allocator Self Testsへ基本操作・move・構築失敗・確保失敗の検証を追加（ビルド未実施）。
 
 **Phase 8-2:** オブジェクト内にatomic参照カウンタを保持し、最後の所有参照が解放された際にdeleteします。別途control blockは不要ですが、循環参照・WeakHandleには未対応です。オブジェクトはnewまたはMakeIntrusiveで生成し、stack上のオブジェクトを所有させないでください。Self Testを追加（ビルド未実施）。
+
+**Phase 8-1 / 8-2 追補（2027-01-01）:** `UniquePtr<T>`は不完全型のメンバーとして宣言できます（破棄箇所では完全型が必要）。`IntrusivePtr<T>`は派生型から基底型への暗黙変換に対応しました。
 
 **Phase 8-3:** `HandlePool<T>::weak(handle)` が `WeakHandle<T>` を返します。Poolの生存Tokenとindex/generationを確認し、erase・clear・Pool破棄後はnullptrを返します。Poolは従来どおり非thread-safeで、WeakHandle参照中の並行破棄はサポートしません。Pool生成時に生存Tokenのcontrol blockを一度確保します。Self Test追加済み（ビルド未実施）。
 

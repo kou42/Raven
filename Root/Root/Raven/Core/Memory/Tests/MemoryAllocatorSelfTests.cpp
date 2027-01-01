@@ -155,7 +155,7 @@ public:
 
     void* Allocate(std::size_t size, std::size_t alignment) override
     {
-        if (m_Reject)
+        if (m_Reject || size > m_MaximumSize)
         {
             return nullptr;
         }
@@ -168,10 +168,12 @@ public:
     std::size_t GetPeakUsedMemory() const override { return m_Backing.GetPeakUsedMemory(); }
     std::size_t GetAllocationCount() const override { return m_Backing.GetAllocationCount(); }
     void SetReject(bool reject) { m_Reject = reject; }
+    void SetMaximumSize(std::size_t size) { m_MaximumSize = size; }
 
 private:
     Allocator& m_Backing;
     bool m_Reject = false;
+    std::size_t m_MaximumSize = (std::numeric_limits<std::size_t>::max)();
 };
 
 // IntrusivePtrの最終Releaseでデストラクタが一度だけ呼ばれることを検証します。
@@ -206,6 +208,61 @@ struct IntrusiveNodeBase : IntrusiveRefCounted
 struct IntrusiveNode final : IntrusiveNodeBase
 {
     IntrusivePtr<IntrusiveNodeBase> next;
+};
+
+// 派生型から基底型への変換で、先頭以外の基底でもポインタが正しく調整されることを確認します。
+struct IntrusiveOtherBase
+{
+    virtual ~IntrusiveOtherBase() = default;
+    int otherValue = 3;
+};
+
+struct IntrusiveMultipleDerived final : IntrusiveOtherBase, IntrusiveNodeBase
+{
+    static inline int destroyed = 0;
+    ~IntrusiveMultipleDerived() override
+    {
+        ++destroyed;
+    }
+};
+
+// 不完全型のままUniquePtrをメンバーに持てることを、pImpl形式と自己参照で確認します。
+struct IncompleteImplementation;
+
+class IncompleteOwner
+{
+public:
+    explicit IncompleteOwner(Allocator& allocator);
+    ~IncompleteOwner();
+    int GetValue() const;
+
+private:
+    UniquePtr<IncompleteImplementation> m_Implementation;
+};
+
+struct IncompleteImplementation
+{
+    int value = 42;
+};
+
+IncompleteOwner::IncompleteOwner(Allocator& allocator)
+    : m_Implementation(MakeUnique<IncompleteImplementation>(allocator))
+{
+}
+
+IncompleteOwner::~IncompleteOwner() = default;
+
+int IncompleteOwner::GetValue() const
+{
+    return m_Implementation->value;
+}
+
+struct SelfReferencingNode
+{
+    UniquePtr<SelfReferencingNode> next;
+    int value = 0;
+
+    explicit SelfReferencingNode(int number) : value(number) {}
 };
 
 struct PoolNode
@@ -274,6 +331,58 @@ void RunMemoryAllocatorSelfTests()
         pooledHead = std::move(*pooledHead->next);
         assert(pooledHead->value == 2);
         assert(nodePool->size() == 1);
+    }
+
+    // 不完全型で宣言したUniquePtrが、完全型になった後に正しく破棄されることを確認します。
+    {
+        HeapAllocator incompleteAllocator;
+        {
+            IncompleteOwner owner(incompleteAllocator);
+            assert(owner.GetValue() == 42);
+            assert(incompleteAllocator.GetAllocationCount() == 1);
+        }
+        assert(incompleteAllocator.GetAllocationCount() == 0);
+
+        auto head = MakeUnique<SelfReferencingNode>(incompleteAllocator, 1);
+        head->next = MakeUnique<SelfReferencingNode>(incompleteAllocator, 2);
+        head = std::move(head->next);
+        assert(head->value == 2);
+        assert(incompleteAllocator.GetAllocationCount() == 1);
+        head.reset();
+        assert(incompleteAllocator.GetAllocationCount() == 0);
+    }
+
+    // IntrusivePtrの変換は派生型から基底型だけを許可し、参照数を共有します。
+    {
+        using DerivedPtr = IntrusivePtr<IntrusiveMultipleDerived>;
+        using BasePtr = IntrusivePtr<IntrusiveNodeBase>;
+        static_assert(std::is_convertible_v<DerivedPtr, BasePtr>);
+        static_assert(std::is_convertible_v<DerivedPtr, IntrusivePtr<const IntrusiveMultipleDerived>>);
+        static_assert(std::is_constructible_v<DerivedPtr, BasePtr> == false);
+        static_assert(std::is_constructible_v<BasePtr, IntrusivePtr<const IntrusiveNodeBase>> == false);
+        static_assert(std::is_constructible_v<BasePtr, IntrusivePtr<IntrusiveLifecycleValue>> == false);
+
+        IntrusiveMultipleDerived::destroyed = 0;
+        DerivedPtr derived = MakeIntrusive<IntrusiveMultipleDerived>();
+        BasePtr copied = derived;
+        assert(copied.get() == static_cast<IntrusiveNodeBase*>(derived.get()));
+        assert(derived->GetRefCount() == 2);
+
+        BasePtr moved = std::move(derived);
+        assert(derived.get() == nullptr);
+        assert(moved->GetRefCount() == 2);
+
+        BasePtr emptyBase = DerivedPtr();
+        assert(emptyBase.get() == nullptr);
+
+        // 変換代入では、代入先が保持していた参照を解放します。
+        copied = MakeIntrusive<IntrusiveMultipleDerived>();
+        assert(moved->GetRefCount() == 1);
+        assert(copied->GetRefCount() == 1);
+        moved.reset();
+        assert(IntrusiveMultipleDerived::destroyed == 1);
+        copied.reset();
+        assert(IntrusiveMultipleDerived::destroyed == 2);
     }
 
     // コンストラクタから同じPoolへemplaceしても、再利用Slotが重複しないことを確認します。
@@ -663,6 +772,68 @@ void RunMemoryAllocatorSelfTests()
         owned.push_back(std::make_unique<int>(100));
         assert(*owned[0] == 99);
         assert(*owned[1] == 100);
+
+        // insert / emplace / eraseは順序を維持し、次の位置を返します。
+        Vector<int> edited(vectorHeap, { 1, 2, 4 });
+        const int three = 3;
+        auto position = edited.insert(edited.cbegin() + 2, three);
+        assert(*position == 3);
+        position = edited.emplace(edited.cend(), 5);
+        assert(*position == 5);
+        position = edited.insert(edited.cbegin(), 0);
+        assert(*position == 0);
+        assert(edited.size() == 6);
+        for (int index = 0; index < 6; ++index)
+        {
+            assert(edited[static_cast<std::size_t>(index)] == index);
+        }
+        // 再確保を伴う位置で要素自身を挿入しても、正しい値を複製します。
+        while (edited.size() < edited.capacity())
+        {
+            edited.push_back(9);
+        }
+        edited.insert(edited.cbegin(), edited.back());
+        assert(edited.front() == edited.back());
+        position = edited.erase(edited.cbegin());
+        assert(*position == 0);
+        position = edited.erase(edited.cbegin() + 1, edited.cbegin() + 3);
+        assert(*position == 3);
+        assert(edited[0] == 0);
+        position = edited.erase(edited.cend() - 1);
+        assert(position == edited.end());
+        owned.insert(owned.cbegin(), std::make_unique<int>(98));
+        assert(*owned[0] == 98 && *owned[2] == 100);
+        owned.erase(owned.cbegin() + 1);
+        assert(owned.size() == 2 && *owned[1] == 100);
+
+        // 代入は代入先のAllocatorを維持し、同じAllocatorのmoveだけが領域を移譲します。
+        HeapAllocator otherHeap;
+        {
+            Vector<int> source(vectorHeap, { 1, 2, 3 });
+            Vector<int> sameAllocator(vectorHeap, { 9 });
+            Vector<int> otherAllocator(otherHeap, { 8 });
+            sameAllocator = source;
+            assert(sameAllocator.size() == 3 && sameAllocator[2] == 3);
+            assert(source.size() == 3);
+            Vector<int>& alias = sameAllocator;
+            sameAllocator = alias;
+            assert(sameAllocator.size() == 3 && sameAllocator[0] == 1);
+
+            otherAllocator = source;
+            assert(otherAllocator.GetAllocator() == &otherHeap);
+            assert(otherAllocator.size() == 3 && otherAllocator[1] == 2);
+
+            const int* pSourceData = source.data();
+            sameAllocator = std::move(source);
+            assert(sameAllocator.data() == pSourceData);
+            assert(source.empty());
+
+            Vector<std::unique_ptr<int>> otherOwned(otherHeap);
+            otherOwned = std::move(owned);
+            assert(otherOwned.GetAllocator() == &otherHeap);
+            assert(otherOwned.size() == 2 && *otherOwned[0] == 98);
+        }
+        assert(otherHeap.GetAllocationCount() == 0);
 
         struct alignas(64) AlignedValue { int value = 0; };
         Vector<AlignedValue> aligned(vectorHeap);
@@ -1492,8 +1663,9 @@ void RunMemoryAllocatorSelfTests()
     // ========================================================================
     // 17. SparseSet: 重複拒否 / swap-erase / 疎なID / 再挿入
     // ========================================================================
+    HeapAllocator sparseHeap;
     {
-        SparseSet ids;
+        SparseSet ids(sparseHeap);
         assert(ids.empty());
         ids.reserve(8, 128);
         assert(ids.insert(4));
@@ -1521,7 +1693,7 @@ void RunMemoryAllocatorSelfTests()
         assert(ids[0] == 100);
     }
     {
-        SparseSet ids;
+        SparseSet ids(sparseHeap);
         const std::uint32_t maximumId = (std::numeric_limits<std::uint32_t>::max)();
         assert(ids.insert(maximumId));
         assert(ids.contains(maximumId));
@@ -1529,7 +1701,7 @@ void RunMemoryAllocatorSelfTests()
         assert(ids.contains(maximumId) == false);
     }
     {
-        SparseSet ids;
+        SparseSet ids(sparseHeap);
         std::unordered_set<std::uint32_t> reference;
         std::uint32_t state = 0x61c88647u;
         for (int operation = 0; operation < 20000; ++operation)
@@ -1555,6 +1727,76 @@ void RunMemoryAllocatorSelfTests()
         {
             assert(ids.contains(id) == (reference.count(id) != 0));
         }
+    }
+
+    {
+        // 密な配列とPageの両方が、指定したAllocatorから確保・解放されることを確認します。
+        HeapAllocator firstHeap;
+        HeapAllocator secondHeap;
+        {
+            SparseSet first(firstHeap);
+            assert(first.GetAllocator() == &firstHeap);
+            assert(first.insert(5));
+            assert(first.insert(100000));
+            // 密な配列、Pageポインタ配列、2つのPageで少なくとも4件です。
+            // MSVCのDebug構成ではstd::vectorの検査用領域も同じAllocatorから確保されます。
+            assert(firstHeap.GetAllocationCount() >= 4);
+
+            SparseSet moved(std::move(first));
+            assert(moved.size() == 2 && moved.contains(100000));
+            assert(first.empty() && first.contains(5) == false);
+            assert(first.insert(6));
+
+            first = std::move(moved);
+            assert(first.size() == 2 && first.contains(5) && first.contains(6) == false);
+            assert(moved.empty() && moved.contains(5) == false);
+
+            // 異なるAllocator間では代入先のAllocatorへ内容を作り直します。
+            FailingVectorAllocator failing(secondHeap);
+            SparseSet target(failing);
+            assert(target.insert(7));
+            // MSVCのDebug構成はnoexceptのvectorコンストラクタ内でも小さな確保を行うため、
+            // 全確保ではなく2KiB以上あるPageの確保だけを失敗させます。
+            constexpr std::size_t MaximumSizeWithoutPage = 1024;
+            failing.SetMaximumSize(MaximumSizeWithoutPage);
+            bool assignmentFailed = false;
+            try
+            {
+                target = std::move(first);
+            }
+            catch (const std::bad_alloc&)
+            {
+                assignmentFailed = true;
+            }
+            assert(assignmentFailed);
+            assert(target.size() == 1 && target.contains(7));
+            assert(first.size() == 2 && first.contains(100000));
+
+            failing.SetMaximumSize((std::numeric_limits<std::size_t>::max)());
+            target = std::move(first);
+            assert(target.GetAllocator() == &failing);
+            assert(target.size() == 2 && target[0] == 5 && target[1] == 100000);
+            assert(target.contains(7) == false);
+            assert(first.empty());
+            assert(first.insert(8) && first.contains(8));
+
+            // Page確保に失敗しても登録内容は変化しません。
+            failing.SetMaximumSize(MaximumSizeWithoutPage);
+            bool insertionFailed = false;
+            try
+            {
+                static_cast<void>(target.insert(900000));
+            }
+            catch (const std::bad_alloc&)
+            {
+                insertionFailed = true;
+            }
+            failing.SetMaximumSize((std::numeric_limits<std::size_t>::max)());
+            assert(insertionFailed);
+            assert(target.size() == 2 && target.contains(900000) == false);
+        }
+        assert(firstHeap.GetAllocationCount() == 0);
+        assert(secondHeap.GetAllocationCount() == 0);
     }
 
     // ========================================================================
