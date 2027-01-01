@@ -8,7 +8,7 @@ status: in-progress
 verification: partial
 reviewed_at: "2027-01-01"
 scope: "既存PhysicsのCPU独立ビルド、実行・データ・Scene/RHI境界、外部利用API、および任意のGPU/Integration提供。"
-status_evidence: "本文§2.3〜§2.9・§8。#682マージ、PHS01独立Windows/Linux CI 4/4×2成功。PHS02の33/25 cpp、Linux4構成24+4 CTest、混合2構成、Jobs/Allocator/計測比較・依存監査成功。#683マージ、PHS02独立CPU CI成功。PHS03はField/Grid/SDFの7 cppを追加した40/32 cppでLinux Debug/Release・依存監査・分割前後のビット一致を確認。#684マージ、PHS03のWindows/Linux独立CPU CIとWindows Build成功。PHS04A/PHS04Bは衝突形状・接触・衝突候補の11 cppを追加した51/43 cppでLinux Debug/Release・依存監査・変更前後のビット一致を確認。#685マージ、PHS04のWindows/Linux独立CPU CIとWindows Build成功。PHS05A/PHS05Bは剛体計算と独立RigidBodyWorldの9 cppを追加した60/52 cppでLinux Debug/Release・依存監査・変更前後と新旧Worldのビット一致を確認。PHS05のWindows CI、GPU実機、Windowsでの全体回帰は未確認、PHS06A以降未承認。"
+status_evidence: "本文§2.3〜§2.9・§8。#682マージ、PHS01独立Windows/Linux CI 4/4×2成功。PHS02の33/25 cpp、Linux4構成24+4 CTest、混合2構成、Jobs/Allocator/計測比較・依存監査成功。#683マージ、PHS02独立CPU CI成功。PHS03はField/Grid/SDFの7 cppを追加した40/32 cppでLinux Debug/Release・依存監査・分割前後のビット一致を確認。#684マージ、PHS03のWindows/Linux独立CPU CIとWindows Build成功。PHS04A/PHS04Bは衝突形状・接触・衝突候補の11 cppを追加した51/43 cppでLinux Debug/Release・依存監査・変更前後のビット一致を確認。#685マージ、PHS04のWindows/Linux独立CPU CIとWindows Build成功。PHS05A/PHS05Bは剛体計算と独立RigidBodyWorldの9 cppを追加した60/52 cppでLinux Debug/Release・依存監査・変更前後と新旧Worldのビット一致を確認。#686マージ、PHS05のWindows/Linux独立CPU CIとWindows Build成功。GPU実機、Windowsでの全体回帰は未確認。"
 tags:
   - physics
   - standalone
@@ -24,7 +24,7 @@ tags:
 - 対象: `kou42/Raven` / `master` / [基準コミット 2defbb6569b4b2bc6583a4a69455361b4bba32fe](https://github.com/kou42/Raven/commit/2defbb6569b4b2bc6583a4a69455361b4bba32fe)（PR #678 マージ後）
 - 前回調査基準: [79859168d0b02f1803e426ff620e76c36c800aa3](https://github.com/kou42/Raven/commit/79859168d0b02f1803e426ff620e76c36c800aa3)。比較した差分はロードマップ・一覧・legacy分類のみで、Physics製品コードに変更なし。
 - 主対象: `Root/Root/Raven/Physics`、その依存する Math / Core / Graph、Scene / RHI / Diagnostics の接続境界、MSBuild / CMake / テスト。
-- ステータス: **in-progress（PHS00/PHS01マージ済み、PHS01 Windows/Linux独立CI成功、PHS02マージ済み・独立CI成功、PHS03マージ済み・CI成功、PHS04A/PHS04Bマージ済み・CI成功、PHS05A/PHS05B実装・Linux検証済み、PHS05のWindows CIとGPU実機/全体回帰は未確認、PHS06A以降未承認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
+- ステータス: **in-progress（PHS00/PHS01マージ済み、PHS01 Windows/Linux独立CI成功、PHS02マージ済み・独立CI成功、PHS03マージ済み・CI成功、PHS04A/PHS04Bマージ済み・CI成功、PHS05A/PHS05Bマージ済み・CI成功、反発係数とSleepの修正をレビュー待ち、GPU実機/全体回帰は未確認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
 
 ## 1. 目的・採用範囲
 
@@ -261,7 +261,7 @@ target_link_libraries(MySimulation PRIVATE Raven::PhysicsCPU)
 
 ## 5. 実装マイルストーンと開始条件
 
-PHS00〜PHS04Bはマージ済み、PHS05A・PHS05Bは実装・部分検証済み、PHS06A以降は未着手。各IDを1つの承認単位とし、個別にPRを作成する（PHS04A・PHS04BとPHS05A・PHS05Bは、ユーザーの依頼によりそれぞれ1つのPRにまとめた）。PHS00の結果で候補名/スコープ/検証閾値を確定。表の依存は技術的な前提であり自動着手許可ではない。
+PHS00〜PHS05Bはマージ済み、PHS06A以降は未着手。各IDを1つの承認単位とし、個別にPRを作成する（PHS04A・PHS04BとPHS05A・PHS05Bは、ユーザーの依頼によりそれぞれ1つのPRにまとめた）。PHS00の結果で候補名/スコープ/検証閾値を確定。表の依存は技術的な前提であり自動着手許可ではない。
 
 | ID | 目的 | 依存 | 優先 | ゲート |
 | --- | --- | --- | --- | --- |
@@ -456,8 +456,8 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 | PHS03 | #683マージ後に開始依頼（2027-01-01） | MERGED（#684） | PARTIAL（Linux・Windows独立CPU CIとWindows Build PASS、GPU実機・全体実行回帰は未確認） | [PHS03 Implementation](Raven_Physics_Standalone_PHS03_Implementation.md) |
 | PHS04A | #684マージ後にPHS04A・PHS04Bをまとめて開始依頼（2027-01-01 20:24 JST） | MERGED（#685） | PARTIAL（Linux・Windows独立CPU CIとWindows Build PASS、全体実行回帰は未確認） | [PHS04 Implementation](Raven_Physics_Standalone_PHS04_Implementation.md) |
 | PHS04B | #684マージ後にPHS04A・PHS04Bをまとめて開始依頼（2027-01-01 20:24 JST） | MERGED（#685） | PARTIAL（Linux・Windows独立CPU CIとWindows Build PASS、全体実行回帰は未確認） | [PHS04 Implementation](Raven_Physics_Standalone_PHS04_Implementation.md) |
-| PHS05A | #685マージ後にPHS05A・PHS05Bをまとめて開始依頼（2027-01-01 21:06 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（Linux PASS、Windows CI・Windows実行は未確認） | [PHS05 Implementation](Raven_Physics_Standalone_PHS05_Implementation.md) |
-| PHS05B | #685マージ後にPHS05A・PHS05Bをまとめて開始依頼（2027-01-01 21:06 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（Linux PASS、Windows CI・Windows実行は未確認） | [PHS05 Implementation](Raven_Physics_Standalone_PHS05_Implementation.md) |
+| PHS05A | #685マージ後にPHS05A・PHS05Bをまとめて開始依頼（2027-01-01 21:06 JST） | MERGED（#686） | PARTIAL（Linux・Windows独立CPU CIとWindows Build PASS、全体実行回帰は未確認） | [PHS05 Implementation](Raven_Physics_Standalone_PHS05_Implementation.md) |
+| PHS05B | #685マージ後にPHS05A・PHS05Bをまとめて開始依頼（2027-01-01 21:06 JST） | MERGED（#686） | PARTIAL（Linux・Windows独立CPU CIとWindows Build PASS、全体実行回帰は未確認） | [PHS05 Implementation](Raven_Physics_Standalone_PHS05_Implementation.md) |
 | PHS06A | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
 | PHS06B | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
 | PHS07 | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
@@ -481,7 +481,9 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 
 2027-01-01: #685マージ、master c4151338の独立CPU CIとWindows Build（Debug/Release）の成功を確認。PHS05A・PHS05Bの同時開始依頼後、剛体・接触・関節の計算をSceneから分離し、独立したRigidBodyWorldを加えて、CPUライブラリへ9 cppを追加。Linux4構成・既存自己テスト・変更前後と新旧Worldのビット一致を確認。
 
-### 次の確認 — PHS05A / PHS05B完了レビュー・PHS06A / PHS06B開始承認
+2027-01-01: #686マージ、独立CPU CIとWindows Build（Debug/Release）の成功を確認。ユーザーの依頼（21:51 JST）により、反発係数が速度の反復2回以上で働かない動作と、接触中の剛体がSleepした次のStepで起きる動作を修正した。CPUライブラリへ `RigidBodySleep.cpp` を加え、Jobs/Heap有効で61 cpp、両方無効で53 cpp。詳細: [PHS05 Implementation §5](Raven_Physics_Standalone_PHS05_Implementation.md#5-変更前からあった動作の修正686マージ後)。
 
-- [PHS05 Implementation](Raven_Physics_Standalone_PHS05_Implementation.md) の分割内容、60/52 cppの範囲、`RigidBodyWorld` の契約と未対応の範囲、Windows CI、既存の反発係数とSleepの動作をレビューする。
-- PHS06A（Thermal / EM / Astro）とPHS06B（Fluid / SoftBody / Continuum）は個別に開始承認を得る。57 cppへの拡張も自動着手しない。
+### 次の確認 — 反発係数とSleepの修正レビュー・PHS06A / PHS06B
+
+- [PHS05 Implementation §5](Raven_Physics_Standalone_PHS05_Implementation.md#5-変更前からあった動作の修正686マージ後) の修正内容とWindows CIをレビューする。
+- PHS06A（Thermal / EM / Astro）とPHS06B（Fluid / SoftBody / Continuum）は、同じ依頼で開始の承認を得た。修正の後に別のPRで実装する。
