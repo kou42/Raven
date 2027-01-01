@@ -580,7 +580,7 @@ void SoftBodySolver::Step(float deltaTime)
     measurement::ProfiledTraceScope trace("SoftBody.Solver.Step", measurement::Category::SoftBody);
     // XPBDでは alphaTilde = compliance / dt^2 を使用するため、dt <= 0では計算できません。
     // Pauseや初期化時に0秒更新が来ても安全に終了します。
-    if (deltaTime <= 0.0f)
+    if (std::isfinite(deltaTime) == false || deltaTime <= 0.0f)
     {
         return;
     }

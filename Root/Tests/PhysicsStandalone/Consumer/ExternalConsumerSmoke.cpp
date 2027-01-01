@@ -1,15 +1,20 @@
+#include "Raven/Physics/Astro/AstroGravityWorld.h"
 #include "Raven/Physics/Collision/Geometry/ShapeContact.h"
 #include "Raven/Physics/Collision/Geometry/TriangleMeshQuery.h"
 #include "Raven/Physics/Collision/ProxyBroadPhase.h"
 #include "Raven/Physics/Conservation/MassProperties/PrimitiveMassProperties.h"
-#include "Raven/Physics/Continuum/LinearElasticMaterial.h"
+#include "Raven/Physics/Continuum/LinearElasticStatic.h"
+#include "Raven/Physics/Electromagnetism/ElectromagneticWorld.h"
 #include "Raven/Physics/Field/DenseSDFGrid.h"
 #include "Raven/Physics/Field/DenseSDFSource.h"
+#include "Raven/Physics/Fluid/SPHSolver.h"
 #include "Raven/Physics/Numerical/Execution/CPU/CpuDotProduct.h"
 #include "Raven/Physics/Numerical/Grid/FieldView.h"
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
 #include "Raven/Physics/RigidBody/RigidBodyWorld.h"
+#include "Raven/Physics/SoftBody/SoftBodyCloth.h"
+#include "Raven/Physics/Thermal/ThermalWorld.h"
 #if RAVEN_PHYSICS_ENABLE_JOBS
 #include "Raven/Core/Jobs/JobSystem.h"
 #include <barrier>
@@ -166,6 +171,80 @@ void TestRigidBodyWorld()
     Check(world.DestroyBody(ballId) && world.IsAlive(ballId) == false && world.DestroyBody(ballId) == false, "destroy rigid body");
 }
 
+void TestForceDomains()
+{
+    // 重力と電場の力を、利用側が剛体Worldへ渡す。2体は引き合い、正電荷だけが電場の向きへ押される。
+    Raven::ph::RigidBodyWorld world;
+    world.SetGravity({});
+    std::array<Raven::ph::RigidBodyId, 2> ids{};
+    std::array<Raven::ph::AstroBodyState, 2> bodies{};
+    for (std::uint32_t index = 0; index < ids.size(); ++index)
+    {
+        Raven::ph::RigidBodyDescription description{};
+        description.Shape.Type = Raven::ColliderType::Sphere;
+        description.Pose.Position = {index == 0 ? -2.0f : 2.0f, 0.0f, 0.0f};
+        ids[index] = world.CreateBody(description);
+        bodies[index].Id = {ids[index].Index, ids[index].Generation};
+        bodies[index].Mass = 1.0;
+    }
+    Raven::ph::AstroGravityWorld gravity;
+    gravity.SetGravitySolverSettings({1.0, 0.01});
+    Raven::ph::ElectromagneticWorld electromagnetism;
+    const Raven::ph::UniformElectricField field({0.0f, 1.0f, 0.0f});
+    Check(electromagnetism.RegisterElectricField(field), "register electric field");
+    for (int step = 0; step < 30; ++step)
+    {
+        for (std::size_t index = 0; index < ids.size(); ++index)
+        {
+            Raven::ph::ShapePose pose{};
+            Check(world.TryGetPose(ids[index], pose), "domain pose");
+            bodies[index].Position = Raven::ph::AstroVector3(pose.Position);
+        }
+        Check(gravity.ComputeGravityForces(bodies), "gravity forces");
+        for (std::size_t index = 0; index < ids.size(); ++index)
+        {
+            Check(world.AddForce(ids[index], gravity.GetForces()[index].ToSceneVector()), "apply gravity");
+        }
+        Raven::ph::ChargedBodyState charge{};
+        charge.ChargeCoulombs = 1.0;
+        Check(world.AddForce(ids[0], electromagnetism.ComputeElectricFieldForce(charge)), "apply electric force");
+        Check(world.Step(1.0f / 60.0f) == Raven::ph::RigidBodyStepResult::Completed, "domain step");
+    }
+    Raven::ph::ShapePose first{};
+    Raven::ph::ShapePose second{};
+    Check(world.TryGetPose(ids[0], first) && world.TryGetPose(ids[1], second), "domain result");
+    Check(first.Position.x > -2.0f && std::abs(first.Position.x + second.Position.x) < 1e-5f, "mutual gravity");
+    Check(first.Position.y > 0.1f && std::abs(second.Position.y) < 0.001f, "electric force");
+}
+
+void TestStateDomains()
+{
+    Raven::ph::ThermalBody hot{};
+    hot.Temperature = 400.0f;
+    Raven::ph::ThermalBody cold{};
+    Raven::ph::ThermalWorld thermal;
+    Check(thermal.RegisterBody(hot) && thermal.RegisterBody(cold), "register thermal bodies");
+    Check(thermal.RegisterContact({&hot, &cold, 50.0f}), "thermal contact");
+    thermal.Step(1.0f);
+    Check(hot.Temperature < 400.0f && cold.Temperature > 293.15f, "thermal step");
+
+    std::vector<Raven::ph::FluidParticle> particles(2);
+    particles[1].Position = {0.05f, 0.0f, 0.0f};
+    Raven::ph::SPHSolver fluid;
+    fluid.Step(particles, 1.0f / 60.0f);
+    Check(particles[0].Position.y < 0.0f && particles[1].Density > 0.0f, "fluid step");
+
+    Raven::ph::SoftBodySolver softBody;
+    const auto cloth = Raven::ph::SoftBodyClothBuilder::Build(softBody, {});
+    softBody.Step(1.0f / 60.0f);
+    Check(cloth.ParticleIndices.size() == softBody.GetParticles().size(), "soft body step");
+
+    const std::array<Raven::math::DVec3, 4> points{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    const std::array<Continuum::TetCell, 1> cells{{{0, 1, 2, 3}}};
+    const auto material = Continuum::MakeLinearElasticMaterial(100000.0, 0.3);
+    Check(Continuum::AssembleLinearElasticStiffness(points, cells, *material).HasValue(), "continuum stiffness");
+}
+
 void TestLinearSolve()
 {
     // 2セルの Neumann Poisson。x0=0 の基準値に対し source=(-2,2) の解は (0,2)。
@@ -255,6 +334,8 @@ int main()
     TestSignedDistance();
     TestCollision();
     TestRigidBodyWorld();
+    TestForceDomains();
+    TestStateDomains();
     TestLinearSolve();
     TestExecution();
     std::puts("Physics standalone external consumer PASS");

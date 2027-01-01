@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Raven/Physics/Coupling/FluidRigidBodyExchange.h"
+#include "Raven/Physics/Coupling/ExchangeStepLog.h"
 #include "Raven/Physics/Thermal/ThermalBody.h"
 
 namespace Raven::ph

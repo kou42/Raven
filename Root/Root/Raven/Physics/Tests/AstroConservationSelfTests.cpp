@@ -77,7 +77,7 @@ std::vector<AstroBodyState> MakePair(double distance = 4.0)
 }
 
 AstroObservation Observe(const std::vector<AstroBodyState>& bodies, Vector origin = {},
-    std::span<const EntityHandle> counted = {}, std::uint64_t observedGeneration = 1,
+    std::span<const AstroBodyId> counted = {}, std::uint64_t observedGeneration = 1,
     AstroForceModel model = AstroForceModel::Direct)
 {
     conservation::ConservationCollector collector(Capacity);
@@ -105,11 +105,11 @@ bool TestMomentumOrigin()
 
 bool TestOwnership()
 {
-    constexpr std::array<EntityHandle, 1> rigid{EntityHandle{2, 1}};
-    constexpr std::array<EntityHandle, 1> replaced{EntityHandle{2, 2}};
+    constexpr std::array<AstroBodyId, 1> rigid{AstroBodyId{2, 1}};
+    constexpr std::array<AstroBodyId, 1> replaced{AstroBodyId{2, 2}};
     const auto rejected = Observe(MakePair(), {}, rigid);
     auto repeated = MakePair();
-    repeated[1].Entity = repeated[0].Entity;
+    repeated[1].Id = repeated[0].Id;
     auto invalid = MakePair();
     invalid[1].Mass = 0.0;
     auto infinite = MakePair();

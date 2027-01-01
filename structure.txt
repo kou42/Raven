@@ -1499,7 +1499,9 @@ D:.
     |   |   |   |   |   AstroConservation.h
     |   |   |   |   |   AstroStatistics.h
     |   |   |   |   |   AstroVector.h
+    |   |   |   |   |   AstroGravityWorld.cpp
     |   |   |   |   |   AstroWorld.cpp
+    |   |   |   |   |   AstroGravityWorld.h
     |   |   |   |   |   AstroWorld.h
     |   |   |   |   |   CelestialBody.h
     |   |   |   |   |   OrbitalDiagnostics.cpp
@@ -1661,6 +1663,7 @@ D:.
     |   |   |   |       GridThermalCoupling.cpp
     |   |   |   |       ConservativeGridTransfer.cpp
     |   |   |   |       ConservativeGridTransfer.h
+    |   |   |   |       ExchangeStepLog.h
     |   |   |   |       GridThermalCoupling.h
     |   |   |   |       SoftRigidBodyExchange.cpp
     |   |   |   |       SoftRigidBodyExchange.h
@@ -1704,7 +1707,9 @@ D:.
     |   |   |   |   |   ElectromagneticConservation.h
     |   |   |   |   |   ElectromagneticStatistics.h
     |   |   |   |   |   ElectromagneticSystem.cpp
+    |   |   |   |   |   ElectromagneticWorld.cpp
     |   |   |   |   |   ElectromagneticSystem.h
+    |   |   |   |   |   ElectromagneticWorld.h
     |   |   |   |   |   GridElectromagnetism.cpp
     |   |   |   |   |   GridElectromagnetism.h
     |   |   |   |   |   YeeFDTD.cpp

@@ -35,26 +35,8 @@ add_library(PhysicsStandaloneHeaderChecks OBJECT ${header_checks})
 target_link_libraries(PhysicsStandaloneHeaderChecks PRIVATE Raven::PhysicsCPU)
 set_target_properties(PhysicsStandaloneHeaderChecks PROPERTIES CXX_EXTENSIONS OFF)
 
-# SPHとFrameAllocatorはPHS02の回帰試験用のみ。製品archiveには追加しない。
-raven_physics_test(PhysicsStandalonePHS02
-    PHS02Tests.cpp
-    "${raven_include_root}/Raven/Physics/Fluid/SPHSolver.cpp"
-    "${raven_include_root}/Raven/Physics/Fluid/SPHKernel.cpp"
-    "${raven_include_root}/Raven/Physics/Fluid/FluidSpatialHashGrid.cpp"
-    "${raven_include_root}/Raven/Physics/Particle/ParticleSpatialHashGrid.cpp"
-    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodySolver.cpp"
-    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyIntegratedStep.cpp"
-    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyCloth.cpp"
-    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyParticleTriangleSelfCollision.cpp"
-    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodySelfCollision.cpp"
-    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodySpatialHashGrid.cpp"
-    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyTemporaryCandidateOutput.cpp"
-    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyTriangleSpatialHashGrid.cpp"
-    "${raven_include_root}/Raven/Physics/SoftBody/SoftBodyVolumeStep.cpp"
-    "${raven_include_root}/Raven/Physics/SoftBody/XPBDVolumeConstraint.cpp"
-    "${raven_include_root}/Raven/Core/Memory/FrameAllocator.cpp"
-    "${raven_include_root}/Raven/Core/Memory/LinearAllocator.cpp"
-)
+# SPH、SoftBody、FrameAllocatorはPHS06Bで製品archiveへ加えたため、ここでは製品archiveだけをリンクする。
+raven_physics_test(PhysicsStandalonePHS02 PHS02Tests.cpp)
 
 # ODR: 同一実行ファイルに計測あり/なしの翻訳単位を混ぜない。
 add_executable(PhysicsStandaloneMeasurement
@@ -109,3 +91,30 @@ raven_physics_test(PhysicsStandalonePHS04B PHS04BTests.cpp)
 # PHS05A / PHS05B: 製品archiveとCPU公開ヘッダーだけで剛体の計算と独立した剛体Worldを評価する。
 raven_physics_test(PhysicsStandalonePHS05A PHS05ATests.cpp)
 raven_physics_test(PhysicsStandalonePHS05B PHS05BTests.cpp)
+
+# PHS06A / PHS06B: 製品archiveとCPU公開ヘッダーだけで、各Domainの計算を評価する。
+raven_physics_test(PhysicsStandalonePHS06A PHS06ATests.cpp)
+raven_physics_test(PhysicsStandalonePHS06B PHS06BTests.cpp)
+
+# 既存の自己テストのうちSceneを使わないもの。assertで検査するため、ReleaseでもNDEBUGを定義しない。
+raven_physics_test(PhysicsStandalonePHS06SelfTests
+    PHS06SelfTestsMain.cpp
+    "${raven_include_root}/Raven/Physics/Tests/ConservationLedgerSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/ThermalConservationSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/ElectromagneticConservationSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/AstroConservationSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/FluidConservationSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/SoftBodyConservationSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/ElectricPotentialFieldSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/SoftBodySpatialHashSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/SoftBodySelfCollisionSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/SoftBodyParticleTriangleSelfCollisionSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/SoftBodyVolumeConstraintSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/SoftBodyIntegratedStepSelfTests.cpp"
+    "${raven_include_root}/Raven/Physics/Tests/SoftBodyJellySelfTests.cpp"
+)
+target_compile_options(PhysicsStandalonePHS06SelfTests PRIVATE "$<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>")
+raven_physics_test(PhysicsStandaloneContinuumAssembly ../ContinuumAssemblyTests.cpp)
+raven_physics_test(PhysicsStandaloneContinuumConservation ../ContinuumConservationTests.cpp)
+raven_physics_test(PhysicsStandaloneContinuumDynamics ../ContinuumDynamicsTests.cpp)
+raven_physics_test(PhysicsStandaloneContinuumHyperelastic ../ContinuumHyperelasticTests.cpp)

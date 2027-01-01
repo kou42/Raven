@@ -38,12 +38,12 @@ AstroObservation ObserveAstroBodies(const AstroBodySet& set,
     }
     for (const auto& body : set.m_Bodies)
     {
-        if (body.Entity.IsValid() == false)
+        if (body.Id.IsValid() == false)
         {
             return reject(Error::InvalidSet);
         }
-        if (std::find(set.m_CountedEntities.begin(), set.m_CountedEntities.end(), body.Entity)
-            != set.m_CountedEntities.end())
+        if (std::find(set.m_CountedBodies.begin(), set.m_CountedBodies.end(), body.Id)
+            != set.m_CountedBodies.end())
         {
             return reject(Error::AlreadyCounted);
         }
@@ -92,8 +92,8 @@ AstroObservation ObserveAstroBodies(const AstroBodySet& set,
     const AstroVector3 origin{originValue.m_X, originValue.m_Y, originValue.m_Z};
     for (const auto& body : set.m_Bodies)
     {
-        // 有効なEntityは番号が1以上なので、Valueが0になることはない。
-        const auto degree = body.Entity.Value();
+        // SceneのEntityは番号が1以上なので、Valueが0になることはない。
+        const auto degree = body.Id.Value();
         const auto momentum = body.Velocity * body.Mass;
         add(degree, Quantity::Mass, Term::Total, body.Mass, Validity::Valid);
         add(degree, Quantity::LinearMomentum, Term::Total, ToVector(momentum), Validity::Valid);

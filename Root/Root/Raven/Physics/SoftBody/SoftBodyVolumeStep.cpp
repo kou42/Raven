@@ -119,7 +119,7 @@ void SoftBodySolver::StepWithVolumeConstraints(
 {
     measurement::ProfiledTraceScope trace("SoftBody.Solver.StepWithVolumeConstraints", measurement::Category::SoftBody);
     // XPBDでは alphaTilde = compliance / dt^2 を使うため、0以下のdtでは解けません。
-    if (deltaTime <= 0.0f)
+    if (std::isfinite(deltaTime) == false || deltaTime <= 0.0f)
     {
         return;
     }

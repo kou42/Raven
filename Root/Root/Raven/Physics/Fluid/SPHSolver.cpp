@@ -1576,7 +1576,7 @@ void SPHSolver::Step(std::vector<FluidParticle>& particles, float deltaTime, Job
     m_LastSubstepCount = 0u;
     m_LastMinimumSubstepDeltaTime = 0.0f;
     m_LastSubstepLimitReached = false;
-    if (deltaTime <= 0.0f || particles.empty())
+    if (std::isfinite(deltaTime) == false || deltaTime <= 0.0f || particles.empty())
     {
         return;
     }
