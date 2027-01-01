@@ -3,7 +3,9 @@
 #include "Raven/Core/Containers/Array.h"
 #include "Raven/Core/Containers/FixedVector.h"
 #include "Raven/Core/Containers/SmallVector.h"
+#include "Raven/Core/Containers/Vector.h"
 #include "Raven/Core/Memory/HeapAllocator.h"
+#include "Raven/Core/Memory/STLAllocatorAdapter.h"
 
 #include <algorithm>
 #include <array>
@@ -11,6 +13,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
+#include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -24,6 +28,9 @@ constexpr std::size_t WarmupCount = 3;
 constexpr std::size_t SampleCount = 9;
 constexpr std::size_t FixedIterationCount = 100000;
 constexpr std::size_t OverflowIterationCount = 10000;
+// Vector比較では、件数によらず1計測あたりの総要素数をほぼ一定に保ちます。
+constexpr std::size_t VectorElementsPerSample = 400000;
+constexpr std::size_t VectorEditCount = 64;
 
 #ifdef _MSC_VER
 #define RAVEN_CONTAINER_BENCH_NOINLINE __declspec(noinline)
@@ -197,6 +204,147 @@ void PrintLayout(const char* name, const Container& values)
         << " data_aligned=" << (dataAligned ? "true" : "false") << '\n';
 }
 
+template<typename T>
+T MakeVectorValue(std::uint64_t seed)
+{
+    if constexpr (std::is_same_v<T, std::string>)
+    {
+        // 短い文字列の最適化に収まらない長さにし、moveとcopyの差を観測できるようにします。
+        return std::string(40, static_cast<char>('a' + seed % 26u));
+    }
+    else
+    {
+        return static_cast<T>(seed);
+    }
+}
+
+template<typename T>
+std::uint64_t ReadVectorValue(const T& value)
+{
+    if constexpr (std::is_same_v<T, std::string>)
+    {
+        return static_cast<unsigned char>(value[0]);
+    }
+    else
+    {
+        return static_cast<std::uint64_t>(value);
+    }
+}
+
+// Raven::Vectorと、同じAllocatorへ接続したstd::vectorを同一の操作で計測します。
+template<typename Container, typename MakeContainer>
+void RunVectorScenarios(
+    const char* containerName,
+    const char* typeName,
+    std::size_t count,
+    MakeContainer&& makeContainer,
+    std::uint64_t& checksum)
+{
+    using Value = typename Container::value_type;
+    const std::size_t iterationCount = (std::max)(VectorElementsPerSample / count, std::size_t{ 1 });
+    const Value sample = MakeVectorValue<Value>(7);
+
+    const auto print = [containerName, typeName, count](const char* scenario, double nanoseconds)
+    {
+        std::cout << "[Vector Benchmark] container=" << containerName
+            << " type=" << typeName
+            << " count=" << count
+            << " scenario=" << scenario
+            << " median_ns_per_element=" << nanoseconds / static_cast<double>(count) << '\n';
+    };
+
+    print("growth-append", MeasureOperation(iterationCount, [&](std::uint64_t)
+    {
+        Container values = makeContainer();
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            values.push_back(sample);
+        }
+        return ReadVectorValue(values.back());
+    }, checksum));
+
+    print("reserved-append", MeasureOperation(iterationCount, [&](std::uint64_t)
+    {
+        Container values = makeContainer();
+        values.reserve(count);
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            values.push_back(sample);
+        }
+        return ReadVectorValue(values.back());
+    }, checksum));
+
+    Container source = makeContainer();
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        source.push_back(MakeVectorValue<Value>(index));
+    }
+
+    print("traverse", MeasureOperation(iterationCount, [&source](std::uint64_t iteration)
+    {
+        std::uint64_t sum = iteration;
+        for (const Value& value : source)
+        {
+            sum += ReadVectorValue(value);
+        }
+        return sum;
+    }, checksum));
+
+    print("copy-construct", MeasureOperation(iterationCount, [&source](std::uint64_t)
+    {
+        Container copied(source);
+        return ReadVectorValue(copied.back());
+    }, checksum));
+
+    Container assigned = makeContainer();
+    assigned.reserve(count);
+    print("copy-assign-reuse", MeasureOperation(iterationCount, [&source, &assigned](std::uint64_t)
+    {
+        assigned = source;
+        return ReadVectorValue(assigned.back());
+    }, checksum));
+
+    // 中央への挿入と削除を同数行い、要素数を一定に保ちます。countではなく操作1組あたりの時間です。
+    source.reserve(count + 1);
+    const double editNanoseconds = MeasureOperation(
+        (std::max)(iterationCount / VectorEditCount, std::size_t{ 1 }),
+        [&source, &sample, count](std::uint64_t)
+        {
+            for (std::size_t index = 0; index < VectorEditCount; ++index)
+            {
+                source.insert(source.cbegin() + static_cast<std::ptrdiff_t>(count / 2), sample);
+                source.erase(source.cbegin() + static_cast<std::ptrdiff_t>(count / 2));
+            }
+            return ReadVectorValue(source[count / 2]);
+        },
+        checksum);
+    std::cout << "[Vector Benchmark] container=" << containerName
+        << " type=" << typeName
+        << " count=" << count
+        << " scenario=middle-insert-erase"
+        << " median_ns_per_pair=" << editNanoseconds / static_cast<double>(VectorEditCount) << '\n';
+}
+
+template<typename T>
+void RunVectorComparison(const char* typeName, std::uint64_t& checksum)
+{
+    using StandardVector = std::vector<T, STLAllocatorAdapter<T>>;
+    for (const std::size_t count : { std::size_t{ 16 }, std::size_t{ 256 }, std::size_t{ 4096 } })
+    {
+        HeapAllocator standardAllocator;
+        RunVectorScenarios<StandardVector>("std::vector", typeName, count, [&standardAllocator]()
+        {
+            return StandardVector(STLAllocatorAdapter<T>(standardAllocator));
+        }, checksum);
+
+        HeapAllocator ravenAllocator;
+        RunVectorScenarios<Vector<T>>("Raven::Vector", typeName, count, [&ravenAllocator]()
+        {
+            return Vector<T>(ravenAllocator);
+        }, checksum);
+    }
+}
+
 inline void PrintTiming(const char* scenario, std::size_t count, double nanoseconds)
 {
     std::cout << "[Container Benchmark] scenario=" << scenario
@@ -306,6 +454,8 @@ inline int RunContainerBenchmark()
     std::cout << "[Container Benchmark] scenario=small-vector-overflow-release"
         << " total_deallocations=" << allocationDiagnostics.GetTotalDeallocationCount()
         << " live_allocations=" << allocationDiagnostics.GetAllocationCount() << '\n';
+    RunVectorComparison<std::uint64_t>("uint64", checksum);
+    RunVectorComparison<std::string>("string", checksum);
     std::cout << "[Container Benchmark] checksum=" << checksum << '\n';
     return 0;
 }

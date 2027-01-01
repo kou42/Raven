@@ -31,6 +31,7 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <unordered_set>
 #include <vector>
@@ -144,6 +145,7 @@ struct ThrowingCopyContainerValue
     {
         ++live;
     }
+    ThrowingCopyContainerValue& operator=(const ThrowingCopyContainerValue&) = default;
     ~ThrowingCopyContainerValue() noexcept { --live; }
 };
 
@@ -263,6 +265,15 @@ struct SelfReferencingNode
     int value = 0;
 
     explicit SelfReferencingNode(int number) : value(number) {}
+};
+
+// 要素自身が同じ型のVectorを持つ木構造です。不完全型での宣言と、子からのmove代入を検証します。
+struct VectorTreeNode
+{
+    int value = 0;
+    Vector<VectorTreeNode> children;
+
+    VectorTreeNode(int number, Allocator& allocator) : value(number), children(allocator) {}
 };
 
 struct PoolNode
@@ -917,6 +928,181 @@ void RunMemoryAllocatorSelfTests()
         failing.SetReject(false);
         checked.emplace_back(13);
         assert(checked.back() == 13);
+    }
+    assert(vectorHeap.GetAllocationCount() == 0);
+
+    // 再配置・挿入・resize中のcopy失敗で、既存要素・領域・生存数が変化しないことを確認します。
+    {
+        ThrowingCopyContainerValue::live = 0;
+        {
+            Vector<ThrowingCopyContainerValue> checked(vectorHeap);
+            checked.reserve(3);
+            checked.emplace_back(1);
+            checked.emplace_back(2);
+            checked.emplace_back(3);
+            const auto verifyFailure = [&checked](int copiesBeforeThrow, auto operation)
+            {
+                const ThrowingCopyContainerValue* pBefore = checked.data();
+                const int liveBefore = ThrowingCopyContainerValue::live;
+                ThrowingCopyContainerValue::copiesBeforeThrow = copiesBeforeThrow;
+                bool hasFailed = false;
+                try
+                {
+                    operation();
+                }
+                catch (const std::runtime_error&)
+                {
+                    hasFailed = true;
+                }
+                ThrowingCopyContainerValue::copiesBeforeThrow = (std::numeric_limits<int>::max)();
+                assert(hasFailed);
+                assert(checked.data() == pBefore);
+                assert(checked.size() == 3 && checked.capacity() == 3);
+                assert(checked[0].value == 1 && checked[1].value == 2 && checked[2].value == 3);
+                assert(ThrowingCopyContainerValue::live == liveBefore);
+            };
+            verifyFailure(0, [&checked]() { checked.emplace_back(4); });
+            verifyFailure(2, [&checked]() { checked.emplace_back(4); });
+            verifyFailure(2, [&checked]() { checked.reserve(8); });
+            // 途中への挿入は、前半だけ移した後の失敗も確認します。
+            verifyFailure(0, [&checked]() { checked.emplace(checked.cbegin() + 1, 4); });
+            verifyFailure(2, [&checked]() { checked.emplace(checked.cbegin() + 1, 4); });
+            verifyFailure(1, [&checked]() { checked.resize(6, checked[0]); });
+            verifyFailure(4, [&checked]() { checked.resize(6, checked[0]); });
+            verifyFailure(1, [&checked]() { Vector<ThrowingCopyContainerValue> copy(checked); });
+
+            checked.resize(6, checked[1]);
+            assert(checked.size() == 6 && checked[2].value == 3 && checked[5].value == 2);
+            assert(ThrowingCopyContainerValue::live == 6);
+        }
+        assert(ThrowingCopyContainerValue::live == 0);
+    }
+
+    // move-onlyでmoveが例外を送出し得る型は内容を保証しませんが、リークや二重破棄は起こしません。
+    {
+        ThrowingMoveValue::live = 0;
+        {
+            Vector<ThrowingMoveValue> checked(vectorHeap);
+            checked.reserve(2);
+            checked.emplace_back(1);
+            checked.emplace_back(2);
+            ThrowingMoveValue::movesBeforeThrow = 1;
+            bool hasFailed = false;
+            try
+            {
+                checked.emplace_back(3);
+            }
+            catch (const std::runtime_error&)
+            {
+                hasFailed = true;
+            }
+            ThrowingMoveValue::movesBeforeThrow = (std::numeric_limits<int>::max)();
+            assert(hasFailed);
+            assert(checked.size() == 2);
+            assert(ThrowingMoveValue::live == 2);
+        }
+        assert(ThrowingMoveValue::live == 0);
+    }
+
+    // 自身の要素が持つVectorを代入しても、移動元を先に破棄しないことを確認します。
+    {
+        HeapAllocator childHeap;
+        Vector<VectorTreeNode> nodes(vectorHeap);
+        nodes.emplace_back(1, vectorHeap);
+        nodes[0].children.emplace_back(2, childHeap);
+        nodes[0].children[0].children.emplace_back(3, childHeap);
+        nodes = std::move(nodes[0].children);
+        assert(nodes.size() == 1 && nodes[0].value == 2);
+        // 子だけが異なるAllocatorを使う場合も、代入先のAllocatorへ移します。
+        nodes = std::move(nodes[0].children);
+        assert(nodes.GetAllocator() == &vectorHeap);
+        assert(nodes.size() == 1 && nodes[0].value == 3);
+        nodes.clear();
+        assert(childHeap.GetAllocationCount() == 0);
+    }
+
+    // 決定的なランダム操作をstd::vectorにも適用し、内容・順序・戻り位置を照合します。
+    {
+        const auto compareWithStandard = [&vectorHeap](auto makeValue)
+        {
+            using Value = decltype(makeValue(0u));
+            Vector<Value> values(vectorHeap);
+            std::vector<Value> reference;
+            std::uint32_t state = 0x2545f491u;
+            const auto next = [&state]()
+            {
+                state = state * 1664525u + 1013904223u;
+                return state >> 8u;
+            };
+            for (int operation = 0; operation < 8000; ++operation)
+            {
+                const std::size_t index = next() % (reference.size() + 1);
+                const Value value = makeValue(next());
+                std::ptrdiff_t position = 0;
+                std::ptrdiff_t expected = 0;
+                switch (next() % 9u)
+                {
+                case 0:
+                case 1:
+                    values.push_back(value);
+                    reference.push_back(value);
+                    break;
+                case 2:
+                case 3:
+                    position = values.insert(values.cbegin() + index, value) - values.begin();
+                    expected = reference.insert(reference.cbegin() + index, value) - reference.begin();
+                    break;
+                case 4:
+                    // 既存要素自身を挿入し、要素の移動と再確保の両方で値を確認します。
+                    if (reference.empty() == false)
+                    {
+                        const std::size_t source = next() % reference.size();
+                        values.insert(values.cbegin() + index, values[source]);
+                        reference.insert(reference.cbegin() + index, reference[source]);
+                    }
+                    break;
+                case 5:
+                    if (index < reference.size())
+                    {
+                        position = values.erase(values.cbegin() + index) - values.begin();
+                        expected = reference.erase(reference.cbegin() + index) - reference.begin();
+                    }
+                    break;
+                case 6:
+                {
+                    const std::size_t last = index + next() % (reference.size() - index + 1) / 4;
+                    position = values.erase(values.cbegin() + index, values.cbegin() + last) - values.begin();
+                    expected = reference.erase(reference.cbegin() + index, reference.cbegin() + last)
+                        - reference.begin();
+                    break;
+                }
+                case 7:
+                {
+                    const std::size_t count = next() % 64u;
+                    values.resize(count, value);
+                    reference.resize(count, value);
+                    break;
+                }
+                default:
+                {
+                    Vector<Value> copied(vectorHeap);
+                    copied.resize(next() % 48u);
+                    copied = values;
+                    values = std::move(copied);
+                    break;
+                }
+                }
+                assert(position == expected);
+                assert(values.size() == reference.size());
+                assert(std::equal(values.begin(), values.end(), reference.begin()));
+            }
+        };
+        compareWithStandard([](std::uint32_t number) { return number; });
+        compareWithStandard([](std::uint32_t number)
+        {
+            // 短い文字列と、別途確保される長い文字列の両方を混在させます。
+            return std::string(number % 48u, static_cast<char>('a' + number % 26u));
+        });
     }
     assert(vectorHeap.GetAllocationCount() == 0);
 

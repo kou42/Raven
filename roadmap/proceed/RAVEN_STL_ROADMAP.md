@@ -286,6 +286,9 @@ Raven STL の最初の汎用 Sequence Container とします。
 
 **追補（2027-01-01）:** copy / move代入、`insert()`、`emplace()`、`erase()`を追加しました。代入では代入先のAllocatorを維持します。
 
+**候補Bへの移行（2027-01-01）:** `Raven::Vector`を独自の連続領域管理へ移行しました。`std::vector`には依存せず、Iteratorは`T*`です。
+`--benchmark-containers`で、同じAllocatorへ接続した`std::vector`と比較できます。
+
 ## 3-2. 実装戦略
 
 最初から独自 Storage 実装に固定しません。
