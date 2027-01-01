@@ -1,7 +1,9 @@
 #pragma once
 
-#include "Raven/Physics/Field/DenseSDF.h"
+#include "Raven/Physics/Field/DenseSDFGrid.h"
 
+#include <optional>
+#include <span>
 #include <vector>
 
 namespace Raven::ph

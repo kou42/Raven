@@ -1,56 +1,17 @@
 #pragma once
 
-#include "Raven/Physics/Field/PhysicsField.h"
-#include "Raven/Physics/Numerical/Grid/FieldView.h"
+// 従来のincludeを維持する互換入口とGPU生成です。CPUだけで使う場合は次の2ヘッダーを直接includeしてください。
+#include "Raven/Physics/Field/DenseSDFGrid.h"
+#include "Raven/Physics/Field/DenseSDFSource.h"
 #include "Raven/Renderer/RHI/RHICompute.h"
 
-#include <optional>
+#include <type_traits>
 
 namespace Raven::ph
 {
 
-// 距離はメートル、閉じた形状は内側が負です。開いたMeshの距離は符号なしです。
-class DenseSDFSource final : public ScalarField
-{
-public:
-    enum class Mode { Sphere, UnsignedMesh, ClosedMesh };
-    using Triangle = std::array<std::uint32_t, 3>;
-
-    static std::optional<DenseSDFSource> CreateSphere(math::Vec3 center, float radius);
-    // 頂点はworld-spaceへ変換済みとします。閉じたMeshは一貫した面の向きが必要です。
-    static std::optional<DenseSDFSource> CreateMesh(std::span<const math::Vec3> vertices,
-        std::span<const Triangle> triangles, Mode mode);
-    float Evaluate(const math::Vec3& worldPosition) const override;
-
-    Mode GetMode() const;
-    math::Vec3 GetCenter() const;
-    float GetRadius() const;
-    std::span<const math::Vec3> GetTriangleVertices() const;
-    std::span<const Triangle> GetTriangleIndices() const;
-
-private:
-    DenseSDFSource() = default;
-    Mode m_Mode = Mode::Sphere;
-    math::Vec3 m_Center{};
-    float m_Radius = 0.0f;
-    std::vector<math::Vec3> m_TriangleVertices;
-    std::vector<Triangle> m_TriangleIndices;
-};
-
-struct DenseSDFGrid
-{
-    math::Vec3 Origin{};
-    math::Vec3 Spacing{};
-    RHIComputeExtent Size{};
-
-    math::Vec3 GetCellCenter(std::uint32_t x, std::uint32_t y, std::uint32_t z) const;
-    std::size_t GetVoxelCount() const;
-    std::optional<numerical::GridGeometry> TryGetNumericalGeometry() const;
-    // CPU 側の距離配列の寿命は呼び出し側が管理する。GPU リソースの Readback は既存経路で行う。
-    std::optional<numerical::FieldView<const float>> TryGetDistanceView(std::span<const float> distances) const;
-    bool TryGetNormal(std::span<const float> distances, const RHIComputeExtent& cell,
-        math::Vec3& normal) const;
-};
+// CPU格子のSizeをDispatchやTexture作成へそのまま渡すため、型が分かれた場合はここで検出します。
+static_assert(std::is_same_v<RHIComputeExtent, numerical::GridIndex>);
 
 // Phase 05では同じ距離を3D ImageとReadback用Bufferへ書きます。生成と描画の同期は
 // RecordのBarrierで行い、CPUからの取得はチケットがReadyになった後に行います。

@@ -442,6 +442,12 @@
     <ClInclude Include="Raven\Physics\Electromagnetism\Spatial\CoulombOctree.h"><Filter>Raven\Physics\Electromagnetism\Spatial</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Field\DenseSDF.cpp"><Filter>Raven\Physics\Field</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Field\DenseSDF.h"><Filter>Raven\Physics\Field</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Field\DenseSDFGrid.cpp"><Filter>Raven\Physics\Field</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Field\DenseSDFGrid.h"><Filter>Raven\Physics\Field</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Field\DenseSDFSource.cpp"><Filter>Raven\Physics\Field</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Field\DenseSDFSource.h"><Filter>Raven\Physics\Field</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\Field\SparseSDFSnapshot.cpp"><Filter>Raven\Physics\Field</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\Field\SparseSDFSnapshot.h"><Filter>Raven\Physics\Field</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\Numerical\Grid\GridGeometry.cpp"><Filter>Raven\Physics\Numerical\Grid</Filter></ClCompile>
     <ClCompile Include="Raven\Physics\Numerical\Grid\GridLayout.cpp"><Filter>Raven\Physics\Numerical\Grid</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\Numerical\Grid\FieldView.h"><Filter>Raven\Physics\Numerical\Grid</Filter></ClInclude>

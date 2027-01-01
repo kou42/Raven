@@ -1,5 +1,6 @@
 #include "Raven/Physics/Collision/StaticSDFCollider.h"
-#include "Raven/Physics/Field/SparseSDF.h"
+#include "Raven/Physics/Field/DenseSDFSource.h"
+#include "Raven/Physics/Field/SparseSDFSnapshot.h"
 
 #include <cmath>
 

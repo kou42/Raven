@@ -1699,10 +1699,16 @@ D:.
     |   |   |   +---Field
     |   |   |   |       DenseSDF.cpp
     |   |   |   |       DenseSDF.h
+    |   |   |   |       DenseSDFGrid.cpp
+    |   |   |   |       DenseSDFGrid.h
+    |   |   |   |       DenseSDFSource.cpp
+    |   |   |   |       DenseSDFSource.h
     |   |   |   |       GravityField.h
     |   |   |   |       PhysicsField.h
     |   |   |   |       SparseSDF.cpp
     |   |   |   |       SparseSDF.h
+    |   |   |   |       SparseSDFSnapshot.cpp
+    |   |   |   |       SparseSDFSnapshot.h
     |   |   |   |
     |   |   |   +---Fluid
     |   |   |   |   |   FluidConservation.cpp

@@ -1,4 +1,4 @@
-# PHS00 で独立リンクを確認した最小33 cpp。Root/Root/Raven 相対。
+# PHS00 で独立リンクを確認した最小33 cpp と、PHS03 の Field / Grid / SDF 7 cpp。Root/Root/Raven 相対。
 # glob は使用しない。Debug/Tests/GPU や未承認 Domain を追加しない。
 # PHS02 のオプションはこの一覧からJobs/Graph、HeapAllocatorだけを除外する。
 set(RAVEN_PHYSICS_STANDALONE_SOURCES
@@ -10,12 +10,18 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Core/Memory/HeapAllocator.cpp
     Graph/Core/AdjacencySnapshot.cpp
     Graph/Core/GraphResult.cpp
+    Physics/Collision/StaticSDFCollider.cpp
     Physics/Conservation/Diagnostics/ConservationTolerance.cpp
     Physics/Conservation/MassProperties/CompositeMassProperties.cpp
     Physics/Conservation/MassProperties/InertiaTensor.cpp
     Physics/Conservation/MassProperties/PrimitiveMassProperties.cpp
     Physics/Continuum/ContinuumTypes.cpp
     Physics/Continuum/LinearElasticMaterial.cpp
+    Physics/Coupling/ConservativeGridTransfer.cpp
+    Physics/Electromagnetism/GridElectromagnetism.cpp
+    Physics/Field/DenseSDFGrid.cpp
+    Physics/Field/DenseSDFSource.cpp
+    Physics/Field/SparseSDFSnapshot.cpp
     Physics/Numerical/AMR/AMRFluxRegister.cpp
     Physics/Numerical/AMR/AMRHierarchy.cpp
     Physics/Numerical/AMR/AMRPatch.cpp
@@ -35,6 +41,7 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Physics/Numerical/Transport/GridTransport.cpp
     Physics/Numerical/Transport/ImplicitGridTransportOperator.cpp
     Physics/Numerical/Transport/Scheme/TransportSchemes.cpp
+    Physics/Thermal/GridTemperatureField.cpp
 )
 
 # この段階の単独 include 確認対象。安定公開APIの宣言ではない。
@@ -47,6 +54,14 @@ set(RAVEN_PHYSICS_STANDALONE_HEADERS
     Physics/Conservation/MassProperties/InertiaTensor.h
     Physics/Continuum/ContinuumTypes.h
     Physics/Continuum/LinearElasticMaterial.h
+    Physics/Field/PhysicsField.h
+    Physics/Field/DenseSDFGrid.h
+    Physics/Field/DenseSDFSource.h
+    Physics/Field/SparseSDFSnapshot.h
+    Physics/Collision/StaticSDFCollider.h
+    Physics/Coupling/ConservativeGridTransfer.h
+    Physics/Electromagnetism/GridElectromagnetism.h
+    Physics/Thermal/GridTemperatureField.h
     Physics/Numerical/NumericalConservation.h
     Physics/Numerical/Grid/GridGeometry.h
     Physics/Numerical/Grid/GridLayout.h

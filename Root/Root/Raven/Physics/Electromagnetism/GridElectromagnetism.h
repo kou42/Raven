@@ -3,9 +3,15 @@
 #include "Raven/Physics/Electromagnetism/ElectricField.h"
 #include "Raven/Physics/Electromagnetism/ElectricPotentialField.h"
 #include "Raven/Physics/Electromagnetism/MagneticField.h"
-#include "Raven/Physics/Field/DenseSDF.h"
+#include "Raven/Physics/Field/DenseSDFGrid.h"
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
+#include <vector>
 
 namespace Raven::ph
 {

@@ -8,7 +8,7 @@ status: in-progress
 verification: partial
 reviewed_at: "2027-01-01"
 scope: "既存PhysicsのCPU独立ビルド、実行・データ・Scene/RHI境界、外部利用API、および任意のGPU/Integration提供。"
-status_evidence: "本文§2.3〜§2.6・§8。#682マージ、PHS01独立Windows/Linux CI 4/4×2成功。PHS02の33/25 cpp、Linux4構成24+4 CTest、混合2構成、Jobs/Allocator/計測比較・依存監査成功。Windows CI/全体回帰待ち、PHS03以降未承認。"
+status_evidence: "本文§2.3〜§2.7・§8。#682マージ、PHS01独立Windows/Linux CI 4/4×2成功。PHS02の33/25 cpp、Linux4構成24+4 CTest、混合2構成、Jobs/Allocator/計測比較・依存監査成功。#683マージ、PHS02独立CPU CI成功。PHS03はField/Grid/SDFの7 cppを追加した40/32 cppでLinux Debug/Release・依存監査・分割前後のビット一致を確認。PHS03のWindows CI/GPU実機/全体回帰は未確認、PHS04以降未承認。"
 tags:
   - physics
   - standalone
@@ -24,7 +24,7 @@ tags:
 - 対象: `kou42/Raven` / `master` / [基準コミット 2defbb6569b4b2bc6583a4a69455361b4bba32fe](https://github.com/kou42/Raven/commit/2defbb6569b4b2bc6583a4a69455361b4bba32fe)（PR #678 マージ後）
 - 前回調査基準: [79859168d0b02f1803e426ff620e76c36c800aa3](https://github.com/kou42/Raven/commit/79859168d0b02f1803e426ff620e76c36c800aa3)。比較した差分はロードマップ・一覧・legacy分類のみで、Physics製品コードに変更なし。
 - 主対象: `Root/Root/Raven/Physics`、その依存する Math / Core / Graph、Scene / RHI / Diagnostics の接続境界、MSBuild / CMake / テスト。
-- ステータス: **in-progress（PHS00/PHS01マージ済み、PHS01 Windows/Linux独立CI成功、PHS02実装・Linux検証済み、Windows CI/全体回帰待ち、PHS03以降未承認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
+- ステータス: **in-progress（PHS00/PHS01マージ済み、PHS01 Windows/Linux独立CI成功、PHS02マージ済み・独立CI成功、PHS03実装・Linux検証済み、Windows CI/GPU実機/全体回帰は未確認、PHS04以降未承認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
 
 ## 1. 目的・採用範囲
 
@@ -150,6 +150,14 @@ tags:
 - CpuDotProductのSerial/SIMD fallback、同一pool再入、SPHのSerial指定、Allocator寿命・失敗処理とSoftBodyのHeap/Frame切替、Profiler/Diagnostics adapterを実装。
 - Linux Debug/Release×Jobs/Serialの各6+1 CTest、21 header×4、混合2構成whole-archive、独立Consumer/依存監査、既存JobGraph/JobSystem試験成功。SPH/SoftBodyを製品archiveへ追加せず、回帰用に構築。Windows CIと全体回帰、安定環境での性能基準は未確認。
 
+### 2.7 PHS03 Field / Grid / SDFのCPU・GPU分離（2027-01-01 JST）
+
+[#683](https://github.com/kou42/Raven/pull/683) マージ後の [master a4388cd1](https://github.com/kou42/Raven/commit/a4388cd1) を基準に、ユーザーのPHS03開始依頼を受けて実装。詳細: [PHS03 Implementation](Raven_Physics_Standalone_PHS03_Implementation.md)。
+
+- CPU側を `DenseSDFGrid`、`DenseSDFSource`、`SparseSDFSnapshot` の3ヘッダー/cppへ分離。従来の `DenseSDF.h` / `SparseSDF.h` はGPU生成・更新と互換includeを兼ねる。
+- 格子寸法は `numerical::GridIndex`。`RHIComputeExtent` と同一型であることをGPU側で `static_assert` する。
+- `Raven::PhysicsCPU` に7 cppを追加し、Jobs/Heap有効で40 cpp、両方無効で32 cpp。依存監査でScene/Renderer/RHIの混入なし。PHS01の追加候補24 cppは採用していない。
+
 ## 3. 目標アーキテクチャ・依存規約
 
 物理フォルダ名とターゲット名を1:1対応させる必要はない。名前は提案。CMake側の論理TargetとMSBuild側の静的ライブラリはPHS00で対応表を確定する。
@@ -237,7 +245,7 @@ target_link_libraries(MySimulation PRIVATE Raven::PhysicsCPU)
 
 ## 5. 実装マイルストーンと開始条件
 
-PHS00/PHS01はマージ済み、PHS02は実装・部分検証済み、PHS03以降は未着手。各IDを1つの承認単位とし、個別にPRを作成する。PHS00の結果で候補名/スコープ/検証閾値を確定。表の依存は技術的な前提であり自動着手許可ではない。
+PHS00〜PHS02はマージ済み、PHS03は実装・部分検証済み、PHS04A以降は未着手。各IDを1つの承認単位とし、個別にPRを作成する。PHS00の結果で候補名/スコープ/検証閾値を確定。表の依存は技術的な前提であり自動着手許可ではない。
 
 | ID | 目的 | 依存 | 優先 | ゲート |
 | --- | --- | --- | --- | --- |
@@ -428,8 +436,8 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 | --- | --- | --- | --- | --- |
 | PHS00 | #681マージ・PHS01開始依頼 | 基準調査承認済み | PARTIAL | [PHS00 Baseline](Raven_Physics_Standalone_PHS00_Baseline.md) |
 | PHS01 | #682マージ・PHS02開始依頼（2027-01-01） | MERGED | 独立CPU・PR Windows Build PASS、全体実行回帰は別途 | [PHS01 Implementation](Raven_Physics_Standalone_PHS01_Implementation.md) |
-| PHS02 | #682マージ後に開始依頼（2027-01-01） | IMPLEMENTED（レビュー待ち） | PARTIAL（Linux PASS、Windows CI確認待ち） | [PHS02 Implementation](Raven_Physics_Standalone_PHS02_Implementation.md) |
-| PHS03 | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
+| PHS02 | #682マージ後に開始依頼（2027-01-01） | MERGED（#683） | PARTIAL（Linux・Windows独立CPU CI PASS、全体実行回帰は別途） | [PHS02 Implementation](Raven_Physics_Standalone_PHS02_Implementation.md) |
+| PHS03 | #683マージ後に開始依頼（2027-01-01） | IMPLEMENTED（レビュー待ち） | PARTIAL（Linux PASS、Windows CI・GPU実機は未確認） | [PHS03 Implementation](Raven_Physics_Standalone_PHS03_Implementation.md) |
 | PHS04A | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
 | PHS04B | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
 | PHS05A | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
@@ -451,7 +459,9 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 
 2027-01-01: #682マージ、PHS01独立CPU CI成功を確認。PHS02開始依頼後、Jobs/Heap任意化、SPH/SoftBodyの計測境界、Serial fallback、Allocator寿命、Linux4構成の回帰を実装・検証。
 
-### 次の確認 — PHS02完了レビュー・PHS03開始承認
+2027-01-01: #683マージ、PHS02独立CPU CI（master a4388cd1）成功を確認。PHS03開始依頼後、Field/Grid/SDFのCPU型をRHIから分離し、CPUライブラリへ7 cppを追加。Linux4構成・既存数値/熱回帰・分割前後のビット一致を確認。
 
-- [PHS02 Implementation](Raven_Physics_Standalone_PHS02_Implementation.md) の25/33 cpp、混合設定、実行・計測・Allocatorの結果、Windows独立CIと既存Runtimeの回帰をレビューする。
-- PHS03はField/Grid/SDFのCPU型とGPU資源の分離に限定し、個別に開始承認を得る。57 cppへの拡張・PHS04以降は自動着手しない。
+### 次の確認 — PHS03完了レビュー・PHS04A開始承認
+
+- [PHS03 Implementation](Raven_Physics_Standalone_PHS03_Implementation.md) の分割内容、40/32 cppの範囲、Windows CI、GPU実機のSDF統合テストをレビューする。
+- PHS04Aは衝突Primitive/NarrowPhase/Mesh入力の独立化に限定し、個別に開始承認を得る。57 cppへの拡張も自動着手しない。
