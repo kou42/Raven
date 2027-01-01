@@ -17,26 +17,27 @@ option(RAVEN_PHYSICS_ENABLE_GPU_DX12 "Use the DirectX 12 backend (Windows only)"
 set(RAVEN_PHYSICS_BUILD_TESTS OFF)
 add_subdirectory("${RAVEN_SOURCE_DIR}" raven-physics)
 
-add_executable(RavenPhysicsExternalGPUConsumer ExternalGPUConsumerSmoke.cpp)
-target_link_libraries(RavenPhysicsExternalGPUConsumer PRIVATE Raven::PhysicsGPU)
+enable_testing()
+
+# 使うBackendの例だけを作る。1つのBackendだけを使うアプリは、その例のソースとリンクだけを写せばよい。
+function(add_example name source library argument)
+    add_executable(${name} ${source} ExampleSimulation.cpp)
+    target_link_libraries(${name} PRIVATE ${library})
+    set_target_properties(${name} PROPERTIES CXX_EXTENSIONS OFF)
+    # Shaderの場所は実行時に明示する。Ravenは既定の場所を持たない。
+    add_test(NAME ${name} COMMAND ${name} ${argument})
+    set_tests_properties(${name} PROPERTIES TIMEOUT 120)
+endfunction()
+
+add_example(RavenPhysicsExampleCPU CpuFallbackExample.cpp Raven::PhysicsGPU "")
 if(RAVEN_PHYSICS_ENABLE_GPU_OPENGL)
-    target_link_libraries(RavenPhysicsExternalGPUConsumer PRIVATE Raven::PhysicsGPUOpenGL)
-    target_compile_definitions(RavenPhysicsExternalGPUConsumer PRIVATE CONSUMER_USES_OPENGL=1)
+    add_example(RavenPhysicsExampleOpenGL OpenGLExample.cpp Raven::PhysicsGPUOpenGL
+        "${RAVEN_SOURCE_DIR}/Root/Root/Raven/Assets/Shaders")
 endif()
+# VulkanとDirectX 12のコンパイル済みのShaderは、Ravenのビルドがこのフォルダへ作る。
 if(RAVEN_PHYSICS_ENABLE_GPU_VULKAN)
-    target_link_libraries(RavenPhysicsExternalGPUConsumer PRIVATE Raven::PhysicsGPUVulkan)
-    # コンパイル済みのShaderは、Ravenのビルドがこのフォルダへ作る。
-    target_compile_definitions(RavenPhysicsExternalGPUConsumer PRIVATE CONSUMER_USES_VULKAN=1
-        CONSUMER_SHADER_BINARY_DIRECTORY="${RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY}")
+    add_example(RavenPhysicsExampleVulkan VulkanExample.cpp Raven::PhysicsGPUVulkan "${RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY}")
 endif()
 if(RAVEN_PHYSICS_ENABLE_GPU_DX12)
-    target_link_libraries(RavenPhysicsExternalGPUConsumer PRIVATE Raven::PhysicsGPUDX12)
-    target_compile_definitions(RavenPhysicsExternalGPUConsumer PRIVATE CONSUMER_USES_DX12=1
-        CONSUMER_SHADER_BINARY_DIRECTORY="${RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY}")
+    add_example(RavenPhysicsExampleDX12 DX12Example.cpp Raven::PhysicsGPUDX12 "${RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY}")
 endif()
-set_target_properties(RavenPhysicsExternalGPUConsumer PROPERTIES CXX_EXTENSIONS OFF)
-enable_testing()
-# Shaderの場所は実行時に明示する。Ravenは既定の場所を持たない。
-add_test(NAME RavenPhysicsExternalGPUConsumer
-    COMMAND RavenPhysicsExternalGPUConsumer "${RAVEN_SOURCE_DIR}/Root/Root/Raven/Assets/Shaders")
-set_tests_properties(RavenPhysicsExternalGPUConsumer PROPERTIES TIMEOUT 120)

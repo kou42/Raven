@@ -33,8 +33,8 @@ std::optional<RHIComputePipelineSpecification> LoadGPUPhysicsShader(
 
 enum class GPUPhysicsShaderFormat
 {
-    VulkanSpirv,     // .spv
-    DirectX12Bytecode // .dxil。流体（SPHとGridFluid）のShaderはまだありません
+    VulkanSpirv,      // .spv
+    DirectX12Bytecode // .dxil
 };
 
 // ビルドで作ったコンパイル済みShaderを読みます。実行時にコンパイラは使いません。
