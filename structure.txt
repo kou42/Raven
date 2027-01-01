@@ -2192,6 +2192,8 @@ D:.
     |   |   |   |       VulkanCommandBuffer.h
     |   |   |   |       VulkanCompute.cpp
     |   |   |   |       VulkanCompute.h
+    |   |   |   |       VulkanComputeContext.cpp
+    |   |   |   |       VulkanComputeContext.h
     |   |   |   |       VulkanDevice.cpp
     |   |   |   |       VulkanDevice.h
     |   |   |   |       VulkanFrameRenderer.cpp

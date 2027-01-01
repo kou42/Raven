@@ -90,6 +90,9 @@ bool VulkanSceneContext::Init(Window& window, VulkanSceneContext* sharedContext,
             return false;
         }
     }
+    // 倍精度は、VulkanDeviceが有効にしていません。
+    m_ComputeDevice = CreateRef<VulkanComputeDevice>(VulkanComputeDevice{m_Instance,
+        GetDevice().GetPhysicalDeviceHandle(), GetDevice().GetHandle(), GetDevice().GetGraphicsQueueFamilyIndex(), true, false});
     // SwapChain::Initが、このSurfaceでも共有Graphics QueueがPresent可能か検証します。
     // 非対応Surfaceを別Deviceへ暗黙fallbackせず、Tabの所有権を元Windowに残します。
     if (m_Surface.Init(m_Instance->GetHandle(), nativeWindow) == false ||
@@ -1461,6 +1464,7 @@ void VulkanSceneContext::Shutdown()
     m_SwapChain.Shutdown();
     m_Surface.Shutdown();
     m_SharingDomain.reset();
+    m_ComputeDevice.reset();
     m_Instance.reset();
 }
 } // namespace Raven

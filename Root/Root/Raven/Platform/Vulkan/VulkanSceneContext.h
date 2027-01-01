@@ -49,7 +49,7 @@ public:
     RHIExplicitComputeFrame* GetImmediateComputeFrame() override { return nullptr; }
     VkCommandBuffer GetComputeCommandBuffer() const override;
     bool CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const override;
-    const Ref<VulkanInstance>& GetComputeDeviceOwner() const override { return m_Instance; }
+    const Ref<VulkanComputeDevice>& GetComputeDevice() const override { return m_ComputeDevice; }
     RHIFrameResult EndFrame() override;
     void AbortFrame() override;
     RHIFrameResult Present() override;
@@ -151,6 +151,7 @@ private:
     VkExtent2D GetActiveRenderExtent() const;
     // 最後のSurfaceとGPU資源の解放までInstance/Deviceを共有所有します。
     Ref<VulkanInstance> m_Instance;
+    Ref<VulkanComputeDevice> m_ComputeDevice;
     RHILifetimeToken m_SharingDomain;
     RHILifetimeToken m_ContextLifetime;
     VulkanSurface m_Surface;

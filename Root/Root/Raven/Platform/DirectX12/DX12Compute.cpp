@@ -94,6 +94,9 @@ RHIComputeCapabilities Capabilities(ID3D12Device* device)
     caps.MaxInvocations = 1024;
     caps.MaxStorageBufferSlots = 8;
     caps.MaxStorageBufferBytes = std::numeric_limits<UINT>::max();
+    D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
+    caps.SupportsShaderFloat64 = SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS,
+        &options, sizeof(options))) && options.DoublePrecisionFloatShaderOps != FALSE;
     D3D12_FEATURE_DATA_FORMAT_SUPPORT format{DXGI_FORMAT_R32_FLOAT};
     if (SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &format, sizeof(format))) &&
         (format.Support1 & D3D12_FORMAT_SUPPORT1_TEXTURE3D) != 0 &&

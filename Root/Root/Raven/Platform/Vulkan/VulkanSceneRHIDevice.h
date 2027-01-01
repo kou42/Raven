@@ -34,7 +34,7 @@ public:
     RHIComputeCapabilities QueryComputeCapabilities() const override
     {
         return GetIdentity().IsLive()
-            ? QueryVulkanComputeCapabilities(m_Context.GetComputeDeviceOwner()) : RHIComputeCapabilities{};
+            ? QueryVulkanComputeCapabilities(m_Context.GetComputeDevice()) : RHIComputeCapabilities{};
     }
 
     Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() override
