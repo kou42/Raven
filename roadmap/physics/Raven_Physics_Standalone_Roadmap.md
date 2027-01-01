@@ -4,11 +4,11 @@ id: raven-physics-standalone
 title: "Raven Physics Standalone — 外部環境向け独立ライブラリ化ロードマップ"
 category: physics
 document_type: roadmap
-status: draft
-verification: not-run
+status: in-progress
+verification: partial
 reviewed_at: "2027-01-01"
 scope: "既存PhysicsのCPU独立ビルド、実行・データ・Scene/RHI境界、外部利用API、および任意のGPU/Integration提供。"
-status_evidence: "本文§1・§8。設計案のみ。実装マイルストーンは未承認・未着手。"
+status_evidence: "本文§2.3・§8、PHS00 Baseline。継続調査・Linux CPU部分検証済み。PHS00レビュー待ち、PHS01以降の製品実装は未承認・未着手。"
 tags:
   - physics
   - standalone
@@ -24,7 +24,7 @@ tags:
 - 対象: `kou42/Raven` / `master` / [基準コミット 2defbb6569b4b2bc6583a4a69455361b4bba32fe](https://github.com/kou42/Raven/commit/2defbb6569b4b2bc6583a4a69455361b4bba32fe)（PR #678 マージ後）
 - 前回調査基準: [79859168d0b02f1803e426ff620e76c36c800aa3](https://github.com/kou42/Raven/commit/79859168d0b02f1803e426ff620e76c36c800aa3)。比較した差分はロードマップ・一覧・legacy分類のみで、Physics製品コードに変更なし。
 - 主対象: `Root/Root/Raven/Physics`、その依存する Math / Core / Graph、Scene / RHI / Diagnostics の接続境界、MSBuild / CMake / テスト。
-- ステータス: **draft（設計提案、個々の実装マイルストーンは未承認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
+- ステータス: **in-progress（PHS00 継続調査・部分検証、PHS01以降の製品実装は未承認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
 
 ## 1. 目的・採用範囲
 
@@ -108,6 +108,18 @@ tags:
 | `Root/Tests/ConservationNumericalTests.cpp` | N01〜N07、N09 CPU pass | AMR/Transport/Poisson/Linear、Core JobGraph/HeapAllocator、Graph。GPU N08等なし。 |
 
 既存 `scripts/test-windows-continuum.ps1`、`test-windows-advanced-numerical.ps1`、`audit-continuum-includes.py`、`audit-advanced-numerical-includes.py` を起点にする。新しいStandaloneの検証状況は not-run。前回の結果を本計画の完了根拠へ流用しない。
+
+### 2.3 PHS00 継続調査（2027-01-01 JST）
+
+[#679](https://github.com/kou42/Raven/pull/679) マージ後の [master ee55b92e](https://github.com/kou42/Raven/commit/ee55b92e2ca35807c6cca862a19e069f2dbd7209) を基準に、[PHS00 Baseline](Raven_Physics_Standalone_PHS00_Baseline.md) と [監査スクリプト](../../scripts/audit-physics-standalone-includes.py) を追加。初版の現状調査を上書きせず、新たに以下を確認した。
+
+- 全Physics469ファイル、C++467ファイル。製品320件のうちScene/Rendererへの直接依存55件に対して、推移的到達114件（h/inlは29→56件）。静的な依存閉包は712リポジトリ内C++ファイル。実プリプロセッサの確認と区別する。
+- 現行の製品143 cpp / Debug25 cpp は Raven.Runtime、Tests52 cpp は Root の Items.props/filters に登録され、Physics内登録漏れ・重複はない。
+- Linux GCC14.2 C++23の最適化なし・Release相当で3既存CPU回帰が成功（6/6）。3DomainのScene/RHI非依存候補64 hを両構成で単独include（128/128）。
+- 25 Physics cpp + 8 Core/Graph cpp（計33）を試験用Release相当静的archiveにして3回帰をそれぞれconsumerとしてリンク・実行。全オブジェクト強制リンクも成功。実依存129ファイルにScene/RHI/Graphicsなし。これはPHS01の出発点であり正式CMake/配布の完了ではない。
+- 既存ContinuumBenchmarksの小規模計測と起動込みp50/p95を参考記録。Windows/GPU/全体Scene回帰・正式性能閾値・ライセンス確認・レビューは未完了。
+
+最初の採用範囲を Baseline §4.2 の33 cpp と §5 の公開入口候補の必要集合に絞る。テスト成功だけで全Domainの独立化を宣言しない。PHS00の残課題・開始承認は §8 と Baseline §8 に従う。
 
 ## 3. 目標アーキテクチャ・依存規約
 
@@ -232,7 +244,7 @@ target_link_libraries(MySimulation PRIVATE Raven::PhysicsCPU)
 
 **目的:** 既存の独立実行実績を正式なライブラリターゲットで再現し、外部mainからリンク可能にする。既存Runtimeの挙動は変更しない。
 
-- 対象: `Physics/Conservation/{Core,MassProperties,Diagnostics,Observation,Balance}` の必要集合、`Continuum/{ContinuumTypes,LinearElasticMaterial,LinearTetElement,...}`、`Numerical/{Core,Grid,Boundary,Operators,Interpolation,Linear,...}` のCPU集合。PHS00のソース閉包で確定。NumericalConservationと既存Jobs/Graphの実依存を漏らさない。
+- 対象: `Physics/Conservation/{Core,MassProperties,Diagnostics,Observation,Balance}` の必要集合、`Continuum/{ContinuumTypes,LinearElasticMaterial,LinearTetElement,...}`、`Numerical/{Core,Grid,Boundary,Operators,Interpolation,Linear,...}` のCPU集合。[PHS00 Baseline §4.2](Raven_Physics_Standalone_PHS00_Baseline.md#42-phs01-の最小候補33翻訳単位実証済み) の Linux で実際にリンク・実行できた33 cppを初期manifestの候補とする。NumericalConservationと既存Jobs/Graphの実依存8 cppを漏らさない。全Domainの一括登録や安定公開API化はまだ行わない。
 - 追加候補: リポジトリroot `CMakeLists.txt`（Standalone opt-in）、`cmake/RavenPhysicsSources.cmake` または機械生成/検証された明示ソース一覧、`Root/Tests/PhysicsStandalone/ExternalConsumerSmoke.cpp`、`scripts/test-physics-standalone.*`。既存vs構成を変える場合のみ `Raven.Physics.Core.vcxproj/.filters`、Root.sln、Runtime Items/参照の同時更新を承認対象にする。
 - 実装指示: C++23をtarget-scopedに設定、CPUのみの構成でGraphics/Vulkan/GLFW/DirectX/Editorを探索しない。まず既存Runtimeとは別の実行ファイルを対象にする。公開ヘッダーのinclude rootと必要な下位ライブラリを明示し、テスト・Debug・ShaderをCPUライブラリへ入れない。JobGraphが既存Solverのリンクに必要な場合は限定的なCore/Graphソースを含む正確なターゲットとして成立させ、PHS02で任意化する。既存Visual Studioとのソース所有重複を監査する。
 - テスト: MSVC x64 Debug/Release、Linux GCC Debug/Release（可能ならClangも）。前回3本をライブラリに対するConsumerとして実行、外部mainで質量特性・格子view・材料/線形系を試す。CPUのみでSDKなし。public headers self-contained、CTest/既存スクリプトに統合。Root.sln回帰の利用可能な範囲。
@@ -388,7 +400,7 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 
 | ID | 承認 | 実装 | 検証 | 証拠 |
 | --- | --- | --- | --- | --- |
-| PHS00 | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
+| PHS00 | 継続調査・記録の依頼あり | IN_PROGRESS（調査・レビュー待ち） | PARTIAL | [PHS00 Baseline](Raven_Physics_Standalone_PHS00_Baseline.md) |
 | PHS01 | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
 | PHS02 | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
 | PHS03 | 未承認 | NOT_STARTED | NOT_RUN | 予定 |
@@ -405,10 +417,12 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 
 2027-01-01: 初版計画作成。前回のコード調査・Linux独立テスト3件は§2に参考記録（本計画の実装・検証完了ではない）。本計画は新規C++変更を伴わない。
 
-### 次の開始承認 — PHS00
+2027-01-01: #679 マージ後のPHS00継続調査を実施。依存・所有監査とLinux CPU部分検証を基準資料へ追加。製品C++やビルド設定は変更していない。Windows/GPU、既存全体回帰、正式性能基準、完了レビューは未達。
 
-- 目的: 現行最新SHAの対象と依存DAG、公開API候補、配布条件、ソース所有、承認対象のテスト/計測基準の確定。
-- 対象: 上記PHS00の監査とBaseline、新規スクリプト候補、ロードマップの進捗/一覧/必要な設計記録のみ。製品C++・ビルド設定は変更しない。
-- 完了条件: 直接/推移的include、link、所有権/寿命、CPU-only実行、既存回帰、未検証、PHS01の具体的対象・リスクを提示。実行できない条件は明示。
-- 承認後もPHS01以降の着手は別承認。初期成果はCoreの独立利用を最優先とする。
+### 次の確認 — PHS00のレビュー・残課題とPHS01開始承認
+
+- PHS00の確認: [Baseline](Raven_Physics_Standalone_PHS00_Baseline.md) の調査結果・未検証条件と性能基準をレビューし、Windows/GPUなど未実施条件の扱いを確定する。
+- PHS01開始承認候補: §5 PHS01とBaseline §7。33 cppの明示manifest / CPU-only CMake / 既存の3回帰 / 外部mainを対象にする。既存MSBuildのソース所有は変更しない案。
+- 予定検証: Linux Debug/Release、利用可能なWindows MSVC x64 Debug/Release、公開候補単独include、実依存・全オブジェクトリンク、外部mainと既存回帰。リスクは重複定義、MSVC差、Jobs実依存の欠落。
+- PHS01は未承認・未着手。PHS00レビュー後、実装範囲を個別承認する。PHS02以降に自動で進まない。初期成果はCoreの独立利用を最優先とする。
 
