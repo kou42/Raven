@@ -617,10 +617,17 @@
     <None Include="Raven\Physics\RigidBody\ContactPersistence.inl"><Filter>Raven\Physics\RigidBody</Filter></None>
     <ClCompile Include="Raven\Physics\RigidBody\JointConstraintSolver.cpp"><Filter>Raven\Physics\RigidBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\RigidBody\JointConstraintSolver.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
+    <ClInclude Include="Raven\Physics\RigidBody\RigidBodyHandle.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
     <ClCompile Include="Raven\Physics\RigidBody\RigidBodyKernel.cpp"><Filter>Raven\Physics\RigidBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\RigidBody\RigidBodyKernel.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\RigidBody\RigidBodyMesh.cpp"><Filter>Raven\Physics\RigidBody</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\RigidBody\RigidBodyMesh.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\RigidBody\RigidBodyShape.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\RigidBody\RigidBodyState.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\RigidBody\RigidBodyWorld.cpp"><Filter>Raven\Physics\RigidBody</Filter></ClCompile>
+    <ClInclude Include="Raven\Physics\RigidBody\RigidBodyWorld.h"><Filter>Raven\Physics\RigidBody</Filter></ClInclude>
+    <ClCompile Include="Raven\Physics\RigidBody\RigidBodyWorldQuery.cpp"><Filter>Raven\Physics\RigidBody</Filter></ClCompile>
+    <ClCompile Include="Raven\Physics\RigidBody\RigidBodyWorldStep.cpp"><Filter>Raven\Physics\RigidBody</Filter></ClCompile>
     <ClInclude Include="Raven\Physics\RigidBodyConservation.h"><Filter>Raven\Physics</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\RigidBodyMassProperties.h"><Filter>Raven\Physics</Filter></ClInclude>
     <ClInclude Include="Raven\Physics\RigidBodyDynamics.h"><Filter>Raven\Physics</Filter></ClInclude>

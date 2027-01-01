@@ -274,6 +274,10 @@
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\ContactPersistence.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\JointConstraintSolver.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyKernel.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyMesh.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyWorld.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyWorldQuery.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\RigidBody\RigidBodyWorldStep.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\Debug\SoftBodyClothDemoLayer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\Debug\SoftBodyJellyDemoLayer.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\SoftBody\Debug\SoftBodyParticleTriangleCandidateDebugSnapshot.cpp" />
@@ -627,9 +631,12 @@
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\ContactConstraintSolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\ContactPersistence.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\JointConstraintSolver.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyHandle.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyKernel.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyMesh.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyShape.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyState.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\RigidBody\RigidBodyWorld.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBodyConservation.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBodyMassProperties.h" />
     <RavenRuntimeHeader Include="Raven\Physics\RigidBodyDynamics.h" />

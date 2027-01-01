@@ -1900,10 +1900,17 @@ D:.
     |   |   |   |       ContactPersistence.inl
     |   |   |   |       JointConstraintSolver.cpp
     |   |   |   |       JointConstraintSolver.h
+    |   |   |   |       RigidBodyHandle.h
     |   |   |   |       RigidBodyKernel.cpp
     |   |   |   |       RigidBodyKernel.h
+    |   |   |   |       RigidBodyMesh.cpp
+    |   |   |   |       RigidBodyMesh.h
     |   |   |   |       RigidBodyShape.h
     |   |   |   |       RigidBodyState.h
+    |   |   |   |       RigidBodyWorld.cpp
+    |   |   |   |       RigidBodyWorld.h
+    |   |   |   |       RigidBodyWorldQuery.cpp
+    |   |   |   |       RigidBodyWorldStep.cpp
     |   |   |   |
     |   |   |   +---SoftBody
     |   |   |   |   |   SoftBodyCloth.cpp
