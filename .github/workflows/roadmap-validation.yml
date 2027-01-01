@@ -1,0 +1,26 @@
+name: Roadmap validation
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install roadmap validation dependency
+        run: |
+          python3 -m venv "$RUNNER_TEMP/roadmap-venv"
+          "$RUNNER_TEMP/roadmap-venv/bin/python" -m pip install -r scripts/requirements-roadmap.txt
+          echo "$RUNNER_TEMP/roadmap-venv/bin" >> "$GITHUB_PATH"
+      - name: Run roadmap tool tests
+        run: python -m unittest discover -s scripts -p test_roadmap_tools.py
+      - name: Check generated index
+        run: python scripts/generate-roadmap-index.py --check
+      - name: Validate roadmap metadata and links
+        run: python scripts/validate-roadmaps.py
