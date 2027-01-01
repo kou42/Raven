@@ -233,7 +233,9 @@ D:.
     |   |   |   |   |   DenseSDF.hlsl
     |   |   |   |   |   DenseSDF.inc
     |   |   |   |   |   GPUGridFluid.comp
+    |   |   |   |   |   GPUGridFluid.hlsl
     |   |   |   |   |   GPUSPH.comp
+    |   |   |   |   |   GPUSPH.hlsl
     |   |   |   |   |   SparseSDF.comp
     |   |   |   |   |   SparseSDF.hlsl
     |   |   |   |   |   SparseSDF.inc
