@@ -23,6 +23,20 @@ struct BinaryActionMetrics
     [[nodiscard]] std::optional<double> GetF1() const;
 };
 
+// Categoricalの1つの選択の集計です。添字は選択肢の番号です。
+struct CategoricalActionMetrics
+{
+    // 基準の方策が選んだ回数、比較する方策が選んだ回数、両方が同じ選択肢を選んだ回数です。
+    std::vector<std::size_t> m_ReferenceCounts;
+    std::vector<std::size_t> m_CandidateCounts;
+    std::vector<std::size_t> m_MatchCounts;
+
+    [[nodiscard]] std::optional<double> GetAccuracy() const;
+    // categoryは選択肢の数より小さい番号です。
+    [[nodiscard]] std::optional<double> GetPrecision(std::size_t category) const;
+    [[nodiscard]] std::optional<double> GetRecall(std::size_t category) const;
+};
+
 struct PolicyComparison
 {
     // 両方の方策が成功した観測の数です。以下の誤差はこの範囲で計算します。
@@ -34,6 +48,8 @@ struct PolicyComparison
     double m_MeanAbsoluteError = 0.0;
     // Binaryの成分ごとの集計です。schemaの順序に並びます。
     std::vector<BinaryActionMetrics> m_BinaryActions;
+    // Categoricalの選択ごとの集計です。schemaの順序に並びます。
+    std::vector<CategoricalActionMetrics> m_CategoricalActions;
 };
 
 // 同じ観測を両方の方策へ渡し、制限後の行動を比べます。
@@ -43,6 +59,8 @@ template<Policy TReference, Policy TCandidate>
 [[nodiscard]] std::optional<PolicyComparison> ComparePolicies(const PolicySchema& schema, TReference& reference,
     TCandidate& candidate, std::span<const experiment::Observation> observations, experiment::ExperimentStatus& status);
 
+// schemaに合わせて、件数が0の集計を作ります。
+[[nodiscard]] PolicyComparison CreateComparison(const PolicySchema& schema);
 // 比較した1件を集計へ加えます。2つの行動はValidateActionが成功した結果であることが前提です。
 void AccumulateComparison(const PolicySchema& schema, const experiment::Action& reference, const experiment::Action& candidate,
     PolicyComparison& comparison);

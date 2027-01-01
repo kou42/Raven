@@ -231,7 +231,7 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 
 | 文書 | 種別 | 状態 | 判定範囲・根拠（計画のみ） |
 | --- | --- | --- | --- |
-| [RavenAI_Implementation_Roadmap.md](raven_ai_lab/RavenAI_Implementation_Roadmap.md) | roadmap | in-progress | RA00〜RA12。RA00〜RA02は実装済み。今回の更新は外部での利用と自作学習の計画。；根拠: RA00_Baseline.mdの検証結果、本文2.4節と10節の進捗チェックリスト。；検証: partial；確認日: 2027-01-01 |
+| [RavenAI_Implementation_Roadmap.md](raven_ai_lab/RavenAI_Implementation_Roadmap.md) | roadmap | in-progress | RA00〜RA12。RA00〜RA02Bは実装済み。今回の更新はRA02Bの3択以上の操作と範囲のない観測。；根拠: RA00_Baseline.mdの検証結果、本文RA02B節の実装結果、10節の進捗チェックリスト。；検証: partial；確認日: 2027-01-01 |
 | [RavenAI_RavenLab_Integrated_Roadmap.md](raven_ai_lab/RavenAI_RavenLab_Integrated_Roadmap.md) | roadmap | in-progress | RC共通実験基盤。今回の更新はRC03の記録・Replay・バッチ実行。；根拠: 本文のRC03実装・検証記録と進捗チェックリスト。；検証: partial；確認日: 2027-01-01 |
 | [RavenLab_Implementation_Roadmap.md](raven_ai_lab/RavenLab_Implementation_Roadmap.md) | roadmap | draft | RL実装計画。冒頭：版0.2、承認前提案。 |
 | [RA00_Baseline.md](raven_ai_lab/RA00_Baseline.md) | baseline | — | — |

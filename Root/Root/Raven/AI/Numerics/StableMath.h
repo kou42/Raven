@@ -3,6 +3,7 @@
 #include "Raven/AI/Core/AiStatus.h"
 
 #include <concepts>
+#include <cstddef>
 #include <span>
 
 namespace Raven::ai
@@ -29,5 +30,16 @@ template<std::floating_point T>
 // すべてがfalseの場合は選べる行動がないためInvalidInputを返します。失敗した場合はprobabilitiesを変更しません。
 template<std::floating_point T>
 [[nodiscard]] AiStatus Softmax(std::span<const T> logits, std::span<const bool> allowed, std::span<T> probabilities);
+
+// softmaxの交差エントロピー log Σ exp(logits) - logits[target] と、そのlogitsに関する勾配です。
+// gradientはlogitsと同じ個数で、別の領域にします。失敗した場合、lossは変更しませんが、gradientの内容は使用できません。
+template<std::floating_point T>
+[[nodiscard]] AiStatus CategoricalCrossEntropyWithLogits(std::span<const T> logits, std::size_t target, T& loss,
+    std::span<T> gradient);
+
+// 最大のlogitを持つ要素の番号です。同じ値なら小さい番号を選び、結果を一意にします。
+// allowedの意味と、すべてがfalseの場合の扱いはSoftmaxと同じです。失敗した場合はcategoryを変更しません。
+template<std::floating_point T>
+[[nodiscard]] AiStatus SelectCategory(std::span<const T> logits, std::span<const bool> allowed, std::size_t& category);
 }
 #include "Raven/AI/Numerics/StableMath.inl"

@@ -288,6 +288,81 @@ void TestCorruption(const Fs::path& directory)
     Save(manifestPath, manifest);
 }
 
+void TestUnbounded(const Fs::path& directory)
+{
+    const double infinity = std::numeric_limits<double>::infinity();
+    auto manifest = Manifest();
+    Experiment::FeatureSpec velocity{"velocity", "m/s", "world", 1};
+    velocity.m_IsBounded = false;
+    manifest.m_Schema.m_Features.push_back(velocity);
+    CHECK(manifest.Validate() == ExperimentStatus::Unsupported);
+    manifest.m_Schema.m_Version = Experiment::ExperimentSchema::s_UnboundedVersion;
+    CHECK(manifest.Validate() == ExperimentStatus::Success);
+    auto invalid = manifest;
+    invalid.m_Schema.m_Features.back().m_Maximum = 1;
+    CHECK(invalid.Validate() == ExperimentStatus::InvalidInput);
+    invalid.m_Schema.m_Features.back().m_Maximum = infinity;
+    CHECK(invalid.Validate() == ExperimentStatus::NumericalFailure);
+    invalid = manifest;
+    invalid.m_Schema.m_Actions.front().m_Minimum = 0;
+    invalid.m_Schema.m_Actions.front().m_Maximum = 0;
+    invalid.m_Schema.m_Actions.front().m_IsBounded = false;
+    CHECK(invalid.Validate() == ExperimentStatus::InvalidInput);
+
+    auto record = Record();
+    auto& values = record.m_Result.m_Observation.m_Values;
+    values.push_back(-1e300);
+    record.m_Result.m_Terminal = true;
+    CHECK(record.m_Result.Validate(manifest.m_Schema) == ExperimentStatus::Success);
+    values[2] = infinity;
+    CHECK(record.m_Result.Validate(manifest.m_Schema) == ExperimentStatus::NumericalFailure);
+    values[2] = -1e300;
+    values[0] = 11;
+    CHECK(record.m_Result.Validate(manifest.m_Schema) == ExperimentStatus::InvalidInput);
+    values[0] = 1;
+
+    std::unique_ptr<Experiment::RunStore> store;
+    std::unique_ptr<Experiment::EpisodeWriter> writer;
+    CHECK(Experiment::RunStore::Create(directory, manifest, store) == ExperimentStatus::Success);
+    CHECK(store->BeginEpisode({"e0"}, writer) == ExperimentStatus::Success);
+    CHECK(writer->Append(record) == ExperimentStatus::Success);
+    CHECK(writer->Finalize() == ExperimentStatus::Success);
+    writer.reset();
+    store.reset();
+    CHECK(Experiment::RunStore::Open(directory, store) == ExperimentStatus::Success);
+    CHECK(store->GetManifest() == manifest);
+    Experiment::Episode episode;
+    CHECK(store->ReadEpisode({"e0"}, episode) == ExperimentStatus::Success);
+    CHECK(episode == Experiment::Episode({record}));
+    store.reset();
+
+    const auto path = directory / "manifest.json";
+    const auto original = Load(path);
+    CHECK(original.find("\"version\":2") != std::string::npos);
+    // episodeの行の形式は変わらないため、版1のままにする。
+    CHECK(Load(directory / "episode-e0.jsonl").find("\"version\":1") != std::string::npos);
+    const auto reject = [&](const std::string& bytes, ExperimentStatus expected)
+    {
+        Save(path, bytes);
+        CHECK(Experiment::RunStore::Open(directory, store) == expected);
+    };
+    const std::string unbounded = "\"max\":null,\"min\":null";
+    reject(Replace(original, "\"version\":2", "\"version\":1"), ExperimentStatus::InvalidInput);
+    reject(Replace(original, "\"version\":2", "\"version\":0"), ExperimentStatus::Unsupported);
+    reject(Replace(original, unbounded, "\"max\":1.0,\"min\":null"), ExperimentStatus::InvalidInput);
+    reject(Replace(original, unbounded, "\"max\":1.0,\"min\":0.0"), ExperimentStatus::Unsupported);
+    reject(Replace(original, "\"max\":1.0,\"min\":-1.0", unbounded), ExperimentStatus::InvalidInput);
+    Save(path, original);
+
+    // 範囲がある場合の出力は、版を追加する前と同じ内容でなければならない。
+    const auto bounded = directory / "bounded";
+    CHECK(Experiment::RunStore::Create(bounded, Manifest(), store) == ExperimentStatus::Success);
+    const auto boundedBytes = Load(bounded / "manifest.json");
+    CHECK(boundedBytes.find("\"version\":1") != std::string::npos);
+    CHECK(boundedBytes.find("\"actions\":[{\"dimension\":1,\"dtype\":\"float64\",\"frame\":\"local\",\"max\":1.0,\"min\":-1.0,"
+        "\"name\":\"=force\",\"unit\":\"N\"}]") != std::string::npos);
+}
+
 void TestLimits(const Fs::path& directory)
 {
     std::unique_ptr<Experiment::RunStore> store;
@@ -320,6 +395,7 @@ int main()
         TestContracts();
         TestStore(fixture.m_Directory / "run");
         TestCorruption(fixture.m_Directory / "run");
+        TestUnbounded(fixture.m_Directory / "unbounded");
         TestLimits(fixture.m_Directory / "limits");
         std::cout << "ExperimentContractTests: " << g_Checks << " checks, 0 failures\n";
         return 0;

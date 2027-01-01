@@ -117,4 +117,71 @@ AiStatus Softmax(std::span<const T> logits, std::span<const bool> allowed, std::
     }
     return AiStatus::Success;
 }
+
+template<std::floating_point T>
+AiStatus CategoricalCrossEntropyWithLogits(std::span<const T> logits, std::size_t target, T& loss, std::span<T> gradient)
+{
+    if (target >= logits.size())
+    {
+        return AiStatus::InvalidInput;
+    }
+    const AiStatus status = Softmax(logits, std::span<const bool>{}, gradient);
+    if (status != AiStatus::Success)
+    {
+        return status;
+    }
+    const T maximum = *std::max_element(logits.begin(), logits.end());
+    // 正解以外の和を別に求めます。正解の確率が1に近いときに、1との差や対数で小さい値を失わないためです。
+    T otherExponentials = 0;
+    T otherProbabilities = 0;
+    for (std::size_t index = 0; index < logits.size(); ++index)
+    {
+        if (index != target)
+        {
+            otherExponentials += std::exp(logits[index] - maximum);
+            otherProbabilities += gradient[index];
+        }
+    }
+    const T margin = maximum - logits[target];
+    const T output = margin + std::log1p(otherExponentials + std::expm1(-margin));
+    if (std::isfinite(output) == false)
+    {
+        return AiStatus::NumericalFailure;
+    }
+    gradient[target] = -otherProbabilities;
+    loss = output;
+    return AiStatus::Success;
+}
+
+template<std::floating_point T>
+AiStatus SelectCategory(std::span<const T> logits, std::span<const bool> allowed, std::size_t& category)
+{
+    if (logits.empty())
+    {
+        return AiStatus::InvalidInput;
+    }
+    if (allowed.empty() == false && allowed.size() != logits.size())
+    {
+        return AiStatus::ShapeMismatch;
+    }
+    std::size_t selected = logits.size();
+    for (std::size_t index = 0; index < logits.size(); ++index)
+    {
+        // 使わない要素も検査する理由はSoftmaxと同じです。
+        if (std::isfinite(logits[index]) == false)
+        {
+            return AiStatus::NonFiniteInput;
+        }
+        if ((allowed.empty() || allowed[index]) && (selected == logits.size() || logits[index] > logits[selected]))
+        {
+            selected = index;
+        }
+    }
+    if (selected == logits.size())
+    {
+        return AiStatus::InvalidInput;
+    }
+    category = selected;
+    return AiStatus::Success;
+}
 }

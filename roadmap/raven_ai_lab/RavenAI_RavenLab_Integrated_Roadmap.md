@@ -354,7 +354,7 @@ g++ -std=c++20 -Wall -Wextra -Werror -O0 -g -I Root/Root \
 厳密な依存:
 - RC00→RC01→RC02A→RC03→RC04（RC02Bも必要）→RC05（初期接続はRC01/02だけでも許容、正式統合はRC04後）
 - RL00とRA00はRC00開始の分析を再利用し、個別機能設計を追記。RL01はRC01後、RL02BはRL02A後。RL03/04/07/08/09はMVP後に選択できる。
-- RA01→RA02→RA02B→RA03→RA04。RA02Bは共通のExperimentSchemaを変更するため、着手前にRC03の記録とRavenLabへの影響を確認する。RA03の収録はRC03、Characterの実利用はRC02B。純CPU行動模倣の開始にRL05/RL06は不要。
+- RA01→RA02→RA02B→RA03→RA04。RA02Bは共通のExperimentSchemaに範囲のない観測（版2）を追加した。範囲がある場合の記録は版1のまま変わらず、RavenLabはこの型を使っていない。RA03の収録はRC03、Characterの実利用はRC02B。純CPU行動模倣の開始にRL05/RL06は不要。
 - RA05（RL）とRA06（探索/逆問題）はRC02A/RC03で独立環境から開始し、RA07はRC04とRA04の後。RA07は全AI (RL含む)を必須にしない。
 - RL05はRC02B、RL06はRC04、RL13はRA06、RL14はRA03/04・RC04＋表示対象のAIフェーズ完了が必要。
 - 1 milestoneごと承認、ブランチ作成・build/test・PR、停止。表は依存関係であり自動実行スケジュールではない。

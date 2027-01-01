@@ -2,6 +2,7 @@
 #include "Raven/Experiment/Contracts/Action.h"
 #include "Raven/Experiment/Contracts/StepResult.h"
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 #include <string_view>
@@ -17,7 +18,7 @@ bool IsLabel(std::string_view text)
 }
 
 template<class TSpec>
-ExperimentStatus ValidateSpecs(const std::vector<TSpec>& specs)
+ExperimentStatus ValidateSpecs(const std::vector<TSpec>& specs, bool canBeUnbounded)
 {
     if (specs.empty())
     {
@@ -39,6 +40,11 @@ ExperimentStatus ValidateSpecs(const std::vector<TSpec>& specs)
         if (std::isfinite(spec.m_Minimum) == false || std::isfinite(spec.m_Maximum) == false)
         {
             return ExperimentStatus::NumericalFailure;
+        }
+        // 使わない範囲に値が残っていると、同じ意味のschemaが異なるものとして扱われる。
+        if (spec.m_IsBounded == false && (canBeUnbounded == false || spec.m_Minimum != 0 || spec.m_Maximum != 0))
+        {
+            return ExperimentStatus::InvalidInput;
         }
         if (spec.m_Dimension == 0 || spec.m_Minimum > spec.m_Maximum
             || IsLabel(spec.m_Name) == false || IsLabel(spec.m_Unit) == false
@@ -84,7 +90,7 @@ ExperimentStatus ValidateValues(const std::vector<TSpec>& specs, const std::vect
             {
                 return ExperimentStatus::NumericalFailure;
             }
-            if (value < spec.m_Minimum || value > spec.m_Maximum)
+            if (spec.m_IsBounded && (value < spec.m_Minimum || value > spec.m_Maximum))
             {
                 return ExperimentStatus::InvalidInput;
             }
@@ -117,12 +123,16 @@ bool ExperimentId::IsValid() const
 
 ExperimentStatus ExperimentSchema::Validate() const
 {
-    if (m_Version != s_Version)
+    const bool hasUnbounded = std::ranges::any_of(m_Features, [](const FeatureSpec& spec)
+    {
+        return spec.m_IsBounded == false;
+    });
+    if (m_Version != (hasUnbounded ? s_UnboundedVersion : s_Version))
     {
         return ExperimentStatus::Unsupported;
     }
-    const auto status = ValidateSpecs(m_Features);
-    return status == ExperimentStatus::Success ? ValidateSpecs(m_Actions) : status;
+    const auto status = ValidateSpecs(m_Features, true);
+    return status == ExperimentStatus::Success ? ValidateSpecs(m_Actions, false) : status;
 }
 
 ExperimentStatus RunManifest::Validate() const

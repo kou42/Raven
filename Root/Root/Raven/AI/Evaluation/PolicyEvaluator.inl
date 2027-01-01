@@ -15,8 +15,7 @@ std::optional<PolicyComparison> ComparePolicies(const PolicySchema& schema, TRef
     {
         return std::nullopt;
     }
-    PolicyComparison comparison;
-    comparison.m_BinaryActions.resize(schema.GetActionDimension() - schema.GetContinuousDimension());
+    PolicyComparison comparison = CreateComparison(schema);
     const auto evaluate = [&schema](auto& policy, const experiment::Observation& observation)
     {
         const PolicyResult result = policy.Evaluate(observation);

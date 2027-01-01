@@ -43,7 +43,24 @@ bool ReadBool(Data::DataElement object, std::string_view key, bool& output)
     return object.TryFind(key, element) && element.TryGetBool(output);
 }
 
-ExperimentStatus ParseLine(std::string_view line, Data::DataDocument& document)
+// 両方がnullの場合だけ範囲なしとして読む。片方だけのnullは、値の欠落と区別できないため拒否する。
+template<class TSpec>
+bool ReadRange(Data::DataElement object, bool canBeUnbounded, TSpec& spec)
+{
+    Data::DataElement minimum;
+    Data::DataElement maximum;
+    if (canBeUnbounded && object.TryFind("min", minimum) && object.TryFind("max", maximum)
+        && minimum.IsType(Data::DataType::Null) && maximum.IsType(Data::DataType::Null))
+    {
+        spec.m_IsBounded = false;
+        return true;
+    }
+    return ReadNumber(object, "min", spec.m_Minimum) && ReadNumber(object, "max", spec.m_Maximum);
+}
+
+// 範囲のない観測を表す版はmanifestだけで使う。episodeの行の形式は変わらない。
+ExperimentStatus ParseLine(std::string_view line, Data::DataDocument& document,
+    std::uint64_t maximumVersion = ExperimentSchema::s_Version)
 {
     Data::DataLimits limits;
     limits.MaxInputBytes = MaxLineBytes;
@@ -63,11 +80,12 @@ ExperimentStatus ParseLine(std::string_view line, Data::DataDocument& document)
     {
         return ExperimentStatus::InvalidInput;
     }
-    return version == ExperimentSchema::s_Version ? ExperimentStatus::Success : ExperimentStatus::Unsupported;
+    return version >= ExperimentSchema::s_Version && version <= maximumVersion
+        ? ExperimentStatus::Success : ExperimentStatus::Unsupported;
 }
 
 template<class TSpec>
-ExperimentStatus ReadSpecs(Data::DataElement root, std::string_view key, std::vector<TSpec>& output)
+ExperimentStatus ReadSpecs(Data::DataElement root, std::string_view key, bool canBeUnbounded, std::vector<TSpec>& output)
 {
     Data::DataElement array;
     if (root.TryFind(key, array) == false || array.IsType(Data::DataType::Array) == false)
@@ -83,7 +101,7 @@ ExperimentStatus ReadSpecs(Data::DataElement root, std::string_view key, std::ve
         if (HasFields(element, 7) == false || ReadText(element, "name", spec.m_Name) == false
             || ReadText(element, "unit", spec.m_Unit) == false || ReadText(element, "frame", spec.m_Frame) == false
             || ReadText(element, "dtype", dtype) == false || ReadUInt(element, "dimension", width) == false
-            || ReadNumber(element, "min", spec.m_Minimum) == false || ReadNumber(element, "max", spec.m_Maximum) == false)
+            || ReadRange(element, canBeUnbounded, spec) == false)
         {
             return ExperimentStatus::InvalidInput;
         }
@@ -296,7 +314,7 @@ ExperimentStatus ReadManifest(const std::filesystem::path& directory, RunManifes
         return status;
     }
     Data::DataDocument document;
-    status = ParseLine(bytes, document);
+    status = ParseLine(bytes, document, ExperimentSchema::s_UnboundedVersion);
     if (status != ExperimentStatus::Success)
     {
         return status;
@@ -307,7 +325,8 @@ ExperimentStatus ReadManifest(const std::filesystem::path& directory, RunManifes
     Data::DataElement report;
     const bool hasIdentity = root.TryFind("identity", identity);
     const bool hasReport = root.TryFind("replayReport", report);
-    if (HasFields(root, 10u + hasIdentity + hasReport) == false || ReadText(root, "run", manifest.m_RunId.m_Value) == false
+    if (HasFields(root, 10u + hasIdentity + hasReport) == false
+        || ReadUInt(root, "version", manifest.m_Schema.m_Version) == false || ReadText(root, "run", manifest.m_RunId.m_Value) == false
         || ReadText(root, "environment", manifest.m_Environment) == false
         || ReadText(root, "randomEngine", manifest.m_RandomEngine) == false
         || ReadUInt(root, "seed", manifest.m_Seed) == false || ReadNumber(root, "fixedDeltaSeconds", manifest.m_FixedDeltaSeconds) == false
@@ -346,10 +365,11 @@ ExperimentStatus ReadManifest(const std::filesystem::path& directory, RunManifes
         }
         value.m_Status = static_cast<ExperimentStatus>(replayStatus);
     }
-    status = ReadSpecs(root, "features", manifest.m_Schema.m_Features);
+    const bool canBeUnbounded = manifest.m_Schema.m_Version == ExperimentSchema::s_UnboundedVersion;
+    status = ReadSpecs(root, "features", canBeUnbounded, manifest.m_Schema.m_Features);
     if (status == ExperimentStatus::Success)
     {
-        status = ReadSpecs(root, "actions", manifest.m_Schema.m_Actions);
+        status = ReadSpecs(root, "actions", false, manifest.m_Schema.m_Actions);
     }
     if (status == ExperimentStatus::Success)
     {

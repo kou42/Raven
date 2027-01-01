@@ -307,10 +307,70 @@ void TestStableMath(double tolerance)
     CheckStatus(Ai::LogSumExp(std::span<const T>(bad), value), AiStatus::NonFiniteInput, "logsumexp nan");
     Check(value == oldValue, "logsumexp rejection keeps output");
 }
+
+template<class T>
+void TestCategorical(double tolerance)
+{
+    const std::array<T, 3> logits{ T(1), T(2), T(3) };
+    std::array<T, 3> gradient{};
+    T loss = 0;
+    CheckStatus(Ai::CategoricalCrossEntropyWithLogits(std::span<const T>(logits), 1, loss, std::span<T>(gradient)),
+        AiStatus::Success, "cross entropy");
+    // log(e + e² + e³) - 2 と、softmaxから正解だけ1を引いた値です。
+    Check(Near(loss, 1.4076059644443804, tolerance * 4), "cross entropy value");
+    Check(Near(gradient[0], 0.090030573170380458, tolerance) && Near(gradient[1], 0.24472847105479764 - 1.0, tolerance)
+        && Near(gradient[2], 0.66524095577482178, tolerance), "cross entropy gradient");
+
+    // 選択肢が2個で片方のlogitが0なら、二値交差エントロピーと同じ式になります。
+    for (const T value : { T(-30), T(-0.5), T(0), T(2), T(30) })
+    {
+        const std::array<T, 2> pair{ T(0), value };
+        std::array<T, 2> pairGradient{};
+        for (const std::size_t target : { std::size_t(0), std::size_t(1) })
+        {
+            CheckStatus(Ai::CategoricalCrossEntropyWithLogits(std::span<const T>(pair), target, loss, std::span<T>(pairGradient)),
+                AiStatus::Success, "two categories");
+            const T expected = Ai::BinaryCrossEntropyWithLogit(value, T(target));
+            Check(std::abs(loss - expected) <= T(tolerance) * std::max(T(4) * expected, std::numeric_limits<T>::min()),
+                "two categories match binary");
+            Check(Near(pairGradient[1], Ai::Sigmoid(value) - T(target), tolerance * 2), "two categories gradient");
+        }
+    }
+
+    const std::array<T, 3> extreme{ T(1000), T(-1000), T(0) };
+    CheckStatus(Ai::CategoricalCrossEntropyWithLogits(std::span<const T>(extreme), 1, loss, std::span<T>(gradient)),
+        AiStatus::Success, "extreme cross entropy");
+    Check(loss == T(2000) && gradient[0] == T(1) && gradient[1] == T(-1), "extreme cross entropy value");
+    CheckStatus(Ai::CategoricalCrossEntropyWithLogits(std::span<const T>(logits), 3, loss, std::span<T>(gradient)),
+        AiStatus::InvalidInput, "category out of range");
+    CheckStatus(Ai::CategoricalCrossEntropyWithLogits(std::span<const T>(logits), 0, loss, std::span<T>(gradient).first(2)),
+        AiStatus::ShapeMismatch, "gradient size");
+    const std::array<T, 2> overflow{ std::numeric_limits<T>::max(), std::numeric_limits<T>::lowest() };
+    CheckStatus(Ai::CategoricalCrossEntropyWithLogits(std::span<const T>(overflow), 1, loss, std::span<T>(gradient).first(2)),
+        AiStatus::NumericalFailure, "cross entropy overflow");
+    Check(loss == T(2000), "rejected cross entropy keeps loss");
+
+    std::size_t category = 9;
+    const std::array<T, 4> tied{ T(1), T(5), T(5), T(-2) };
+    CheckStatus(Ai::SelectCategory(std::span<const T>(tied), {}, category), AiStatus::Success, "select");
+    Check(category == 1, "tie selects smaller index");
+    const std::array<bool, 4> allowed{ true, false, false, true };
+    CheckStatus(Ai::SelectCategory(std::span<const T>(tied), std::span<const bool>(allowed), category), AiStatus::Success, "select allowed");
+    Check(category == 0, "masked maximum is not selected");
+    const std::array<bool, 4> none{};
+    CheckStatus(Ai::SelectCategory(std::span<const T>(tied), std::span<const bool>(none), category), AiStatus::InvalidInput, "no allowed category");
+    CheckStatus(Ai::SelectCategory(std::span<const T>(tied), std::span<const bool>(none).first(3), category), AiStatus::ShapeMismatch, "mask size");
+    CheckStatus(Ai::SelectCategory(std::span<const T>{}, {}, category), AiStatus::InvalidInput, "no category");
+    const std::array<T, 4> broken{ T(1), std::numeric_limits<T>::quiet_NaN(), T(0), T(0) };
+    CheckStatus(Ai::SelectCategory(std::span<const T>(broken), std::span<const bool>(allowed), category), AiStatus::NonFiniteInput, "masked nan");
+    Check(category == 0, "rejected selection keeps output");
+}
 }
 
 int main()
 {
+    TestCategorical<float>(2e-7);
+    TestCategorical<double>(1e-15);
     TestShapeAndStorage();
     TestKernels<float>();
     TestKernels<double>();
