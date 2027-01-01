@@ -59,17 +59,17 @@ uint32_t GroupCount(uint32_t count)
 
 GPUSPH::PrepareResult GPUSPH::Prepare(const Ref<RHIComputeCommandEncoder>& encoder,
     const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
-    float smoothingRadius, const std::string& shaderSource)
+    float smoothingRadius, const std::string& shaderSource, const GPUSPHShaderBinaries* pBinaries)
 {
     SPHSettings settings;
     settings.SmoothingRadius = smoothingRadius;
-    return PrepareInternal(encoder, capabilities, particles, settings, 0.0f, shaderSource);
+    return PrepareInternal(encoder, capabilities, particles, settings, 0.0f, shaderSource, pBinaries);
 }
 
 GPUSPH::PrepareResult GPUSPH::PrepareFixedStep(const Ref<RHIComputeCommandEncoder>& encoder,
     const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
     const SPHSettings& settings, float deltaTime, const std::string& shaderSource, bool shouldCollectCounters,
-    Neighborhood neighborhood)
+    Neighborhood neighborhood, const GPUSPHShaderBinaries* pBinaries)
 {
     if (std::isfinite(deltaTime) == false || deltaTime <= 0.0f)
     {
@@ -78,12 +78,14 @@ GPUSPH::PrepareResult GPUSPH::PrepareFixedStep(const Ref<RHIComputeCommandEncode
         m_HasStep = false;
         return PrepareResult::Failed;
     }
-    return PrepareInternal(encoder, capabilities, particles, settings, deltaTime, shaderSource, 0u, shouldCollectCounters, neighborhood);
+    return PrepareInternal(encoder, capabilities, particles, settings, deltaTime, shaderSource, pBinaries, 0u,
+        shouldCollectCounters, neighborhood);
 }
 
 GPUSPH::PrepareResult GPUSPH::PrepareAdaptiveFrame(const Ref<RHIComputeCommandEncoder>& encoder,
     const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
-    const SPHSettings& settings, float frameDeltaTime, const std::string& shaderSource)
+    const SPHSettings& settings, float frameDeltaTime, const std::string& shaderSource,
+    const GPUSPHShaderBinaries* pBinaries)
 {
     if (settings.StableTimeStepEnabled == false || std::isfinite(frameDeltaTime) == false || frameDeltaTime <= 0.0f
         || settings.MaximumSubsteps > MaximumAdaptiveSubsteps)
@@ -93,14 +95,14 @@ GPUSPH::PrepareResult GPUSPH::PrepareAdaptiveFrame(const Ref<RHIComputeCommandEn
         m_HasStep = false;
         return PrepareResult::Failed;
     }
-    return PrepareInternal(encoder, capabilities, particles, settings, frameDeltaTime, shaderSource,
+    return PrepareInternal(encoder, capabilities, particles, settings, frameDeltaTime, shaderSource, pBinaries,
         std::max(1u, settings.MaximumSubsteps));
 }
 
 GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder>& encoder,
     const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
     const SPHSettings& settings, float deltaTime, const std::string& shaderSource,
-    uint32_t adaptiveSubsteps, bool shouldCollectCounters, Neighborhood neighborhood)
+    const GPUSPHShaderBinaries* pBinaries, uint32_t adaptiveSubsteps, bool shouldCollectCounters, Neighborhood neighborhood)
 {
     const float smoothingRadius = settings.SmoothingRadius;
     m_AdaptiveSubsteps = adaptiveSubsteps;
@@ -117,7 +119,13 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
     m_NeighborhoodWords = 0u;
     m_Neighborhood = neighborhood;
     if (encoder == nullptr || capabilities.Supported == false || capabilities.MaxStorageBufferSlots < (adaptiveSubsteps > 0u ? 5u : 4u)
-        || capabilities.MaxLocalSize[0] < GroupSize || capabilities.MaxInvocations < GroupSize)
+        || capabilities.MaxLocalSize[0] < GroupSize || capabilities.MaxInvocations < GroupSize
+        || (adaptiveSubsteps > 0u && capabilities.SupportsShaderFloat64 == false))
+    {
+        return PrepareResult::Unsupported;
+    }
+    // コンパイル済みShaderは、製品経路の近傍探索だけを持ちます。
+    if (pBinaries != nullptr && (neighborhood != Neighborhood::LinkedCell || shouldCollectCounters))
     {
         return PrepareResult::Unsupported;
     }
@@ -127,7 +135,7 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
         return PrepareResult::Ready;
     }
     if (particles.size() > std::numeric_limits<int32_t>::max()
-        || shaderSource.starts_with("#version") == false)
+        || (shaderSource.starts_with("#version") == false && (pBinaries == nullptr || shaderSource.empty() == false)))
     {
         return PrepareResult::Failed;
     }
@@ -287,7 +295,7 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
         "#define RAVEN_SPH_CFL_REDUCE\n", "#define RAVEN_SPH_CFL_CHOOSE\n", "#define RAVEN_SPH_SCAN_CELLS\n",
         "#define RAVEN_SPH_SCAN_BLOCKS\n", "#define RAVEN_SPH_SCATTER\n"};
     const auto versionEnd = shaderSource.find('\n');
-    if (versionEnd == std::string::npos)
+    if (versionEnd == std::string::npos && shaderSource.empty() == false)
     {
         return PrepareResult::Failed;
     }
@@ -299,6 +307,7 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
             continue;
         }
         RHIComputePipelineSpecification spec;
+        // 文字列がない場合も同じ手順で定義を並べ、最後に取り除きます。
         spec.OpenGLSource = shaderSource;
         spec.OpenGLSource.insert(versionEnd + 1u, passes[index]);
         spec.LocalSize = {GroupSize, 1u, 1u};
@@ -336,6 +345,16 @@ GPUSPH::PrepareResult GPUSPH::PrepareInternal(const Ref<RHIComputeCommandEncoder
             {
                 spec.Layout.push_back({4u, Type::StorageBuffer, Access::Read});
             }
+        }
+        if (shaderSource.empty())
+        {
+            spec.OpenGLSource.clear();
+        }
+        if (pBinaries != nullptr)
+        {
+            const auto& stage = adaptiveSubsteps > 0u ? pBinaries->m_AdaptiveStages[index] : pBinaries->m_FixedStages[index];
+            spec.VulkanSpirv = stage.m_VulkanSpirv;
+            spec.DirectX12Bytecode = stage.m_DirectX12Bytecode;
         }
         m_Pipelines[index] = encoder->CreatePipeline(spec);
         if (m_Pipelines[index] == nullptr)

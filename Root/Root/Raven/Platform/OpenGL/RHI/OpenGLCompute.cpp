@@ -62,6 +62,8 @@ RHIComputeCapabilities QueryCapabilities()
     caps.Supported = true;
     caps.SupportsIndirectDispatch = glDispatchComputeIndirect != nullptr;
     caps.SupportsIndirectDraw = glDrawArraysIndirect != nullptr;
+    // OpenGL 4.0以降では必須の機能です。上で4.3以上を確認しています。
+    caps.SupportsShaderFloat64 = true;
     for (GLuint axis = 0; axis < 3; ++axis)
     {
         GLint groups = 0;

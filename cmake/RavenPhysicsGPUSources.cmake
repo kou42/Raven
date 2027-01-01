@@ -17,6 +17,9 @@ set(RAVEN_PHYSICS_GPU_SOURCES
     Physics/Standalone/GPUPhysicsShader.cpp
     Renderer/Compute/GPUComputeResources.cpp
     Renderer/Compute/GPUParallelReduction.cpp
+    # 各Backendが共通で使う、Resourceの所属と記録単位の管理。複数のBackendを同時に使っても重複しないよう、ここに置く。
+    Renderer/RHI/RHIExplicitComputeFrame.cpp
+    Renderer/RHI/RHIResource.cpp
 )
 
 set(RAVEN_PHYSICS_GPU_HEADERS
@@ -34,6 +37,8 @@ set(RAVEN_PHYSICS_GPU_HEADERS
     Renderer/Compute/GPUComputeResources.h
     Renderer/Compute/GPUParallelReduction.h
     Renderer/RHI/RHICompute.h
+    Renderer/RHI/RHIExplicitComputeFrame.h
+    Renderer/RHI/RHIResource.h
 )
 
 # Raven::PhysicsGPUOpenGL。OpenGLのEncoderと、ContextとResourceの所属の管理だけを含む。
@@ -41,11 +46,20 @@ set(RAVEN_PHYSICS_GPU_HEADERS
 set(RAVEN_PHYSICS_GPU_OPENGL_SOURCES
     Platform/OpenGL/OpenGLContextRegistry.cpp
     Platform/OpenGL/RHI/OpenGLCompute.cpp
-    Renderer/RHI/RHIResource.cpp
 )
 
 set(RAVEN_PHYSICS_GPU_OPENGL_HEADERS
     Platform/OpenGL/OpenGLContextRegistry.h
     Platform/OpenGL/RHI/OpenGLCompute.h
-    Renderer/RHI/RHIResource.h
+)
+
+# Raven::PhysicsGPUVulkan。Scene描画と共通のEncoderと、ウィンドウを使わないContextだけを含む。
+set(RAVEN_PHYSICS_GPU_VULKAN_SOURCES
+    Platform/Vulkan/VulkanCompute.cpp
+    Platform/Vulkan/VulkanComputeContext.cpp
+)
+
+# Vulkanの型を含むVulkanCompute.hは内部用で、利用側へは公開しない。
+set(RAVEN_PHYSICS_GPU_VULKAN_HEADERS
+    Platform/Vulkan/VulkanComputeContext.h
 )

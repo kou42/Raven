@@ -26,3 +26,21 @@ if(RAVEN_PHYSICS_ENABLE_GPU_OPENGL)
     target_include_directories(RavenPhysicsGPUOpenGL PUBLIC "$<BUILD_INTERFACE:${raven_include_root}/include>")
     target_link_libraries(RavenPhysicsGPUOpenGL PUBLIC Raven::PhysicsGPU glfw ${CMAKE_DL_LIBS})
 endif()
+
+if(RAVEN_PHYSICS_BUILD_VULKAN_SHADERS OR RAVEN_PHYSICS_BUILD_DX12_SHADERS)
+    include("${CMAKE_CURRENT_LIST_DIR}/RavenPhysicsGPUShaders.cmake")
+endif()
+
+if(RAVEN_PHYSICS_ENABLE_GPU_VULKAN)
+    find_package(Vulkan REQUIRED)
+    list(TRANSFORM RAVEN_PHYSICS_GPU_VULKAN_SOURCES PREPEND "${raven_include_root}/Raven/"
+        OUTPUT_VARIABLE raven_physics_gpu_vulkan_sources)
+    add_library(RavenPhysicsGPUVulkan STATIC ${raven_physics_gpu_vulkan_sources})
+    add_library(Raven::PhysicsGPUVulkan ALIAS RavenPhysicsGPUVulkan)
+    set_target_properties(RavenPhysicsGPUVulkan PROPERTIES CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    # 公開ヘッダーはVulkanの型を含まない。利用側に必要なのは、Loaderのリンクだけである。
+    target_link_libraries(RavenPhysicsGPUVulkan PUBLIC Raven::PhysicsGPU PRIVATE Vulkan::Vulkan)
+    if(TARGET RavenPhysicsGPUShadersVulkan)
+        add_dependencies(RavenPhysicsGPUVulkan RavenPhysicsGPUShadersVulkan)
+    endif()
+endif()

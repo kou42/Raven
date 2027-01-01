@@ -6,6 +6,21 @@
 
 namespace Raven::ph
 {
+// VulkanとDirectX 12へ渡す、段階ごとのコンパイル済みShaderです。LoadGPUSPHShaderBinaries()で読み込めます。
+// 使うBackendの分だけを設定します。番号は、GPUSPH::Passの先頭からの順です。
+struct GPUSPHShaderBinaries
+{
+    struct Stage
+    {
+        std::vector<std::uint32_t> m_VulkanSpirv;
+        std::vector<std::byte> m_DirectX12Bytecode;
+    };
+    // Clear、Build、Density、Force、Integrate
+    std::array<Stage, 5> m_FixedStages;
+    // 上の5段階と、CFLBegin、CFLReduce、CFLChoose。CFLReduceは倍精度を使います。
+    std::array<Stage, 8> m_AdaptiveStages;
+};
+
 class GPUSPH
 {
 public:
@@ -13,15 +28,21 @@ public:
     enum class Neighborhood { LinkedCell, CompactCell, CompactSortedAoS, CompactSortedSoA, CompactSortedAoSoA };
 
     // EncoderとGPUリソースはOpenGL Contextの破棄より前に解放します。
+    // VulkanとDirectX 12ではpBinariesを渡します。その場合、shaderSourceは空でも構いません。
+    // pBinariesは呼び出しの間だけ参照します。計測用カウンターと、LinkedCell以外の近傍探索には対応していません。
     PrepareResult Prepare(const Ref<RHIComputeCommandEncoder>& encoder, const RHIComputeCapabilities& capabilities,
-        std::span<const FluidParticle> particles, float smoothingRadius, const std::string& shaderSource);
+        std::span<const FluidParticle> particles, float smoothingRadius, const std::string& shaderSource,
+        const GPUSPHShaderBinaries* pBinaries = nullptr);
     PrepareResult PrepareFixedStep(const Ref<RHIComputeCommandEncoder>& encoder,
         const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
         const SPHSettings& settings, float deltaTime, const std::string& shaderSource,
-        bool shouldCollectCounters = false, Neighborhood neighborhood = Neighborhood::LinkedCell);
+        bool shouldCollectCounters = false, Neighborhood neighborhood = Neighborhood::LinkedCell,
+        const GPUSPHShaderBinaries* pBinaries = nullptr);
+    // 倍精度に対応しないGPUではUnsupportedを返します。
     PrepareResult PrepareAdaptiveFrame(const Ref<RHIComputeCommandEncoder>& encoder,
         const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
-        const SPHSettings& settings, float frameDeltaTime, const std::string& shaderSource);
+        const SPHSettings& settings, float frameDeltaTime, const std::string& shaderSource,
+        const GPUSPHShaderBinaries* pBinaries = nullptr);
     enum class Pass { Clear, Build, Density, Force, Integrate, CFLBegin, CFLReduce, CFLChoose, ScanCells, ScanBlocks, Scatter, Count };
     struct PassTimestamps
     {
@@ -79,7 +100,7 @@ private:
     PrepareResult PrepareInternal(const Ref<RHIComputeCommandEncoder>& encoder,
         const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
         const SPHSettings& settings, float deltaTime, const std::string& shaderSource,
-        uint32_t adaptiveSubsteps = 0u, bool shouldCollectCounters = false,
+        const GPUSPHShaderBinaries* pBinaries, uint32_t adaptiveSubsteps = 0u, bool shouldCollectCounters = false,
         Neighborhood neighborhood = Neighborhood::LinkedCell);
     bool RecordPass(RHIComputeCommandEncoder& encoder, Pass pass, std::span<const RHIComputeBinding> bindings,
         const RHIComputeExtent& groups, PassTimestamps* pPassTimestamps) const;

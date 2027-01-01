@@ -39,6 +39,7 @@
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanClearContext.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanCommandBuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanCompute.cpp" />
+    <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanComputeContext.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanDevice.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanFrameRenderer.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\Vulkan\VulkanFrameSync.cpp" />
@@ -142,6 +143,7 @@
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanClearContext.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanCommandBuffer.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanCompute.h" />
+    <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanComputeContext.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanDevice.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanFrameRenderer.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanFrameSync.h" />

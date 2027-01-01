@@ -37,6 +37,8 @@ struct RHIComputeCapabilities
     std::uint64_t MaxStorageBufferBytes = 0;
     bool SupportsIndirectDispatch = false;
     bool SupportsIndirectDraw = false;
+    // Shaderで倍精度を使えるか。可変刻みのSPHが必要とします。
+    bool SupportsShaderFloat64 = false;
 };
 
 struct RHIComputeBindingLayout

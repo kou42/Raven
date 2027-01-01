@@ -8,6 +8,10 @@ option(RAVEN_PHYSICS_USE_RAVEN_HEAP "Use Raven HeapAllocator for the default spa
 # GPUは既定で無効。無効なら、GPUのソース、Graphics SDK、Shaderの道具を一切探さない。
 option(RAVEN_PHYSICS_ENABLE_GPU "Build the optional Raven::PhysicsGPU library (no graphics SDK required)" OFF)
 option(RAVEN_PHYSICS_ENABLE_GPU_OPENGL "Build the optional Raven::PhysicsGPUOpenGL backend (requires GLFW 3)" OFF)
+option(RAVEN_PHYSICS_ENABLE_GPU_VULKAN "Build the optional Raven::PhysicsGPUVulkan backend (requires the Vulkan SDK, no window)" OFF)
+# コンパイル済みShaderのビルド。Vulkanは、Backendを有効にすると既定で作る。自分で用意する場合はOFFにできる。
+option(RAVEN_PHYSICS_BUILD_VULKAN_SHADERS "Compile the GPU physics shaders to SPIR-V (requires glslc)" ${RAVEN_PHYSICS_ENABLE_GPU_VULKAN})
+option(RAVEN_PHYSICS_BUILD_DX12_SHADERS "Compile the GPU physics shaders to DXIL (requires dxc; fluids are not available yet)" OFF)
 option(RAVEN_PHYSICS_BUILD_TESTS "Build physics standalone regression tests" OFF)
 
 if(RAVEN_PHYSICS_BUILD_TESTS AND NOT RAVEN_BUILD_PHYSICS_STANDALONE)
@@ -19,6 +23,11 @@ endif()
 if(RAVEN_PHYSICS_ENABLE_GPU_OPENGL AND NOT RAVEN_PHYSICS_ENABLE_GPU)
     message(FATAL_ERROR "RAVEN_PHYSICS_ENABLE_GPU_OPENGL requires RAVEN_PHYSICS_ENABLE_GPU")
 endif()
+foreach(gpu_option ENABLE_GPU_VULKAN BUILD_VULKAN_SHADERS BUILD_DX12_SHADERS)
+    if(RAVEN_PHYSICS_${gpu_option} AND NOT RAVEN_PHYSICS_ENABLE_GPU)
+        message(FATAL_ERROR "RAVEN_PHYSICS_${gpu_option} requires RAVEN_PHYSICS_ENABLE_GPU")
+    endif()
+endforeach()
 
 if(RAVEN_BUILD_PHYSICS_STANDALONE)
     enable_language(CXX)

@@ -4,9 +4,10 @@ namespace Raven::ph
 {
 bool GPUSPHFallback::Initialize(const Ref<RHIComputeCommandEncoder>& encoder,
     const RHIComputeCapabilities& capabilities, std::span<const FluidParticle> particles,
-    const SPHSettings& settings, float fixedDt, const std::string& shaderSource)
+    const SPHSettings& settings, float fixedDt, const std::string& shaderSource,
+    Ref<const GPUSPHShaderBinaries> shaderBinaries)
 {
-    const SPHExecution::GpuDevice device{encoder, capabilities, shaderSource};
+    const SPHExecution::GpuDevice device{encoder, capabilities, shaderSource, std::nullopt, std::move(shaderBinaries)};
     return m_Execution.Initialize(particles, settings, fixedDt, PhysicsExecutionMode::Auto, &device);
 }
 

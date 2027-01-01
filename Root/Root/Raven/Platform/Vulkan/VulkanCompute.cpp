@@ -14,12 +14,12 @@ struct ComputeOwner {};
 
 struct Buffer
 {
-    Ref<VulkanInstance> Owner;
+    Ref<VulkanComputeDevice> Owner;
     VkBuffer Handle = VK_NULL_HANDLE;
     VkDeviceMemory Memory = VK_NULL_HANDLE;
     ~Buffer()
     {
-        const auto device = Owner->GetDevice().GetHandle();
+        const auto device = Owner->m_Device;
         vkDestroyBuffer(device, Handle, nullptr);
         vkFreeMemory(device, Memory, nullptr);
     }
@@ -27,7 +27,7 @@ struct Buffer
 
 struct Resource final : RHIComputeResource
 {
-    Ref<VulkanInstance> Instance;
+    Ref<VulkanComputeDevice> Instance;
     Ref<ComputeOwner> Owner;
     RHIComputeBindingType Type = RHIComputeBindingType::StorageBuffer;
     Ref<Buffer> Storage;
@@ -42,7 +42,7 @@ struct Resource final : RHIComputeResource
 
     ~Resource() override
     {
-        const auto device = Instance->GetDevice().GetHandle();
+        const auto device = Instance->m_Device;
         vkDestroyImageView(device, View, nullptr);
         vkDestroyImage(device, Image, nullptr);
         vkFreeMemory(device, Memory, nullptr);
@@ -51,7 +51,7 @@ struct Resource final : RHIComputeResource
 
 struct Pipeline final : RHIComputePipeline
 {
-    Ref<VulkanInstance> Instance;
+    Ref<VulkanComputeDevice> Instance;
     Ref<ComputeOwner> Owner;
     VkPipeline Handle = VK_NULL_HANDLE;
     VkPipelineLayout Layout = VK_NULL_HANDLE;
@@ -60,7 +60,7 @@ struct Pipeline final : RHIComputePipeline
 
     ~Pipeline() override
     {
-        const auto device = Instance->GetDevice().GetHandle();
+        const auto device = Instance->m_Device;
         vkDestroyPipeline(device, Handle, nullptr);
         vkDestroyPipelineLayout(device, Layout, nullptr);
         vkDestroyDescriptorSetLayout(device, SetLayout, nullptr);
@@ -69,7 +69,7 @@ struct Pipeline final : RHIComputePipeline
 
 struct DispatchResources
 {
-    Ref<VulkanInstance> Instance;
+    Ref<VulkanComputeDevice> Instance;
     Ref<Pipeline> Shader;
     std::vector<Ref<Resource>> Resources;
     VkDescriptorPool Pool = VK_NULL_HANDLE;
@@ -77,17 +77,17 @@ struct DispatchResources
 
     ~DispatchResources()
     {
-        vkDestroyDescriptorPool(Instance->GetDevice().GetHandle(), Pool, nullptr);
+        vkDestroyDescriptorPool(Instance->m_Device, Pool, nullptr);
     }
 };
 
 struct TimestampPool
 {
-    Ref<VulkanInstance> Instance;
+    Ref<VulkanComputeDevice> Instance;
     VkQueryPool Handle = VK_NULL_HANDLE;
     ~TimestampPool()
     {
-        vkDestroyQueryPool(Instance->GetDevice().GetHandle(), Handle, nullptr);
+        vkDestroyQueryPool(Instance->m_Device, Handle, nullptr);
     }
 };
 
@@ -107,7 +107,7 @@ struct Readback final : RHIComputeReadback
         }
         std::vector<std::byte> copy(Size);
         void* mapped = nullptr;
-        const auto device = Staging->Owner->GetDevice().GetHandle();
+        const auto device = Staging->Owner->m_Device;
         if (vkMapMemory(device, Staging->Memory, 0, Size, 0, &mapped) != VK_SUCCESS)
         {
             Status = RHIComputeReadbackStatus::Failed;
@@ -135,19 +135,18 @@ bool Fits(const RHIComputeExtent& values, const RHIComputeExtent& limits)
 constexpr VkImageUsageFlags VolumeUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
 constexpr VkImageSubresourceRange VolumeRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 
-RHIComputeCapabilities Capabilities(const Ref<VulkanInstance>& instance)
+RHIComputeCapabilities Capabilities(const Ref<VulkanComputeDevice>& instance)
 {
-    if (instance == nullptr || instance->IsValid() == false)
+    if (instance == nullptr || instance->m_Device == VK_NULL_HANDLE)
     {
         return {};
     }
-    const auto& device = instance->GetDevice();
-    const auto physical = device.GetPhysicalDeviceHandle();
+    const auto physical = instance->m_PhysicalDevice;
     uint32_t count = 0;
     vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, nullptr);
     std::vector<VkQueueFamilyProperties> queues(count);
     vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, queues.data());
-    const auto family = device.GetGraphicsQueueFamilyIndex();
+    const auto family = instance->m_QueueFamily;
     if (family >= count || (queues[family].queueFlags & VK_QUEUE_COMPUTE_BIT) == 0)
     {
         return {};
@@ -159,6 +158,7 @@ RHIComputeCapabilities Capabilities(const Ref<VulkanInstance>& instance)
     caps.Supported = true;
     caps.SupportsIndirectDispatch = true;
     caps.SupportsIndirectDraw = true;
+    caps.SupportsShaderFloat64 = instance->m_IsShaderFloat64Enabled;
     for (std::size_t i = 0; i < 3; ++i)
     {
         caps.MaxGroups[i] = limits.maxComputeWorkGroupCount[i];
@@ -178,11 +178,11 @@ RHIComputeCapabilities Capabilities(const Ref<VulkanInstance>& instance)
     return caps;
 }
 
-VkDeviceMemory Allocate(const VulkanDevice& device, const VkMemoryRequirements& requirements,
+VkDeviceMemory Allocate(const VulkanComputeDevice& device, const VkMemoryRequirements& requirements,
     VkMemoryPropertyFlags flags)
 {
     VkPhysicalDeviceMemoryProperties properties{};
-    vkGetPhysicalDeviceMemoryProperties(device.GetPhysicalDeviceHandle(), &properties);
+    vkGetPhysicalDeviceMemoryProperties(device.m_PhysicalDevice, &properties);
     for (uint32_t i = 0; i < properties.memoryTypeCount; ++i)
     {
         if ((requirements.memoryTypeBits & (1u << i)) == 0 ||
@@ -194,7 +194,7 @@ VkDeviceMemory Allocate(const VulkanDevice& device, const VkMemoryRequirements& 
         info.allocationSize = requirements.size;
         info.memoryTypeIndex = i;
         VkDeviceMemory memory = VK_NULL_HANDLE;
-        if (vkAllocateMemory(device.GetHandle(), &info, nullptr, &memory) == VK_SUCCESS)
+        if (vkAllocateMemory(device.m_Device, &info, nullptr, &memory) == VK_SUCCESS)
         {
             return memory;
         }
@@ -202,25 +202,25 @@ VkDeviceMemory Allocate(const VulkanDevice& device, const VkMemoryRequirements& 
     return VK_NULL_HANDLE;
 }
 
-Ref<Buffer> CreateHostBuffer(const Ref<VulkanInstance>& instance, std::size_t size, VkBufferUsageFlags usage)
+Ref<Buffer> CreateHostBuffer(const Ref<VulkanComputeDevice>& instance, std::size_t size, VkBufferUsageFlags usage)
 {
     auto buffer = CreateRef<Buffer>();
     buffer->Owner = instance;
-    const auto& device = instance->GetDevice();
+    const auto& device = *instance;
     VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
     info.size = size;
     info.usage = usage;
     info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
-    if (vkCreateBuffer(device.GetHandle(), &info, nullptr, &buffer->Handle) != VK_SUCCESS)
+    if (vkCreateBuffer(device.m_Device, &info, nullptr, &buffer->Handle) != VK_SUCCESS)
     {
         return nullptr;
     }
     VkMemoryRequirements requirements{};
-    vkGetBufferMemoryRequirements(device.GetHandle(), buffer->Handle, &requirements);
+    vkGetBufferMemoryRequirements(device.m_Device, buffer->Handle, &requirements);
     buffer->Memory = Allocate(device, requirements,
         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
     if (buffer->Memory == VK_NULL_HANDLE ||
-        vkBindBufferMemory(device.GetHandle(), buffer->Handle, buffer->Memory, 0) != VK_SUCCESS)
+        vkBindBufferMemory(device.m_Device, buffer->Handle, buffer->Memory, 0) != VK_SUCCESS)
     {
         return nullptr;
     }
@@ -246,6 +246,9 @@ void Transition(VkCommandBuffer commands, Resource& resource, VkImageLayout layo
     barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
     barrier.subresourceRange = VolumeRange;
     barrier.image = resource.Image;
+    // 描画できないQueueでは、描画のStageを指定できません。Textureとして読むのも計算だけです。
+    const VkPipelineStageFlags sampling = resource.Instance->m_HasGraphicsQueue
+        ? VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
     VkPipelineStageFlags source = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
     if (resource.Layout == VK_IMAGE_LAYOUT_GENERAL)
     {
@@ -254,24 +257,50 @@ void Transition(VkCommandBuffer commands, Resource& resource, VkImageLayout layo
     }
     else if (resource.Layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
     {
-        source = VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT;
+        source = sampling;
         barrier.srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
     }
     const bool storage = layout == VK_IMAGE_LAYOUT_GENERAL;
     barrier.dstAccessMask = storage
         ? VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT : VK_ACCESS_SHADER_READ_BIT;
     vkCmdPipelineBarrier(commands, source,
-        storage ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
+        storage ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : sampling,
         0, 0, nullptr, 0, nullptr, 1, &barrier);
     resource.Layout = layout;
 }
+
+// 計測の終了を、途中で戻る場合も含めて必ずHostへ伝えます。
+class MeasurementScope
+{
+public:
+    explicit MeasurementScope(VulkanComputeHost* pHost) : m_pHost(pHost)
+    {
+        if (m_pHost != nullptr)
+        {
+            m_pHost->BeginComputeMeasurement();
+        }
+    }
+    MeasurementScope(const MeasurementScope&) = delete;
+    MeasurementScope& operator=(const MeasurementScope&) = delete;
+    ~MeasurementScope()
+    {
+        if (m_pHost != nullptr)
+        {
+            m_pHost->EndComputeMeasurement();
+        }
+    }
+
+private:
+    VulkanComputeHost* m_pHost = nullptr;
+};
 
 class VulkanEncoder final : public RHIComputeCommandEncoder,
     public std::enable_shared_from_this<VulkanEncoder>
 {
 public:
     explicit VulkanEncoder(VulkanComputeHost& host)
-        : m_Host(host), m_Identity(host.GetIdentity()), m_Instance(host.GetComputeDeviceOwner()), m_Caps(Capabilities(m_Instance))
+        : m_Host(host), m_Identity(host.GetIdentity()), m_Instance(host.GetComputeDevice()), m_Caps(Capabilities(m_Instance)),
+          m_RecordsImmediately(host.RecordsComputeImmediately())
     {
     }
 
@@ -279,13 +308,14 @@ public:
     {
         timestamp.reset();
         const auto commands = GetCommands();
+        // 計測中は同じ命令リストを使い続けるため、Hostに送信を止めてもらいます。
+        const MeasurementScope scope(commands != VK_NULL_HANDLE ? &m_Host : nullptr);
         if (commands == VK_NULL_HANDLE)
         {
             return work(*this);
         }
-        const auto& device = m_Instance->GetDevice();
-        const auto physical = device.GetPhysicalDeviceHandle();
-        const auto family = device.GetGraphicsQueueFamilyIndex();
+        const auto physical = m_Instance->m_PhysicalDevice;
+        const auto family = m_Instance->m_QueueFamily;
         std::uint32_t count = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(physical, &count, nullptr);
         std::vector<VkQueueFamilyProperties> queues(count);
@@ -313,7 +343,7 @@ public:
         GetFrame()->OnCompletion([pool, result, period, mask](bool completed) noexcept
         {
             std::uint64_t ticks[2]{};
-            const bool available = completed && vkGetQueryPoolResults(pool->Instance->GetDevice().GetHandle(),
+            const bool available = completed && vkGetQueryPoolResults(pool->Instance->m_Device,
                 pool->Handle, 0, 2, sizeof(ticks), ticks, sizeof(ticks[0]), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS;
             result->Complete(available, static_cast<double>((ticks[1] - ticks[0]) & mask) * period);
         });
@@ -329,6 +359,7 @@ public:
     }
 
     bool CanPrepareResources() const override { return CanPrepare(); }
+    bool RecordsImmediately() const override { return m_RecordsImmediately; }
 
     Ref<RHIComputeCompletion> TrackCompletion() override
     {
@@ -486,7 +517,7 @@ public:
         }
         VkMemoryRequirements requirements{};
         vkGetImageMemoryRequirements(Device(), resource->Image, &requirements);
-        resource->Memory = Allocate(m_Instance->GetDevice(), requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        resource->Memory = Allocate(*m_Instance, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         if (resource->Memory == VK_NULL_HANDLE ||
             vkBindImageMemory(Device(), resource->Image, resource->Memory, 0) != VK_SUCCESS)
         {
@@ -571,7 +602,7 @@ public:
         const auto resource = std::dynamic_pointer_cast<Resource>(arguments);
         return GetFrame() != nullptr && resource != nullptr && resource->Owner == m_Owner &&
             resource->m_IndirectType == RHIIndirectCommand::Dispatch &&
-            resource->m_PreparedFrame.lock().get() == GetFrame() &&
+            IsIndirectPrepared(*resource) &&
             DispatchInternal(pipeline, bindings, {}, resource.get());
     }
 
@@ -644,10 +675,12 @@ public:
             if (resource->Type == RHIComputeBindingType::StorageImage3D)
             {
                 Transition(commands, *resource, VK_IMAGE_LAYOUT_GENERAL);
-                if (std::find(m_StorageImages.begin(), m_StorageImages.end(), resource) == m_StorageImages.end())
+                std::erase_if(m_StorageImages, [&](const auto& image)
                 {
-                    m_StorageImages.push_back(resource);
-                }
+                    const auto live = image.lock();
+                    return live == nullptr || live == resource;
+                });
+                m_StorageImages.push_back(resource);
             }
         }
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, native->Handle);
@@ -658,6 +691,8 @@ public:
         }
         if (pArguments != nullptr)
         {
+            // 準備の後に送信されていると、準備したときの保持は、この命令の完了まで続かない。
+            GetFrame()->Retain(pArguments->Storage);
             vkCmdDispatchIndirect(commands, pArguments->Storage->Handle, 0);
         }
         else
@@ -665,6 +700,7 @@ public:
             vkCmdDispatch(commands, groups[0], groups[1], groups[2]);
         }
         ++m_Statistics.Dispatches;
+        m_Host.OnComputeDispatched();
         return true;
     }
 
@@ -679,6 +715,10 @@ public:
         {
         case RHIComputeConsumer::GraphicsStorage:
         {
+            if (m_Instance->m_HasGraphicsQueue == false)
+            {
+                return false;
+            }
             VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
             barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
             barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
@@ -696,9 +736,12 @@ public:
             break;
         }
         case RHIComputeConsumer::TextureSampling:
-            for (const auto& resource : m_StorageImages)
+            for (const auto& image : m_StorageImages)
             {
-                Transition(commands, *resource, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                if (const auto resource = image.lock())
+                {
+                    Transition(commands, *resource, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                }
             }
             m_StorageImages.clear();
             break;
@@ -761,8 +804,13 @@ private:
     {
         return m_Identity.IsLive() && m_Host.GetIdentity().IsLive();
     }
+    // 即時実行では、準備の後に送信されても、同じQueueの後続の命令まで同期が続きます。
+    bool IsIndirectPrepared(const Resource& resource) const
+    {
+        return m_RecordsImmediately ? resource.m_WasPreparedIndirect : resource.m_PreparedFrame.lock().get() == GetFrame();
+    }
     bool CanPrepare() const { return IsValid() && m_Host.CanPrepareComputeResources(); }
-    VkDevice Device() const { return m_Instance->GetDevice().GetHandle(); }
+    VkDevice Device() const { return m_Instance->m_Device; }
     VkCommandBuffer GetCommands() const
     {
         return GetFrame() != nullptr ? m_Host.GetComputeCommandBuffer() : VK_NULL_HANDLE;
@@ -839,24 +887,26 @@ private:
     std::weak_ptr<DispatchResources> m_LastDescriptors;
     VulkanComputeHost& m_Host;
     RHIContextIdentity m_Identity;
-    Ref<VulkanInstance> m_Instance;
+    Ref<VulkanComputeDevice> m_Instance;
     RHIComputeCapabilities m_Caps;
     Ref<ComputeOwner> m_Owner = CreateRef<ComputeOwner>();
     RHIExplicitComputeFrame* m_ActiveFrame = nullptr;
-    std::vector<Ref<Resource>> m_StorageImages;
+    // 所有はしません。記録したFrameが、GPUの完了まで保持します。
+    std::vector<std::weak_ptr<Resource>> m_StorageImages;
+    bool m_RecordsImmediately = false;
 };
 } // namespace
 
-RHIComputeCapabilities QueryVulkanComputeCapabilities(const Ref<VulkanInstance>& instance)
+RHIComputeCapabilities QueryVulkanComputeCapabilities(const Ref<VulkanComputeDevice>& device)
 {
-    return Capabilities(instance);
+    return Capabilities(device);
 }
 
 VkImageView GetVulkanComputeTexture(const Ref<RHIComputeResource>& resource, VkDevice device)
 {
     const auto native = std::dynamic_pointer_cast<Resource>(resource);
     if (native == nullptr || native->Type != RHIComputeBindingType::StorageImage3D ||
-        native->Instance->GetDevice().GetHandle() != device)
+        native->Instance->m_Device != device)
     {
         return VK_NULL_HANDLE;
     }
@@ -865,7 +915,7 @@ VkImageView GetVulkanComputeTexture(const Ref<RHIComputeResource>& resource, VkD
 
 Ref<RHIComputeCommandEncoder> CreateVulkanComputeCommandEncoder(VulkanComputeHost& host)
 {
-    const bool isSupported = host.GetIdentity().IsLive() && Capabilities(host.GetComputeDeviceOwner()).Supported;
+    const bool isSupported = host.GetIdentity().IsLive() && Capabilities(host.GetComputeDevice()).Supported;
     return isSupported ? CreateRef<VulkanEncoder>(host) : nullptr;
 }
 } // namespace Raven
