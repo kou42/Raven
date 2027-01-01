@@ -250,15 +250,17 @@ void TestContactAndSleep()
     Check(std::abs(GetPosition(world, ball).y - 1.5f) < 0.01f, "ball rests on the plane");
     Check(world.GetContacts().size() == 3, "contacts");
 
-    // 接触中の剛体はSleepしても次のStepの接触計算で起きるため、Sleepした直後に支えを取り除く。
-    // 起こさなければ、接触を失った箱は空中でSleepしたままになる。
-    int waitCount = 0;
-    while (GetState(world, stack[1]).IsSleeping == false)
+    // 静止した剛体は接触があってもSleepを続け、位置も変わらない。
+    const MathVec3 resting = GetPosition(world, stack[1]);
+    for (int step = 0; step < 120; ++step)
     {
         StepMany(world, 1);
-        ++waitCount;
-        Check(waitCount < 600, "stack sleeps");
+        Check(GetState(world, stack[0]).IsSleeping && GetState(world, stack[1]).IsSleeping
+            && GetState(world, ball).IsSleeping, "resting bodies stay asleep");
     }
+    Check(GetPosition(world, stack[1]) == resting && world.GetContacts().size() == 3, "sleeping body does not move");
+
+    // 支えを取り除いたとき起こさなければ、接触を失った箱は空中でSleepしたままになる。
     Check(world.DestroyBody(stack[0]), "remove support");
     Check(GetState(world, stack[1]).IsSleeping == false, "neighbor wakes");
     for (const Physics::RigidBodyContact& contact : world.GetContacts())
@@ -267,6 +269,20 @@ void TestContactAndSleep()
     }
     StepMany(world, 300);
     Check(std::abs(GetPosition(world, stack[1]).y - 1.5f) < 0.02f, "stack falls");
+
+    // 落ちてきた剛体は、触れた積み重ねを全部起こす。離れた球は起こさない。
+    StepMany(world, 300);
+    const RigidBodyId top = world.CreateBody(DescribeBox({ 0.0f, 2.5f, 0.0f }, { 0.5f, 0.5f, 0.5f }));
+    StepMany(world, 300);
+    Check(GetState(world, stack[1]).IsSleeping && GetState(world, top).IsSleeping, "new stack sleeps");
+    world.CreateBody(DescribeSphere({ 0.0f, 3.52f, 0.0f }));
+    StepMany(world, 6);
+    Check(GetState(world, stack[1]).IsSleeping == false && GetState(world, top).IsSleeping == false
+        && GetState(world, ball).IsSleeping, "touched stack wakes together");
+    // 重力を変えると、静止していた剛体も動き出す。
+    Check(world.SetGravity({ 0.0f, 5.0f, 0.0f }), "reverse gravity");
+    StepMany(world, 30);
+    Check(GetPosition(world, ball).y > 1.9f, "gravity change wakes");
 
     // 力も接触もない剛体はSleepし、力積で起きる。
     RigidBodyWorld space;
@@ -284,6 +300,46 @@ void TestContactAndSleep()
     Check(lift.SetVelocity(platform, { 0.0f, 1.0f, 0.0f }, {}), "raise platform");
     StepMany(lift, 60);
     Check(std::abs(GetPosition(lift, cargo).y - 2.0f) < 0.05f && std::abs(GetPosition(lift, platform).y - 1.0f) < 1e-4f, "lift");
+}
+
+void TestRestitution()
+{
+    for (const std::uint32_t iterations : { 1u, 2u, 8u })
+    {
+        RigidBodyWorld world;
+        Physics::RigidBodyWorldSettings settings{};
+        settings.ContactSolver.VelocityIterations = iterations;
+        Check(world.SetSettings(settings), "iterations");
+        RigidBodyDescription description = DescribeFloor();
+        description.Material.Restitution = 1.0f;
+        world.CreateBody(description);
+        // 1点で触れる球と、4点で触れる箱を、速さ4で床へ当てる。
+        std::vector<RigidBodyId> bodies;
+        description = DescribeSphere({ 0.0f, 0.52f, 0.0f });
+        description.Material.Restitution = 0.5f;
+        description.LinearDamping = 0.0f;
+        description.LinearVelocity = { 0.0f, -4.0f, 0.0f };
+        bodies.push_back(world.CreateBody(description));
+        description.Shape.Type = ColliderType::Box;
+        description.Pose.Position.x = 5.0f;
+        bodies.push_back(world.CreateBody(description));
+        std::array<float, 2> speeds{};
+        for (int step = 0; step < 5; ++step)
+        {
+            StepMany(world, 1);
+            for (std::size_t index = 0; index < bodies.size(); ++index)
+            {
+                speeds[index] = std::max(speeds[index], GetState(world, bodies[index]).LinearVelocity.y);
+            }
+        }
+        // 床に触れる前の重力の加速を含め、近づく速さの半分で離れる。
+        Check(std::abs(speeds[0] - 2.1f) < 0.12f, "sphere bounces");
+        Check(iterations < 8u || std::abs(speeds[1] - 2.1f) < 0.12f, "box bounces");
+
+        // 跳ね返りは小さくなり、最後は静止してSleepする。
+        StepMany(world, 900);
+        Check(GetState(world, bodies[0]).IsSleeping && std::abs(GetPosition(world, bodies[0]).y - 0.5f) < 0.01f, "bounce settles");
+    }
 }
 
 void TestFilterAndTrigger()
@@ -668,6 +724,7 @@ int main()
     TestInvalidInput();
     TestForcesAndKinematics();
     TestContactAndSleep();
+    TestRestitution();
     TestFilterAndTrigger();
     TestJoint();
     TestMeshAndQueries();

@@ -4,6 +4,7 @@
 #include "Raven/Physics/RigidBody/ContactPersistence.h"
 #include "Raven/Physics/RigidBody/JointConstraintSolver.h"
 #include "Raven/Physics/RigidBody/RigidBodyKernel.h"
+#include "Raven/Physics/RigidBody/RigidBodySleep.h"
 #include "Raven/Physics/RigidBodyMassProperties.h"
 
 #include <algorithm>
@@ -267,12 +268,38 @@ void TestContactSolver()
     Check(sphere.State.LinearVelocity.y == -4.0f, "ignored contacts");
     contact.IsTrigger = false;
 
-    // 既存の速度反復は、2回目以降に離れる速度も0へ近づける。反発の式だけを見るため1回に限る。
-    Physics::ContactSolverSettings single{};
-    single.VelocityIterations = 1;
+    // 反発の大きさは反復回数によらない。前のStepの力積を引き継いでいても変わらない。
     contact.Restitution = 0.5f;
-    Physics::SolveContactConstraints(constraints, 0.01f, single);
-    Check(std::abs(sphere.State.LinearVelocity.y - 2.0f) < 1e-4f, "restitution");
+    for (const std::uint32_t iterations : { 1u, 2u, 8u })
+    {
+        for (const float cachedImpulse : { 0.0f, 3.0f })
+        {
+            Physics::ContactSolverSettings settings{};
+            settings.VelocityIterations = iterations;
+            sphere.State.LinearVelocity = { 0.0f, -4.0f, 0.0f };
+            contact.Points[0].AccumulatedNormalImpulse = cachedImpulse;
+            Physics::SolveContactConstraints(constraints, 0.01f, settings);
+            Check(std::abs(sphere.State.LinearVelocity.y - 2.0f) < 1e-4f, "restitution");
+        }
+    }
+    const float impulse = contact.Points[0].AccumulatedNormalImpulse;
+    // 関節と一緒に解き直しても、反発の速さを保つ。
+    Physics::SolveContactConstraintVelocities(constraints, 4u, []() { return true; });
+    Check(std::abs(sphere.State.LinearVelocity.y - 2.0f) < 1e-4f, "restitution with joints");
+    // 遅い衝突と、すでに離れている接触は反発しない。
+    sphere.State.LinearVelocity = { 0.0f, -0.4f, 0.0f };
+    contact.Points[0].AccumulatedNormalImpulse = 0.0f;
+    Physics::SolveContactConstraints(constraints, 0.01f);
+    Check(std::abs(sphere.State.LinearVelocity.y) < 1e-4f, "slow contact does not bounce");
+    sphere.State.LinearVelocity = { 0.0f, 3.0f, 0.0f };
+    Physics::SolveContactConstraints(constraints, 0.01f);
+    Check(std::abs(sphere.State.LinearVelocity.y - 3.0f) < 1e-4f, "separating contact is unchanged");
+    contact.Points[0].AccumulatedNormalImpulse = impulse;
+    // Sleep中の剛体へは、引き継いだ力積も加えない。
+    Physics::PutRigidBodyToSleep(sphere.State);
+    Physics::SolveContactConstraints(constraints, 0.01f);
+    Check(sphere.State.IsSleeping && sphere.State.LinearVelocity == MathVec3{}, "sleeping contact is skipped");
+    Physics::WakeRigidBody(sphere.State);
     Check(floor.State.LinearVelocity == MathVec3{} && floor.Position == MathVec3{}, "static body does not move");
     Check(std::abs(contact.Points[0].AccumulatedNormalImpulse - 6.0f) < 1e-4f, "accumulated impulse");
 
@@ -292,6 +319,43 @@ void TestContactSolver()
         const float expected = friction > 1.0f ? 0.0f : 2.0f - friction;
         Check(IsNear(slider.State.LinearVelocity, { expected, 0.0f, 0.0f }, 1e-4f), "friction");
     }
+}
+
+void TestSleepIslands()
+{
+    // 0-1-2はつながり、3は離れている。4は動いているKinematicで、5はその上に載る。
+    std::array<Physics::RigidBodyState, 6> states{};
+    states[4].SetBodyType(BodyType::Kinematic);
+    states[4].LinearVelocity = { 1.0f, 0.0f, 0.0f };
+    Physics::RigidBodySleepIslands islands;
+    const auto build = [&]()
+    {
+        islands.Reset(states.size());
+        for (std::uint32_t index = 0; index < states.size(); ++index)
+        {
+            islands.SetBody(index, states[index]);
+        }
+        islands.Connect(2, 1);
+        islands.Connect(0, 1);
+        islands.Connect(4, 5);
+        islands.Connect(3, Physics::RigidBodySleepIslands::NoBody);
+    };
+    build();
+    states[2].LinearVelocity = { 1.0f, 0.0f, 0.0f };
+    islands.UpdateSleep(1.0f);
+    Check(states[3].IsSleeping && states[0].IsSleeping == false && states[1].IsSleeping == false
+        && states[5].IsSleeping == false, "moving member keeps the island awake");
+    states[2].LinearVelocity = {};
+    islands.UpdateSleep(1.0f);
+    Check(states[0].IsSleeping && states[1].IsSleeping && states[2].IsSleeping && states[5].IsSleeping == false, "island sleeps together");
+    build();
+    islands.WakeDisturbedIslands();
+    Check(states[0].IsSleeping && states[3].IsSleeping && islands.HasSleepingBody(), "undisturbed island stays asleep");
+    islands.Disturb(2);
+    islands.Disturb(Physics::RigidBodySleepIslands::NoBody);
+    islands.WakeDisturbedIslands();
+    Check(states[0].IsSleeping == false && states[1].IsSleeping == false && states[2].IsSleeping == false
+        && states[3].IsSleeping, "disturbance wakes only its island");
 }
 
 // SceneのEntityの代わりに、整数で剛体を指す接触。
@@ -358,7 +422,7 @@ void TestJoint()
     for (int step = 0; step < 480; ++step)
     {
         Physics::ApplyRigidBodyForces(ball.View(), gravity, dt);
-        Physics::SolveJointConstraintVelocities(bodies, joints, input, {}, dt);
+        Physics::SolveJointConstraintVelocities(bodies, joints, input, dt);
         Physics::IntegrateRigidBodyPose(ball.View(), dt);
         Physics::CorrectJointAnchors(anchor.View(), ball.View(), frame);
         const MathVec3 end = ball.Position + ball.State.Orientation.Rotate(frame.ChildLocalAnchor);
@@ -376,16 +440,16 @@ void TestJoint()
     frame.ChildLocalAnchor = {};
     frame.ParentLocalAnchor = { 1.0f, 0.0f, 0.0f };
     frame.TwistMaxRadians = 0.0f;
-    Physics::SolveJointConstraintVelocities(bodies, joints, input, {}, dt);
+    Physics::SolveJointConstraintVelocities(bodies, joints, input, dt);
     Check(std::abs(ball.State.AngularVelocity.y) < 1e-4f, "twist limit");
 
     // 無効な関節とdtでは何も変えない。
     ball.State.AngularVelocity = { 0.0f, 5.0f, 0.0f };
-    Physics::SolveJointConstraintVelocities(bodies, joints, input, {}, 0.0f);
+    Physics::SolveJointConstraintVelocities(bodies, joints, input, 0.0f);
     joints = { { { 0, 7, &frame } } };
-    Physics::SolveJointConstraintVelocities(bodies, joints, input, {}, dt);
+    Physics::SolveJointConstraintVelocities(bodies, joints, input, dt);
     joints = { { { 1, 1, &frame } } };
-    Physics::SolveJointConstraintVelocities(bodies, joints, input, {}, dt);
+    Physics::SolveJointConstraintVelocities(bodies, joints, input, dt);
     Check(ball.State.AngularVelocity.y == 5.0f, "invalid joints");
 }
 
@@ -400,6 +464,7 @@ int main()
     TestSleep();
     TestValidation();
     TestContactSolver();
+    TestSleepIslands();
     TestContactPersistence();
     TestJoint();
     std::puts("PHS05A rigid body kernel PASS");

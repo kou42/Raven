@@ -37,13 +37,14 @@ PHS04_SOURCES = {
     "Physics/Collision/Geometry/TriangleMeshView.cpp",
     "Physics/Collision/ProxyBroadPhase.cpp",
 }
-# PHS05Aで加えた剛体・接触・関節の計算と、PHS05Bで加えた独立した剛体World。
+# PHS05Aで加えた剛体・接触・関節の計算と、PHS05Bで加えた独立した剛体World。Sleepの判定は#686の後に加えた。
 PHS05_SOURCES = {
     "Physics/RigidBody/ContactConstraintSolver.cpp",
     "Physics/RigidBody/ContactPersistence.cpp",
     "Physics/RigidBody/JointConstraintSolver.cpp",
     "Physics/RigidBody/RigidBodyKernel.cpp",
     "Physics/RigidBody/RigidBodyMesh.cpp",
+    "Physics/RigidBody/RigidBodySleep.cpp",
     "Physics/RigidBody/RigidBodyWorld.cpp",
     "Physics/RigidBody/RigidBodyWorldQuery.cpp",
     "Physics/RigidBody/RigidBodyWorldStep.cpp",
@@ -64,7 +65,7 @@ def verify_manifest(root):
                     if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "MINIMAL"
                                                            for target in node.targets))
     baseline_sources = tuple(source for source in sources if source not in ADDED_SOURCES)
-    if baseline_sources != expected or len(expected) != 33 or len(sources) != 60 or not ADDED_SOURCES <= set(sources):
+    if baseline_sources != expected or len(expected) != 33 or len(sources) != 61 or not ADDED_SOURCES <= set(sources):
         raise ValueError("Manifest does not match the PHS00 33-source baseline plus the PHS03, PHS04 and PHS05 sources")
     owners = {source: [] for source in sources}
     project_root = root / "Root/Root"
