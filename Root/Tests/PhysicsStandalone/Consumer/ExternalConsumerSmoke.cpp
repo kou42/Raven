@@ -9,6 +9,7 @@
 #include "Raven/Physics/Numerical/Grid/FieldView.h"
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
 #include "Raven/Physics/Numerical/Linear/PoissonOperator.h"
+#include "Raven/Physics/RigidBody/RigidBodyWorld.h"
 #if RAVEN_PHYSICS_ENABLE_JOBS
 #include "Raven/Core/Jobs/JobSystem.h"
 #include <barrier>
@@ -139,6 +140,32 @@ void TestCollision()
     Check(std::abs(fraction - 4.0f) < 1e-5f && normal.y > 0.99f, "mesh ray hit");
 }
 
+void TestRigidBodyWorld()
+{
+    // Worldの作成から剛体、重力、接触、Query、破棄までを、Sceneなしで行う。
+    Raven::ph::RigidBodyWorld world;
+    Raven::ph::RigidBodyDescription floor{};
+    floor.Shape.Type = Raven::ColliderType::Plane;
+    floor.Type = Raven::BodyType::Static;
+    Raven::ph::RigidBodyDescription ball{};
+    ball.Shape.Type = Raven::ColliderType::Sphere;
+    ball.Shape.Radius = 0.5f;
+    ball.Pose.Position = {0.0f, 2.0f, 0.0f};
+    const auto floorId = world.CreateBody(floor);
+    const auto ballId = world.CreateBody(ball);
+    Check(floorId.IsValid() && ballId.IsValid(), "create rigid bodies");
+    for (int step = 0; step < 180; ++step)
+    {
+        Check(world.Step(1.0f / 60.0f) == Raven::ph::RigidBodyStepResult::Completed, "rigid body step");
+    }
+    Raven::ph::ShapePose pose{};
+    Check(world.TryGetPose(ballId, pose) && std::abs(pose.Position.y - 0.5f) < 0.01f, "ball rests on the floor");
+    Check(world.GetContacts().size() == 1, "rigid body contact");
+    Raven::ph::RigidBodyRayHit hit{};
+    Check(world.RayCast({0.0f, 5.0f, 0.0f}, {0.0f, -1.0f, 0.0f}, 10.0f, {}, hit) && hit.Body == ballId, "rigid body ray");
+    Check(world.DestroyBody(ballId) && world.IsAlive(ballId) == false && world.DestroyBody(ballId) == false, "destroy rigid body");
+}
+
 void TestLinearSolve()
 {
     // 2セルの Neumann Poisson。x0=0 の基準値に対し source=(-2,2) の解は (0,2)。
@@ -227,6 +254,7 @@ int main()
     TestGridAndView();
     TestSignedDistance();
     TestCollision();
+    TestRigidBodyWorld();
     TestLinearSolve();
     TestExecution();
     std::puts("Physics standalone external consumer PASS");
