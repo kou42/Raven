@@ -379,12 +379,6 @@
       "note": "RA実装計画。冒頭：承認前提案。計画書の配置承認は実装承認ではない。"
     },
     {
-      "path": "raven_ai_lab/RavenAI_RavenLab_Integrated_Roadmap.md",
-      "document_type": "roadmap",
-      "status": "draft",
-      "note": "RC共通基盤。冒頭：承認前設計案。各Phaseの開始承認は個別。"
-    },
-    {
       "path": "raven_ai_lab/RavenLab_Implementation_Roadmap.md",
       "document_type": "roadmap",
       "status": "draft",

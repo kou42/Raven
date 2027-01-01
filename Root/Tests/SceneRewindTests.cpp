@@ -1,6 +1,7 @@
 // Muninn（Scene状態の巻き戻し）MN00: 保存・復元後の再計算が元の計算と一致するかを確認する土台です。
 // 保存と復元は製品側のSceneSnapshotとSceneRewindHistoryだけで行い、試験から非公開の状態へは触れません。
 // GPUやWindowを使わず、PhysicsSimulationWorldの固定ステップだけを進めます。
+#include "Raven/Experiment/Environments/SceneEnvironmentAdapter.h"
 #include "Raven/Physics/Fluid/SPHSolver.h"
 #include "Raven/Physics/SoftBody/SoftBodyJelly.h"
 #include "Raven/Scene/Scene.h"
@@ -13,6 +14,7 @@
 #include "Raven/Scene/Tests/SceneSnapshotSelfTests.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -21,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <new>
 #include <string_view>
@@ -92,6 +95,193 @@ void Check(bool condition, const char* pMessage)
         ++g_FailureCount;
         std::fprintf(stderr, "FAILED: %s\n", pMessage);
     }
+}
+
+namespace Experiment = Raven::experiment;
+using ExperimentStatus = Experiment::ExperimentStatus;
+
+class ExperimentScene final : public Raven::Scene
+{
+public:
+    bool m_ShouldPause = false;
+    int m_GameUpdates = 0;
+    int m_BeforeSteps = 0;
+    int m_AfterSteps = 0;
+
+protected:
+    void OnUpdateGame(float) override
+    {
+        ++m_GameUpdates;
+        m_IsPaused = m_ShouldPause;
+    }
+    bool ShouldUpdateSimulation() const override { return m_IsPaused == false; }
+    void OnBeforePhysicsStep() override { ++m_BeforeSteps; }
+    void OnAfterPhysicsStep() override { ++m_AfterSteps; }
+
+private:
+    bool m_IsPaused = false;
+};
+
+class ExperimentLayer final : public Raven::Layer
+{
+public:
+    explicit ExperimentLayer(int& updates) : m_Updates(updates) {}
+    void OnUpdate(float) override { ++m_Updates; }
+
+private:
+    int& m_Updates;
+};
+
+class ExperimentTask final : public Experiment::SceneExperimentTask
+{
+public:
+    explicit ExperimentTask(Raven::Scene& scene)
+        : m_Entity(scene.CreateEntity("Experiment body"))
+    {
+        Raven::RigidBodyComponent body;
+        body.SetMass(1);
+        body.UseGravity = false;
+        body.AllowSleep = false;
+        scene.AddComponent<Raven::RigidBodyComponent>(m_Entity.GetIndex()) = body;
+
+        Raven::ColliderComponent collider;
+        collider.Type = Raven::ColliderType::Sphere;
+        collider.Radius = 0.2f;
+        scene.AddComponent<Raven::ColliderComponent>(m_Entity.GetIndex()) = collider;
+    }
+
+    const Experiment::ExperimentSchema& GetSchema() const noexcept override
+    {
+        return m_Schema;
+    }
+
+    ExperimentStatus ApplyAction(Raven::Scene& scene, const Experiment::Action& action) override
+    {
+        const float xForce = static_cast<float>(action.m_Values.front());
+        m_AppliedForces.push_back(xForce);
+        scene.GetPhysicsWorld().AddForce(scene, m_Entity, { xForce, 0, 0 });
+        return ExperimentStatus::Success;
+    }
+
+    Experiment::StepResult Observe(const Raven::Scene& scene) override
+    {
+        const auto index = m_Entity.GetIndex();
+        const float position = scene.GetComponent<Raven::TransformComponent>(index).Position.x;
+        const float velocity = scene.GetComponent<Raven::RigidBodyComponent>(index).LinearVelocity.x;
+        Experiment::StepResult result;
+        result.m_Observation.m_Values = { position, velocity };
+        result.m_Terminal = m_IsTerminal;
+        result.m_Status = m_ObservationStatus;
+        return result;
+    }
+
+    std::vector<float> m_AppliedForces;
+    bool m_IsTerminal = false;
+    ExperimentStatus m_ObservationStatus = ExperimentStatus::Success;
+
+private:
+    Raven::Entity m_Entity;
+    Experiment::ExperimentSchema m_Schema{
+        Experiment::ExperimentSchema::s_Version,
+        { { "x", "m", "world", 1, Experiment::DType::Float64, -100, 100 },
+          { "vx", "m/s", "world", 1, Experiment::DType::Float64, -100, 100 } },
+        { Experiment::ActionSpec{ { "force", "N", "world", 1, Experiment::DType::Float64, -10, 10 } } }
+    };
+};
+
+void TestSceneExperimentAdapter()
+{
+    const std::array<Experiment::Action, 4> actions{ {
+        { { 1 } }, { { 2 } }, { { -1 } }, { { 4 } }
+    } };
+    int layerUpdates = 0;
+    ExperimentScene scene;
+    scene.PushLayer(std::make_unique<ExperimentLayer>(layerUpdates));
+    ExperimentTask task(scene);
+    Experiment::SceneEnvironmentAdapter adapter(scene, task);
+    Experiment::Observation initial;
+    Check(adapter.BeginEpisode(initial) == ExperimentStatus::Success, "Scene adapter starts from initial observation");
+    const float dt = adapter.GetFixedDeltaSeconds();
+
+    scene.m_ShouldPause = true;
+    const auto paused = adapter.AdvanceFrame(dt * 5, actions);
+    Check(paused.m_ConsumedActions == 0 && paused.m_Steps.empty(), "paused frames do not consume actions");
+    Check(scene.m_GameUpdates == 1 && layerUpdates == 0, "GameLogic still runs and Scene Layers pause");
+
+    scene.m_ShouldPause = false;
+    const auto noTick = adapter.AdvanceFrame(dt / 2, actions);
+    Check(noTick.m_ConsumedActions == 0 && scene.m_BeforeSteps == 0, "sub-dt frames do not sample an action");
+    const auto catchUp = adapter.AdvanceFrame(dt * 4, actions);
+    Check(catchUp.m_Status == ExperimentStatus::Success && catchUp.m_ConsumedActions == 4
+        && catchUp.m_Steps.size() == 4 && scene.m_BeforeSteps == 4 && scene.m_AfterSteps == 4,
+        "a catch-up frame consumes four actions through normal fixed-step hooks");
+    Check(scene.m_GameUpdates == 3 && layerUpdates == 2, "Layers run once per updating frame");
+    Check(task.m_AppliedForces == std::vector<float>({1, 2, -1, 4}), "the task receives each supplied action exactly once");
+    if (catchUp.m_Steps.size() != actions.size())
+    {
+        return;
+    }
+
+    ExperimentScene separateScene;
+    ExperimentTask separateTask(separateScene);
+    Experiment::SceneEnvironmentAdapter separate(separateScene, separateTask);
+    Check(separate.BeginEpisode(initial) == ExperimentStatus::Success, "a second Scene starts independently");
+    for (std::size_t index = 0; index < actions.size(); ++index)
+    {
+        const auto frame = separate.AdvanceFrame(dt, std::span<const Experiment::Action>(actions).subspan(index, 1));
+        const auto& step = catchUp.m_Steps[index];
+        Check(step.m_AppliedAction == actions[index] && step.m_Result.m_PhysicsTick == index + 1
+            && step.m_Result.m_DecisionTick == index + 1, "each action is applied at its own tick");
+        Check(frame.m_Steps.size() == 1 && frame.m_Steps.front().m_Result == step.m_Result,
+            "the same action sequence yields the same rigid-body state at a different frame cadence");
+    }
+    Check(catchUp.m_Steps.back().m_Result.m_Observation.m_Values.back() > 0,
+        "the post-step observation contains integrated velocity");
+
+    for (std::size_t count : { 2u, 3u })
+    {
+        ExperimentScene groupedScene;
+        ExperimentTask groupedTask(groupedScene);
+        Experiment::SceneEnvironmentAdapter grouped(groupedScene, groupedTask);
+        Check(grouped.BeginEpisode(initial) == ExperimentStatus::Success, "the grouped Scene starts independently");
+        const auto frame = grouped.AdvanceFrame(dt * (static_cast<float>(count) + 0.5f), actions);
+        Check(frame.m_Steps.size() == count && frame.m_ConsumedActions == count
+            && frame.m_Steps.back().m_Result == catchUp.m_Steps[count - 1].m_Result,
+            "two- and three-step catch-up frames consume the corresponding prefix");
+    }
+
+    const auto empty = adapter.AdvanceFrame(dt, {});
+    Check(empty.m_Steps.empty() && adapter.GetClock().m_PhysicsTick == 4, "physics waits for an action");
+    const std::array<Experiment::Action, 1> bad{ { { { std::numeric_limits<double>::quiet_NaN() } } } };
+    const auto rejected = adapter.AdvanceFrame(dt, bad);
+    Check(rejected.m_Status == ExperimentStatus::NumericalFailure && rejected.m_ConsumedActions == 0
+        && adapter.GetClock().m_PhysicsTick == 4, "invalid action leaves the tick unchanged");
+
+    task.m_IsTerminal = true;
+    const auto end = adapter.AdvanceFrame(dt * 4.5f, actions);
+    Check(end.m_Steps.size() == 1 && end.m_ConsumedActions == 1 && end.m_Steps.front().m_Result.m_Terminal,
+        "terminal action prevents further catch-up decisions");
+
+    Check(separate.BeginEpisode(initial) == ExperimentStatus::Success, "a prepared Scene starts a new episode");
+    separateTask.m_ObservationStatus = ExperimentStatus::NumericalFailure;
+    const auto observationFailure = separate.AdvanceFrame(dt * 4.5f, actions);
+    Check(observationFailure.m_Status == ExperimentStatus::NumericalFailure && observationFailure.m_ConsumedActions == 1
+        && observationFailure.m_Steps.empty() && separate.GetClock().m_DecisionTick == 0,
+        "failed post-step observation reports the consumed action without committing a decision");
+    separateTask.m_ObservationStatus = ExperimentStatus::Success;
+    Check(separate.BeginEpisode(initial) == ExperimentStatus::Success, "the Scene can be explicitly rebased");
+    separateScene.OnUpdate(dt);
+    const auto stale = separate.AdvanceFrame(dt, actions);
+    Check(stale.m_Status == ExperimentStatus::StaleResult && stale.m_ConsumedActions == 0,
+        "an untracked physics step invalidates the episode");
+
+    Check(separate.BeginEpisode(initial) == ExperimentStatus::Success, "the episode is rebased after external update");
+    Raven::SceneSnapshot snapshot;
+    Check(snapshot.Capture(separateScene).IsSucceeded() && snapshot.Restore(separateScene).IsSucceeded(),
+        "a Scene snapshot is restored at the same world tick");
+    const auto rewound = separate.AdvanceFrame(dt, actions);
+    Check(rewound.m_Status == ExperimentStatus::StaleResult && rewound.m_ConsumedActions == 0,
+        "a restore invalidates the episode even when the world tick matches");
 }
 
 double GetElapsedMilliseconds(Clock::time_point start)
@@ -659,6 +849,12 @@ int main(int argc, char** argv)
     const SceneLayout animated{ "animated", 100, 3, 1.3f, false, false, 100 };
     try
     {
+        TestSceneExperimentAdapter();
+        if (argc > 1 && std::string_view(argv[1]) == "--experiment-only")
+        {
+            std::printf("Scene experiment adapter checks=%d failures=%d\n", g_CheckCount, g_FailureCount);
+            return g_FailureCount == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+        }
         Raven::tests::RunSceneSnapshotSelfTests();
         Raven::tests::RunSceneRewindHistorySelfTests();
         Raven::tests::RunSceneRewindParticipantSelfTests();

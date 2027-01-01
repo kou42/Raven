@@ -4,6 +4,9 @@
   <ItemGroup>
     <RavenFoundationSource Include="Raven\Core\Base.cpp" />
     <RavenFoundationSource Include="Raven\Experiment\Contracts\ExperimentSchema.cpp" />
+    <RavenFoundationSource Include="Raven\Experiment\Core\ExperimentRunner.cpp" />
+    <RavenFoundationSource Include="Raven\Experiment\Core\SeedSequence.cpp" />
+    <RavenFoundationSource Include="Raven\Experiment\Environments\OscillatorEnvironment.cpp" />
     <RavenFoundationSource Include="Raven\Core\Containers\Name.cpp" />
     <RavenFoundationSource Include="Raven\Core\Containers\String.cpp" />
     <RavenFoundationSource Include="Raven\Core\Containers\StringView.cpp" />
@@ -73,6 +76,12 @@
     <RavenFoundationHeader Include="Raven\Experiment\Contracts\Observation.h" />
     <RavenFoundationHeader Include="Raven\Experiment\Contracts\RunManifest.h" />
     <RavenFoundationHeader Include="Raven\Experiment\Contracts\StepResult.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Core\Environment.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Core\ExperimentClock.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Core\ExperimentRunner.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Core\RunBudget.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Core\SeedSequence.h" />
+    <RavenFoundationHeader Include="Raven\Experiment\Environments\OscillatorEnvironment.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\Array.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\BitSet.h" />
     <RavenFoundationHeader Include="Raven\Core\Containers\FixedVector.h" />

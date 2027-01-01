@@ -336,6 +336,24 @@ void Scene::OnDestroy()
     m_PhysicsAccumulator = 0.0f;
 }
 
+bool Scene::UpdateWithFixedStepControl(float dt, FixedStepControl& control)
+{
+    if (m_pFixedStepControl != nullptr)
+    {
+        return false;
+    }
+
+    struct ControlScope
+    {
+        FixedStepControl*& m_pSlot;
+        ~ControlScope() { m_pSlot = nullptr; }
+    };
+    const ControlScope scope{m_pFixedStepControl};
+    m_pFixedStepControl = &control;
+    OnUpdate(dt);
+    return true;
+}
+
 void Scene::OnUpdate(float dt)
 {
     Diagnostics::ProfiledTraceScope trace("Scene.Update", Diagnostics::DiagnosticCategory::Runtime);
@@ -495,13 +513,23 @@ void Scene::OnUpdatePhysics(float dt)
     while (m_PhysicsAccumulator >= m_FixedDeltaTime
         && fixedStepCount < m_MaxPhysicsStepsPerFrame)
     {
+        if (m_pFixedStepControl != nullptr && m_pFixedStepControl->BeforeStep() == false)
+        {
+            break;
+        }
+
         // Fixed timestepが1 Application frame中に複数回走った場合、Physics Stateだけを連続して進めます。
         // SoftBody Mesh/GPU同期はloop終了後へ集約し、catch-up途中Stateの不要なuploadを避けます。
         {
             Diagnostics::ProfiledTraceScope trace("Physics.FixedStep", Diagnostics::DiagnosticCategory::Physics);
             OnBeforePhysicsStep();
+            const auto tickBefore = m_pFixedStepControl != nullptr ? m_PhysicsWorld.GetSimulationTick() : 0;
             m_PhysicsWorld.StepSimulation(*this, m_FixedDeltaTime);
             OnAfterPhysicsStep();
+            if (m_pFixedStepControl != nullptr)
+            {
+                m_pFixedStepControl->AfterStep(m_PhysicsWorld.GetSimulationTick() == tickBefore + 1);
+            }
         }
         m_PhysicsAccumulator -= m_FixedDeltaTime;
         ++fixedStepCount;
@@ -515,6 +543,7 @@ void Scene::OnUpdatePhysics(float dt)
 
     // 遅いframeの遅れを全て次frameへ持ち越すと、catch-up自身が次の遅れを作り続けます。
     // 上限到達後は整数step分だけ破棄し、1step未満の端数は保持して通常時の時間積分を維持します。
+    // 実験側からactionが届かなかった場合も同じ扱いとし、次frameで未実行分をまとめて消化しません。
     // Solverのdtを大きくして追いつかせないため、衝突・XPBD・Rigid/Soft反作用の順序と精度は変わりません。
     // 過負荷時はPhysicsの進行時間が実時間より短くなるため、破棄量も必ず診断へ公開します。
     float droppedTime = 0.0f;

@@ -740,6 +740,19 @@ D:.
     |   |   |   |   |   Observation.h
     |   |   |   |   |   RunManifest.h
     |   |   |   |   |   StepResult.h
+    |   |   |   +---Core
+    |   |   |   |   |   Environment.h
+    |   |   |   |   |   ExperimentClock.h
+    |   |   |   |   |   ExperimentRunner.cpp
+    |   |   |   |   |   ExperimentRunner.h
+    |   |   |   |   |   RunBudget.h
+    |   |   |   |   |   SeedSequence.cpp
+    |   |   |   |   |   SeedSequence.h
+    |   |   |   +---Environments
+    |   |   |   |   |   OscillatorEnvironment.cpp
+    |   |   |   |   |   OscillatorEnvironment.h
+    |   |   |   |   |   SceneEnvironmentAdapter.cpp
+    |   |   |   |   |   SceneEnvironmentAdapter.h
     |   |   |   \---Recording
     |   |   |           EpisodeReader.cpp
     |   |   |           EpisodeReader.h

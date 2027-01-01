@@ -448,6 +448,7 @@ public:
     void SetConservationMonitor(PhysicsConservationMonitor* pMonitor);
     PhysicsConservationMonitor* GetConservationMonitor() const { return m_pConservationMonitor; }
     void SynchronizeOutputs();
+    std::uint64_t GetSimulationTick() const noexcept { return m_SimulationTick; }
 
     // Rigid -> Soft Sphere Collider同期Bindingを登録します。
     // TargetSolver + TargetColliderIndexを一意な同期先として扱い、同一Soft Colliderへ

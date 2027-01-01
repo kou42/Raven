@@ -2,6 +2,10 @@
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Raven" />
+    <Filter Include="Raven\Experiment" />
+    <Filter Include="Raven\Experiment\Environments" />
+    <ClCompile Include="Raven\Experiment\Environments\SceneEnvironmentAdapter.cpp"><Filter>Raven\Experiment\Environments</Filter></ClCompile>
+    <ClInclude Include="Raven\Experiment\Environments\SceneEnvironmentAdapter.h"><Filter>Raven\Experiment\Environments</Filter></ClInclude>
     <Filter Include="Raven\AI" />
     <Filter Include="Raven\AI\Core" />
     <Filter Include="Raven\AI\Evaluation" />

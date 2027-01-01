@@ -37,6 +37,7 @@ class SceneRewindRegistration;
 struct SceneRewindParticipantList;
 class SceneSnapshot;
 struct SceneRewindSettings;
+namespace experiment { class SceneEnvironmentAdapter; }
 
 class Scene
 {
@@ -286,6 +287,19 @@ private:
     const ComponentStorage<T>* FindStorage() const;
 
 private:
+
+    friend class experiment::SceneEnvironmentAdapter;
+    class FixedStepControl
+    {
+    public:
+        virtual ~FixedStepControl() = default;
+        virtual bool BeforeStep() = 0;
+        virtual void AfterStep(bool didAdvance) = 0;
+    };
+
+    // 制御の借用はOnUpdate呼び出し中だけ有効。通常のScene更新と同じ仮想入口を経由する。
+    bool UpdateWithFixedStepControl(float dt, FixedStepControl& control);
+    FixedStepControl* m_pFixedStepControl = nullptr;
 
     void ApplyRewindRequest();
     void CaptureRewindFrame();
