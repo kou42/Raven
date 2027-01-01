@@ -373,12 +373,6 @@
       "note": "—"
     },
     {
-      "path": "raven_ai_lab/RavenAI_Implementation_Roadmap.md",
-      "document_type": "roadmap",
-      "status": "draft",
-      "note": "RA実装計画。冒頭：承認前提案。計画書の配置承認は実装承認ではない。"
-    },
-    {
       "path": "raven_ai_lab/RavenLab_Implementation_Roadmap.md",
       "document_type": "roadmap",
       "status": "draft",

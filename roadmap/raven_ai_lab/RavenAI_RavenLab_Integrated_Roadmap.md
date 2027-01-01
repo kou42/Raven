@@ -346,7 +346,7 @@ g++ -std=c++20 -Wall -Wextra -Werror -O0 -g -I Root/Root \
 | 0 | RC00 | RL00 | RA00 | 現状・リンク・API表、全て未着手 |
 | 1 | RC01 | RL01 | RA01 | 共通schema、GUI、ML数値契約 |
 | 2 | RC02A | RL02A→RL02B | RA02 | Geometry MVP、純CPU環境、policy/model最小テスト |
-| 3 | RC03 | RL03/04 | RA03/RA04 | 人間記録/模倣学習、モデル保存・評価 |
+| 3 | RC03 | RL03/04 | RA02B→RA03/RA04 | 人間記録/模倣学習、モデル保存・評価 |
 | 4 | RC02B→RC04 | RL05→RL06 | RA04のCharacter連携→RA07（復元連携） | Sceneの正規更新とMuninnによる観察・分岐 |
 | 5 | RC05（適宜） | RL07/08/09/10 | RA05/RA06 | 制御、信号、科学計算、RL、最適化 |
 | 6 | RC05の配布確定 | RL11/12/13/14 | RA08/09/10/11 | 運用、応用AI、バッチ、追加backend |
@@ -354,7 +354,7 @@ g++ -std=c++20 -Wall -Wextra -Werror -O0 -g -I Root/Root \
 厳密な依存:
 - RC00→RC01→RC02A→RC03→RC04（RC02Bも必要）→RC05（初期接続はRC01/02だけでも許容、正式統合はRC04後）
 - RL00とRA00はRC00開始の分析を再利用し、個別機能設計を追記。RL01はRC01後、RL02BはRL02A後。RL03/04/07/08/09はMVP後に選択できる。
-- RA01→RA02→RA03→RA04。RA03の収録はRC03、Characterの実利用はRC02B。純CPU行動模倣の開始にRL05/RL06は不要。
+- RA01→RA02→RA02B→RA03→RA04。RA02Bは共通のExperimentSchemaを変更するため、着手前にRC03の記録とRavenLabへの影響を確認する。RA03の収録はRC03、Characterの実利用はRC02B。純CPU行動模倣の開始にRL05/RL06は不要。
 - RA05（RL）とRA06（探索/逆問題）はRC02A/RC03で独立環境から開始し、RA07はRC04とRA04の後。RA07は全AI (RL含む)を必須にしない。
 - RL05はRC02B、RL06はRC04、RL13はRA06、RL14はRA03/04・RC04＋表示対象のAIフェーズ完了が必要。
 - 1 milestoneごと承認、ブランチ作成・build/test・PR、停止。表は依存関係であり自動実行スケジュールではない。
