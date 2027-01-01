@@ -1,5 +1,7 @@
 #include "Raven/Physics/Conservation/MassProperties/PrimitiveMassProperties.h"
 #include "Raven/Physics/Continuum/LinearElasticMaterial.h"
+#include "Raven/Physics/Field/DenseSDFGrid.h"
+#include "Raven/Physics/Field/DenseSDFSource.h"
 #include "Raven/Physics/Numerical/Execution/CPU/CpuDotProduct.h"
 #include "Raven/Physics/Numerical/Grid/FieldView.h"
 #include "Raven/Physics/Numerical/Grid/SparseTileGrid.h"
@@ -71,6 +73,29 @@ void TestGridAndView()
     Check(grid->AddTile({1, 0, 0}), "add tile");
     Check(grid->GetActiveTiles().size() == 2, "tile count");
     Check(grid->RemoveTile({0, 0, 0}) && grid->Sample({7, 2, 3}) == 0.0, "remove tile");
+}
+
+void TestSignedDistance()
+{
+    // 外部で用意した形状と格子から、GPU資源なしで距離配列と法線を得る。
+    const auto sphere = Raven::ph::DenseSDFSource::CreateSphere({0.0f, 0.0f, 0.0f}, 1.0f);
+    Check(sphere.has_value(), "sdf sphere");
+    const Raven::ph::DenseSDFGrid grid{{-1.5f, -1.5f, -1.5f}, {1.0f, 1.0f, 1.0f}, {3, 3, 3}};
+    std::vector<float> distances;
+    for (std::uint32_t z = 0; z < grid.Size[2]; ++z)
+    {
+        for (std::uint32_t y = 0; y < grid.Size[1]; ++y)
+        {
+            for (std::uint32_t x = 0; x < grid.Size[0]; ++x)
+            {
+                distances.push_back(sphere->Evaluate(grid.GetCellCenter(x, y, z)));
+            }
+        }
+    }
+    const auto view = grid.TryGetDistanceView(distances);
+    Check(view.has_value() && *view->TryGet({1, 1, 1}) == -1.0f && *view->TryGet({2, 1, 1}) == 0.0f, "sdf distance view");
+    Raven::math::Vec3 normal{};
+    Check(grid.TryGetNormal(distances, {1, 1, 1}, normal) == false, "sdf normal is undefined at the sphere center");
 }
 
 void TestLinearSolve()
@@ -159,6 +184,7 @@ int main()
 {
     TestMassAndMaterial();
     TestGridAndView();
+    TestSignedDistance();
     TestLinearSolve();
     TestExecution();
     std::puts("Physics standalone external consumer PASS");

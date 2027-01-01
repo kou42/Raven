@@ -1,4 +1,4 @@
-"""Build and test PHS02, including a separately configured external consumer."""
+"""Build and test the standalone CPU physics library (PHS01-PHS03), including a separately configured external consumer."""
 import argparse
 import ast
 from collections import Counter
@@ -13,6 +13,16 @@ import xml.etree.ElementTree as ET
 
 
 ALLOWED_MODULES = {"Physics", "Math", "Core", "Graph"}
+# PHS03で承認範囲に加えたField / Grid / SDF。PHS00の33件の基準は変更しない。
+PHS03_SOURCES = {
+    "Physics/Collision/StaticSDFCollider.cpp",
+    "Physics/Coupling/ConservativeGridTransfer.cpp",
+    "Physics/Electromagnetism/GridElectromagnetism.cpp",
+    "Physics/Field/DenseSDFGrid.cpp",
+    "Physics/Field/DenseSDFSource.cpp",
+    "Physics/Field/SparseSDFSnapshot.cpp",
+    "Physics/Thermal/GridTemperatureField.cpp",
+}
 
 
 def verify_manifest(root):
@@ -26,8 +36,9 @@ def verify_manifest(root):
     expected = next(ast.literal_eval(node.value) for node in baseline.body
                     if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "MINIMAL"
                                                            for target in node.targets))
-    if tuple(sources) != expected or len(set(sources)) != 33:
-        raise ValueError("PHS01 manifest does not match the approved PHS00 33-source set")
+    baseline_sources = tuple(source for source in sources if source not in PHS03_SOURCES)
+    if baseline_sources != expected or len(expected) != 33 or len(sources) != 40 or not PHS03_SOURCES <= set(sources):
+        raise ValueError("Manifest does not match the PHS00 33-source baseline plus the PHS03 sources")
     owners = {source: [] for source in sources}
     project_root = root / "Root/Root"
     for props in project_root.glob("*.Items.props"):
@@ -164,7 +175,7 @@ def main():
         run([ctest, "--test-dir", str(external), "-C", config, "--output-on-failure", "--no-tests=error"], output / f"consumer-ctest-{config}.log")
         report[config]["external_consumer"] = "passed"
         (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(f"PHS02 PASS: {', '.join(configs)}", flush=True)
+    print(f"Physics standalone PASS: {', '.join(configs)}", flush=True)
 
 
 if __name__ == "__main__":

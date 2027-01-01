@@ -90,3 +90,14 @@ find_package(Threads REQUIRED)
 target_link_libraries(PhysicsStandaloneMeasurement PRIVATE Threads::Threads)
 add_test(NAME PhysicsStandaloneMeasurement COMMAND PhysicsStandaloneMeasurement)
 set_tests_properties(PhysicsStandaloneMeasurement PROPERTIES TIMEOUT 120)
+
+# PHS03: 製品archiveとCPU公開ヘッダーだけでField / Grid / SDFを評価する。
+raven_physics_test(PhysicsStandalonePHS03 PHS03Tests.cpp)
+
+# 従来のDenseSDF.h / SparseSDF.hのソース互換を、GPU実装をテスト専用に加えて確認する。
+# GPU APIの宣言（RHICompute.h）だけを使い、Graphics SDKとBackendはリンクしない。製品archiveには追加しない。
+raven_physics_test(PhysicsStandaloneSDFCompatibility
+    SDFCompatibilityTests.cpp
+    "${raven_include_root}/Raven/Physics/Field/DenseSDF.cpp"
+    "${raven_include_root}/Raven/Physics/Field/SparseSDF.cpp"
+)
