@@ -24,7 +24,7 @@ tags:
 - 対象: `kou42/Raven` / `master` / [基準コミット 2defbb6569b4b2bc6583a4a69455361b4bba32fe](https://github.com/kou42/Raven/commit/2defbb6569b4b2bc6583a4a69455361b4bba32fe)（PR #678 マージ後）
 - 前回調査基準: [79859168d0b02f1803e426ff620e76c36c800aa3](https://github.com/kou42/Raven/commit/79859168d0b02f1803e426ff620e76c36c800aa3)。比較した差分はロードマップ・一覧・legacy分類のみで、Physics製品コードに変更なし。
 - 主対象: `Root/Root/Raven/Physics`、その依存する Math / Core / Graph、Scene / RHI / Diagnostics の接続境界、MSBuild / CMake / テスト。
-- ステータス: **in-progress（PHS00/PHS01マージ済み、PHS01 Windows/Linux独立CI成功、PHS02マージ済み・独立CI成功、PHS03マージ済み・CI成功、PHS04A/PHS04Bマージ済み・CI成功、PHS05A/PHS05Bマージ済み・CI成功、反発係数とSleepの修正（#687）とPHS06A/PHS06Bをレビュー待ち、GPU実機/全体回帰は未確認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
+- ステータス: **in-progress（PHS00/PHS01マージ済み、PHS01 Windows/Linux独立CI成功、PHS02マージ済み・独立CI成功、PHS03マージ済み・CI成功、PHS04A/PHS04Bマージ済み・CI成功、PHS05A/PHS05Bマージ済み・CI成功、反発係数とSleepの修正（#687）マージ済み・CI成功、PHS06A/PHS06Bをレビュー待ち、GPU実機/全体回帰は未確認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
 
 ## 1. 目的・採用範囲
 
@@ -491,7 +491,7 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 
 2027-01-01: #686マージ、独立CPU CIとWindows Build（Debug/Release）の成功を確認。ユーザーの依頼（21:51 JST）により、反発係数が速度の反復2回以上で働かない動作と、接触中の剛体がSleepした次のStepで起きる動作を修正した。CPUライブラリへ `RigidBodySleep.cpp` を加え、Jobs/Heap有効で61 cpp、両方無効で53 cpp。詳細: [PHS05 Implementation §5](Raven_Physics_Standalone_PHS05_Implementation.md#5-変更前からあった動作の修正686マージ後)。
 
-2027-01-01: 同じ依頼により、PHS06A・PHS06Bを実装。熱・電磁気・天体の計算をSceneから分け、流体・柔体・連続体とともにCPUライブラリへ63 cppを追加。Linuxの各構成・既存自己テスト・Scene経路の変更前後のビット一致を確認。
+2027-01-01: #687マージ、独立CPU CIとWindows Build（Debug/Release）の成功を確認。同じ依頼により、PHS06A・PHS06Bを実装。熱・電磁気・天体の計算をSceneから分け、流体・柔体・連続体とともにCPUライブラリへ63 cppを追加。Linuxの各構成・既存自己テスト・Scene経路の変更前後のビット一致を確認。
 
 ### 次の確認 — PHS06A / PHS06Bレビュー
 
