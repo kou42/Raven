@@ -1,4 +1,5 @@
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
+#include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHIBuffer.h"
 #include "Raven/Platform/OpenGL/RHI/OpenGLRHITexture.h"
 #include "Raven/Platform/OpenGL/OpenGLContext.h"
@@ -195,6 +196,16 @@ RHIBackend OpenGLRHIDevice::GetBackend() const
 RHIContextIdentity OpenGLRHIDevice::GetIdentity() const
 {
     return OpenGLContext::GetCurrentIdentity();
+}
+
+RHIComputeCapabilities OpenGLRHIDevice::QueryComputeCapabilities() const
+{
+    return QueryOpenGLComputeCapabilities();
+}
+
+Ref<RHIComputeCommandEncoder> OpenGLRHIDevice::CreateComputeCommandEncoder()
+{
+    return CreateOpenGLComputeCommandEncoder();
 }
 
 bool OpenGLRHIDevice::GetGraphicsPipelineTarget(RHIGraphicsPipelineTarget& target) const

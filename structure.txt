@@ -2151,6 +2151,8 @@ D:.
     |   |   |   |   |   OpenGLClearContext.h
     |   |   |   |   |   OpenGLContext.cpp
     |   |   |   |   |   OpenGLContext.h
+    |   |   |   |   |   OpenGLContextRegistry.cpp
+    |   |   |   |   |   OpenGLContextRegistry.h
     |   |   |   |   |   OpenGLFramebuffer.cpp
     |   |   |   |   |   OpenGLFramebuffer.h
     |   |   |   |   |   OpenGLOffscreenRenderTarget.cpp

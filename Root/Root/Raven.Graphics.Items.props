@@ -25,6 +25,7 @@
     <RavenGraphicsSource Include="Raven\Platform\DirectX12\DX12TimestampQueries.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLClearContext.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLContext.cpp" />
+    <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLContextRegistry.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLFramebuffer.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLOffscreenRenderTarget.cpp" />
     <RavenGraphicsSource Include="Raven\Platform\OpenGL\OpenGLPipeline.cpp" />
@@ -125,6 +126,7 @@
     <RavenGraphicsHeader Include="Raven\Platform\DirectX12\DX12TimestampQueries.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLClearContext.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLContext.h" />
+    <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLContextRegistry.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLFramebuffer.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLOffscreenRenderTarget.h" />
     <RavenGraphicsHeader Include="Raven\Platform\OpenGL\OpenGLPipeline.h" />
