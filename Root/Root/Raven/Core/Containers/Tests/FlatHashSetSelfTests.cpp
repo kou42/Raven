@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace Raven::tests
@@ -343,6 +344,38 @@ void RunFlatHashSetSelfTests()
         assert(stress.size() == 2048);
         assert(stress.tombstone_count() == 0);
     }
+
+    // 容量上限で要素自身を再挿入しても再配置せず、取得済みポインタを維持します。
+    FlatHashSet<std::string> selfInsert(stressAllocator);
+    for (int index = 0; index < 5; ++index)
+    {
+        assert(selfInsert.insert(std::string(40, static_cast<char>('a' + index))).second);
+    }
+    const std::size_t selfInsertCapacity = selfInsert.capacity();
+    const std::string* pSelfKey = selfInsert.find(std::string(40, 'a'));
+    const auto selfInsertResult = selfInsert.insert(*pSelfKey);
+    assert(selfInsertResult.second == false);
+    assert(selfInsertResult.first == pSelfKey);
+    assert(selfInsert.capacity() == selfInsertCapacity);
+    assert(selfInsert.size() == 5);
+
+    // 容量上限付近のerase / insertでも、再配置回数が操作数に比例しないことを確認します。
+    FrameAllocator churnAllocator(4 * 1024 * 1024);
+    FlatHashSet<int> churn(churnAllocator);
+    churn.reserve(700);
+    const int churnCount = static_cast<int>((churn.capacity() / 10) * 7) - 1;
+    for (int key = 0; key < churnCount; ++key)
+    {
+        assert(churn.insert(key).second);
+    }
+    const std::size_t allocationsBeforeChurn = churnAllocator.GetAllocationCount();
+    for (int key = 0; key < 4096; ++key)
+    {
+        assert(churn.erase(key));
+        assert(churn.insert(key + churnCount).second);
+    }
+    assert(churn.size() == static_cast<std::size_t>(churnCount));
+    assert(churnAllocator.GetAllocationCount() - allocationsBeforeChurn <= 8);
 
     // ========================================================================
     // 9. 空コンテナ / 容量境界 / reserveオーバーフロー

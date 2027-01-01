@@ -12,6 +12,13 @@
 
 namespace Raven
 {
+#if defined(_MSC_VER)
+#define RAVEN_FLAT_HASH_SET_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define RAVEN_FLAT_HASH_SET_NOINLINE __attribute__((noinline))
+#else
+#define RAVEN_FLAT_HASH_SET_NOINLINE
+#endif
 
 // ============================================================================
 // FlatHashSet
@@ -230,7 +237,15 @@ private:
     [[nodiscard]] static std::size_t CapacityForElementCount(std::size_t elementCount);
 
 
+    [[nodiscard]] static std::size_t MaxLoadCount(std::size_t capacity) noexcept;
+
+
     [[nodiscard]] bool NeedsGrowForInsert() const;
+
+
+    // 再配置が必要な低頻度経路です。重複Keyなら再配置せず既存要素を返し、それ以外はnullptrを返します。
+    // inline展開せず、通常のinsert命令列を小さく保ちます。
+    RAVEN_FLAT_HASH_SET_NOINLINE const Key* FindOrGrowForInsert(const Key& key);
 
 
     template<typename KeyValue>
@@ -258,6 +273,7 @@ private:
     Hasher m_Hasher{};
     KeyEqual m_KeyEqual{};
 };
+#undef RAVEN_FLAT_HASH_SET_NOINLINE
 
 } // namespace Raven
 

@@ -127,9 +127,16 @@ public:
 private:
     static constexpr std::size_t MinimumCapacity = 8;
     std::size_t FindIndex(const Key& key) const;
+    static std::size_t MaxLoadCount(std::size_t capacity) noexcept;
+    std::size_t CapacityForNextInsert() const;
     // Growthの低頻度slow pathをinline展開せず、通常のemplace命令列とI-cacheを小さく保ちます。
-    RAVEN_FLAT_HASH_MAP_NOINLINE void PrepareForInsert();
+    template<typename KeyArg, typename ValueArg>
+    RAVEN_FLAT_HASH_MAP_NOINLINE std::pair<Value*, bool> GrowAndEmplace(KeyArg&& key, ValueArg&& value);
     void Rehash(std::size_t capacity);
+    // insertPendingは新テーブルへ追加要素を構築し、追加した要素数を返します。
+    // 旧テーブルの破棄より前に呼ぶため、追加要素の引数が旧要素を参照していても安全です。
+    template<typename InsertPending>
+    void RehashWith(std::size_t capacity, InsertPending&& insertPending);
     static void DestroyOccupiedSlots(Slot* slots, std::size_t capacity) noexcept;
     void Release();
     void MoveFrom(FlatHashMap&& other) noexcept;
