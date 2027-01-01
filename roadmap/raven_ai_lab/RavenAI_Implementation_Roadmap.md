@@ -7,14 +7,14 @@ document_type: roadmap
 status: in-progress
 verification: partial
 reviewed_at: "2027-01-01"
-scope: "RA00〜RA12。RA00〜RA02は実装済み。今回の更新は外部での利用と自作学習の計画。"
-status_evidence: "RA00_Baseline.mdの検証結果、本文2.4節と10節の進捗チェックリスト。"
+scope: "RA00〜RA12。RA00〜RA02Bは実装済み。今回の更新はRA02Bの3択以上の操作と範囲のない観測。"
+status_evidence: "RA00_Baseline.mdの検証結果、本文RA02B節の実装結果、10節の進捗チェックリスト。"
 ---
 
 # RavenAI — 機械学習・模倣学習・自律制御の実装計画書
 
 - 作成日: 2026-12-30 JST
-- 版: 1.1（2027-01-01 JST改訂）。RA00〜RA02は実装済み、RA02B以降は承認前提案
+- 版: 1.1（2027-01-01 JST改訂）。RA00〜RA02Bは実装済み、RA03以降は承認前提案
 - 1.1の変更: 外部環境での評価（2.4節）、自作学習と外部利用の方針（4.4節）、RA02B・RA04C・RA12の追加、RA10の分割。ユーザーが2027-01-01に計画書への反映を承認。各マイルストーンの実装は別に承認を得る
 - 対象: kou42/Raven / master [35c86b54d302e6fd35d0f46a6b4eb81c55628196](https://github.com/kou42/Raven/commit/35c86b54d302e6fd35d0f46a6b4eb81c55628196)（PR #662、Muninn MN06）
 - 正本配置: `roadmap/raven_ai_lab/`（統合文書・Lab計画と同じフォルダ。2026-12-30のユーザー指定）
@@ -101,8 +101,8 @@ RavenはGPU Computeと各RHIを持つが、学習用matmul/elementwise/reduction
 
 | 不足 | 確認した事実 | 対応先 |
 |---|---|---|
-| 3択以上の操作 | ActionKindはContinuous、UnitVector、Binaryだけ。MountainCar-v0の3択をBinary 3個で代用すると、5,499回中234回で選択が1つに定まらない | RA02B |
-| 範囲のない観測 | ExperimentSchema::Validateは無限の上下限を拒否する。CartPole-v1の本来の定義は使えない | RA02B |
+| 3択以上の操作 | ActionKindはContinuous、UnitVector、Binaryだけ。MountainCar-v0の3択をBinary 3個で代用すると、5,499回中234回で選択が1つに定まらない | RA02B（実装済み） |
+| 範囲のない観測 | ExperimentSchema::Validateは無限の上下限を拒否する。CartPole-v1の本来の定義は使えない | RA02B（実装済み） |
 | 正規化 | 未実装 | RA03 |
 | 外部の操作記録 | 取り込む形式と手順が未定義 | RA03 |
 | モデルの保存 | 未実装 | RA04A |
@@ -305,6 +305,31 @@ checkpoint/
 - ExperimentSchemaは記録とRavenLabも使う。schemaの版を上げるか、以前の記録を読めるかを、着手前に調べて提示する。
 **テスト:** 手計算の損失、中心差分とReverseTapeによる勾配、選択肢2個でのBinaryとの整合、mask、極端なlogit、選択肢の範囲外、範囲なしの観測、既存schemaの回帰、以前の記録の読み込み。
 **完了条件:** 3択の課題で、方策が常に1つの選択を返す。範囲のない観測を持つ課題を、手で範囲を補わずに定義できる。既存の連続値、方向、ON/OFFの結果が変わらない。
+
+**実装結果（2027-01-01 JST、基準master [dca532e](https://github.com/kou42/Raven/commit/dca532e)）**
+
+| 項目 | 規則 |
+|---|---|
+| 選択の値 | ActionKind::Categorical。0から始まる番号を1つの値で記録し、範囲は[0, 選択肢の数 - 1]。Dimensionは独立した選択の数 |
+| 出力の並び | 連続値、Binary、Categoricalの順。モデルの出力は選択ごとに選択肢の数だけlogitを持つ（GetModelOutputDimension） |
+| 正解の行列 | 選択ごとに番号を入れた1列。one-hotは使わない |
+| 同点、使えない選択肢 | 番号の小さい方を選ぶ。推論時にallowedで除外でき、選べるものがなければ失敗 |
+| 不正な番号 | 範囲外と小数は近い番号へ直さず、失敗とする |
+| 中立の行動 | PolicySchemaのm_NeutralCategoriesで選択ごとに指定する。省略はできない |
+| 範囲なしの観測 | FeatureSpecのm_IsBoundedをfalseにし、上下限は0のままにする。行動では使えない。片側だけの範囲は表せない |
+| schemaの版 | 範囲なしを含む場合だけ2、それ以外は1。一致しなければUnsupported |
+| 記録 | 版2のmanifestは、範囲なしの上下限をnullで保存する。episodeの行は版1のまま |
+
+| 環境 | 結果 |
+|---|---|
+| Linux、g++ -O2、clang++ -O2、g++のASanとUBSan | AIの3テスト、計4,804件で失敗0 |
+| Linux、g++ Debug / Release | test-linux-experiment.shの全テスト成功 |
+| Linux、clang++ Release | test-linux-scene-rewind.sh 751件で失敗0 |
+| 変更前との互換 | 範囲がある場合のmanifestとepisodeは、変更前のコードの出力とバイト単位で一致。相互に読み取り成功 |
+| 合成した3択と2択の課題（未使用の1,000件） | 正解率0.992と0.997。多数派だけの予測は0.376と0.594。全件で1つの選択を返した |
+| 既存の追従の課題 | 平均二乗誤差0.00357、平均絶対誤差0.0467で、RA02の記録と同じ |
+
+未検証: WindowsでのAIとExperimentのテスト実行（PCに接続できなかったため）。学習データごとに使えない選択肢を変える機能は、データ形式を決めるRA03で扱う。
 
 ### RA03 — Dataset・収録・Behavior Cloning（CPU MVP）
 
@@ -557,14 +582,14 @@ RA10Aは必須、RA10Bは任意とし、それぞれ別に承認を得る。
 
 1. 共通RC00とRA00の基準確定を個別ゲートで進める。全実装の着手承認とは別。
 2. RC01/RA01を実施後、RC02AとRA02で純CPU toyの学習/推論数値を確立。
-3. RA02Bで操作と観測の契約を広げた後、RC03/RA03でrecorded demonstration→dataset→fit→評価を完成。
+3. RC03/RA03でrecorded demonstration→dataset→fit→評価を完成。
 4. RA04A/Bでモデル保存とCharacterの操作模倣を実演。RA04CでONNXへ書き出す。
 5. 自作学習は、RA12AのAdam、RA12BのCNN、RA09のGPUの順に、必要性を確認して進める。
 6. RA07のMuninn連携とRL14の比較UIへ接続し、RA05/06以降は実験需要を見て選択。
 
-- [x] RA00 / [x] RA01 / [x] RA02（閉ループの評価はRC02Aの後） / [ ] RA02B / [ ] RA03 / [ ] RA04A / [ ] RA04B / [ ] RA04C
+- [x] RA00 / [x] RA01 / [x] RA02（閉ループの評価はRC02Aの後） / [x] RA02B / [ ] RA03 / [ ] RA04A / [ ] RA04B / [ ] RA04C
 - [ ] RA05A / [ ] RA05B / [ ] RA06 / [ ] RA07 / [ ] RA08 / [ ] RA09 / [ ] RA10A / [ ] RA10B / [ ] RA11 / [ ] RA12A / [ ] RA12B
 
 開始前に目的・差分対象・実行テスト・完了条件・既知リスク・既存APIとの依存を提示。承認後に最小差分で実装、structure.txt/filters更新、日本語commit・feature PR、テスト結果と未検証を報告し停止。
 
-本書はRavenの既存コードを再利用する設計案であり、RA02B以降が実装済み、人間の操作の学習性能が確認済み、任意のSceneがheadlessで動作可能という意味ではない。モデル構成、指標、メモリ予算、ファイル名/配置、学習方式は提案。独自実装と既存外部学習器の採用は段階ごとに再評価する。
+本書はRavenの既存コードを再利用する設計案であり、RA03以降が実装済み、人間の操作の学習性能が確認済み、任意のSceneがheadlessで動作可能という意味ではない。モデル構成、指標、メモリ予算、ファイル名/配置、学習方式は提案。独自実装と既存外部学習器の採用は段階ごとに再評価する。

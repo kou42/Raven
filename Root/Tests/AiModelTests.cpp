@@ -122,6 +122,83 @@ void TestLoss()
     Check(result.m_Binary == 2000.0, "extreme logits value");
 }
 
+void TestCategoricalLoss()
+{
+    // 出力は連続値1、二値1、3択、2択の順です。正解の行列では、選択ごとに番号を1列で持ちます。
+    const Ai::LossConfig config{ 1, 1.0, 1.0, { 3, 2 }, 2.0 };
+    Check(config.GetTargetDimension(7) == 4, "target dimension");
+    const auto prediction = Make(2, 7, { 1, 0, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 2, -1 });
+    const auto target = Make(2, 4, { 0, 1, 1, 0, 0, 1, 2, 1 });
+    Ai::LossResult result;
+    Matrix gradient;
+    CheckStatus(Ai::ComputeLoss(config, prediction.GetView(), target.GetView(), result, gradient), AiStatus::Success, "categorical loss");
+    // 1行目は1.40760596...とlog 2、2行目はlog 3とlog(1+e^3)です。
+    const double expected = (1.4076059644443804 + std::log(2.0) + std::log(3.0) + 3.0485873515737421) / 2;
+    Check(Near(result.m_Categorical, expected, 1e-14), "categorical loss value");
+    Check(Near(result.m_Total, result.m_Continuous + result.m_Binary + 2.0 * expected, 1e-14), "categorical weight");
+    Check(Near(gradient(0, 3), 0.24472847105479764 - 1.0, 1e-15) && Near(gradient(0, 5), -0.5, 1e-15), "categorical gradient");
+
+    const auto logits = Make(1, 7, { 1, 0, 1, 2, 3, 0.5, -0.5 });
+    const auto labels = Make(1, 4, { 0, 1, 1, 0 });
+    CheckStatus(Ai::ComputeLoss(config, logits.GetView(), labels.GetView(), result, gradient), AiStatus::Success, "tape fixture");
+    const auto tape = Math::ReverseGradient([](const auto& z)
+    {
+        return (Log(Exp(z[0]) + Exp(z[1]) + Exp(z[2])) - z[1] + Log(Exp(z[3]) + Exp(z[4])) - z[3]) * 2.0;
+    }, std::array<double, 5>{ 1, 2, 3, 0.5, -0.5 });
+    Check(tape.m_IsValid && Near(tape.m_Value, 2.0 * result.m_Categorical, 1e-13), "categorical loss matches tape");
+    for (std::size_t index = 0; index < 5; ++index)
+    {
+        Check(IsGradientClose(gradient(0, 2 + index), tape.m_Gradient[index]), "categorical gradient matches tape");
+    }
+
+    const double before = result.m_Total;
+    for (const double invalid : { -1.0, 3.0, 0.5 })
+    {
+        CheckStatus(Ai::ComputeLoss(config, logits.GetView(), Make(1, 4, { 0, 1, invalid, 0 }).GetView(), result, gradient),
+            AiStatus::InvalidInput, "invalid category");
+    }
+    CheckStatus(Ai::ComputeLoss(config, logits.GetView(), logits.GetView(), result, gradient), AiStatus::ShapeMismatch, "one-hot target");
+    CheckStatus(Ai::ComputeLoss({ 1, 1.0, 1.0, { 1 } }, logits.GetView(), labels.GetView(), result, gradient), AiStatus::InvalidInput, "single category");
+    CheckStatus(Ai::ComputeLoss({ 1, 1.0, 1.0, { 7 } }, logits.GetView(), labels.GetView(), result, gradient), AiStatus::ShapeMismatch, "too many categories");
+    CheckStatus(Ai::ComputeLoss({ 1, 1.0, 1.0, { 3, 2 }, -1.0 }, logits.GetView(), labels.GetView(), result, gradient), AiStatus::InvalidInput,
+        "categorical weight sign");
+    Check(result.m_Total == before, "rejected categorical loss keeps output");
+}
+
+void TestCategoricalBackward()
+{
+    auto model = MakeModel({ 2, { 3 }, 5, Ai::Activation::Tanh }, 5);
+    const auto inputs = Make(3, 2, { 0.3, -0.7, 1.1, 0.4, -0.9, 0.8 });
+    const auto targets = Make(3, 3, { 0.5, 1, 2, -0.2, 0, 0, 0.8, 1, 1 });
+    const Ai::LossConfig config{ 1, 1.5, 0.7, { 3 }, 1.3 };
+    Ai::LossResult loss;
+    Matrix gradient;
+    Ai::MlpModel::ForwardToken token;
+    const auto compute = [&]()
+    {
+        CheckStatus(model.Forward(inputs.GetView(), token), AiStatus::Success, "categorical forward");
+        CheckStatus(Ai::ComputeLoss(config, model.GetOutput(), targets.GetView(), loss, gradient), AiStatus::Success, "categorical model loss");
+        return loss.m_Total;
+    };
+    compute();
+    CheckStatus(model.Backward(token, gradient.GetView()), AiStatus::Success, "categorical backward");
+    for (std::size_t parameter = 0; parameter < model.GetParameters().size(); ++parameter)
+    {
+        for (std::size_t index = 0; index < model.GetParameters()[parameter].m_Weights.GetValues().size(); ++index)
+        {
+            constexpr double step = 1e-5;
+            const double value = model.GetParameters()[parameter].m_Weights.GetValues()[index];
+            model.GetMutableParameters()[parameter].m_Weights.GetValues()[index] = value + step;
+            const double plus = compute();
+            model.GetMutableParameters()[parameter].m_Weights.GetValues()[index] = value - step;
+            const double minus = compute();
+            model.GetMutableParameters()[parameter].m_Weights.GetValues()[index] = value;
+            Check(IsGradientClose(model.GetParameters()[parameter].m_Gradients.GetValues()[index], (plus - minus) / (2.0 * step)),
+                "categorical gradient matches difference");
+        }
+    }
+}
+
 // 入力2、隠れ層3、出力2（連続値1、logit 1）、sample 4件のモデルです。
 constexpr std::size_t s_ParameterCount = 3 * 2 + 3 + 2 * 3 + 2;
 constexpr std::array<std::array<double, 2>, 4> s_Inputs{ { { 0.3, -0.7 }, { 1.1, 0.4 }, { -0.9, 0.8 }, { 0.2, 1.3 } } };
@@ -468,6 +545,8 @@ int main()
     TestConfigAndCreation();
     TestDenseForward();
     TestLoss();
+    TestCategoricalLoss();
+    TestCategoricalBackward();
     TestGradients(Ai::Activation::Linear);
     TestGradients(Ai::Activation::ReLU);
     TestGradients(Ai::Activation::Tanh);

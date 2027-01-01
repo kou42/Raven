@@ -8,7 +8,7 @@
 
 namespace Raven::ai
 {
-// 入力と正解の組です。行がsampleで、2つの行数は一致している必要があります。参照先は学習が終わるまで変更できません。
+// 入力と正解の組です。行がsampleで、2つの行数は一致している必要があります。正解の列はLossConfigの規則に従います。参照先は学習が終わるまで変更できません。
 struct TrainData
 {
     ConstMatrixView<double> m_Inputs;

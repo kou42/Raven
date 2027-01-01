@@ -7,6 +7,7 @@
 #include "Raven/Math/Random/RandomDistribution.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <limits>
 #include <numbers>
@@ -104,6 +105,174 @@ void TestRuleAndReplay()
     Check(replay.Evaluate({}).m_Status == ExperimentStatus::LimitReached, "replay end");
     replay.Reset();
     Check(replay.Evaluate({}).m_Action.m_Values[0] == 1.0, "replay reset");
+}
+
+// 範囲のない観測から、左・停止・右の3択と、上下の2択を同時に決める課題です。連続値とBinaryも含めます。
+Ai::PolicySchema CreateChoiceSchema()
+{
+    Ai::PolicySchema schema;
+    Experiment::FeatureSpec position{ "position", "m", "world", 2 };
+    position.m_IsBounded = false;
+    schema.m_Schema.m_Version = Experiment::ExperimentSchema::s_UnboundedVersion;
+    schema.m_Schema.m_Features = { position };
+    schema.m_Schema.m_Actions = {
+        { { "speed", "1", "self", 1, Experiment::DType::Float64, -1, 1 } },
+        { { "jump", "1", "self", 1, Experiment::DType::Float64, 0, 1 } },
+        { { "horizontal", "1", "world", 1, Experiment::DType::Float64, 0, 2 } },
+        { { "vertical", "1", "world", 1, Experiment::DType::Float64, 0, 1 } } };
+    schema.m_ActionKinds = { Ai::ActionKind::Continuous, Ai::ActionKind::Binary, Ai::ActionKind::Categorical, Ai::ActionKind::Categorical };
+    // 3択は0=左、1=停止、2=右なので、中立は1番です。
+    schema.m_NeutralCategories = { 1, 0 };
+    return schema;
+}
+
+void TestCategoricalSchema()
+{
+    const auto schema = CreateChoiceSchema();
+    Check(schema.Validate() == ExperimentStatus::Success, "choice schema");
+    Check(schema.GetActionDimension() == 4 && schema.GetContinuousDimension() == 1 && schema.GetBinaryDimension() == 1
+        && schema.GetModelOutputDimension() == 7 && schema.GetCategoryCounts() == std::vector<std::size_t>{ 3, 2 }, "choice dimensions");
+    auto repeated = schema;
+    repeated.m_Schema.m_Actions[2].m_Dimension = 2;
+    Check(repeated.Validate() == ExperimentStatus::InvalidInput, "neutral per component");
+    repeated.m_NeutralCategories = { 1, 1, 0 };
+    Check(repeated.Validate() == ExperimentStatus::Success && repeated.GetModelOutputDimension() == 10, "repeated choice");
+    auto invalid = schema;
+    invalid.m_NeutralCategories = {};
+    Check(invalid.Validate() == ExperimentStatus::InvalidInput, "missing neutral");
+    invalid = schema;
+    invalid.m_NeutralCategories[1] = 2;
+    Check(invalid.Validate() == ExperimentStatus::InvalidInput, "neutral range");
+    for (const double maximum : { 0.0, 1.5 })
+    {
+        invalid = schema;
+        invalid.m_Schema.m_Actions[2].m_Maximum = maximum;
+        Check(invalid.Validate() == ExperimentStatus::InvalidInput, "category count");
+    }
+    invalid.m_Schema.m_Actions[2].m_Maximum = 1024.0;
+    Check(invalid.Validate() == ExperimentStatus::LimitReached, "category limit");
+    for (const std::size_t other : { std::size_t(0), std::size_t(1) })
+    {
+        invalid = schema;
+        std::swap(invalid.m_Schema.m_Actions[other], invalid.m_Schema.m_Actions[2]);
+        std::swap(invalid.m_ActionKinds[other], invalid.m_ActionKinds[2]);
+        Check(invalid.Validate() == ExperimentStatus::InvalidInput, "categorical order");
+    }
+
+    auto result = Ai::ValidateAction(schema, { { 2.0, 1.0, 2.0, 1.0 } });
+    Check(result.m_Status == ExperimentStatus::Success && result.m_Applied.m_Values == std::vector<double>{ 1.0, 1.0, 2.0, 1.0 }, "valid choice");
+    const Experiment::Action neutral{ { 0.0, 0.0, 1.0, 0.0 } };
+    for (const double value : { -1.0, 3.0, 1.5 })
+    {
+        result = Ai::ValidateAction(schema, { { 0.0, 0.0, value, 0.0 } });
+        Check(result.m_Status == ExperimentStatus::InvalidInput && result.m_Applied == neutral, "invalid choice becomes neutral");
+    }
+}
+
+void TestCategoricalPolicy()
+{
+    const auto schema = CreateChoiceSchema();
+    AiStatus status = AiStatus::InvalidInput;
+    const auto narrow = Ai::MlpModel::Create({ 2, {}, 4 }, 1, status);
+    Check(Ai::MlpPolicy::Create(schema, narrow->CreateSnapshot(), status).has_value() == false && status == AiStatus::ShapeMismatch,
+        "output uses category counts");
+    const auto model = Ai::MlpModel::Create({ 2, {}, 7 }, 1, status);
+    auto weights = std::make_shared<Ai::MlpWeights>(*model->CreateSnapshot());
+    weights->m_Layers[0].m_Weight.Fill(0.0);
+    const std::array<double, 7> outputs{ 0.5, 1.0, 3.0, 1.0, 2.0, 4.0, 4.0 };
+    std::ranges::copy(outputs, weights->m_Layers[0].m_Bias.GetValues().begin());
+    auto policy = Ai::MlpPolicy::Create(schema, weights, status);
+    CheckStatus(status, AiStatus::Success, "choice policy");
+    const Experiment::Observation observation{ { 1e12, -1e12 }, {} };
+    Check(policy->Evaluate(observation).m_Action.m_Values == std::vector<double>{ 0.5, 1.0, 0.0, 0.0 }, "largest logit and tie");
+    const std::array<bool, 5> allowed{ false, true, true, false, true };
+    Check(policy->Evaluate(observation, allowed).m_Action.m_Values == std::vector<double>{ 0.5, 1.0, 2.0, 1.0 }, "allowed choices");
+    const std::array<bool, 5> blocked{ true, true, true, false, false };
+    const auto failed = policy->Evaluate(observation, blocked);
+    Check(failed.m_Status == ExperimentStatus::InvalidInput && failed.m_Action.m_Values.empty(), "no available choice");
+    Check(policy->Evaluate(observation, std::span<const bool>(allowed).first(4)).m_Status == ExperimentStatus::InvalidInput, "allowed size");
+    Check(policy->Evaluate({ { std::numeric_limits<double>::infinity(), 0.0 }, {} }).m_Status == ExperimentStatus::NumericalFailure,
+        "unbounded observation stays finite");
+}
+
+void TestCategoricalComparison()
+{
+    const auto schema = CreateChoiceSchema();
+    const std::vector<Experiment::Observation> observations(4);
+    Ai::ReplayPolicy reference({ { { 0, 0, 0, 0 } }, { { 0, 0, 0, 1 } }, { { 0, 1, 2, 1 } }, { { 0, 1, 2, 1 } } });
+    Ai::ReplayPolicy candidate({ { { 0, 0, 0, 0 } }, { { 0, 0, 2, 1 } }, { { 0, 1, 2, 1 } }, { { 0, 1, 7, 1 } } });
+    ExperimentStatus status = ExperimentStatus::InvalidInput;
+    const auto result = Ai::ComparePolicies(schema, reference, candidate, observations, status);
+    Check(status == ExperimentStatus::Success && result->m_ComparedCount == 3 && result->m_CandidateFailureCount == 1, "choice comparison");
+    Check(result->m_BinaryActions.size() == 1 && result->m_CategoricalActions.size() == 2, "choice metrics count");
+    const auto& horizontal = result->m_CategoricalActions[0];
+    Check(Near(*horizontal.GetAccuracy(), 2.0 / 3.0, 1e-15) && *horizontal.GetRecall(0) == 0.5 && *horizontal.GetPrecision(2) == 0.5,
+        "choice accuracy");
+    Check(horizontal.GetRecall(1).has_value() == false && Ai::CategoricalActionMetrics{}.GetAccuracy().has_value() == false, "undefined choice metrics");
+    Check(result->m_MeanSquaredError == 0.0, "category is not a continuous error");
+}
+
+struct ChoiceRule
+{
+    Ai::PolicyResult Evaluate(const Experiment::Observation& observation) const
+    {
+        const double x = observation.m_Values[0];
+        const double y = observation.m_Values[1];
+        const double horizontal = x < -0.5 ? 0.0 : (x > 0.5 ? 2.0 : 1.0);
+        return { { { 0.25 * x, x * y > 0.0 ? 1.0 : 0.0, horizontal, y > 0.3 ? 1.0 : 0.0 } }, ExperimentStatus::Success };
+    }
+};
+
+void TestCategoricalImitation()
+{
+    const auto schema = CreateChoiceSchema();
+    const ChoiceRule rule;
+    const auto create = [&rule](std::uint64_t seed, std::size_t count, Matrix& inputs, Matrix& targets)
+    {
+        Math::Xoshiro256StarStar engine(seed);
+        std::vector<Experiment::Observation> observations;
+        CheckStatus(inputs.Resize({ count, 2 }), AiStatus::Success, "choice inputs");
+        CheckStatus(targets.Resize({ count, 4 }), AiStatus::Success, "choice targets");
+        for (std::size_t row = 0; row < count; ++row)
+        {
+            observations.push_back({ { Math::SampleUniform(engine, -2.0, 2.0), Math::SampleUniform(engine, -2.0, 2.0) }, {} });
+            std::ranges::copy(observations.back().m_Values, inputs.GetValues().begin() + static_cast<std::ptrdiff_t>(row * 2));
+            std::ranges::copy(rule.Evaluate(observations.back()).m_Action.m_Values,
+                targets.GetValues().begin() + static_cast<std::ptrdiff_t>(row * 4));
+        }
+        return observations;
+    };
+    Matrix inputs;
+    Matrix targets;
+    Matrix testInputs;
+    Matrix testTargets;
+    create(11, 1024, inputs, targets);
+    const auto test = create(22, 1000, testInputs, testTargets);
+    AiStatus status = AiStatus::InvalidInput;
+    auto model = Ai::MlpModel::Create({ 2, { 16, 16 }, schema.GetModelOutputDimension(), Ai::Activation::Tanh }, 5, status);
+    CheckStatus(status, AiStatus::Success, "choice model");
+    Ai::TrainConfig config;
+    config.m_Optimizer = { 0.05, 0.9, 5.0 };
+    config.m_Loss.m_ContinuousDimension = schema.GetContinuousDimension();
+    config.m_Loss.m_CategoryCounts = schema.GetCategoryCounts();
+    config.m_MaxEpochs = 40;
+    Ai::TrainMetrics metrics;
+    CheckStatus(Ai::Train(config, { inputs.GetView(), inputs.GetView() }, {}, {}, *model, metrics), AiStatus::ShapeMismatch, "choice target columns");
+    CheckStatus(Ai::Train(config, { inputs.GetView(), targets.GetView() }, {}, {}, *model, metrics), AiStatus::Success, "choice training");
+    auto policy = Ai::MlpPolicy::Create(schema, model->CreateSnapshot(), status);
+    CheckStatus(status, AiStatus::Success, "trained choice policy");
+
+    ExperimentStatus comparisonStatus = ExperimentStatus::InvalidInput;
+    const auto result = Ai::ComparePolicies(schema, rule, *policy, test, comparisonStatus);
+    // 範囲外の番号や小数は失敗に数えるため、件数の一致で、どの観測でも1つの選択肢を選んだことを確認できます。
+    Check(comparisonStatus == ExperimentStatus::Success && result->m_ComparedCount == test.size(), "one choice for every observation");
+    for (const auto& choice : result->m_CategoricalActions)
+    {
+        const double majority = static_cast<double>(std::ranges::max(choice.m_ReferenceCounts)) / static_cast<double>(test.size());
+        Check(*choice.GetAccuracy() > majority, "choice beats majority");
+        Check(std::ranges::all_of(choice.m_MatchCounts, [](std::size_t count) { return count > 0; }), "every category is learned");
+        std::printf("choice unseen: accuracy=%.4f majority=%.4f\n", *choice.GetAccuracy(), majority);
+    }
 }
 
 struct TrackingData
@@ -280,6 +449,10 @@ int main()
     TestRuleAndReplay();
     TestMlpPolicy();
     TestComparison();
+    TestCategoricalSchema();
+    TestCategoricalPolicy();
+    TestCategoricalComparison();
+    TestCategoricalImitation();
     TestTrackingImitation();
     return AiTest::Report("AiPolicyTests");
 }

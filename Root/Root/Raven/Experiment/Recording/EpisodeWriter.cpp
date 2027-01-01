@@ -10,6 +10,19 @@ namespace Raven::experiment::detail
 {
 namespace
 {
+// 範囲のない観測はnullで表す。キーの構成は範囲がある場合と変えない。
+void WriteLimit(Data::JsonWriter& writer, bool isBounded, double value)
+{
+    if (isBounded)
+    {
+        writer.WriteFloat64(value);
+    }
+    else
+    {
+        writer.WriteNull();
+    }
+}
+
 template<class TSpec>
 void WriteSpecs(Data::JsonWriter& writer, std::string_view key, const std::vector<TSpec>& specs)
 {
@@ -29,9 +42,9 @@ void WriteSpecs(Data::JsonWriter& writer, std::string_view key, const std::vecto
         writer.WriteKey("dimension");
         writer.WriteUInt64(spec.m_Dimension);
         writer.WriteKey("min");
-        writer.WriteFloat64(spec.m_Minimum);
+        WriteLimit(writer, spec.m_IsBounded, spec.m_Minimum);
         writer.WriteKey("max");
-        writer.WriteFloat64(spec.m_Maximum);
+        WriteLimit(writer, spec.m_IsBounded, spec.m_Maximum);
         writer.EndObject();
     }
     writer.EndArray();

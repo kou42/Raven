@@ -10,8 +10,19 @@ experiment::Action CreateNeutralAction(const PolicySchema& schema)
 {
     experiment::Action action;
     action.m_Values.reserve(schema.GetActionDimension());
-    for (const auto& spec : schema.m_Schema.m_Actions)
+    std::size_t choice = 0;
+    for (std::size_t index = 0; index < schema.m_ActionKinds.size(); ++index)
     {
+        const auto& spec = schema.m_Schema.m_Actions[index];
+        if (schema.m_ActionKinds[index] == ActionKind::Categorical)
+        {
+            for (std::uint32_t component = 0; component < spec.m_Dimension; ++component)
+            {
+                action.m_Values.push_back(static_cast<double>(schema.m_NeutralCategories[choice]));
+                ++choice;
+            }
+            continue;
+        }
         action.m_Values.insert(action.m_Values.end(), spec.m_Dimension, std::clamp(0.0, spec.m_Minimum, spec.m_Maximum));
     }
     return action;
@@ -54,6 +65,17 @@ ValidatedAction ValidateAction(const PolicySchema& schema, const experiment::Act
             if (schema.m_ActionKinds[index] == ActionKind::Binary)
             {
                 if (applied[component] != 0.0 && applied[component] != 1.0)
+                {
+                    result.m_Status = experiment::ExperimentStatus::InvalidInput;
+                    return result;
+                }
+                continue;
+            }
+            if (schema.m_ActionKinds[index] == ActionKind::Categorical)
+            {
+                // 番号の大小には意味がないため、近い番号へ制限すると別の行動になります。
+                const double value = applied[component];
+                if (value < spec.m_Minimum || value > spec.m_Maximum || value != std::floor(value))
                 {
                     result.m_Status = experiment::ExperimentStatus::InvalidInput;
                     return result;

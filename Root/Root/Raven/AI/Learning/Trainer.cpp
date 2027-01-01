@@ -11,14 +11,14 @@ namespace Raven::ai
 {
 namespace
 {
-AiStatus ValidateData(const TrainData& data, const MlpConfig& config)
+AiStatus ValidateData(const TrainData& data, const MlpConfig& config, const LossConfig& loss)
 {
     if (data.m_Inputs.IsValid() == false || data.m_Targets.IsValid() == false)
     {
         return AiStatus::InvalidInput;
     }
     if (data.m_Inputs.GetRows() != data.m_Targets.GetRows() || data.m_Inputs.GetColumns() != config.m_InputDimension
-        || data.m_Targets.GetColumns() != config.m_OutputDimension)
+        || data.m_Targets.GetColumns() != loss.GetTargetDimension(config.m_OutputDimension))
     {
         return AiStatus::ShapeMismatch;
     }
@@ -58,12 +58,12 @@ AiStatus Train(const TrainConfig& config, const TrainData& training, const Train
     AiStatus status = config.Validate(model.GetConfig().m_OutputDimension);
     if (status == AiStatus::Success)
     {
-        status = ValidateData(training, model.GetConfig());
+        status = ValidateData(training, model.GetConfig(), config.m_Loss);
     }
     const bool hasValidation = validation.m_Inputs.GetRows() != 0 || validation.m_Targets.GetRows() != 0;
     if (status == AiStatus::Success && hasValidation)
     {
-        status = ValidateData(validation, model.GetConfig());
+        status = ValidateData(validation, model.GetConfig(), config.m_Loss);
     }
     // 検証データなしのpatienceは判定できないため、無視せず設定の誤りとして返します。
     if (status == AiStatus::Success && hasValidation == false && config.m_Patience > 0)

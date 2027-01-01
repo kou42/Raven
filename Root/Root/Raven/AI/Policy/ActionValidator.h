@@ -17,10 +17,10 @@ struct ValidatedAction
     bool m_WasLimited = false;
 };
 
-// 0に最も近い、範囲内の行動です。schemaはValidateがSuccessであることが前提です。
+// 0に最も近い、範囲内の行動です。Categoricalはschemaで指定した選択肢を使います。schemaはValidateがSuccessであることが前提です。
 [[nodiscard]] experiment::Action CreateNeutralAction(const PolicySchema& schema);
 
 // 範囲を超えた連続値は制限して成功とし、m_WasLimitedで通知します。
-// 個数の違い、非有限値、0と1以外のBinaryはモデルか接続の誤りなので、制限せずに失敗とします。
+// 個数の違い、非有限値、0と1以外のBinary、存在しないCategoricalの番号はモデルか接続の誤りなので、制限せずに失敗とします。
 [[nodiscard]] ValidatedAction ValidateAction(const PolicySchema& schema, const experiment::Action& requested);
 }
