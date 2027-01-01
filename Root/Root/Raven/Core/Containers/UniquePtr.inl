@@ -39,13 +39,10 @@ UniquePtr<T>& UniquePtr<T>::operator=(UniquePtr&& other) noexcept
 {
     if (this != &other)
     {
-        reset();
-
-        m_Pointer = other.m_Pointer;
-        m_Allocator = other.m_Allocator;
-
-        other.m_Pointer = nullptr;
-        other.m_Allocator = nullptr;
+        // otherが現在の所有Objectのメンバーである場合（head = std::move(head->next)）、
+        // 先に破棄するとother自体が無効になります。所有権を移してから旧Objectを破棄します。
+        UniquePtr temporary(std::move(other));
+        swap(temporary);
     }
 
     return *this;

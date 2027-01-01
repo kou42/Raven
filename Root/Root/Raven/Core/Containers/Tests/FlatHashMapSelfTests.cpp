@@ -274,6 +274,81 @@ void RunFlatHashMapSelfTests()
     assert(overflowCaught);
     assert(aligned.contains(7));
 
+    // 追加要素の引数がMap内の要素を参照していても、Growth時に解放済み領域を読みません。
+    FlatHashMap<std::string, std::string> aliasMap(allocator);
+    while (aliasMap.size() < 5)
+    {
+        const std::string key(40, static_cast<char>('a' + aliasMap.size()));
+        assert(aliasMap.emplace(key, key + "-value").second);
+    }
+    const std::string firstKey(40, 'a');
+    const std::size_t aliasCapacity = aliasMap.capacity();
+    const std::string* pAliasSource = aliasMap.find(firstKey);
+    const auto aliasResult = aliasMap.emplace(*pAliasSource, *pAliasSource);
+    assert(aliasResult.second);
+    assert(aliasMap.capacity() > aliasCapacity);
+    assert(aliasMap.size() == 6);
+    assert(*aliasResult.first == firstKey + "-value");
+    assert(*aliasMap.find(firstKey + "-value") == firstKey + "-value");
+    assert(*aliasMap.find(firstKey) == firstKey + "-value");
+
+    // move-only Valueは、Hasherがnoexceptの経路と例外を送出し得る経路の両方を確認します。
+    const auto testMoveOnlyAlias = [&allocator](auto hasher)
+    {
+        FlatHashMap<int, std::unique_ptr<int>, decltype(hasher)> moveOnlyAlias(allocator);
+        for (int index = 0; index < 5; ++index)
+        {
+            assert(moveOnlyAlias.emplace(index, std::make_unique<int>(index + 10)).second);
+        }
+        const std::size_t previousCapacity = moveOnlyAlias.capacity();
+        const auto result = moveOnlyAlias.emplace(5, std::move(*moveOnlyAlias.find(0)));
+        assert(result.second);
+        assert(moveOnlyAlias.capacity() > previousCapacity);
+        assert(moveOnlyAlias.size() == 6);
+        assert(**result.first == 10);
+        assert(*moveOnlyAlias.find(0) == nullptr);
+        assert(**moveOnlyAlias.find(4) == 14);
+    };
+    testMoveOnlyAlias(std::hash<int>{});
+    testMoveOnlyAlias(ThrowingHasher{});
+
+    // Growth中の既存要素copyが失敗した場合、rvalue引数と旧テーブルの両方を維持します。
+    FlatHashMap<ThrowingKey, std::string, ThrowingKeyHasher, ThrowingKeyEqual> growthFailure(allocator);
+    for (int index = 0; index < 5; ++index)
+    {
+        assert(growthFailure.emplace(ThrowingKey{ index }, std::to_string(index)).second);
+    }
+    std::string pendingValue(40, 'p');
+    const std::size_t growthCapacity = growthFailure.capacity();
+    ThrowingKey::CopiesBeforeThrow = 2;
+    caught = false;
+    try { growthFailure.emplace(ThrowingKey{ 5 }, std::move(pendingValue)); }
+    catch (const std::runtime_error&) { caught = true; }
+    ThrowingKey::CopiesBeforeThrow = -1;
+    assert(caught);
+    assert(pendingValue == std::string(40, 'p'));
+    assert(growthFailure.size() == 5);
+    assert(growthFailure.capacity() == growthCapacity);
+    assert(*growthFailure.find(ThrowingKey{ 4 }) == "4");
+
+    // 容量上限付近のerase / insertでも、再配置回数が操作数に比例しないことを確認します。
+    FrameAllocator churnAllocator(4 * 1024 * 1024);
+    FlatHashMap<int, int> churnMap(churnAllocator);
+    churnMap.reserve(700);
+    const int churnCount = static_cast<int>((churnMap.capacity() * 7) / 10) - 1;
+    for (int key = 0; key < churnCount; ++key)
+    {
+        assert(churnMap.emplace(key, key).second);
+    }
+    const std::size_t allocationsBeforeChurn = churnAllocator.GetAllocationCount();
+    for (int key = 0; key < 4096; ++key)
+    {
+        assert(churnMap.erase(key));
+        assert(churnMap.emplace(key + churnCount, key).second);
+    }
+    assert(churnMap.size() == static_cast<std::size_t>(churnCount));
+    assert(churnAllocator.GetAllocationCount() - allocationsBeforeChurn <= 8);
+
     // 同じ決定的操作列を標準Mapにも適用し、Growth・削除・再挿入の複合回帰を確認します。
     FrameAllocator randomAllocator(1024 * 1024);
     FlatHashMap<int, int> randomMap(randomAllocator);

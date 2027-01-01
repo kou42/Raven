@@ -187,10 +187,127 @@ struct IntrusiveLifecycleValue final : IntrusiveRefCounted
     }
 };
 
+// 所有Objectのメンバーから所有権をmoveする経路を検証するための連結Nodeです。
+// 自身の不完全型は保持できないため、基底型のポインタでつなぎます。
+struct UniqueNodeBase
+{
+    virtual ~UniqueNodeBase() = default;
+};
+
+struct UniqueNode final : UniqueNodeBase
+{
+    UniquePtr<UniqueNodeBase> next;
+};
+
+struct IntrusiveNodeBase : IntrusiveRefCounted
+{
+};
+
+struct IntrusiveNode final : IntrusiveNodeBase
+{
+    IntrusivePtr<IntrusiveNodeBase> next;
+};
+
+struct PoolNode
+{
+    std::unique_ptr<PoolOwnedHandle<PoolNode>> next;
+    int value = 0;
+
+    explicit PoolNode(int number) : value(number) {}
+};
+
+// コンストラクタ内で同じPoolへ要素を追加し、必要なら続けて例外を送出します。
+struct ReentrantPoolValue
+{
+    PoolHandle child;
+    int value = 0;
+
+    ReentrantPoolValue(HandlePool<ReentrantPoolValue>* pPool, int number, bool shouldThrow = false)
+        : value(number)
+    {
+        if (pPool != nullptr)
+        {
+            child = pPool->emplace(nullptr, number + 100);
+        }
+        if (shouldThrow)
+        {
+            throw std::runtime_error("requested reentrant construction failure");
+        }
+    }
+};
+
 } // namespace
 
 void RunMemoryAllocatorSelfTests()
 {
+    // 所有Objectのメンバーからのmove代入で、解放済みのメンバーを読まないことを確認します。
+    {
+        HeapAllocator nodeAllocator;
+        const auto makeNode = [&nodeAllocator]()
+        {
+            void* pMemory = nodeAllocator.Allocate(sizeof(UniqueNode), alignof(UniqueNode));
+            assert(pMemory != nullptr);
+            return UniquePtr<UniqueNodeBase>(new (pMemory) UniqueNode(), nodeAllocator);
+        };
+        UniquePtr<UniqueNodeBase> head = makeNode();
+        auto* pHeadNode = static_cast<UniqueNode*>(head.get());
+        pHeadNode->next = makeNode();
+        const UniqueNodeBase* pSecond = pHeadNode->next.get();
+        head = std::move(pHeadNode->next);
+        assert(head.get() == pSecond);
+        assert(nodeAllocator.GetAllocationCount() == 1);
+        head.reset();
+        assert(nodeAllocator.GetAllocationCount() == 0);
+
+        IntrusivePtr<IntrusiveNodeBase> intrusiveHead(new IntrusiveNode());
+        auto* pIntrusiveNode = static_cast<IntrusiveNode*>(intrusiveHead.get());
+        pIntrusiveNode->next = IntrusivePtr<IntrusiveNodeBase>(new IntrusiveNode());
+        const IntrusiveNodeBase* pIntrusiveSecond = pIntrusiveNode->next.get();
+        intrusiveHead = std::move(pIntrusiveNode->next);
+        assert(intrusiveHead.get() == pIntrusiveSecond);
+        assert(intrusiveHead->GetRefCount() == 1);
+
+        auto nodePool = std::make_shared<HandlePool<PoolNode>>();
+        auto pooledHead = PoolOwnedHandle<PoolNode>::Create(nodePool, 1);
+        pooledHead->next = std::make_unique<PoolOwnedHandle<PoolNode>>(
+            PoolOwnedHandle<PoolNode>::Create(nodePool, 2));
+        pooledHead = std::move(*pooledHead->next);
+        assert(pooledHead->value == 2);
+        assert(nodePool->size() == 1);
+    }
+
+    // コンストラクタから同じPoolへemplaceしても、再利用Slotが重複しないことを確認します。
+    {
+        HandlePool<ReentrantPoolValue> pool;
+        const PoolHandle released = pool.emplace(nullptr, 1);
+        assert(pool.erase(released));
+        const PoolHandle outer = pool.emplace(&pool, 7);
+        const PoolHandle inner = pool.get(outer)->child;
+        assert(outer.index != inner.index);
+        assert(pool.size() == 2);
+        assert(pool.get(outer)->value == 7);
+        assert(pool.get(inner)->value == 107);
+
+        // 外側の構築だけが失敗した場合、内側の要素を維持し、外側のSlotを再利用できます。
+        assert(pool.erase(outer));
+        bool constructionFailed = false;
+        try
+        {
+            pool.emplace(&pool, 8, true);
+        }
+        catch (const std::runtime_error&)
+        {
+            constructionFailed = true;
+        }
+        assert(constructionFailed);
+        assert(pool.size() == 2);
+        const std::size_t capacity = pool.capacity();
+        const PoolHandle reused = pool.emplace(nullptr, 9);
+        assert(reused.index == outer.index);
+        assert(pool.capacity() == capacity);
+        assert(pool.get(reused)->value == 9);
+    }
+
     // Phase 8-4: Pool所有権、Move、Slot再利用、resetのRAII動作を確認します。
     {
         auto pool = std::make_shared<HandlePool<int>>();

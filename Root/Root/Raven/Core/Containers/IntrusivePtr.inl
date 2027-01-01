@@ -83,9 +83,10 @@ IntrusivePtr<T>& IntrusivePtr<T>::operator=(IntrusivePtr&& other) noexcept
 {
     if (this != &other)
     {
-        reset();
-        m_Pointer = other.m_Pointer;
-        other.m_Pointer = nullptr;
+        // otherが現在の参照先のメンバーである場合（head = std::move(head->next)）、
+        // 先に解放するとother自体が無効になります。参照を移してから旧参照を解放します。
+        IntrusivePtr temporary(std::move(other));
+        swap(temporary);
     }
     return *this;
 }

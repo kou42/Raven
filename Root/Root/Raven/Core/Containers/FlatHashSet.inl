@@ -206,6 +206,13 @@ template<typename Key, typename Hasher, typename KeyEqual>
     }
 
 template<typename Key, typename Hasher, typename KeyEqual>
+[[nodiscard]] std::size_t FlatHashSet<Key, Hasher, KeyEqual>::MaxLoadCount(std::size_t capacity) noexcept
+{
+        return (capacity / MaxLoadDenominator) * MaxLoadNumerator
+            + ((capacity % MaxLoadDenominator) * MaxLoadNumerator) / MaxLoadDenominator;
+    }
+
+template<typename Key, typename Hasher, typename KeyEqual>
 [[nodiscard]] bool FlatHashSet<Key, Hasher, KeyEqual>::NeedsGrowForInsert() const
 {
         if (m_Capacity == 0)
@@ -215,9 +222,42 @@ template<typename Key, typename Hasher, typename KeyEqual>
 
         // TombstoneもProbe距離悪化要因になるため、実Occupied数だけでなく
         // Occupied + TombstoneをLoad Factor判定へ含めます。
-        const std::size_t threshold = (m_Capacity / MaxLoadDenominator) * MaxLoadNumerator
-            + ((m_Capacity % MaxLoadDenominator) * MaxLoadNumerator) / MaxLoadDenominator;
-        return m_Size + m_TombstoneCount >= threshold;
+        return m_Size + m_TombstoneCount >= MaxLoadCount(m_Capacity);
+    }
+
+template<typename Key, typename Hasher, typename KeyEqual>
+const Key* FlatHashSet<Key, Hasher, KeyEqual>::FindOrGrowForInsert(const Key& key)
+{
+        // 重複Keyでは再配置しません。Set内の要素自身がkeyとして渡された場合に、
+        // 再配置で参照先が破棄されることも防ぎます。
+        const Key* pExisting = find(key);
+        if (pExisting != nullptr)
+        {
+            return pExisting;
+        }
+
+        // Tombstoneだけが閾値超過の原因なら、容量を増やさず同容量で再配置します。
+        // 毎回のeraseでは再配置せず、次のinsert時まで遅延させます。
+        // 余裕が少ないまま同容量で整理すると、数回のerase / insertごとに全要素の再配置が
+        // 発生するため、上限の1/4以上を回収できる場合だけに限定します。
+        const std::size_t maxLoad = MaxLoadCount(m_Capacity);
+        if (m_Capacity != 0 && m_TombstoneCount != 0
+            && m_Size + 1 <= maxLoad - maxLoad / 4)
+        {
+            Rehash(m_Capacity);
+        }
+        else
+        {
+            if (m_Capacity > static_cast<std::size_t>(-1) / 2)
+            {
+                throw std::bad_alloc{};
+            }
+
+            const std::size_t newCapacity =
+                m_Capacity == 0 ? MinimumCapacity : m_Capacity * 2;
+            Rehash(newCapacity);
+        }
+        return nullptr;
     }
 
 template<typename Key, typename Hasher, typename KeyEqual>
@@ -226,23 +266,10 @@ std::pair<const Key*, bool> FlatHashSet<Key, Hasher, KeyEqual>::InsertImpl(KeyVa
 {
         if (NeedsGrowForInsert())
         {
-            // Tombstoneだけが閾値超過の原因なら、容量を増やさず同容量で再配置します。
-            // 毎回のeraseでは再配置せず、次のinsert時まで遅延させます。
-            if (m_Capacity != 0 && m_TombstoneCount != 0
-                && m_Size < (m_Capacity / MaxLoadDenominator) * MaxLoadNumerator)
+            const Key* pExisting = FindOrGrowForInsert(key);
+            if (pExisting != nullptr)
             {
-                Rehash(m_Capacity);
-            }
-            else
-            {
-                if (m_Capacity > static_cast<std::size_t>(-1) / 2)
-                {
-                    throw std::bad_alloc{};
-                }
-
-                const std::size_t newCapacity =
-                    m_Capacity == 0 ? MinimumCapacity : m_Capacity * 2;
-                Rehash(newCapacity);
+                return { pExisting, false };
             }
         }
 

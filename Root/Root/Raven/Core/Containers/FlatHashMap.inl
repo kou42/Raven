@@ -163,30 +163,64 @@ void FlatHashMap<K,V,H,E>::reserve(std::size_t count)
 }
 
 template<typename K, typename V, typename H, typename E>
-void FlatHashMap<K,V,H,E>::PrepareForInsert()
+std::size_t FlatHashMap<K,V,H,E>::MaxLoadCount(std::size_t capacity) noexcept
+{
+    return (capacity / 10) * 7 + ((capacity % 10) * 7) / 10;
+}
+
+template<typename K, typename V, typename H, typename E>
+std::size_t FlatHashMap<K,V,H,E>::CapacityForNextInsert() const
 {
     if (m_Capacity == 0)
     {
-        Rehash(MinimumCapacity);
+        return MinimumCapacity;
     }
-    else if (m_Size + 1 <=
-        (m_Capacity / 10) * 7 + ((m_Capacity % 10) * 7) / 10)
+    const std::size_t maxLoad = MaxLoadCount(m_Capacity);
+    if (m_Size + 1 <= maxLoad - maxLoad / 4)
     {
-        // Occupied数には余裕がありTombstoneだけが閾値を超えた場合は、同容量で整理します。
-        Rehash(m_Capacity);
+        // Occupied数に十分な余裕がありTombstoneだけが閾値を超えた場合は、同容量で整理します。
+        // 余裕が少ないまま同容量で整理すると、数回のerase / insertごとに全要素の再配置が
+        // 発生するため、上限の1/4以上を回収できる場合だけに限定します。
+        return m_Capacity;
     }
-    else
+    if (m_Capacity > (std::numeric_limits<std::size_t>::max)() / 2)
     {
-        if (m_Capacity > (std::numeric_limits<std::size_t>::max)() / 2)
-        {
-            throw std::bad_alloc{};
-        }
-        Rehash(m_Capacity * 2);
+        throw std::bad_alloc{};
     }
+    return m_Capacity * 2;
 }
 
 template<typename K, typename V, typename H, typename E>
 void FlatHashMap<K,V,H,E>::Rehash(std::size_t capacity)
+{
+    RehashWith(capacity, [](Slot*, std::size_t) noexcept { return std::size_t{ 0 }; });
+}
+
+template<typename K, typename V, typename H, typename E>
+template<typename KeyArg, typename ValueArg>
+std::pair<V*, bool> FlatHashMap<K,V,H,E>::GrowAndEmplace(KeyArg&& key, ValueArg&& value)
+{
+    Slot* pInserted = nullptr;
+    RehashWith(CapacityForNextInsert(), [&](Slot* pSlots, std::size_t capacity)
+    {
+        // 呼び出し元でKeyの不在を確認済みなので、空きSlotの探索だけを行います。
+        std::size_t index = m_Hasher(key) & (capacity - 1);
+        while (pSlots[index].State != SlotState::Empty)
+        {
+            index = (index + 1) & (capacity - 1);
+        }
+        Slot& target = pSlots[index];
+        new (target.Storage) value_type(std::forward<KeyArg>(key), std::forward<ValueArg>(value));
+        target.State = SlotState::Occupied;
+        pInserted = &target;
+        return std::size_t{ 1 };
+    });
+    return { &pInserted->Get()->second, true };
+}
+
+template<typename K, typename V, typename H, typename E>
+template<typename InsertPending>
+void FlatHashMap<K,V,H,E>::RehashWith(std::size_t capacity, InsertPending&& insertPending)
 {
     constexpr bool CanCopyEntry =
         std::is_copy_constructible_v<K> && std::is_copy_constructible_v<V>;
@@ -205,6 +239,7 @@ void FlatHashMap<K,V,H,E>::Rehash(std::size_t capacity)
         // 書き込むよりReserved経路が安定して速いため、Storageを含むvalue initializationを維持します。
         new (&next[i]) Slot{};
     }
+    std::size_t insertedCount = 0;
     try
     {
         if constexpr (CanCopyEntry)
@@ -228,10 +263,14 @@ void FlatHashMap<K,V,H,E>::Rehash(std::size_t capacity)
                 new (destination.Storage) value_type(source);
                 destination.State = SlotState::Occupied;
             }
+            // 既存要素のcopyが失敗しても追加要素の引数を消費しないよう、最後に構築します。
+            insertedCount = insertPending(next, capacity);
         }
         else if constexpr (std::is_nothrow_invocable_r_v<std::size_t, const H&, const K&>)
         {
             // Hasher・Key copy・Value moveがすべてnoexceptなら、直接移動しても途中失敗しません。
+            // 追加要素の引数が旧Valueを参照していても正しい値を読めるよう、移動前に構築します。
+            insertedCount = insertPending(next, capacity);
             for (std::size_t sourceIndex = 0; sourceIndex < m_Capacity; ++sourceIndex)
             {
                 if (m_Slots[sourceIndex].State != SlotState::Occupied)
@@ -270,6 +309,8 @@ void FlatHashMap<K,V,H,E>::Rehash(std::size_t capacity)
                 next[destinationIndex].State = SlotState::Tombstone;
                 locations.emplace_back(sourceIndex, destinationIndex);
             }
+            // 失敗し得る追加要素の構築は、旧Valueを移動する前に完了させます。
+            insertedCount = insertPending(next, capacity);
             for (const auto& location : locations)
             {
                 Slot& destination = next[location.second];
@@ -310,7 +351,7 @@ void FlatHashMap<K,V,H,E>::Rehash(std::size_t capacity)
     else
     {
         // Growth時は再配置数が既知なので、新テーブル全体の再集計を省きます。
-        m_Size = previousSize;
+        m_Size = previousSize + insertedCount;
     }
     m_Tombstones = 0;
 }
@@ -322,9 +363,9 @@ std::pair<V*, bool> FlatHashMap<K,V,H,E>::emplace(KeyArg&& key, ValueArg&& value
     // 重複KeyではValueを移動せず、不要なrehashも実行しません。
     std::size_t existing = FindIndex(key);
     if (existing < m_Capacity) { return { &m_Slots[existing].Get()->second, false }; }
-    if (m_Capacity == 0 || m_Size + m_Tombstones + 1 > (m_Capacity / 10) * 7 + ((m_Capacity % 10) * 7) / 10)
+    if (m_Capacity == 0 || m_Size + m_Tombstones + 1 > MaxLoadCount(m_Capacity))
     {
-        PrepareForInsert();
+        return GrowAndEmplace(std::forward<KeyArg>(key), std::forward<ValueArg>(value));
     }
     const std::size_t mask = m_Capacity - 1;
     std::size_t index = m_Hasher(key) & mask;
