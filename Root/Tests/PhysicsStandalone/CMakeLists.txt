@@ -105,3 +105,7 @@ raven_physics_test(PhysicsStandaloneSDFCompatibility
 # PHS04A / PHS04B: 製品archiveとCPU公開ヘッダーだけで衝突形状・接触と衝突候補を評価する。
 raven_physics_test(PhysicsStandalonePHS04A PHS04ATests.cpp)
 raven_physics_test(PhysicsStandalonePHS04B PHS04BTests.cpp)
+
+# PHS05A / PHS05B: 製品archiveとCPU公開ヘッダーだけで剛体の計算と独立した剛体Worldを評価する。
+raven_physics_test(PhysicsStandalonePHS05A PHS05ATests.cpp)
+raven_physics_test(PhysicsStandalonePHS05B PHS05BTests.cpp)

@@ -9,6 +9,8 @@
 #include "Raven/Math/MathMatrix.h"
 #include "Raven/Math/MathQuatanion.h"
 #include "Raven/Physics/CenterOfMassIntegration.h"
+#include "Raven/Physics/RigidBody/RigidBodyShape.h"
+#include "Raven/Physics/RigidBody/RigidBodyState.h"
 #include "Raven/Scene/SceneCamera.h"
 #include "Raven/Scene/Entity.h"
 
@@ -136,13 +138,6 @@ struct AnimatorComponent
     }
 };
 
-enum class BodyType
-{
-    Static,
-    Dynamic,
-    Kinematic
-};
-
 // ============================================================================
 // RigidBodyComponent
 // ============================================================================
@@ -171,79 +166,12 @@ namespace ph
 class PhysicsWorld;
 }
 
-struct RigidBodyComponent
+// 状態の値と質量・種別の設定はph::RigidBodyStateが持ち、Sceneを使わない計算へそのまま渡せます。
+// ここでは、Entityへの登録を前提とする重心モードの実行時状態だけを加えます。
+struct RigidBodyComponent : ph::RigidBodyState
 {
     ph::CenterOfMassMode GetCenterOfMassMode() const { return m_CenterOfMass.m_Mode; }
     bool IsCenterOfMassBlocked() const { return m_CenterOfMass.m_IsBlocked; }
-    BodyType Type = BodyType::Dynamic;
-
-    float Mass = 1.0f;
-    float InverseMass = 1.0f;
-
-    math::Vec3 LinearVelocity{ 0.0f, 0.0f, 0.0f };
-    math::Vec3 AngularVelocity{ 0.0f, 0.0f, 0.0f };
-
-    math::Vec3 Force{ 0.0f, 0.0f, 0.0f };
-    math::Vec3 Torque{ 0.0f, 0.0f, 0.0f };
-
-    // ========================================================================
-    // Physics Orientation
-    // ========================================================================
-    // 物理内部ではEuler角を積分せずQuaternionを正規姿勢として扱います。
-    // Euler角へ直接 AngularVelocity * dt を足す方法では、複数軸回転時に回転順依存と
-    // gimbal lockの影響が積み重なるためです。
-    //
-    // Transform::RotationはRenderer / Scene互換用のミラーとして残し、Physics Step中に
-    // Orientationから同期します。初回StepだけTransform::Rotationから初期化します。
-    math::Quat Orientation = math::Quat::Identity();
-    bool OrientationInitialized = false;
-
-    float LinearDamping = 0.01f;
-    float AngularDamping = 0.01f;
-
-    bool UseGravity = true;
-    bool AllowSleep = true;
-    bool IsSleeping = false;
-
-    float SleepThreshold = 0.01f;
-    float AngularSleepThreshold = 0.01f;
-    float SleepTimeThreshold = 0.5f;
-    float SleepTimer = 0.0f;
-
-    void SetMass(float mass)
-    {
-        if (Type == BodyType::Static || mass <= 0.0f)
-        {
-            Mass = 0.0f;
-            InverseMass = 0.0f;
-            return;
-        }
-
-        Mass = mass;
-        InverseMass = 1.0f / mass;
-    }
-
-    void SetBodyType(BodyType type)
-    {
-        Type = type;
-
-        if (Type == BodyType::Static)
-        {
-            InverseMass = 0.0f;
-            LinearVelocity = math::Vec3{};
-            AngularVelocity = math::Vec3{};
-            Force = math::Vec3{};
-            Torque = math::Vec3{};
-            IsSleeping = true;
-            SleepTimer = 0.0f;
-        }
-        else
-        {
-            InverseMass = Mass > 0.0f ? 1.0f / Mass : 0.0f;
-            IsSleeping = false;
-            SleepTimer = 0.0f;
-        }
-    }
 
 private:
     friend class ph::PhysicsWorld;
@@ -277,47 +205,16 @@ private:
     CenterOfMassRuntimeState m_CenterOfMass;
 };
 
-enum class ColliderType
-{
-    // 既存のSphere / Box / Plane / Capsuleの数値は保存データやEditor連携との互換性のため維持します。
-    // 新しいColliderは必ず末尾へ追加し、既存enum値をずらさないようにします。
-    Sphere,
-    Box,
-    Plane,
-    Capsule,
-    StaticMesh
-};
-
 // ============================================================================
 // ColliderComponent
 // ============================================================================
 // RigidBodyとは分離して保持します。
 // これにより、見えるだけのEntity、衝突だけを持つ壁、Trigger領域などを
 // 同じScene/ECS上で表現できます。
-struct ColliderComponent
+//
+// 種類・Offset・寸法はph::RigidBodyShapeが持ち、慣性や重心の計算へそのまま渡せます。
+struct ColliderComponent : ph::RigidBodyShape
 {
-    ColliderType Type = ColliderType::Box;
-
-    // Collider中心をTransform::PositionからずらすOffsetです。
-    // Box / Capsule / StaticMeshではShape local-spaceとしてTransformの回転に追従します。
-    // Sphereは既存PhysicsWorldの互換契約としてworld軸方向へ直接加算します。Sphere自体は回転に
-    // 依存しませんが、中心Offsetまでlocal-space化すると既存Sceneの衝突位置が変わるため、
-    // Rigid/Soft Couplingを含む全Sphere経路で Position + Offset の契約を維持します。
-    math::Vec3 Offset{ 0.0f, 0.0f, 0.0f };
-
-    // Box用パラメータです。現在はTransform::Rotationを反映したOBBの半サイズです。
-    // 既存Scene互換性のためTransform::Scaleとは分離しています。
-    math::Vec3 HalfExtents{ 0.5f, 0.5f, 0.5f };
-
-    // Sphere / Capsuleの半径です。
-    float Radius = 0.5f;
-
-    // Capsule中心線分の半長です。
-    // CapsuleはローカルY軸方向へ -HalfLength ～ +HalfLength の中心線分を持ち、
-    // その線分をRadiusで膨らませた形状として扱います。
-    // したがってCapsuleの全高は 2 * (HalfLength + Radius) です。
-    float HalfLength = 0.5f;
-
     math::Vec3 PlaneNormal{ 0.0f, 1.0f, 0.0f };
     float PlaneOffset = 0.0f;
 

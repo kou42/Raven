@@ -1,5 +1,5 @@
 # PHS00 で独立リンクを確認した最小33 cpp、PHS03 の Field / Grid / SDF 7 cpp、PHS04A の衝突形状 8 cpp、
-# PHS04B の衝突候補 3 cpp。Root/Root/Raven 相対。
+# PHS04B の衝突候補 3 cpp、PHS05A の剛体計算 5 cpp、PHS05B の剛体World 4 cpp。Root/Root/Raven 相対。
 # glob は使用しない。Debug/Tests/GPU や未承認 Domain を追加しない。
 # PHS02 のオプションはこの一覧からJobs/Graph、HeapAllocatorだけを除外する。
 set(RAVEN_PHYSICS_STANDALONE_SOURCES
@@ -53,6 +53,15 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Physics/Numerical/Transport/GridTransport.cpp
     Physics/Numerical/Transport/ImplicitGridTransportOperator.cpp
     Physics/Numerical/Transport/Scheme/TransportSchemes.cpp
+    Physics/RigidBody/ContactConstraintSolver.cpp
+    Physics/RigidBody/ContactPersistence.cpp
+    Physics/RigidBody/JointConstraintSolver.cpp
+    Physics/RigidBody/RigidBodyKernel.cpp
+    Physics/RigidBody/RigidBodyMesh.cpp
+    Physics/RigidBody/RigidBodyWorld.cpp
+    Physics/RigidBody/RigidBodyWorldQuery.cpp
+    Physics/RigidBody/RigidBodyWorldStep.cpp
+    Physics/RigidBodyMassProperties.cpp
     Physics/Thermal/GridTemperatureField.cpp
 )
 
@@ -85,6 +94,18 @@ set(RAVEN_PHYSICS_STANDALONE_HEADERS
     Physics/Collision/Geometry/TriangleMeshView.h
     Physics/Collision/ProxyBroadPhase.h
     Physics/Collision/StaticSDFCollider.h
+    Physics/Field/GravityField.h
+    Physics/RigidBody/ContactConstraint.h
+    Physics/RigidBody/ContactConstraintSolver.h
+    Physics/RigidBody/ContactPersistence.h
+    Physics/RigidBody/JointConstraintSolver.h
+    Physics/RigidBody/RigidBodyHandle.h
+    Physics/RigidBody/RigidBodyKernel.h
+    Physics/RigidBody/RigidBodyMesh.h
+    Physics/RigidBody/RigidBodyShape.h
+    Physics/RigidBody/RigidBodyState.h
+    Physics/RigidBody/RigidBodyWorld.h
+    Physics/RigidBodyMassProperties.h
     Physics/Coupling/ConservativeGridTransfer.h
     Physics/Electromagnetism/GridElectromagnetism.h
     Physics/Thermal/GridTemperatureField.h

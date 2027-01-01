@@ -1,7 +1,6 @@
 #include "Raven/Physics/RigidBodyMassProperties.h"
 
 #include "Raven/Physics/Conservation/MassProperties/PrimitiveMassProperties.h"
-#include "Raven/Scene/Components.h"
 
 namespace Raven::ph
 {
@@ -11,7 +10,7 @@ using Validity = conservation::ConservationValidity;
 }
 
 conservation::MassPropertiesResult ComputeRigidBodyMassProperties(
-    const RigidBodyComponent* pBody, const ColliderComponent* pCollider, CapsuleInertiaModel capsuleModel)
+    const RigidBodyState* pBody, const RigidBodyShape* pCollider, CapsuleInertiaModel capsuleModel)
 {
     using namespace conservation;
     if (pBody == nullptr || pCollider == nullptr)

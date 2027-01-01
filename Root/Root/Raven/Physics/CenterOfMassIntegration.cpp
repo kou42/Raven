@@ -16,13 +16,7 @@ namespace Raven::ph
 math::Vec3 ResolveShapeCenterOffset(
     const RigidBodyComponent& body, const TransformComponent& transform, const ColliderComponent& collider)
 {
-    if (collider.Type == ColliderType::Sphere)
-    {
-        return collider.Offset;
-    }
-    const math::Quat orientation = body.OrientationInitialized
-        ? body.Orientation.Normalized() : PhysicsOrientationFromEuler(transform.Rotation);
-    return orientation.Rotate(collider.Offset);
+    return ResolveShapeCenterOffset(body, transform.Rotation, collider);
 }
 namespace
 {

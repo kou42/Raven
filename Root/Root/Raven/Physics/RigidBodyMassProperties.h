@@ -1,12 +1,8 @@
 #pragma once
 
 #include "Raven/Physics/Conservation/MassProperties/MassProperties.h"
-
-namespace Raven
-{
-struct RigidBodyComponent;
-struct ColliderComponent;
-}
+#include "Raven/Physics/RigidBody/RigidBodyShape.h"
+#include "Raven/Physics/RigidBody/RigidBodyState.h"
 
 namespace Raven::ph
 {
@@ -16,9 +12,10 @@ enum class CapsuleInertiaModel
     Exact
 };
 
+// SceneのRigidBodyComponentとColliderComponentも、そのまま渡せる。
 // 形状中心を原点としたSI質量特性。可動性、Offset、Transformには依存しない。
 conservation::MassPropertiesResult ComputeRigidBodyMassProperties(
-    const RigidBodyComponent* pBody, const ColliderComponent* pCollider,
+    const RigidBodyState* pBody, const RigidBodyShape* pCollider,
     CapsuleInertiaModel capsuleModel = CapsuleInertiaModel::LegacyCylinder);
 
 }
