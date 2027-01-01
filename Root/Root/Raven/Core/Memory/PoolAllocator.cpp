@@ -9,6 +9,9 @@ namespace Raven
 {
 
 PoolAllocator::PoolAllocator(std::size_t objectSize, std::size_t objectAlignment, std::size_t slotCount)
+    // ネストしたDeleterの既定メンバ初期化子により、GCC / Clangではunique_ptrの
+    // 既定コンストラクタを使えないため、Deleterを明示して空の状態で初期化します。
+    : m_Storage(nullptr, AlignedDeleter{})
 {
     // 不正な設定と乗算・丸めoverflowを拒否し、空のPoolとして初期化します。
     if (objectSize == 0 || objectAlignment == 0 ||
