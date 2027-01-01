@@ -8,6 +8,11 @@
 #include <span>
 #include <vector>
 
+namespace Raven
+{
+class Allocator;
+}
+
 namespace Raven::ph::numerical
 {
 
@@ -25,6 +30,10 @@ public:
 
     // extent はタイル幅の倍数。activeTiles はタイル座標で、出力順も同じ。
     static std::optional<SparseTileGrid> Create(GridIndex extent, std::span<const GridIndex> activeTiles);
+    // 索引のAllocatorを共有所有する。nullptr は標準確保。コピーは独立データだが注入先の寿命を共有。
+    // 使用中の Reset は禁止。同一Allocatorを複数Gridで同時変更する場合は呼出側が同期する。
+    static std::optional<SparseTileGrid> Create(GridIndex extent, std::span<const GridIndex> activeTiles,
+        std::shared_ptr<Allocator> allocator);
     // タイル座標で変更する。演算中は変更せず、演算前に必要なタイルを揃える。
     // 追加は末尾へゼロ初期化し、削除は残るタイルの相対順を保つ。
     bool AddTile(GridIndex tile);
@@ -63,7 +72,9 @@ private:
     using Tile = std::array<double, TileView::StorageCount>;
 
     struct TileIndex;
-    SparseTileGrid();
+    explicit SparseTileGrid(std::unique_ptr<TileIndex> index);
+    static std::optional<SparseTileGrid> CreateWithIndex(GridIndex extent, std::span<const GridIndex> activeTiles,
+        std::unique_ptr<TileIndex> index);
     std::optional<std::size_t> FindTileKey(GridIndex tile) const;
     std::optional<std::size_t> FindTile(GridIndex tile) const;
     // 面の隣接セルをコピーし、空の面を呼び出し側の背景値で埋める。

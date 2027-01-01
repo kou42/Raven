@@ -1,5 +1,6 @@
 # PHS00 で独立リンクを確認した最小33 cpp。Root/Root/Raven 相対。
 # glob は使用しない。Debug/Tests/GPU や未承認 Domain を追加しない。
+# PHS02 のオプションはこの一覧からJobs/Graph、HeapAllocatorだけを除外する。
 set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Core/Jobs/Graph/CompiledJobGraph.cpp
     Core/Jobs/Graph/JobGraphBuilder.cpp
@@ -38,6 +39,9 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
 
 # この段階の単独 include 確認対象。安定公開APIの宣言ではない。
 set(RAVEN_PHYSICS_STANDALONE_HEADERS
+    Physics/PhysicsBuildConfig.h
+    Physics/Solver/PhysicsMeasurement.h
+    Physics/Solver/SolverTemporaryAllocationCounter.h
     Physics/Conservation/MassProperties/PrimitiveMassProperties.h
     Physics/Conservation/MassProperties/CompositeMassProperties.h
     Physics/Conservation/MassProperties/InertiaTensor.h

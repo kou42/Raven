@@ -1,5 +1,5 @@
 #include "Raven/Physics/SoftBody/SoftBodySolver.h"
-#include "Raven/Diagnostics/DiagnosticMeasurement.h"
+#include "Raven/Physics/Solver/PhysicsMeasurement.h"
 
 #include <algorithm>
 #include <cassert>
@@ -142,7 +142,45 @@ void RecordSphereExchange(SoftBodySphereExchange& exchange, const SoftBodyPartic
 }
 } // namespace
 
-SoftBodySolver::SoftBodySolver() = default;
+SoftBodySolver::SoftBodySolver()
+    : SoftBodySolver(SoftBodySolverSettings{})
+{
+}
+
+SoftBodySolver::SoftBodySolver(const SoftBodySolverSettings& settings)
+    : m_Settings(settings)
+{
+    ConfigureTemporaryAllocator(settings.TemporaryAllocatorMode);
+}
+
+void SoftBodySolver::ConfigureTemporaryAllocator(SoftBodyTemporaryAllocatorMode mode)
+{
+    if (mode == SoftBodyTemporaryAllocatorMode::FrameAllocator)
+    {
+        if (m_TemporaryFrameAllocator == nullptr)
+        {
+            m_TemporaryFrameAllocator = std::make_unique<FrameAllocator>(SoftBodyTemporaryFrameAllocatorCapacity);
+        }
+    }
+    else
+    {
+        m_TemporaryAllocationStatistics.SetBackingAllocator(nullptr);
+        m_TemporaryFrameAllocator.reset();
+    }
+    m_TemporaryAllocationStatistics.SetBackingAllocator(m_TemporaryFrameAllocator.get());
+}
+
+void SoftBodySolver::SetSettings(const SoftBodySolverSettings& settings)
+{
+    const bool wantsFrame = settings.TemporaryAllocatorMode == SoftBodyTemporaryAllocatorMode::FrameAllocator;
+    if (wantsFrame != (m_TemporaryFrameAllocator != nullptr))
+    {
+        // 前Stepのコンテナはすべて破棄済み。旧Arenaの統計を先に送る。
+        m_TemporaryAllocationStatistics.Reset();
+        ConfigureTemporaryAllocator(settings.TemporaryAllocatorMode);
+    }
+    m_Settings = settings;
+}
 
 // SoftBodySolver クラスのメンバ変数である m_TemporaryFrameAllocator (FrameAllocator) は、
 // メモリバッファの所有権を持つためコピーコンストラクタおよびコピー代入演算子が = delete（削除）指定されてコピー禁止となっています。
@@ -163,7 +201,6 @@ SoftBodySolver::SoftBodySolver(const SoftBodySolver& other)
     , m_CapsuleColliders(other.m_CapsuleColliders)
     , m_PlaneColliders(other.m_PlaneColliders)
     , m_ParticleTriangleCollisionStatistics(other.m_ParticleTriangleCollisionStatistics)
-    , m_TemporaryFrameAllocator(SoftBodyTemporaryFrameAllocatorCapacity)
     , m_TemporaryAllocationStatistics(other.m_TemporaryAllocationStatistics)
     , m_SelfCollisionTriangles(other.m_SelfCollisionTriangles)
     , m_SelfCollisionTriangleRows(other.m_SelfCollisionTriangleRows)
@@ -178,14 +215,7 @@ SoftBodySolver::SoftBodySolver(const SoftBodySolver& other)
     m_ParticleCandidatePairs.reserve(other.m_ParticleCandidatePairs.capacity());
     m_ParticleTriangleCandidatePairs.reserve(other.m_ParticleTriangleCandidatePairs.capacity());
 
-    if (m_Settings.TemporaryAllocatorMode == SoftBodyTemporaryAllocatorMode::FrameAllocator)
-    {
-        m_TemporaryAllocationStatistics.SetBackingAllocator(&m_TemporaryFrameAllocator);
-    }
-    else
-    {
-        m_TemporaryAllocationStatistics.SetBackingAllocator(nullptr);
-    }
+    ConfigureTemporaryAllocator(m_Settings.TemporaryAllocatorMode);
 }
 
 SoftBodySolver& SoftBodySolver::operator=(const SoftBodySolver& other)
@@ -195,7 +225,7 @@ SoftBodySolver& SoftBodySolver::operator=(const SoftBodySolver& other)
         ++m_DefinitionVersion;
         m_Gravity = other.m_Gravity;
         m_ExternalAcceleration = other.m_ExternalAcceleration;
-        m_Settings = other.m_Settings;
+        SetSettings(other.m_Settings);
         m_Particles = other.m_Particles;
         m_DistanceConstraints = other.m_DistanceConstraints;
         m_DihedralConstraints = other.m_DihedralConstraints;
@@ -205,16 +235,12 @@ SoftBodySolver& SoftBodySolver::operator=(const SoftBodySolver& other)
         m_PlaneColliders = other.m_PlaneColliders;
         m_ParticleTriangleCollisionStatistics = other.m_ParticleTriangleCollisionStatistics;
 
-        m_TemporaryFrameAllocator.Reset();
+        if (m_TemporaryFrameAllocator != nullptr)
+        {
+            m_TemporaryFrameAllocator->Reset();
+        }
         m_TemporaryAllocationStatistics = other.m_TemporaryAllocationStatistics;
-        if (m_Settings.TemporaryAllocatorMode == SoftBodyTemporaryAllocatorMode::FrameAllocator)
-        {
-            m_TemporaryAllocationStatistics.SetBackingAllocator(&m_TemporaryFrameAllocator);
-        }
-        else
-        {
-            m_TemporaryAllocationStatistics.SetBackingAllocator(nullptr);
-        }
+        m_TemporaryAllocationStatistics.SetBackingAllocator(m_TemporaryFrameAllocator.get());
 
         m_SelfCollisionTriangles = other.m_SelfCollisionTriangles;
         m_SelfCollisionTriangleRows = other.m_SelfCollisionTriangleRows;
@@ -551,7 +577,7 @@ void SoftBodySolver::Clear()
 
 void SoftBodySolver::Step(float deltaTime)
 {
-    Diagnostics::ProfiledTraceScope trace("SoftBody.Solver.Step", Diagnostics::DiagnosticCategory::SoftBody);
+    measurement::ProfiledTraceScope trace("SoftBody.Solver.Step", measurement::Category::SoftBody);
     // XPBDでは alphaTilde = compliance / dt^2 を使用するため、dt <= 0では計算できません。
     // Pauseや初期化時に0秒更新が来ても安全に終了します。
     if (deltaTime <= 0.0f)
@@ -583,28 +609,27 @@ void SoftBodySolver::Step(float deltaTime)
 
 void SoftBodySolver::PublishDiagnosticCounters(bool includeParticleTriangles) const
 {
-    using namespace Diagnostics;
-    if (IsMeasurementsEnabled() == false || IsDiagnosticCategoryEnabled(DiagnosticCategory::SoftBody) == false)
+    if (measurement::IsMeasurementsEnabled() == false || measurement::IsCategoryEnabled(measurement::Category::SoftBody) == false)
     {
         return;
     }
-    RecordCounter("SoftBody.Particles", static_cast<double>(m_Particles.size()), DiagnosticCategory::SoftBody);
-    RecordCounter("SoftBody.DistanceConstraints", static_cast<double>(m_DistanceConstraints.size()), DiagnosticCategory::SoftBody);
-    RecordCounter("SoftBody.DihedralConstraints", static_cast<double>(m_DihedralConstraints.size()), DiagnosticCategory::SoftBody);
-    RecordCounter("SoftBody.SolverIterations", std::max(1u, m_Settings.SolverIterations), DiagnosticCategory::SoftBody);
+    measurement::RecordCounter("SoftBody.Particles", static_cast<double>(m_Particles.size()), measurement::Category::SoftBody);
+    measurement::RecordCounter("SoftBody.DistanceConstraints", static_cast<double>(m_DistanceConstraints.size()), measurement::Category::SoftBody);
+    measurement::RecordCounter("SoftBody.DihedralConstraints", static_cast<double>(m_DihedralConstraints.size()), measurement::Category::SoftBody);
+    measurement::RecordCounter("SoftBody.SolverIterations", std::max(1u, m_Settings.SolverIterations), measurement::Category::SoftBody);
     if (includeParticleTriangles == true)
     {
         // 統計は全iteration合算済みです。Candidate列のclear後も値はStep単位で保持されます。
         const auto& statistics = m_ParticleTriangleCollisionStatistics;
-        RecordCounter("SoftBody.ParticleTriangle.Candidates", static_cast<double>(statistics.CandidateCount), DiagnosticCategory::SoftBody);
-        RecordCounter("SoftBody.ParticleTriangle.NarrowPhase", static_cast<double>(statistics.NarrowPhaseCount), DiagnosticCategory::SoftBody);
-        RecordCounter("SoftBody.ParticleTriangle.DetailedCollected",
-            m_Settings.DetailedParticleTriangleProfilingEnabled == true ? 1.0 : 0.0, DiagnosticCategory::SoftBody);
+        measurement::RecordCounter("SoftBody.ParticleTriangle.Candidates", static_cast<double>(statistics.CandidateCount), measurement::Category::SoftBody);
+        measurement::RecordCounter("SoftBody.ParticleTriangle.NarrowPhase", static_cast<double>(statistics.NarrowPhaseCount), measurement::Category::SoftBody);
+        measurement::RecordCounter("SoftBody.ParticleTriangle.DetailedCollected",
+            m_Settings.DetailedParticleTriangleProfilingEnabled == true ? 1.0 : 0.0, measurement::Category::SoftBody);
         // 詳細収集を勝手に有効化せず、未収集を「補正0件」と誤表示することも避けます。
         if (m_Settings.DetailedParticleTriangleProfilingEnabled == true)
         {
-            RecordCounter("SoftBody.ParticleTriangle.Constraints", static_cast<double>(statistics.ConstraintCount), DiagnosticCategory::SoftBody);
-            RecordCounter("SoftBody.ParticleTriangle.Corrections", static_cast<double>(statistics.PositionCorrectionCount), DiagnosticCategory::SoftBody);
+            measurement::RecordCounter("SoftBody.ParticleTriangle.Constraints", static_cast<double>(statistics.ConstraintCount), measurement::Category::SoftBody);
+            measurement::RecordCounter("SoftBody.ParticleTriangle.Corrections", static_cast<double>(statistics.PositionCorrectionCount), measurement::Category::SoftBody);
         }
     }
 }

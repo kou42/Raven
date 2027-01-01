@@ -461,6 +461,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\Collision\StaticMeshTriangleBVH.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\StaticMeshTriangleBVHQuery.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Collision\StaticSDFCollider.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\PhysicsBuildConfig.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Contact.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\Balance\ConservationBudget.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Conservation\Balance\ConservationLedger.h" />
@@ -617,6 +618,7 @@
     <RavenRuntimeHeader Include="Raven\Physics\SoftBody\XPBDVolumeConstraint.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Solver\ContactSolver.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Solver\JointVelocitySolver.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Solver\PhysicsMeasurement.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Solver\SolverTemporaryAllocationCounter.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Spatial\LongRangeOctree.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Thermal\Debug\ThermalContactScene.h" />

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Raven/Core/CPUProfiler.h"
 #include "Raven/Core/Memory/Allocator.h"
+#include "Raven/Physics/Solver/PhysicsMeasurement.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -180,8 +180,7 @@ struct SolverTemporaryAllocationStatistics
             return;
         }
 
-        CPUProfiler& profiler = CPUProfiler::Get();
-        if (profiler.IsEnabled() == false)
+        if (measurement::IsCpuProfilingEnabled() == false)
         {
             return;
         }
@@ -230,54 +229,54 @@ struct SolverTemporaryAllocationStatistics
             ? backingAllocationCount
             : 0.0;
 
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.RequestAllocationCount",
             allocationCount);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.RequestAllocationBytes",
             allocationBytes);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.RequestDeallocationCount",
             deallocationCount);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.RequestDeallocationBytes",
             deallocationBytes);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.PeakActiveBytes",
             peakActiveBytes);
 
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.HeapAllocationCount",
             heapAllocationCount);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.HeapAllocationBytes",
             heapAllocationBytes);
 
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.FrameAllocatorEnabled",
             frameAllocatorEnabled ? 1.0 : 0.0);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.FrameAllocationCount",
             frameAllocationCount);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.FrameStepUsedBytes",
             backingStepUsedBytes);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.FrameLifetimePeakBytes",
             backingLifetimePeakBytes);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.FrameCapacityBytes",
             backingCapacityBytes);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.FrameUtilization",
             frameUtilization);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.FrameLifetimePeakUtilization",
             lifetimePeakUtilization);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.FrameHeadroomBytes",
             frameHeadroomBytes);
-        profiler.AddCounter(
+        measurement::AddCpuCounter(
             "Physics.Solver.TemporaryAllocation.FrameRecommendedCapacityBytes",
             recommendedCapacityBytes);
     }

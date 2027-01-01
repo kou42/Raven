@@ -1,7 +1,9 @@
 #include "Raven/Physics/Numerical/Execution/CPU/CpuDotProduct.h"
+#if RAVEN_PHYSICS_ENABLE_JOBS
 #include "Raven/Core/Jobs/Graph/JobGraphBuilder.h"
 #include "Raven/Core/Jobs/Graph/JobGraphExecutor.h"
 #include "Raven/Core/Jobs/JobSystem.h"
+#endif
 
 #include <algorithm>
 #include <limits>
@@ -43,6 +45,7 @@ double DotSimd(std::span<const double> left, std::span<const double> right)
 #endif
 }
 
+#if RAVEN_PHYSICS_ENABLE_JOBS
 struct DotRange
 {
     std::size_t m_Begin;
@@ -124,6 +127,27 @@ double DotGraph(std::span<const double> left, std::span<const double> right,
     }
     return sum;
 }
+#endif
+}
+
+bool IsCpuExecutionModeAvailable(CpuExecutionMode mode) noexcept
+{
+    switch (mode)
+    {
+    case CpuExecutionMode::Serial:
+        return true;
+    case CpuExecutionMode::Simd:
+#if defined(_M_X64) || defined(__x86_64__)
+        return true;
+#else
+        return false;
+#endif
+    case CpuExecutionMode::Jobs:
+    case CpuExecutionMode::JobGraph:
+        return RAVEN_PHYSICS_ENABLE_JOBS != 0;
+    default:
+        return false;
+    }
 }
 
 double DotProduct(std::span<const double> left, std::span<const double> right,
@@ -137,6 +161,7 @@ double DotProduct(std::span<const double> left, std::span<const double> right,
     {
         return DotSimd(left, right);
     }
+#if RAVEN_PHYSICS_ENABLE_JOBS
     if (execution.m_pJobs == nullptr ||
         (execution.m_Mode != CpuExecutionMode::Jobs && execution.m_Mode != CpuExecutionMode::JobGraph))
     {
@@ -144,6 +169,11 @@ double DotProduct(std::span<const double> left, std::span<const double> right,
     }
 
     auto& jobs = *execution.m_pJobs;
+    // Jobs と JobGraph の両方で同一 Pool の Worker が自分の完了を待たないようにする。
+    if (jobs.IsWorkerThread())
+    {
+        return DotSerial(left, right);
+    }
     const auto ranges = std::min(left.size(), jobs.GetWorkerCount());
     if (ranges < 2)
     {
@@ -152,11 +182,6 @@ double DotProduct(std::span<const double> left, std::span<const double> right,
 
     if (execution.m_Mode == CpuExecutionMode::JobGraph)
     {
-        // 同じPoolのWorkerは自分のGraphを待てない。
-        if (jobs.IsWorkerThread())
-        {
-            return DotSerial(left, right);
-        }
         return DotGraph(left, right, jobs, ranges, workspace.m_PartialSums);
     }
 
@@ -207,6 +232,11 @@ double DotProduct(std::span<const double> left, std::span<const double> right,
         drain();
         throw;
     }
+#else
+    // JobSystem の実体もリンクも不要。借用ポインタには触れない。
+    (void)workspace;
+    return DotSerial(left, right);
+#endif
 }
 
 } // namespace Raven::ph::numerical

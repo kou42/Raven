@@ -37,12 +37,40 @@ void FlatHashMap<K,V,H,E>::MoveFrom(FlatHashMap&& other) noexcept
 }
 
 template<typename K, typename V, typename H, typename E>
+typename FlatHashMap<K,V,H,E>::Slot* FlatHashMap<K,V,H,E>::AllocateSlots(std::size_t capacity)
+{
+    if (m_Allocator == nullptr)
+    {
+        return std::allocator<Slot>{}.allocate(capacity);
+    }
+    void* pMemory = m_Allocator->Allocate(capacity * sizeof(Slot), alignof(Slot));
+    if (pMemory == nullptr)
+    {
+        throw std::bad_alloc{};
+    }
+    return static_cast<Slot*>(pMemory);
+}
+
+template<typename K, typename V, typename H, typename E>
+void FlatHashMap<K,V,H,E>::DeallocateSlots(Slot* pSlots, std::size_t capacity)
+{
+    if (m_Allocator == nullptr)
+    {
+        std::allocator<Slot>{}.deallocate(pSlots, capacity);
+    }
+    else
+    {
+        m_Allocator->Deallocate(pSlots);
+    }
+}
+
+template<typename K, typename V, typename H, typename E>
 void FlatHashMap<K,V,H,E>::Release()
 {
     if (m_Slots != nullptr)
     {
         DestroyOccupiedSlots(m_Slots, m_Capacity);
-        m_Allocator->Deallocate(m_Slots);
+        DeallocateSlots(m_Slots, m_Capacity);
         m_Slots = nullptr;
     }
     m_Capacity = 0;
@@ -230,9 +258,7 @@ void FlatHashMap<K,V,H,E>::RehashWith(std::size_t capacity, InsertPending&& inse
         "FlatHashMap requires copyable entries or a nothrow-copyable key and nothrow-movable value");
     if (capacity > (std::numeric_limits<std::size_t>::max)() / sizeof(Slot))
     { throw std::bad_alloc{}; }
-    void* memory = m_Allocator->Allocate(capacity * sizeof(Slot), alignof(Slot));
-    if (memory == nullptr) { throw std::bad_alloc{}; }
-    Slot* next = static_cast<Slot*>(memory);
+    Slot* next = AllocateSlots(capacity);
     for (std::size_t i = 0; i < capacity; ++i)
     {
         // 連続したSlot全体の初期化はコンパイラが効率的にまとめられ、Stateだけをstride付きで
@@ -323,7 +349,7 @@ void FlatHashMap<K,V,H,E>::RehashWith(std::size_t capacity, InsertPending&& inse
     catch (...)
     {
         DestroyOccupiedSlots(next, capacity);
-        m_Allocator->Deallocate(next);
+        DeallocateSlots(next, capacity);
         throw;
     }
 
@@ -331,7 +357,7 @@ void FlatHashMap<K,V,H,E>::RehashWith(std::size_t capacity, InsertPending&& inse
     if (m_Slots != nullptr)
     {
         DestroyOccupiedSlots(m_Slots, m_Capacity);
-        m_Allocator->Deallocate(m_Slots);
+        DeallocateSlots(m_Slots, m_Capacity);
     }
     m_Slots = next;
     m_Capacity = capacity;

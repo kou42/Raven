@@ -20,7 +20,7 @@ namespace Raven
 #endif
 
 // Keyを変更するとHashテーブルの不変条件が崩れるため、pairのfirstはconstにします。
-// Allocatorは外部所有であり、Mapより長生きする必要があります。
+// Allocatorは外部所有であり、Mapより長生きする必要があります。nullptr は std::allocator を使用します。
 template<typename Key, typename Value, typename Hasher = std::hash<Key>,
     typename KeyEqual = std::equal_to<Key>>
 class FlatHashMap
@@ -77,9 +77,13 @@ public:
     using iterator = Iterator<false>;
     using const_iterator = Iterator<true>;
 
+    FlatHashMap() = default;
+    explicit FlatHashMap(Allocator* pAllocator, const Hasher& hasher = Hasher{},
+        const KeyEqual& equal = KeyEqual{})
+        : m_Allocator(pAllocator), m_Hasher(hasher), m_Equal(equal) {}
     explicit FlatHashMap(Allocator& allocator, const Hasher& hasher = Hasher{},
         const KeyEqual& equal = KeyEqual{})
-        : m_Allocator(&allocator), m_Hasher(hasher), m_Equal(equal) {}
+        : FlatHashMap(&allocator, hasher, equal) {}
     ~FlatHashMap() { Release(); }
     FlatHashMap(const FlatHashMap&) = delete;
     FlatHashMap& operator=(const FlatHashMap&) = delete;
@@ -88,6 +92,8 @@ public:
 
     std::size_t size() const noexcept { return m_Size; }
     std::size_t capacity() const noexcept { return m_Capacity; }
+    // 現在の Slot 配列のみ。共有Allocator全体やArenaの残留容量を含まない。
+    std::size_t storage_bytes() const noexcept { return m_Capacity * sizeof(Slot); }
     bool empty() const noexcept { return m_Size == 0; }
     std::size_t tombstone_count() const noexcept { return m_Tombstones; }
     iterator begin() noexcept { return iterator(this, 0); }
@@ -138,6 +144,8 @@ private:
     template<typename InsertPending>
     void RehashWith(std::size_t capacity, InsertPending&& insertPending);
     static void DestroyOccupiedSlots(Slot* slots, std::size_t capacity) noexcept;
+    Slot* AllocateSlots(std::size_t capacity);
+    void DeallocateSlots(Slot* pSlots, std::size_t capacity);
     void Release();
     void MoveFrom(FlatHashMap&& other) noexcept;
     Allocator* m_Allocator = nullptr;

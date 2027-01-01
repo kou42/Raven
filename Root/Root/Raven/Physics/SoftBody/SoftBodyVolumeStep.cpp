@@ -1,5 +1,5 @@
 #include "Raven/Physics/SoftBody/SoftBodySolver.h"
-#include "Raven/Diagnostics/DiagnosticMeasurement.h"
+#include "Raven/Physics/Solver/PhysicsMeasurement.h"
 
 #include <algorithm>
 #include <cassert>
@@ -117,7 +117,7 @@ void SoftBodySolver::StepWithVolumeConstraints(
     float deltaTime,
     std::vector<XPBDVolumeConstraint>& volumeConstraints)
 {
-    Diagnostics::ProfiledTraceScope trace("SoftBody.Solver.StepWithVolumeConstraints", Diagnostics::DiagnosticCategory::SoftBody);
+    measurement::ProfiledTraceScope trace("SoftBody.Solver.StepWithVolumeConstraints", measurement::Category::SoftBody);
     // XPBDでは alphaTilde = compliance / dt^2 を使うため、0以下のdtでは解けません。
     if (deltaTime <= 0.0f)
     {

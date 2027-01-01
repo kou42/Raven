@@ -5,10 +5,10 @@ title: "Raven Physics Standalone — PHS01 独立CPUターゲットと外部Cons
 category: physics
 document_type: implementation-record
 parent_id: raven-physics-standalone
-verification: partial
+verification: passed
 reviewed_at: "2027-01-01"
 scope: "PHS00の明示33 cpp、opt-in CMake静的ライブラリ、CTest、別CMakeプロジェクトでの利用、MSBuild所有監査。"
-status_evidence: "Linux GCC 14.2 / CMake 4.5.2 Debug・Release、各4 CTest＋別Consumer 1 CTest、18 header×2、実依存129ファイル、所有監査成功。Windows独立CI・既存Windows buildは新PRで確認待ち。"
+status_evidence: "Linux GCC 14.2 / CMake 4.5.2 Debug・Release、各4 CTest＋別Consumer 1 CTest、18 header×2、実依存129ファイル、所有監査成功。Windows/Linux独立CIは#682とmasterで各4/4成功、#682マージ済み。既存PR Windows Debug/Release buildも成功。master Debug追跡中（全体実行回帰は別ゲート）。"
 tags: [physics, standalone, cmake, cpu, consumer]
 ---
 
@@ -124,3 +124,9 @@ int main()
 - Windows MSVC x64のCPU独立 configure/build/run、既存Root.sln回帰の新PR CI結果を確認待ち。GitHub Actions実行前に成功扱いにしない。Clang・他OS/CPUは未検証。
 - Scene/Muninn/GPU全回帰、他のPhysics Domain、ASan/UBSan/リーク再実行、性能閾値、install/export/ABI/ライセンス条件は今回の検証対象外。PHS00の部分検証記録を維持する。
 - 33件以上のDomain追加・Jobs任意化・Runtimeとの共通target移行は独立承認。PHS02以降は自動着手しない。
+
+## 5. #682 マージ後の追記（2027-01-01 JST）
+
+- [#682](https://github.com/kou42/Raven/pull/682) マージ済み（[master bfb8ef7c](https://github.com/kou42/Raven/commit/bfb8ef7c3064909878ddc464466ac8025b1d7494)）。ユーザーからPHS02開始依頼を受領。PHS01の独立CPU構成は [PR CI](https://github.com/kou42/Raven/actions/runs/53117606683) および [master CI](https://github.com/kou42/Raven/actions/runs/53118268012) のWindows/Linux Debug/Release各4/4成功。 [roadmap CI](https://github.com/kou42/Raven/actions/runs/53117606792) も成功。
+- [既存Windows Build（PR）](https://github.com/kou42/Raven/actions/runs/53117606599) はDebug/Releaseとも成功。 [master Windows Build](https://github.com/kou42/Raven/actions/runs/53118268040) はRelease成功、Debug実行中。Root.sln全体の実行検証まで完了したとは扱わない。
+- PHS01採用範囲の独立CPUゲートを通過。残る全体回帰・追跡を明記して [PHS02実装記録](Raven_Physics_Standalone_PHS02_Implementation.md) に引き継ぐ。

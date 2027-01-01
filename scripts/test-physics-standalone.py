@@ -1,4 +1,4 @@
-"""Build and test PHS01, including a separately configured external consumer."""
+"""Build and test PHS02, including a separately configured external consumer."""
 import argparse
 import ast
 from collections import Counter
@@ -57,7 +57,7 @@ def run(command, log):
         raise RuntimeError(f"exit {result.returncode}: {log}")
 
 
-def audit_linux(root, build, sources):
+def audit_linux(root, build, sources, jobs_enabled, heap_enabled):
     """Check actual GNU/Clang Makefile dependencies for the CPU archive, not test TUs."""
     dependency_dir = build / "CMakeFiles/RavenPhysicsCPU.dir"
     depfiles = sorted(dependency_dir.rglob("*.o.d"))
@@ -82,6 +82,10 @@ def audit_linux(root, build, sources):
             module = relative.split("/")[0]
             if module not in ALLOWED_MODULES or "/Debug/" in relative or "/Tests/" in relative:
                 raise ValueError(f"Forbidden CPU dependency: {relative}")
+            if not jobs_enabled and relative.startswith(("Core/Jobs/", "Graph/")):
+                raise ValueError(f"Jobs dependency in serial configuration: {relative}")
+            if not heap_enabled and relative.startswith("Core/Memory/HeapAllocator."):
+                raise ValueError(f"HeapAllocator dependency in standard configuration: {relative}")
             dependencies.add(relative)
             if path.suffix == ".cpp":
                 actual_sources.add(relative)
@@ -95,6 +99,10 @@ def audit_linux(root, build, sources):
     forbidden = re.compile(r"Raven::(?:Scene|Renderer|RHI|Application|Diagnostics|Platform|UI|Audio)\b|\b(?:glfw\w+|vk[A-Z]\w+|D3D\w+)", re.IGNORECASE)
     if forbidden.search(symbols) or forbidden.search(unresolved):
         raise ValueError("Unexpected engine/graphics symbol in CPU archive or linked consumer")
+    if not jobs_enabled and re.search(r"Raven::(?:JobSystem|JobGraph\w*)\b", symbols + unresolved):
+        raise ValueError("Jobs symbols in serial CPU archive")
+    if not heap_enabled and "Raven::HeapAllocator::" in symbols + unresolved:
+        raise ValueError("HeapAllocator symbols in standard CPU archive")
     needed = re.findall(r"Shared library: \[([^]]+)\]", dynamic)
     if any(not re.match(r"^(libstdc\+\+|libc\+\+|libgcc_s|libm|libc|libpthread|libatomic|libdl|librt|libunwind)\.so(?:\.|$)", name) for name in needed):
         raise ValueError(f"Unexpected shared-library dependency: {needed}")
@@ -109,6 +117,7 @@ def main():
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--output", type=Path, required=True, help="New output directory outside the Raven checkout")
     parser.add_argument("--configuration", choices=("Debug", "Release", "both"), default="both")
+    parser.add_argument("--backend", choices=("jobs", "serial", "jobs-std", "serial-heap"), default="jobs")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--cmake", default="cmake", help="CMake executable (ctest must be alongside it)")
     options = parser.parse_args()
@@ -117,6 +126,14 @@ def main():
     if output == root or output.is_relative_to(root) or options.jobs < 1:
         parser.error("Choose a new output directory outside the checkout and positive --jobs")
     sources = verify_manifest(root)
+    jobs_enabled = options.backend.startswith("jobs")
+    heap_enabled = options.backend in ("jobs", "serial-heap")
+    sources = [source for source in sources if
+               (jobs_enabled or not source.startswith(("Core/Jobs/", "Graph/"))) and
+               (heap_enabled or source != "Core/Memory/HeapAllocator.cpp")]
+    feature_options = [f"-DRAVEN_PHYSICS_ENABLE_JOBS={'ON' if jobs_enabled else 'OFF'}",
+                       f"-DRAVEN_PHYSICS_USE_RAVEN_HEAP={'ON' if heap_enabled else 'OFF'}"]
+    print(f"CPU configuration: {options.backend}, {len(sources)} sources", flush=True)
     cmake = shutil.which(options.cmake)
     if cmake is None:
         parser.error("CMake not found; use CMake 3.24+ or --cmake")
@@ -132,22 +149,22 @@ def main():
         build = output / f"root-{config}"
         external = output / f"consumer-{config}"
         config_options = [f"-DCMAKE_BUILD_TYPE={config}"] if sys.platform != "win32" else []
-        run([cmake, "-S", str(root), "-B", str(build), *generator, *config_options,
+        run([cmake, "-S", str(root), "-B", str(build), *generator, *config_options, *feature_options,
              "-DRAVEN_BUILD_PHYSICS_STANDALONE=ON", "-DRAVEN_PHYSICS_BUILD_TESTS=ON"], output / f"configure-{config}.log")
         run([cmake, "--build", str(build), "--config", config, "--parallel", str(options.jobs)], output / f"build-{config}.log")
         run([ctest, "--test-dir", str(build), "-C", config, "--output-on-failure", "--no-tests=error"], output / f"ctest-{config}.log")
         report[config] = {"root_tests": "passed"}
         if sys.platform.startswith("linux"):
-            report[config]["cpu_dependency_audit"] = audit_linux(root, build, sources)
+            report[config]["cpu_dependency_audit"] = audit_linux(root, build, sources, jobs_enabled, heap_enabled)
         else:
             report[config]["cpu_dependency_audit"] = "Linux depfile/ELF audit not applicable; whole archive test remains enabled"
-        run([cmake, "-S", str(consumer), "-B", str(external), *generator, *config_options,
+        run([cmake, "-S", str(consumer), "-B", str(external), *generator, *config_options, *feature_options,
              f"-DRAVEN_SOURCE_DIR={root}"], output / f"consumer-configure-{config}.log")
         run([cmake, "--build", str(external), "--config", config, "--parallel", str(options.jobs)], output / f"consumer-build-{config}.log")
         run([ctest, "--test-dir", str(external), "-C", config, "--output-on-failure", "--no-tests=error"], output / f"consumer-ctest-{config}.log")
         report[config]["external_consumer"] = "passed"
         (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(f"PHS01 PASS: {', '.join(configs)}", flush=True)
+    print(f"PHS02 PASS: {', '.join(configs)}", flush=True)
 
 
 if __name__ == "__main__":
