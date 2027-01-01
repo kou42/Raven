@@ -731,6 +731,10 @@ D:.
     |   |   |           RewindRavenPanelSelfTests.h
     |   |   |
     |   |   +---Experiment
+    |   |   |   +---Batch
+    |   |   |   |   |   ExperimentBatchRunner.cpp
+    |   |   |   |   |   ExperimentBatchRunner.h
+    |   |   |   |   |   RunMetrics.h
     |   |   |   +---Contracts
     |   |   |   |   |   Action.h
     |   |   |   |   |   ExperimentId.h
@@ -759,6 +763,8 @@ D:.
     |   |   |           EpisodeRecord.h
     |   |   |           EpisodeWriter.cpp
     |   |   |           EpisodeWriter.h
+    |   |   |           ReplayVerifier.cpp
+    |   |   |           ReplayVerifier.h
     |   |   |           RunStore.cpp
     |   |   |           RunStore.h
     |   |   +---Geometry

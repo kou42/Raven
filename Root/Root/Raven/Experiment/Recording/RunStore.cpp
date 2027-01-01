@@ -73,6 +73,11 @@ bool IsAbsent(const Path& path)
     return std::filesystem::symlink_status(path, error).type() == std::filesystem::file_type::not_found;
 }
 
+Path FailurePath(const Path& directory, const ExperimentId& id)
+{
+    return directory / ("episode-" + id.m_Value + ".failure.json");
+}
+
 ExperimentStatus Publish(const Path& pending, const Path& destination)
 {
     // 同じディレクトリ内のhard linkで完成済みの内容を一度に公開する。
@@ -209,7 +214,7 @@ ExperimentStatus RunStore::BeginEpisode(const ExperimentId& id, std::unique_ptr<
     }
     auto state = std::make_unique<EpisodeWriter::State>(m_Directory, m_Manifest, id);
     if (state->m_Lock.Acquire(m_Directory) == false || IsAbsent(state->m_Destination) == false
-        || IsAbsent(state->m_Pending) == false)
+        || IsAbsent(state->m_Pending) == false || IsAbsent(FailurePath(m_Directory, id)) == false)
     {
         return ExperimentStatus::IOFailure;
     }
@@ -231,6 +236,15 @@ ExperimentStatus RunStore::ReadEpisode(const ExperimentId& id, Episode& output) 
     return detail::ReadEpisode(m_Directory, m_Manifest, id, detail::EpisodePath(m_Directory, id), output);
 }
 
+ExperimentStatus RunStore::ReadEpisodeFailure(const ExperimentId& id, EpisodeFailure& output) const
+{
+    if (id.IsValid() == false)
+    {
+        return ExperimentStatus::InvalidInput;
+    }
+    return detail::ReadFailure(FailurePath(m_Directory, id), output);
+}
+
 ExperimentStatus RunStore::ExportCsv(const ExperimentId& id, std::string& output) const
 {
     Episode episode;
@@ -245,7 +259,7 @@ ExperimentStatus RunStore::RecoverEpisode(const ExperimentId& id) const
         return ExperimentStatus::InvalidInput;
     }
     WriterLock lock;
-    if (lock.Acquire(m_Directory) == false)
+    if (lock.Acquire(m_Directory) == false || IsAbsent(FailurePath(m_Directory, id)) == false)
     {
         return ExperimentStatus::IOFailure;
     }
@@ -319,6 +333,42 @@ ExperimentStatus EpisodeWriter::Finalize()
         : ExperimentStatus::IOFailure;
     m_State.reset();
     return status;
+}
+
+ExperimentStatus EpisodeWriter::Abort(ExperimentStatus reason)
+{
+    if (m_State == nullptr)
+    {
+        return ExperimentStatus::StaleResult;
+    }
+    if (reason == ExperimentStatus::Success || static_cast<unsigned>(reason) > static_cast<unsigned>(ExperimentStatus::Partial))
+    {
+        return ExperimentStatus::InvalidInput;
+    }
+    if (m_State->m_Previous && (m_State->m_Previous->m_Result.m_Terminal || m_State->m_Previous->m_Result.m_Truncated))
+    {
+        return ExperimentStatus::InvalidInput;
+    }
+    auto state = std::move(m_State);
+    state->m_Stream.close();
+    const EpisodeFailure failure{state->m_Previous ? state->m_Previous->m_Index + 1 : 0, reason};
+    std::string bytes;
+    const auto status = detail::EncodeFailure(failure, bytes);
+    if (status != ExperimentStatus::Success)
+    {
+        return status;
+    }
+    const auto destination = FailurePath(state->m_Directory, state->m_Id);
+    auto pending = destination;
+    pending += ".part";
+    if (IsAbsent(pending) == false || IsAbsent(destination) == false)
+    {
+        return ExperimentStatus::IOFailure;
+    }
+    std::ofstream stream(pending, std::ios::binary);
+    stream.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    stream.close();
+    return stream ? Publish(pending, destination) : ExperimentStatus::IOFailure;
 }
 
 void EpisodeWriter::Cancel()

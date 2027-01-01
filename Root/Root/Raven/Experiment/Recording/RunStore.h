@@ -20,6 +20,7 @@ public:
     const RunManifest& GetManifest() const;
     ExperimentStatus BeginEpisode(const ExperimentId& id, std::unique_ptr<EpisodeWriter>& output) const;
     ExperimentStatus ReadEpisode(const ExperimentId& id, Episode& output) const;
+    ExperimentStatus ReadEpisodeFailure(const ExperimentId& id, EpisodeFailure& output) const;
     // CSVの識別子は表計算の自動変換を避けるため、先頭にアポストロフィを1文字付ける。
     ExperimentStatus ExportCsv(const ExperimentId& id, std::string& output) const;
 

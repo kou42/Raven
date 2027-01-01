@@ -3,6 +3,7 @@
   <ItemGroup>
     <Filter Include="Raven" />
     <Filter Include="Raven\Experiment" />
+    <Filter Include="Raven\Experiment\Batch" />
     <Filter Include="Raven\Experiment\Contracts" />
     <Filter Include="Raven\Experiment\Core" />
     <Filter Include="Raven\Experiment\Environments" />
@@ -36,6 +37,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Core\Base.cpp"><Filter>Raven\Core</Filter></ClCompile>
+    <ClCompile Include="Raven\Experiment\Batch\ExperimentBatchRunner.cpp"><Filter>Raven\Experiment\Batch</Filter></ClCompile>
     <ClCompile Include="Raven\Experiment\Contracts\ExperimentSchema.cpp"><Filter>Raven\Experiment\Contracts</Filter></ClCompile>
     <ClCompile Include="Raven\Experiment\Core\ExperimentRunner.cpp"><Filter>Raven\Experiment\Core</Filter></ClCompile>
     <ClCompile Include="Raven\Experiment\Core\SeedSequence.cpp"><Filter>Raven\Experiment\Core</Filter></ClCompile>
@@ -102,6 +104,8 @@
     <ClCompile Include="Raven\Geometry\Volumetric\Volumetric.cpp"><Filter>Raven\Geometry\Volumetric</Filter></ClCompile>
     <ClCompile Include="Raven\Geometry\Voronoi\Voronoi3D.cpp"><Filter>Raven\Geometry\Voronoi</Filter></ClCompile>
     <ClInclude Include="Raven\Core\Base.h"><Filter>Raven\Core</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Batch\RunMetrics.h"><Filter>Raven\Experiment\Batch</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Batch\ExperimentBatchRunner.h"><Filter>Raven\Experiment\Batch</Filter></ClInclude>
     <ClInclude Include="Raven\Experiment\Contracts\Action.h"><Filter>Raven\Experiment\Contracts</Filter></ClInclude>
     <ClInclude Include="Raven\Experiment\Contracts\ExperimentId.h"><Filter>Raven\Experiment\Contracts</Filter></ClInclude>
     <ClInclude Include="Raven\Experiment\Contracts\ExperimentSchema.h"><Filter>Raven\Experiment\Contracts</Filter></ClInclude>

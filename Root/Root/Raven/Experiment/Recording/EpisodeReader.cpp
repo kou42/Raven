@@ -2,6 +2,7 @@
 
 #include "Raven/Data/Formats/Json/JsonParser.h"
 
+#include <cmath>
 #include <fstream>
 #include <set>
 #include <utility>
@@ -133,7 +134,9 @@ ExperimentStatus DecodeRecord(std::string_view line, EpisodeRecord& record)
     auto& result = record.m_Result;
     Data::DataElement parent;
     Data::DataElement missing;
-    if (HasFields(root, 14) == false || ReadText(root, "run", record.m_RunId.m_Value) == false
+    Data::DataElement replay;
+    const bool hasReplay = root.TryFind("replay", replay);
+    if (HasFields(root, hasReplay ? 15 : 14) == false || ReadText(root, "run", record.m_RunId.m_Value) == false
         || ReadText(root, "episode", record.m_EpisodeId.m_Value) == false
         || ReadText(root, "branch", record.m_BranchId.m_Value) == false || root.TryFind("parent", parent) == false
         || ReadUInt(root, "index", record.m_Index) == false || ReadUInt(root, "decisionTick", result.m_DecisionTick) == false
@@ -162,6 +165,25 @@ ExperimentStatus DecodeRecord(std::string_view line, EpisodeRecord& record)
             || ReadUInt(parent, "index", reference.m_Index) == false)
         {
             return ExperimentStatus::InvalidInput;
+        }
+    }
+    if (hasReplay)
+    {
+        auto& details = record.m_Replay.emplace();
+        std::uint64_t version = 0;
+        std::uint64_t stepStatus = 0;
+        if (HasFields(replay, 6) == false || ReadUInt(replay, "version", version) == false
+            || ReadUInt(replay, "status", stepStatus) == false || stepStatus != 0
+            || ReadUInt(replay, "seed", details.m_Seed) == false
+            || ReadUInt(replay, "stateSummary", details.m_StateSummary) == false
+            || ReadValues(replay, "before", details.m_Before.m_Values) == false
+            || ReadValues(replay, "requested", details.m_RequestedAction.m_Values) == false)
+        {
+            return ExperimentStatus::InvalidInput;
+        }
+        if (version != 1)
+        {
+            return ExperimentStatus::Unsupported;
         }
     }
     return ExperimentStatus::Success;
@@ -237,6 +259,34 @@ std::filesystem::path EpisodePath(const std::filesystem::path& directory, const 
     return directory / ("episode-" + id.m_Value + ".jsonl");
 }
 
+ExperimentStatus ReadFailure(const std::filesystem::path& path, EpisodeFailure& output)
+{
+    std::string bytes;
+    auto status = ReadFile(path, MaxLineBytes, bytes);
+    if (status != ExperimentStatus::Success)
+    {
+        return status;
+    }
+    Data::DataDocument document;
+    status = ParseLine(bytes, document);
+    if (status != ExperimentStatus::Success)
+    {
+        return status;
+    }
+    const auto root = document.GetRoot();
+    EpisodeFailure failure;
+    std::uint64_t reason = 0;
+    if (HasFields(root, 3) == false || ReadUInt(root, "nextIndex", failure.m_NextIndex) == false
+        || failure.m_NextIndex > RunManifest::s_MaxSteps || ReadUInt(root, "status", reason) == false
+        || reason == 0 || reason > static_cast<std::uint64_t>(ExperimentStatus::Partial))
+    {
+        return ExperimentStatus::InvalidInput;
+    }
+    failure.m_Status = static_cast<ExperimentStatus>(reason);
+    output = failure;
+    return ExperimentStatus::Success;
+}
+
 ExperimentStatus ReadManifest(const std::filesystem::path& directory, RunManifest& output)
 {
     std::string bytes;
@@ -253,13 +303,48 @@ ExperimentStatus ReadManifest(const std::filesystem::path& directory, RunManifes
     }
     const auto root = document.GetRoot();
     RunManifest manifest;
-    if (HasFields(root, 10) == false || ReadText(root, "run", manifest.m_RunId.m_Value) == false
+    Data::DataElement identity;
+    Data::DataElement report;
+    const bool hasIdentity = root.TryFind("identity", identity);
+    const bool hasReport = root.TryFind("replayReport", report);
+    if (HasFields(root, 10u + hasIdentity + hasReport) == false || ReadText(root, "run", manifest.m_RunId.m_Value) == false
         || ReadText(root, "environment", manifest.m_Environment) == false
         || ReadText(root, "randomEngine", manifest.m_RandomEngine) == false
         || ReadUInt(root, "seed", manifest.m_Seed) == false || ReadNumber(root, "fixedDeltaSeconds", manifest.m_FixedDeltaSeconds) == false
         || ReadUInt(root, "maxSteps", manifest.m_MaxSteps) == false || ReadUInt(root, "maxEpisodeBytes", manifest.m_MaxEpisodeBytes) == false)
     {
         return ExperimentStatus::InvalidInput;
+    }
+    if (hasIdentity)
+    {
+        auto& value = manifest.m_ReplayIdentity.emplace();
+        if (HasFields(identity, 4) == false || ReadText(identity, "implementation", value.m_Implementation) == false
+            || ReadText(identity, "asset", value.m_Asset) == false || ReadText(identity, "model", value.m_Model) == false
+            || ReadText(identity, "execution", value.m_Execution) == false)
+        {
+            return ExperimentStatus::InvalidInput;
+        }
+    }
+    if (hasReport)
+    {
+        auto& value = manifest.m_ReplayReport.emplace();
+        std::uint64_t replayStatus = 0;
+        if (HasFields(report, 11) == false || ReadText(report, "run", value.m_SourceRun.m_Value) == false
+            || ReadText(report, "episode", value.m_SourceEpisode.m_Value) == false
+            || ReadUInt(report, "status", replayStatus) == false
+            || replayStatus > static_cast<std::uint64_t>(ExperimentStatus::Partial)
+            || ReadUInt(report, "steps", value.m_ComparedSteps) == false
+            || ReadUInt(report, "tick", value.m_FirstMismatchTick) == false
+            || ReadText(report, "field", value.m_FirstMismatchField) == false
+            || ReadNumber(report, "maxError", value.m_MaxAbsoluteError) == false
+            || ReadNumber(report, "absolute", value.m_Tolerance.m_Absolute) == false
+            || ReadNumber(report, "relative", value.m_Tolerance.m_Relative) == false
+            || ReadNumber(report, "scale", value.m_Tolerance.m_Scale) == false
+            || ReadBool(report, "bitwise", value.m_Tolerance.m_Bitwise) == false)
+        {
+            return ExperimentStatus::InvalidInput;
+        }
+        value.m_Status = static_cast<ExperimentStatus>(replayStatus);
     }
     status = ReadSpecs(root, "features", manifest.m_Schema.m_Features);
     if (status == ExperimentStatus::Success)
@@ -301,6 +386,35 @@ ExperimentStatus ValidateRecord(const RunManifest& manifest, const ExperimentId&
         || record.m_Result.m_PhysicsTick < pPrevious->m_Result.m_PhysicsTick)
     {
         return ExperimentStatus::InvalidInput;
+    }
+
+    if (pPrevious != nullptr && pPrevious->m_Replay.has_value() != record.m_Replay.has_value())
+    {
+        return ExperimentStatus::InvalidInput;
+    }
+    if (record.m_Replay)
+    {
+        const auto& replay = *record.m_Replay;
+        const auto& request = replay.m_RequestedAction.m_Values;
+        if (manifest.m_ReplayIdentity.has_value() == false || record.m_Parent || replay.m_Before.m_Missing.empty() == false
+            || request.size() != record.m_Action.m_Values.size()
+            || (pPrevious != nullptr && (replay.m_Seed != pPrevious->m_Replay->m_Seed
+                || replay.m_Before.m_Values != pPrevious->m_Result.m_Observation.m_Values)))
+        {
+            return ExperimentStatus::InvalidInput;
+        }
+        for (const double value : request)
+        {
+            if (std::isfinite(value) == false)
+            {
+                return ExperimentStatus::NumericalFailure;
+            }
+        }
+        const auto before = replay.m_Before.Validate(manifest.m_Schema);
+        if (before != ExperimentStatus::Success)
+        {
+            return before;
+        }
     }
 
     const auto status = record.m_Action.Validate(manifest.m_Schema);

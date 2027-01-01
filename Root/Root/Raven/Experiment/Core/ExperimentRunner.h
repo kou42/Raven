@@ -21,6 +21,7 @@ class ExperimentRunner
 public:
     ExperimentRunner(std::unique_ptr<Environment> environment, std::uint64_t runSeed, RunBudget budget = {});
     ExperimentReset Reset(std::stop_token stop = {});
+    ExperimentReset ResetWithSeed(std::uint64_t seed, std::stop_token stop = {});
     EnvironmentStep Step(const Action& requested, std::stop_token stop = {});
     ExperimentClock GetClock() const noexcept;
 

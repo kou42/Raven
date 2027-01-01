@@ -13,10 +13,12 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Raven\Data\DataDocument.cpp"><Filter>Raven\Data</Filter></ClCompile>
+    <ClCompile Include="Raven\Experiment\Recording\ReplayVerifier.cpp"><Filter>Raven\Experiment\Recording</Filter></ClCompile>
     <ClCompile Include="Raven\Experiment\Recording\EpisodeReader.cpp"><Filter>Raven\Experiment\Recording</Filter></ClCompile>
     <ClCompile Include="Raven\Experiment\Recording\EpisodeWriter.cpp"><Filter>Raven\Experiment\Recording</Filter></ClCompile>
     <ClCompile Include="Raven\Experiment\Recording\RunStore.cpp"><Filter>Raven\Experiment\Recording</Filter></ClCompile>
     <ClInclude Include="Raven\Data\DataDocument.h"><Filter>Raven\Data</Filter></ClInclude>
+    <ClInclude Include="Raven\Experiment\Recording\ReplayVerifier.h"><Filter>Raven\Experiment\Recording</Filter></ClInclude>
     <ClInclude Include="Raven\Experiment\Recording\EpisodeReader.h"><Filter>Raven\Experiment\Recording</Filter></ClInclude>
     <ClInclude Include="Raven\Experiment\Recording\EpisodeRecord.h"><Filter>Raven\Experiment\Recording</Filter></ClInclude>
     <ClInclude Include="Raven\Experiment\Recording\EpisodeWriter.h"><Filter>Raven\Experiment\Recording</Filter></ClInclude>

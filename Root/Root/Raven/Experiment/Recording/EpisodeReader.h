@@ -17,6 +17,8 @@ ExperimentStatus ValidateRecord(const RunManifest& manifest, const ExperimentId&
     const EpisodeRecord* pPrevious, const EpisodeRecord& record);
 ExperimentStatus ValidateParent(const std::filesystem::path& directory, const RunManifest& manifest,
     const EpisodeRecord& record);
+ExperimentStatus ReadFailure(const std::filesystem::path& path, EpisodeFailure& output);
+ExperimentStatus EncodeFailure(const EpisodeFailure& failure, std::string& output);
 ExperimentStatus EncodeManifest(const RunManifest& manifest, std::string& output);
 ExperimentStatus EncodeRecord(const EpisodeRecord& record, std::string& output);
 ExperimentStatus EncodeCsv(const RunManifest& manifest, const Episode& episode, std::string& output);
