@@ -27,12 +27,23 @@ typename HandlePool<T>::Handle HandlePool<T>::emplace(Args&&... args)
 {
     if (m_FreeHead != InvalidIndex)
     {
-        // 構築が例外を投げてもFree Listを変更せず、Slotを再利用可能に保ちます。
+        // Tのコンストラクタが同じPoolへemplaceしても同じSlotを渡さないよう、
+        // 構築前にFree Listから外します。
         const std::uint32_t index = m_FreeHead;
         Slot& slot = *m_Slots[index];
-        ::new (static_cast<void*>(&slot.storage)) T(std::forward<Args>(args)...);
         m_FreeHead = slot.nextFree;
         slot.nextFree = InvalidIndex;
+        try
+        {
+            ::new (static_cast<void*>(&slot.storage)) T(std::forward<Args>(args)...);
+        }
+        catch (...)
+        {
+            // 構築が例外を投げた場合はFree Listへ戻し、Slotを再利用可能に保ちます。
+            slot.nextFree = m_FreeHead;
+            m_FreeHead = index;
+            throw;
+        }
         slot.occupied = true;
         ++m_Size;
         return Handle{index, slot.generation};

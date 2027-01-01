@@ -30,10 +30,10 @@ PoolOwnedHandle<T>& PoolOwnedHandle<T>::operator=(PoolOwnedHandle&& other) noexc
 {
     if (this != &other)
     {
-        reset();
-        m_Pool = std::move(other.m_Pool);
-        m_Handle = other.m_Handle;
-        other.m_Handle = {};
+        // otherが現在の所有要素のメンバーである場合、先にeraseするとother自体が無効になります。
+        // 所有権を移してから旧要素を破棄します。
+        PoolOwnedHandle temporary(std::move(other));
+        swap(temporary);
     }
     return *this;
 }
