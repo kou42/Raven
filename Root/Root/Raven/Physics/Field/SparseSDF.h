@@ -1,42 +1,18 @@
 #pragma once
 
+// 従来のincludeを維持する互換入口とGPU更新です。CPUの照会だけならSparseSDFSnapshot.hを使ってください。
 #include "Raven/Physics/Field/DenseSDF.h"
+#include "Raven/Physics/Field/SparseSDFSnapshot.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <map>
+#include <memory>
+#include <optional>
+#include <vector>
 
 namespace Raven::ph
 {
-enum class SparseSDFSampleStatus { Valid, OutsideGrid, OutsideBand, MissingSupport };
-
-// 帯域外や必要なタイルの欠損は照会失敗として返します。距離0で代用しません。
-class SparseSDFSnapshot
-{
-public:
-    static constexpr std::uint32_t TileWidth = 4;
-    static constexpr std::size_t SamplesPerTile = TileWidth * TileWidth * TileWidth;
-    using Tile = std::array<float, SamplesPerTile>;
-
-    std::uint64_t GetGeneration() const;
-    std::size_t GetTileCount() const;
-    std::size_t GetPayloadBytes() const;
-    bool IsSigned() const;
-    const DenseSDFGrid& GetGrid() const;
-    bool TryGetCell(const RHIComputeExtent& cell, float& distance) const;
-    bool TrySample(math::Vec3 worldPosition, float& distance) const;
-    // 距離は Valid のときだけ書き込みます。支持セル不足時は距離や符号を推定しません。
-    SparseSDFSampleStatus Sample(math::Vec3 worldPosition, float& distance) const;
-
-private:
-    friend class SparseSDFUpdater;
-    bool TryGetSupportCell(const RHIComputeExtent& cell, float& distance) const;
-    DenseSDFGrid m_Grid;
-    float m_Band = 0.0f;
-    float m_Support = 0.0f;
-    std::uint64_t m_Generation = 0;
-    bool m_Signed = false;
-    std::map<RHIComputeExtent, Ref<const Tile>> m_Tiles;
-};
-
 enum class SparseSDFUpdateStatus { Idle, Pending, BatchComplete, Published, Failed };
 
 // 1回に1バッチだけをGPUに送ります。全バッチの完了まで前のSnapshotを公開します。

@@ -1,7 +1,12 @@
 #pragma once
 
-#include "Raven/Physics/Field/DenseSDF.h"
+#include "Raven/Physics/Field/DenseSDFGrid.h"
 #include "Raven/Physics/Thermal/TemperatureField.h"
+
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <vector>
 
 namespace Raven::ph::numerical
 {

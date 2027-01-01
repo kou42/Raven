@@ -157,6 +157,9 @@
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\MagneticField.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Electromagnetism\Spatial\CoulombOctree.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Field\DenseSDF.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Field\DenseSDFGrid.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Field\DenseSDFSource.cpp" />
+    <RavenRuntimeSource Include="Raven\Physics\Field\SparseSDFSnapshot.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\GridGeometry.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\Grid\GridLayout.cpp" />
     <RavenRuntimeSource Include="Raven\Physics\Numerical\NumericalConservation.cpp" />
@@ -528,6 +531,9 @@
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\MagneticField.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Electromagnetism\Spatial\CoulombOctree.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Field\DenseSDF.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Field\DenseSDFGrid.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Field\DenseSDFSource.h" />
+    <RavenRuntimeHeader Include="Raven\Physics\Field\SparseSDFSnapshot.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\FieldView.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Core\NumericalConcepts.h" />
     <RavenRuntimeHeader Include="Raven\Physics\Numerical\Grid\GridConcepts.h" />
