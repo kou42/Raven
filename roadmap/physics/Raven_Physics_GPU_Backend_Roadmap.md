@@ -4,11 +4,11 @@ id: raven-physics-gpu-backend
 title: "Raven Physics GPU Backend — Vulkan / DirectX 12の独立実行環境ロードマップ"
 category: physics
 document_type: roadmap
-status: draft
-verification: not-run
+status: in-progress
+verification: partial
 reviewed_at: "2027-01-02"
 scope: "GPUの物理計算を、Scene描画なしのVulkanとDirectX 12で外部から使えるようにする。"
-status_evidence: "本文§2（コード調査とシェーダーのコンパイル確認）・§7（承認記録）。製品コードの実装とGPU実機の確認は未着手。"
+status_evidence: "本文§2（コード調査とシェーダーのコンパイル確認）・§7（承認記録）。PGB00で実行の契約と既存テストの基準を記録。製品コードの実装とGPU実機の確認は未着手。"
 dependencies:
   - raven-physics-standalone
 tags: [physics, gpu, vulkan, directx12, rhi, compute, standalone]
@@ -20,7 +20,8 @@ tags: [physics, gpu, vulkan, directx12, rhi, compute, standalone]
 - 基準: `da2c6c96`（[#690](https://github.com/kou42/Raven/pull/690) マージ後）
 - 親計画: [Raven_Physics_Standalone_Roadmap.md](Raven_Physics_Standalone_Roadmap.md)。PHS08で見送った範囲を引き継ぐ。
 - 関連: [GPU Compute Foundation](../rhi/Raven_GPU_Compute_Foundation_Roadmap.md)、[RHI統一](../rhi/RAVEN_RHI_UNIFICATION_ROADMAP.md)
-- ステータス: **draft**。本書の作成だけを行った。PGB00〜PGB08はすべて未承認・未着手である。
+- ステータス: **in-progress**。PGB00（契約と基準）をレビュー待ち。PGB01〜PGB08は未承認・未着手である。
+- 契約と計測結果: [PGB00 基準と契約](Raven_Physics_GPU_Backend_PGB00_Contract.md)
 
 ## 1. 目的と範囲
 
@@ -106,7 +107,7 @@ flowchart TD
 6. **SDKの範囲:** CPUだけ、または `Raven::PhysicsGPU` だけの構成では、Vulkan SDK、DirectX、シェーダーコンパイラを探さない。
 7. **既定は無効:** 2つのターゲットのoptionは既定でOFFにする。
 
-方針3は提案であり、PGB00で計測と契約の確認をしてから確定する。代案は、計算クラス側を `QueueFrame` へ対応させる方法である。この場合、`SPHExecution` が1回の呼び出しの中で計算と読み戻しを終える契約を変える必要がある。
+方針3は、PGB00の試作で確認し、採用した。送信の時点などの詳細は [PGB00の契約](Raven_Physics_GPU_Backend_PGB00_Contract.md) の§3にある。採用しなかった案は、計算クラス側を `QueueFrame` へ対応させる方法である。この場合、`SPHExecution` が1回の呼び出しの中で計算と読み戻しを終える契約を変える必要がある。
 
 ## 4. マイルストーン
 
@@ -138,7 +139,8 @@ VulkanとDirectX 12は、PGB03以降を別々に進められる。Vulkanを先�
 ### PGB01 — 計算EncoderとScene描画用Contextの分離
 
 - **対象:** `VulkanCompute.cpp`、`DX12Compute.cpp`、`VulkanSceneContext`、`DX12SceneContext`、各 `SceneRHIDevice`。
-- **作業:** Encoderが使うContextの機能を、Backendごとの内部の型へ分ける。Scene描画用Contextがその型を実装する。
+- **作業:** Encoderが使うContextの機能を、Backendごとの内部の型へ分ける。Scene描画用Contextがその型を実装する。記録中のフレーム、Resource作成の可否、結果の確認、DirectX 12のBufferの状態の初期化も、この型へ移す（PGB00 §2.1）。
+- **着手前:** GPU統合テストのWindowsビルドのエラーを直す（PGB00 §7）。
 - **テスト:** 既存のVulkan / DirectX 12の計算と描画の統合テスト、検証レイヤー。Linuxでは構文検査とVulkanのソフトウェア描画。
 - **完了条件:** Raven本体の結果が変わらない。EncoderがScene描画用Contextのヘッダーを読み込まない。
 - **リスク:** Raven本体の描画に使うコードを変更する。フレームの完了通知とResourceの解放順を変えない。
@@ -229,7 +231,7 @@ RHI統一ロードマップは、2027-01-02時点でRU10〜RU13が「実装済�
 
 | ID | 承認 | 実装 | 検証 | 証拠 |
 | --- | --- | --- | --- | --- |
-| PGB00 | 未承認 | NOT_STARTED | NOT_RUN | — |
+| PGB00 | 開始依頼（2027-01-02 00:34 JST） | DOCUMENTED（レビュー待ち） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB00 基準と契約](Raven_Physics_GPU_Backend_PGB00_Contract.md) |
 | PGB01 | 未承認 | NOT_STARTED | NOT_RUN | — |
 | PGB02 | 未承認 | NOT_STARTED | NOT_RUN | — |
 | PGB03 | 未承認 | NOT_STARTED | NOT_RUN | — |
@@ -241,10 +243,13 @@ RHI統一ロードマップは、2027-01-02時点でRU10〜RU13が「実装済�
 
 2027-01-02: ユーザーの依頼（00:27 JST）により本書を作成。コードの調査、シェーダーのコンパイル、画面のない環境でのVulkanの初期化を確認した。製品コードは変更していない。
 
+2027-01-02: ユーザーの依頼（00:34 JST）によりPGB00を実施。使い捨ての試作で、既存のSPHが即時実行の方式のままVulkanで動くことを確認し、契約を決めた。製品コードは変更していない。
+
 ### 次の確認
 
-- 本書の範囲、順序、方針3（即時実行に見せる方式）をレビューする。
-- 開始する場合はPGB00から。別途承認を得る。
+- PGB00の契約（§3）と、必要な機能（§6）をレビューする。
+- GPU統合テストのWindowsビルドのエラーを直す。別途承認を得る。
+- PGB01は、別途承認を得てから始める。
 
 ## 8. 参照
 
