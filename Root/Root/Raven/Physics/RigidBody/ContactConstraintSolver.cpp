@@ -24,6 +24,11 @@ float GetInverseMass(const RigidBodyState* body)
     return std::max(body->InverseMass, 0.0f);
 }
 
+bool IsAwakeDynamic(const RigidBodyState* body)
+{
+    return body != nullptr && body->Type == BodyType::Dynamic && body->IsSleeping == false;
+}
+
 void WakeIfSleeping(RigidBodyState* body)
 {
     if (body != nullptr
@@ -59,6 +64,12 @@ bool GetSolverBodies(const ContactConstraint& constraint, SolverBodies& outBodie
     const RigidBodyView& a = constraint.A;
     const RigidBodyView& b = constraint.B;
     if (a.pPosition == nullptr || a.pRotation == nullptr || b.pPosition == nullptr || b.pRotation == nullptr)
+    {
+        return false;
+    }
+
+    // 起きている剛体がなければ解きません。重力を加えていない剛体へ前のStepのインパルスを加えると、動き出すためです。
+    if (IsAwakeDynamic(a.pState) == false && IsAwakeDynamic(b.pState) == false)
     {
         return false;
     }

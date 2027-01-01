@@ -98,6 +98,7 @@ RigidBodyStepResult RigidBodyWorld::Step(float dt)
     }
 
     DetectContacts();
+    WakeTouchedBodies();
     SolveContacts(dt);
     SolveJoints(dt);
 
@@ -122,10 +123,11 @@ RigidBodyStepResult RigidBodyWorld::Step(float dt)
     {
         if (body.IsAlive == true)
         {
-            UpdateRigidBodySleep(body.State, dt);
             ClearRigidBodyForces(body.State);
         }
     }
+
+    m_Scratch.SleepIslands.UpdateSleep(dt);
 
     if (ComputeFinalBounds() == false)
     {
@@ -302,6 +304,35 @@ bool RigidBodyWorld::GenerateFiniteContact(const Body& bodyA, const Body& bodyB,
         return GenerateBoxBoxContact(box, boxB, outContact);
     }
     return typeB == ColliderType::Plane && GenerateBoxPlaneContact(box, plane, outContact);
+}
+
+// 接触と関節でつながる剛体を組にし、起きている剛体に触れられた組や、支えが変わった組を起こします。
+void RigidBodyWorld::WakeTouchedBodies()
+{
+    RigidBodySleepIslands& islands = m_Scratch.SleepIslands;
+    islands.Reset(m_Bodies.size());
+    for (std::uint32_t slot = 0; slot < m_Bodies.size(); ++slot)
+    {
+        if (m_Bodies[slot].IsAlive == true)
+        {
+            islands.SetBody(slot, m_Bodies[slot].State);
+        }
+    }
+    for (const Joint& joint : m_Joints)
+    {
+        if (joint.IsAlive == true)
+        {
+            islands.Connect(joint.Parent, joint.Child);
+        }
+    }
+    // 破棄した剛体の接触はDestroyBody()が取り除くため、前のStepの接触も登録中の剛体だけを指します。
+    const auto getIndex = [](const RigidBodyContact& contact, bool isA)
+    {
+        return isA ? contact.A.Index : contact.B.Index;
+    };
+    ConnectContacts(islands, m_Scratch.Contacts, m_Contacts, getIndex);
+    islands.WakeDisturbedIslands();
+    MarkSleepingContacts(islands, m_Scratch.Contacts, getIndex);
 }
 
 // ============================================================================

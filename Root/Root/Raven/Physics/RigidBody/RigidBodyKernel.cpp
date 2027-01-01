@@ -175,46 +175,53 @@ void IntegrateRigidBodyPose(const RigidBodyView& body, float dt)
 
 void UpdateRigidBodySleep(RigidBodyState& state, float dt)
 {
+    if (UpdateRigidBodySleepTimer(state, dt) == true)
+    {
+        PutRigidBodyToSleep(state);
+    }
+}
+
+bool UpdateRigidBodySleepTimer(RigidBodyState& state, float dt)
+{
     if (state.Type != BodyType::Dynamic)
     {
-        return;
+        return false;
     }
 
     if (state.AllowSleep == false)
     {
         WakeRigidBody(state);
-        return;
+        return false;
     }
 
     if (state.IsSleeping)
     {
-        state.LinearVelocity = {};
-        state.AngularVelocity = {};
-        return;
+        return true;
     }
 
     const float linearThreshold = std::max(state.SleepThreshold, 0.0f);
     const float angularThreshold = std::max(state.AngularSleepThreshold, 0.0f);
 
-    // 速度が十分に小さければ睡眠候補と見なし、しきい値を超えたら実際に睡眠状態へ移行します。
-    if (state.LinearVelocity.LengthSq() <= linearThreshold * linearThreshold
-        && state.AngularVelocity.LengthSq() <= angularThreshold * angularThreshold)
-    {
-        state.SleepTimer += dt;
-
-        const float threshold = std::max(state.SleepTimeThreshold, 0.0f);
-        if (state.SleepTimer >= threshold)
-        {
-            state.IsSleeping = true;
-            state.LinearVelocity = {};
-            state.AngularVelocity = {};
-            state.SleepTimer = threshold;
-        }
-    }
-    else
+    // 速度が十分に小さければ睡眠候補と見なし、静止時間を積み上げます。
+    if (state.LinearVelocity.LengthSq() > linearThreshold * linearThreshold
+        || state.AngularVelocity.LengthSq() > angularThreshold * angularThreshold)
     {
         state.SleepTimer = 0.0f;
+        return false;
     }
+    state.SleepTimer += dt;
+    return state.SleepTimer >= std::max(state.SleepTimeThreshold, 0.0f);
+}
+
+void PutRigidBodyToSleep(RigidBodyState& state)
+{
+    if (state.IsSleeping == false)
+    {
+        state.IsSleeping = true;
+        state.SleepTimer = std::max(state.SleepTimeThreshold, 0.0f);
+    }
+    state.LinearVelocity = {};
+    state.AngularVelocity = {};
 }
 
 void ApplyRigidBodyImpulseAtPoint(const RigidBodyView& body, const math::Vec3& impulse, const math::Vec3& worldPoint)

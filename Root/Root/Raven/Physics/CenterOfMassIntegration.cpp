@@ -160,7 +160,7 @@ CenterOfMassChangeResult PhysicsWorld::SetCenterOfMassMode(Scene& scene, Entity 
     pBody->m_CenterOfMass.m_IsBlocked = false;
     pBody->IsSleeping = false;
     pBody->SleepTimer = 0.0f;
-    InvalidateCenterOfMassContacts(entity);
+    InvalidateCenterOfMassContacts(scene, entity);
     return CenterOfMassChangeResult::Applied;
 }
 
@@ -195,12 +195,23 @@ bool PhysicsWorld::IsCenterOfMassBodyAvailable(const Scene& scene, Entity entity
     return HasSupportedConfiguration(scene, entity, *pBody, *pTransform, *pCollider);
 }
 
-void PhysicsWorld::InvalidateCenterOfMassContacts(Entity entity)
+void PhysicsWorld::InvalidateCenterOfMassContacts(Scene& scene, Entity entity)
 {
     const auto contains = [entity](const ContactManifold& manifold)
     {
         return manifold.A == entity || manifold.B == entity;
     };
+    // 接触を消すと次のStepで支えの変化を検出できないため、触れていた剛体をここで起こします。
+    for (const ContactManifold& manifold : m_Manifolds)
+    {
+        const Entity other = manifold.A == entity ? manifold.B : manifold.A;
+        auto* pOther = manifold.IsTrigger == false && contains(manifold) && scene.IsEntityAlive(other)
+            ? scene.TryGetComponent<RigidBodyComponent>(other.GetIndex()) : nullptr;
+        if (pOther != nullptr && pOther->Type == BodyType::Dynamic)
+        {
+            WakeRigidBody(*pOther);
+        }
+    }
     std::erase_if(m_Manifolds, contains);
     std::erase_if(m_PreviousManifolds, contains);
 }
@@ -225,7 +236,7 @@ void PhysicsWorld::ValidateCenterOfMassBodies(Scene& scene)
             {
                 pBody->m_CenterOfMass.m_IsBlocked = true;
             }
-            InvalidateCenterOfMassContacts(entity);
+            InvalidateCenterOfMassContacts(scene, entity);
             CPUProfiler::Get().AddCounter("Physics.CenterOfMass.InvalidBody", 1.0);
         }
         else

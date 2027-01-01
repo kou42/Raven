@@ -58,6 +58,9 @@ struct ContactConstraintData
     // true の場合、この接触は実体の衝突制約ではなく、トリガー領域の重なりとして扱われます。
     bool IsTrigger = false;
 
+    // 両側とも起きていないため、このStepで解かなかった接触です。次のStepで、接触が変わったかの判定に使います。
+    bool IsSleeping = false;
+
     // このボディペアに対して収集された接触点の配列です。
     std::array<ContactPoint, MaxContactPointCount> Points{};
     std::size_t PointCount = 0;

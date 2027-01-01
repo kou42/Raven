@@ -36,7 +36,7 @@ struct ContactSolverSettings
 // SceneやEntityを使わず、借りた剛体の値と接触の値だけを更新します。
 // 渡した順に解き、同じ入力と同じ順序からは同じ結果になります。
 //
-// 次の接触は解かずに飛ばします: Trigger、接触点なし、位置か姿勢がnullptr、両方とも動かない、法線の長さが0。
+// 次の接触は解かずに飛ばします: Trigger、接触点なし、位置か姿勢がnullptr、起きているDynamicがない、法線の長さが0。
 // 非有限値は検査しません。呼んでいる間は、参照先の剛体と接触を移動・解放しないでください。
 
 // Warm Start -> Velocity Iteration -> Position Iteration を実行します。dtが0以下なら何もしません。
