@@ -106,6 +106,7 @@
     <ClCompile Include="Raven\Platform\Vulkan\VulkanCommandBuffer.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\Vulkan\VulkanCommandBuffer.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanCompute.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
+    <ClInclude Include="Raven\Platform\Vulkan\VulkanCompute.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanDevice.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>
     <ClInclude Include="Raven\Platform\Vulkan\VulkanDevice.h"><Filter>Raven\Platform\Vulkan</Filter></ClInclude>
     <ClCompile Include="Raven\Platform\Vulkan\VulkanFrameRenderer.cpp"><Filter>Raven\Platform\Vulkan</Filter></ClCompile>

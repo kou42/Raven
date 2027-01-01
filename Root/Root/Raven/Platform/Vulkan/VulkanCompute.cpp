@@ -1,4 +1,4 @@
-#include "VulkanSceneRHIDevice.h"
+#include "VulkanCompute.h"
 #include "Raven/Renderer/RHI/RHIExplicitComputeFrame.h"
 
 #include <algorithm>
@@ -95,10 +95,12 @@ struct Readback final : RHIComputeReadback
 {
     Ref<Buffer> Staging;
     std::size_t Size = 0;
+    std::weak_ptr<RHIComputeProgress> Progress;
     RHIComputeReadbackStatus Status = RHIComputeReadbackStatus::Pending;
 
     RHIComputeReadbackStatus Poll(std::vector<std::byte>& data) override
     {
+        AdvancePendingCompute(Status, Progress);
         if (Status != RHIComputeReadbackStatus::Ready)
         {
             return Status;
@@ -268,8 +270,8 @@ class VulkanEncoder final : public RHIComputeCommandEncoder,
     public std::enable_shared_from_this<VulkanEncoder>
 {
 public:
-    explicit VulkanEncoder(VulkanSceneContext& context)
-        : m_Context(context), m_Identity(context.GetIdentity()), m_Instance(context.GetComputeDeviceOwner()), m_Caps(Capabilities(m_Instance))
+    explicit VulkanEncoder(VulkanComputeHost& host)
+        : m_Host(host), m_Identity(host.GetIdentity()), m_Instance(host.GetComputeDeviceOwner()), m_Caps(Capabilities(m_Instance))
     {
     }
 
@@ -305,10 +307,10 @@ public:
         {
             return work(*this);
         }
-        const auto result = CreateRef<RHICompletedComputeTimestamp>();
+        const auto result = CreateRef<RHICompletedComputeTimestamp>(GetFrame()->GetProgress());
         const double period = properties.limits.timestampPeriod;
         // Fence 観測後に Query を回収する。WAIT flag は使わない。
-        m_ActiveFrame->OnCompletion([pool, result, period, mask](bool completed) noexcept
+        GetFrame()->OnCompletion([pool, result, period, mask](bool completed) noexcept
         {
             std::uint64_t ticks[2]{};
             const bool available = completed && vkGetQueryPoolResults(pool->Instance->GetDevice().GetHandle(),
@@ -330,7 +332,7 @@ public:
 
     Ref<RHIComputeCompletion> TrackCompletion() override
     {
-        return GetCommands() != VK_NULL_HANDLE ? m_ActiveFrame->TrackCompletion() : nullptr;
+        return GetCommands() != VK_NULL_HANDLE ? GetFrame()->TrackCompletion() : nullptr;
     }
 
     bool QueueFrame(FrameRecorder recorder) override
@@ -348,7 +350,7 @@ public:
                 self->m_StorageImages.clear();
                 return recorded;
             });
-        return m_Context.QueueComputeWork(frame);
+        return m_Host.QueueComputeWork(frame);
     }
 
     Ref<RHIComputePipeline> CreatePipeline(const RHIComputePipelineSpecification& spec) override
@@ -522,10 +524,10 @@ public:
         barrier.size = VK_WHOLE_SIZE;
         vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,
             0, 0, nullptr, 1, &barrier, 0, nullptr);
-        resource->m_PreparedFrame = m_ActiveFrame->weak_from_this();
+        resource->m_PreparedFrame = GetFrame()->weak_from_this();
         resource->m_WasPreparedIndirect = true;
         // 描画コマンドが記録される前から実行完了まで引数 Buffer を保持する。
-        m_ActiveFrame->Retain(resource);
+        GetFrame()->Retain(resource);
         return true;
     }
 
@@ -538,22 +540,22 @@ public:
             return false;
         }
         const auto frame = resource->m_PreparedFrame.lock();
-        if (frame == nullptr || m_Context.CanDrawComputeIndirect(frame.get()) == false)
+        if (frame == nullptr || m_Host.CanDrawComputeIndirect(frame.get()) == false)
         {
             return false;
         }
-        vkCmdDrawIndirect(m_Context.GetActiveCommandBuffer(), resource->Storage->Handle, 0, 1,
+        vkCmdDrawIndirect(m_Host.GetActiveCommandBuffer(), resource->Storage->Handle, 0, 1,
             static_cast<std::uint32_t>(RHIIndirectCommandBytes(RHIIndirectCommand::Draw)));
         return true;
     }
 
     bool DrawInstanced(std::uint32_t vertices, std::uint32_t instances) override
     {
-        if (IsValid() == false || m_Context.CanDrawComputeIndirect(nullptr) == false)
+        if (IsValid() == false || m_Host.CanDrawComputeIndirect(nullptr) == false)
         {
             return false;
         }
-        vkCmdDraw(m_Context.GetActiveCommandBuffer(), vertices, instances, 0, 0);
+        vkCmdDraw(m_Host.GetActiveCommandBuffer(), vertices, instances, 0, 0);
         return true;
     }
 
@@ -567,9 +569,9 @@ public:
         const Ref<RHIComputeResource>& arguments) override
     {
         const auto resource = std::dynamic_pointer_cast<Resource>(arguments);
-        return m_ActiveFrame != nullptr && resource != nullptr && resource->Owner == m_Owner &&
+        return GetFrame() != nullptr && resource != nullptr && resource->Owner == m_Owner &&
             resource->m_IndirectType == RHIIndirectCommand::Dispatch &&
-            resource->m_PreparedFrame.lock().get() == m_ActiveFrame &&
+            resource->m_PreparedFrame.lock().get() == GetFrame() &&
             DispatchInternal(pipeline, bindings, {}, resource.get());
     }
 
@@ -621,7 +623,7 @@ public:
                 ++m_Statistics.DescriptorAllocations;
             }
         }
-        m_ActiveFrame->Retain(work);
+        GetFrame()->Retain(work);
         for (const auto& resource : work->Resources)
         {
             if (resource->m_WasPreparedIndirect)
@@ -722,13 +724,14 @@ public:
         }
         auto ticket = CreateRef<Readback>();
         ticket->Size = size;
+        ticket->Progress = GetFrame()->GetProgress();
         ticket->Staging = CreateHostBuffer(m_Instance, size, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         if (ticket->Staging == nullptr)
         {
             return nullptr;
         }
-        m_ActiveFrame->Retain(source);
-        m_ActiveFrame->OnCompletion([ticket](bool completed)
+        GetFrame()->Retain(source);
+        GetFrame()->OnCompletion([ticket](bool completed)
         {
             ticket->Status = completed ? RHIComputeReadbackStatus::Ready : RHIComputeReadbackStatus::Failed;
         });
@@ -756,13 +759,22 @@ public:
 private:
     bool IsValid() const
     {
-        return m_Identity.IsLive() && m_Context.GetIdentity().IsLive();
+        return m_Identity.IsLive() && m_Host.GetIdentity().IsLive();
     }
-    bool CanPrepare() const { return IsValid() && m_Context.GetActiveCommandBuffer() == VK_NULL_HANDLE; }
+    bool CanPrepare() const { return IsValid() && m_Host.CanPrepareComputeResources(); }
     VkDevice Device() const { return m_Instance->GetDevice().GetHandle(); }
     VkCommandBuffer GetCommands() const
     {
-        return m_ActiveFrame != nullptr && IsValid() ? m_Context.GetComputeCommandBuffer() : VK_NULL_HANDLE;
+        return GetFrame() != nullptr ? m_Host.GetComputeCommandBuffer() : VK_NULL_HANDLE;
+    }
+    // QueueFrameの実行中は予約したFrame、それ以外はHostが直接記録を許すFrameです。
+    RHIExplicitComputeFrame* GetFrame() const
+    {
+        if (IsValid() == false)
+        {
+            return nullptr;
+        }
+        return m_ActiveFrame != nullptr ? m_ActiveFrame : m_Host.GetImmediateComputeFrame();
     }
 
     bool PrepareDescriptors(DispatchResources& work)
@@ -825,7 +837,7 @@ private:
     }
 
     std::weak_ptr<DispatchResources> m_LastDescriptors;
-    VulkanSceneContext& m_Context;
+    VulkanComputeHost& m_Host;
     RHIContextIdentity m_Identity;
     Ref<VulkanInstance> m_Instance;
     RHIComputeCapabilities m_Caps;
@@ -835,9 +847,9 @@ private:
 };
 } // namespace
 
-RHIComputeCapabilities VulkanSceneRHIDevice::QueryComputeCapabilities() const
+RHIComputeCapabilities QueryVulkanComputeCapabilities(const Ref<VulkanInstance>& instance)
 {
-    return GetIdentity().IsLive() ? Capabilities(m_Context.GetComputeDeviceOwner()) : RHIComputeCapabilities{};
+    return Capabilities(instance);
 }
 
 VkImageView GetVulkanComputeTexture(const Ref<RHIComputeResource>& resource, VkDevice device)
@@ -851,8 +863,9 @@ VkImageView GetVulkanComputeTexture(const Ref<RHIComputeResource>& resource, VkD
     return native->View;
 }
 
-Ref<RHIComputeCommandEncoder> VulkanSceneRHIDevice::CreateComputeCommandEncoder()
+Ref<RHIComputeCommandEncoder> CreateVulkanComputeCommandEncoder(VulkanComputeHost& host)
 {
-    return QueryComputeCapabilities().Supported ? CreateRef<VulkanEncoder>(m_Context) : nullptr;
+    const bool isSupported = host.GetIdentity().IsLive() && Capabilities(host.GetComputeDeviceOwner()).Supported;
+    return isSupported ? CreateRef<VulkanEncoder>(host) : nullptr;
 }
 } // namespace Raven

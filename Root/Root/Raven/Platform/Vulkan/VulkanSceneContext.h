@@ -1,12 +1,12 @@
 #pragma once
 
 #include "Raven/Renderer/RHI/RHIBuffer.h"
-#include "Raven/Renderer/RHI/RHICompute.h"
 #include "Raven/Renderer/RHI/RHITexture.h"
 #include "Raven/Renderer/RHI/RHIOffscreenRenderTarget.h"
 #include "Raven/Renderer/RHI/RHISceneFrameLifecycle.h"
 
 #include "VulkanCommandBuffer.h"
+#include "VulkanCompute.h"
 #include "VulkanFrameRenderer.h"
 #include "VulkanFrameSync.h"
 #include "VulkanGraphicsPipeline.h"
@@ -33,7 +33,7 @@ class VulkanOffscreenRenderTarget;
 
 // Scene専用のVulkan Frame Contextです。Clear DemoとはGPU Resourceを共有しません。
 // VulkanSceneRuntimeが所有し、ApplicationのExplicit Scene経路からFrame境界を借用します。
-class VulkanSceneContext final : public RHISceneFrameLifecycle
+class VulkanSceneContext final : public RHISceneFrameLifecycle, public VulkanComputeHost
 {
 public:
     ~VulkanSceneContext() override;
@@ -42,16 +42,20 @@ public:
     bool Init(Window& window, VulkanSceneContext* sharedContext = nullptr,
         VkFormat preferredSurfaceFormat = VK_FORMAT_UNDEFINED);
     RHIFrameResult BeginFrame() override;
-    bool QueueComputeWork(const Ref<RHIComputeFrameWork>& work);
-    VkCommandBuffer GetComputeCommandBuffer() const;
-    bool CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const;
-    const Ref<VulkanInstance>& GetComputeDeviceOwner() const { return m_Instance; }
+    bool QueueComputeWork(const Ref<RHIComputeFrameWork>& work) override;
+    // 命令の記録中は、PipelineとResourceを作成できません。
+    bool CanPrepareComputeResources() const override { return GetActiveCommandBuffer() == VK_NULL_HANDLE; }
+    // 計算は予約したFrameだけで記録するため、直接記録できるFrameはありません。
+    RHIExplicitComputeFrame* GetImmediateComputeFrame() override { return nullptr; }
+    VkCommandBuffer GetComputeCommandBuffer() const override;
+    bool CanDrawComputeIndirect(const RHIComputeFrameWork* pWork) const override;
+    const Ref<VulkanInstance>& GetComputeDeviceOwner() const override { return m_Instance; }
     RHIFrameResult EndFrame() override;
     void AbortFrame() override;
     RHIFrameResult Present() override;
     bool Resize(uint32_t width, uint32_t height) override;
     void Shutdown();
-    RHIContextIdentity GetIdentity() const;
+    RHIContextIdentity GetIdentity() const override;
 
     // 更新対象Bufferを参照するSubmit済みFrameのFenceだけを待機します。
     // Frame記録中・Submit済みPresent前は更新を許可しません。
@@ -90,7 +94,7 @@ public:
     bool EndEntityPickingPass(const Ref<RHIOffscreenRenderTarget>& renderTarget,
         const RHIEntityPickingRequest& request);
     bool SetEntityID(std::int32_t entityID);
-    VkCommandBuffer GetActiveCommandBuffer() const;
+    VkCommandBuffer GetActiveCommandBuffer() const override;
 
     // Scene RenderPassと同じDevice/Color FormatでPipelineを生成します。
     // Resize時はnative Pipelineを無効化するため、呼び出し元は再生成してください。

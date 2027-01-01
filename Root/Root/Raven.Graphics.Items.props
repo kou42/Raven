@@ -140,6 +140,7 @@
     <RavenGraphicsHeader Include="Raven\Platform\RHIDebugConfig.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanClearContext.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanCommandBuffer.h" />
+    <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanCompute.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanDevice.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanFrameRenderer.h" />
     <RavenGraphicsHeader Include="Raven\Platform\Vulkan\VulkanFrameSync.h" />

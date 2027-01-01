@@ -8,8 +8,6 @@
 namespace Raven
 {
 
-VkImageView GetVulkanComputeTexture(const Ref<RHIComputeResource>& resource, VkDevice device);
-
 // Scene Contextが所有するVkDevice/RenderPassを借用するRHIDevice Adapterです。
 // Contextより長く保持しないこと。Resize後は新しいRenderPassでPipelineを再生成します。
 // Vertex/Index Buffer、Sampled Texture、Editor用off-screen Targetを共通RHI経由で生成します。
@@ -33,8 +31,16 @@ public:
         return m_Identity.IsLive() ? m_Context.GetIdentity() : RHIContextIdentity{};
     }
 
-    RHIComputeCapabilities QueryComputeCapabilities() const override;
-    Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() override;
+    RHIComputeCapabilities QueryComputeCapabilities() const override
+    {
+        return GetIdentity().IsLive()
+            ? QueryVulkanComputeCapabilities(m_Context.GetComputeDeviceOwner()) : RHIComputeCapabilities{};
+    }
+
+    Ref<RHIComputeCommandEncoder> CreateComputeCommandEncoder() override
+    {
+        return GetIdentity().IsLive() ? CreateVulkanComputeCommandEncoder(m_Context) : nullptr;
+    }
 
     Ref<RHIBuffer> CreateBuffer(
         const RHIBufferSpecification& specification,
