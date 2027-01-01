@@ -38,3 +38,44 @@ jobs:
             ${{ runner.temp }}/raven-physics-standalone/report.json
           if-no-files-found: ignore
           retention-days: 7
+
+  # PHS08: 任意のGPU計算。UbuntuはMesaのソフトウェア描画でShaderを実行する。GPU実機の確認の代わりにはならない。
+  gpu:
+    name: GPU library ${{ matrix.os }} ${{ matrix.gpu }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            gpu: opengl
+          - os: windows-2022
+            gpu: neutral
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install GLFW and the Mesa software renderer
+        if: matrix.gpu == 'opengl'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libglfw3-dev libgl1-mesa-dri libglx-mesa0 xvfb xauth
+      - name: Configure, build, test and link an external GPU consumer
+        shell: bash
+        run: |
+          launcher=()
+          if [[ '${{ matrix.gpu }}' == 'opengl' ]]; then
+            launcher=(xvfb-run -a)
+          fi
+          "${launcher[@]}" python scripts/test-physics-standalone.py \
+            --configuration Release --backend jobs --gpu '${{ matrix.gpu }}' --jobs 4 \
+            --output '${{ runner.temp }}/raven-physics-gpu'
+      - name: Upload verification logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: physics-gpu-${{ matrix.os }}-${{ matrix.gpu }}
+          path: |
+            ${{ runner.temp }}/raven-physics-gpu/*.log
+            ${{ runner.temp }}/raven-physics-gpu/report.json
+          if-no-files-found: ignore
+          retention-days: 7

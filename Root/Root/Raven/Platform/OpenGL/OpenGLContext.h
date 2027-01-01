@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Raven/Platform/OpenGL/OpenGLContextRegistry.h"
 #include "Raven/Renderer/GraphicsContext.h"
 #include "Raven/Renderer/RHI/RHIResource.h"
 
@@ -60,23 +61,6 @@ private:
 	GLFWwindow* m_WindowHandle;
     RHILifetimeToken m_SharingDomain;
     RHILifetimeToken m_ContextLifetime;
-};
-
-// Destruction時だけ互換Contextを一時的に選び、通常の描画/更新ではContextを切り替えません。
-class OpenGLResourceReleaseContext final
-{
-public:
-    explicit OpenGLResourceReleaseContext(const RHIResource& resource);
-    ~OpenGLResourceReleaseContext();
-    OpenGLResourceReleaseContext(const OpenGLResourceReleaseContext&) = delete;
-    OpenGLResourceReleaseContext& operator=(const OpenGLResourceReleaseContext&) = delete;
-
-    bool IsUsable() const { return m_IsUsable; }
-
-private:
-    GLFWwindow* m_pPrevious = nullptr;
-    bool m_Switched = false;
-    bool m_IsUsable = false;
 };
 
 }

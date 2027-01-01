@@ -121,3 +121,46 @@ raven_physics_test(PhysicsStandaloneContinuumHyperelastic ../ContinuumHyperelast
 
 # PHS07: 製品archiveとCPU公開ヘッダーだけで、連成、固定Step、保存量の台帳を評価する。
 raven_physics_test(PhysicsStandalonePHS07 PHS07Tests.cpp)
+
+# PHS08: 任意のGPU計算。GPUを無効にしたCPUだけの構成では、ここから下は何も作らない。
+if(RAVEN_PHYSICS_ENABLE_GPU)
+    set(raven_shader_directory "${raven_include_root}/Raven/Assets/Shaders")
+    raven_physics_test(PhysicsStandalonePHS08 PHS08Tests.cpp)
+    target_link_libraries(PhysicsStandalonePHS08 PRIVATE Raven::PhysicsGPU)
+    target_compile_definitions(PhysicsStandalonePHS08 PRIVATE RAVEN_PHYSICS_SHADER_DIRECTORY="${raven_shader_directory}")
+
+    # 参照しないobjectの未解決記号を検出する。GPU側のarchiveだけで閉じ、Backendを必要としないことを確認する。
+    add_executable(PhysicsStandaloneGPUWholeArchive PHS08Tests.cpp)
+    target_link_libraries(PhysicsStandaloneGPUWholeArchive PRIVATE
+        "$<LINK_LIBRARY:WHOLE_ARCHIVE,Raven::PhysicsGPU>"
+    )
+    target_compile_definitions(PhysicsStandaloneGPUWholeArchive PRIVATE
+        RAVEN_PHYSICS_SHADER_DIRECTORY="${raven_shader_directory}"
+    )
+    set_target_properties(PhysicsStandaloneGPUWholeArchive PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME PhysicsStandaloneGPUWholeArchive COMMAND PhysicsStandaloneGPUWholeArchive)
+    set_tests_properties(PhysicsStandaloneGPUWholeArchive PROPERTIES TIMEOUT 120)
+
+    set(gpu_headers ${RAVEN_PHYSICS_GPU_HEADERS})
+    set(gpu_header_library Raven::PhysicsGPU)
+    if(RAVEN_PHYSICS_ENABLE_GPU_OPENGL)
+        list(APPEND gpu_headers ${RAVEN_PHYSICS_GPU_OPENGL_HEADERS})
+        set(gpu_header_library Raven::PhysicsGPUOpenGL)
+        # OpenGL 4.3以上のContextを作れる環境でだけ実行できる。作れない場合は、成功扱いにせず失敗する。
+        raven_physics_test(PhysicsStandalonePHS08OpenGL PHS08OpenGLTests.cpp)
+        target_link_libraries(PhysicsStandalonePHS08OpenGL PRIVATE Raven::PhysicsGPUOpenGL)
+        target_compile_definitions(PhysicsStandalonePHS08OpenGL PRIVATE
+            RAVEN_PHYSICS_SHADER_DIRECTORY="${raven_shader_directory}"
+        )
+    endif()
+    set(gpu_header_checks)
+    foreach(header IN LISTS gpu_headers)
+        string(REPLACE "/" "_" name "${header}")
+        set(source "${CMAKE_CURRENT_BINARY_DIR}/gpu-headers/${name}.cpp")
+        file(GENERATE OUTPUT "${source}" CONTENT "#include \"Raven/${header}\"\n")
+        list(APPEND gpu_header_checks "${source}")
+    endforeach()
+    add_library(PhysicsStandaloneGPUHeaderChecks OBJECT ${gpu_header_checks})
+    target_link_libraries(PhysicsStandaloneGPUHeaderChecks PRIVATE ${gpu_header_library})
+    set_target_properties(PhysicsStandaloneGPUHeaderChecks PROPERTIES CXX_EXTENSIONS OFF)
+endif()

@@ -1,6 +1,5 @@
 #include "Raven/Platform/OpenGL/RHI/OpenGLCompute.h"
-#include "Raven/Platform/OpenGL/RHI/OpenGLRHIDevice.h"
-#include "Raven/Platform/OpenGL/OpenGLContext.h"
+#include "Raven/Platform/OpenGL/OpenGLContextRegistry.h"
 
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -366,7 +365,7 @@ struct OpenGLTimestamp final : RHIComputeTimestamp, RHIResource
 
     RHIComputeReadbackStatus Poll(double& nanoseconds) override
     {
-        if (glfwGetCurrentContext() != Context || OpenGLContext::CanUseResource(*this) == false)
+        if (glfwGetCurrentContext() != Context || CanUseOpenGLResource(*this) == false)
         {
             return RHIComputeReadbackStatus::Failed;
         }
@@ -389,7 +388,7 @@ class OpenGLComputeCommandEncoder final : public RHIComputeCommandEncoder
 {
 public:
     explicit OpenGLComputeCommandEncoder(RHIComputeCapabilities caps)
-        : m_Context(glfwGetCurrentContext()), m_Identity(OpenGLContext::GetCurrentIdentity()),
+        : m_Context(glfwGetCurrentContext()), m_Identity(GetCurrentOpenGLContextIdentity()),
         m_IsTracked(m_Identity.IsLive()), m_Caps(caps)
     {
     }
@@ -785,12 +784,12 @@ private:
 
 } // namespace
 
-RHIComputeCapabilities OpenGLRHIDevice::QueryComputeCapabilities() const
+RHIComputeCapabilities QueryOpenGLComputeCapabilities()
 {
     return QueryCapabilities();
 }
 
-Ref<RHIComputeCommandEncoder> OpenGLRHIDevice::CreateComputeCommandEncoder()
+Ref<RHIComputeCommandEncoder> CreateOpenGLComputeCommandEncoder()
 {
     const auto caps = QueryCapabilities();
     return caps.Supported ? CreateRef<OpenGLComputeCommandEncoder>(caps) : nullptr;
@@ -836,14 +835,14 @@ std::uint32_t GetOpenGLComputeTextureID(const Ref<RHIComputeResource>& resource)
 {
     const auto native = std::dynamic_pointer_cast<OpenGLResource>(resource);
     return native != nullptr && native->Type == RHIComputeBindingType::StorageImage3D &&
-        OpenGLContext::CanUseResource(*native) ? native->Name : 0;
+        CanUseOpenGLResource(*native) ? native->Name : 0;
 }
 
 std::uint32_t GetOpenGLComputeBufferID(const Ref<RHIComputeResource>& resource)
 {
     const auto native = std::dynamic_pointer_cast<OpenGLResource>(resource);
     return native != nullptr && native->Type == RHIComputeBindingType::StorageBuffer &&
-        OpenGLContext::CanUseResource(*native) ? native->Name : 0;
+        CanUseOpenGLResource(*native) ? native->Name : 0;
 }
 
 } // namespace Raven
