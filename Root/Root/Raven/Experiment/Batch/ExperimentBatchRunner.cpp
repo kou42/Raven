@@ -14,14 +14,35 @@ namespace Raven::experiment
 {
 namespace
 {
-void Evaluate(const ExperimentBatchRun& run, std::uint64_t seed, RunBudget budget, std::stop_token stop, RunMetrics& metrics)
+std::unique_ptr<Environment> CreateEnvironment(const ExperimentBatchRun& run)
+{
+    return std::make_unique<OscillatorEnvironment>(run.m_Config);
+}
+
+std::unique_ptr<Environment> CreateEnvironment(const EnvironmentBatchRun& run)
+{
+    return run.m_CreateEnvironment();
+}
+
+bool HasEnvironment(const ExperimentBatchRun&)
+{
+    return true;
+}
+
+bool HasEnvironment(const EnvironmentBatchRun& run)
+{
+    return run.m_CreateEnvironment != nullptr;
+}
+
+template <typename Run>
+void Evaluate(const Run& run, std::uint64_t seed, RunBudget budget, std::stop_token stop, RunMetrics& metrics)
 {
     if (stop.stop_requested())
     {
         return;
     }
     budget.m_MaxSteps = std::min(budget.m_MaxSteps, static_cast<std::uint64_t>(run.m_Actions.size()));
-    ExperimentRunner runner(std::make_unique<OscillatorEnvironment>(run.m_Config), seed, budget);
+    ExperimentRunner runner(CreateEnvironment(run), seed, budget);
     const auto reset = runner.Reset(stop);
     metrics.m_Status = reset.m_Status;
     metrics.m_EpisodeSeed = reset.m_Seed;
@@ -55,9 +76,9 @@ void Evaluate(const ExperimentBatchRun& run, std::uint64_t seed, RunBudget budge
         }
     }
 }
-}
 
-ExperimentBatchResult RunExperimentBatch(std::span<const ExperimentBatchRun> runs, std::uint64_t seed,
+template <typename Run>
+ExperimentBatchResult RunBatch(std::span<const Run> runs, std::uint64_t seed,
     RunBudget budget, JobSystem* pJobs, std::stop_token stop)
 {
     ExperimentBatchResult batch;
@@ -69,7 +90,8 @@ ExperimentBatchResult RunExperimentBatch(std::span<const ExperimentBatchRun> run
     std::set<std::string_view> ids;
     for (const auto& run : runs)
     {
-        if (run.m_RunId.IsValid() == false || ids.insert(run.m_RunId.m_Value).second == false || run.m_Actions.empty())
+        if (run.m_RunId.IsValid() == false || ids.insert(run.m_RunId.m_Value).second == false || run.m_Actions.empty()
+            || HasEnvironment(run) == false)
         {
             batch.m_Status = ExperimentStatus::InvalidInput;
             return batch;
@@ -178,5 +200,18 @@ ExperimentBatchResult RunExperimentBatch(std::span<const ExperimentBatchRun> run
         }
     }
     return batch;
+}
+}
+
+ExperimentBatchResult RunExperimentBatch(std::span<const ExperimentBatchRun> runs, std::uint64_t seed,
+    RunBudget budget, JobSystem* pJobs, std::stop_token stop)
+{
+    return RunBatch(runs, seed, budget, pJobs, stop);
+}
+
+ExperimentBatchResult RunEnvironmentBatch(std::span<const EnvironmentBatchRun> runs, std::uint64_t seed,
+    RunBudget budget, JobSystem* pJobs, std::stop_token stop)
+{
+    return RunBatch(runs, seed, budget, pJobs, stop);
 }
 }
