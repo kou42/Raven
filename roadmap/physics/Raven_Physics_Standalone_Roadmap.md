@@ -24,7 +24,7 @@ tags:
 - 対象: `kou42/Raven` / `master` / [基準コミット 2defbb6569b4b2bc6583a4a69455361b4bba32fe](https://github.com/kou42/Raven/commit/2defbb6569b4b2bc6583a4a69455361b4bba32fe)（PR #678 マージ後）
 - 前回調査基準: [79859168d0b02f1803e426ff620e76c36c800aa3](https://github.com/kou42/Raven/commit/79859168d0b02f1803e426ff620e76c36c800aa3)。比較した差分はロードマップ・一覧・legacy分類のみで、Physics製品コードに変更なし。
 - 主対象: `Root/Root/Raven/Physics`、その依存する Math / Core / Graph、Scene / RHI / Diagnostics の接続境界、MSBuild / CMake / テスト。
-- ステータス: **in-progress（PHS00/PHS01マージ済み、PHS01 Windows/Linux独立CI成功、PHS02マージ済み・独立CI成功、PHS03マージ済み・CI成功、PHS04A/PHS04Bマージ済み・CI成功、PHS05A/PHS05Bマージ済み・CI成功、反発係数とSleepの修正（#687）マージ済み・CI成功、PHS06A/PHS06Bマージ済み・CI成功、PHS07マージ済み・CI成功、PHS08マージ済み（GPU実機は未達）、PHS09マージ済み（外部への配布はライセンスが決まるまで停止）、PHS10レビュー待ち、GPU実機/全体回帰は未確認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
+- ステータス: **in-progress（PHS00/PHS01マージ済み、PHS01 Windows/Linux独立CI成功、PHS02マージ済み・独立CI成功、PHS03マージ済み・CI成功、PHS04A/PHS04Bマージ済み・CI成功、PHS05A/PHS05Bマージ済み・CI成功、反発係数とSleepの修正（#687）マージ済み・CI成功、PHS06A/PHS06Bマージ済み・CI成功、PHS07マージ済み・CI成功、PHS08マージ済み（GPU実機は未達）、PHS09マージ済み（外部への配布はライセンスが決まるまで停止）、PHS10マージ済み、GPU実機/全体回帰は未確認）**。PHS（Physics Headless / Standalone）番号は既存 Phase、PSI、CC、MP、CM、CA、AN、EI、JG、RC、RA、RL 等と独立する。
 
 ## 1. 目的・採用範囲
 
@@ -304,7 +304,7 @@ target_link_libraries(MySimulation PRIVATE Raven::PhysicsCPU)
 
 ## 5. 実装マイルストーンと開始条件
 
-PHS00〜PHS09はマージ済み、PHS10はレビュー待ち。各IDを1つの承認単位とし、個別にPRを作成する（PHS04A・PHS04B、PHS05A・PHS05B、PHS06A・PHS06Bは、ユーザーの依頼によりそれぞれ1つのPRにまとめた）。PHS00の結果で候補名/スコープ/検証閾値を確定。表の依存は技術的な前提であり自動着手許可ではない。
+PHS00〜PHS10はマージ済み。各IDを1つの承認単位とし、個別にPRを作成する（PHS04A・PHS04B、PHS05A・PHS05B、PHS06A・PHS06Bは、ユーザーの依頼によりそれぞれ1つのPRにまとめた）。PHS00の結果で候補名/スコープ/検証閾値を確定。表の依存は技術的な前提であり自動着手許可ではない。
 
 | ID | 目的 | 依存 | 優先 | ゲート |
 | --- | --- | --- | --- | --- |
@@ -506,7 +506,7 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 | PHS07 | #688マージ後に開始依頼（2027-01-01 23:02 JST） | MERGED（#689） | PARTIAL（Linux・Windows独立CPU CIとWindows Build PASS、全体実行回帰は未確認） | [PHS07 Implementation](Raven_Physics_Standalone_PHS07_Implementation.md) |
 | PHS08 | #689マージ後に開始依頼（2027-01-01 23:52 JST） | MERGED（#690） | PARTIAL（Linux PASS、Shaderはソフトウェア描画のみ。GPU実機・Windowsは未確認） | [PHS08 Implementation](Raven_Physics_Standalone_PHS08_Implementation.md) |
 | PHS09 | #696マージ後に開始依頼（2027-01-02 14:29 JST） | MERGED（#697） | PARTIAL（Linux・Windowsで外部からの利用を確認、CI PASS。GPU実機・全体実行回帰は未確認、外部への配布は停止） | [PHS09 Implementation](Raven_Physics_Standalone_PHS09_Implementation.md) |
-| PHS10 | #697マージ後に開始依頼（2027-01-02 15:44 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（Linuxで実験、再生、並列実行、Sceneとのビット一致を確認。Windowsの処理量・全体実行回帰は未確認） | [PHS10 Implementation](Raven_Physics_Standalone_PHS10_Implementation.md) |
+| PHS10 | #697マージ後に開始依頼（2027-01-02 15:44 JST） | MERGED（#698） | PARTIAL（WindowsとLinuxのCI PASS。Linuxで実験、再生、並列実行、Sceneとのビット一致を確認。Windowsの処理量・全体実行回帰は未確認） | [PHS10 Implementation](Raven_Physics_Standalone_PHS10_Implementation.md) |
 
 2027-01-01: 初版計画作成。前回のコード調査・Linux独立テスト3件は§2に参考記録（本計画の実装・検証完了ではない）。本計画は新規C++変更を伴わない。
 
@@ -540,6 +540,6 @@ WindowsではVisual Studio generator/構成指定と `--config Release`（CTest�
 
 ### 次の確認
 
-- GPU実機での `PhysicsStandalonePHS08OpenGL` と既存のGPU統合テストは未実行。
+- GPU実機での `PhysicsStandalonePHS08OpenGL` と既存のGPU統合テストは、RTX 3080で成功した（[PGB07の記録](Raven_Physics_GPU_Backend_PGB07_PGB08_Implementation.md)）。AMDとIntelは未確認。
 - 外部へ配布する場合は、先にRavenのライセンスを決める。
 - 剛体以外の分野を使う実験、Python / C#、GPUの一括実行、RavenLabの画面からの利用は、別の計画と承認を得てから始める。

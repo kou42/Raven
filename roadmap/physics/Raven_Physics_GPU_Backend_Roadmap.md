@@ -8,7 +8,7 @@ status: in-progress
 verification: partial
 reviewed_at: "2027-01-02"
 scope: "GPUの物理計算を、Scene描画なしのVulkanとDirectX 12で外部から使えるようにする。"
-status_evidence: "本文§2（コード調査とシェーダーのコンパイル確認）・§7（承認記録）。PGB00で実行の契約と既存テストの基準を記録。PGB01でEncoderをScene描画用Contextから分離。PGB02〜PGB04でシェーダーの供給とVulkanの独立実行環境を追加。PGB05・PGB06でDirectX 12の独立実行環境とHLSLの流体を追加。PGB07・PGB08で計測の手順、Backendごとの利用例、CI、利用手順書を追加。GPU実機は未確認。"
+status_evidence: "本文§2（コード調査とシェーダーのコンパイル確認）・§7（承認記録）。PGB00で実行の契約と既存テストの基準を記録。PGB01でEncoderをScene描画用Contextから分離。PGB02〜PGB04でシェーダーの供給とVulkanの独立実行環境を追加。PGB05・PGB06でDirectX 12の独立実行環境とHLSLの流体を追加。PGB07・PGB08で計測の手順、Backendごとの利用例、CI、利用手順書を追加。GPU実機（NVIDIA RTX 3080、Windows）で統合テスト36件、OpenGLとDirectX 12の独立したテスト、計測に成功。Vulkanの独立したテストは、数値の比較は成功し、Loaderの通知のため終了コード1。AMDとIntelは未確認。"
 dependencies:
   - raven-physics-standalone
 tags: [physics, gpu, vulkan, directx12, rhi, compute, standalone]
@@ -20,7 +20,7 @@ tags: [physics, gpu, vulkan, directx12, rhi, compute, standalone]
 - 基準: `da2c6c96`（[#690](https://github.com/kou42/Raven/pull/690) マージ後）
 - 親計画: [Raven_Physics_Standalone_Roadmap.md](Raven_Physics_Standalone_Roadmap.md)。PHS08で見送った範囲を引き継ぐ。
 - 関連: [GPU Compute Foundation](../rhi/Raven_GPU_Compute_Foundation_Roadmap.md)、[RHI統一](../rhi/RAVEN_RHI_UNIFICATION_ROADMAP.md)
-- ステータス: **in-progress**。PGB00〜PGB06（契約と基準、Encoderの分離、シェーダーの供給、VulkanとDirectX 12の独立実行環境と流体）はマージ済み。PGB08（利用例、CI、手順書）はレビュー待ち。PGB07は計測の手順だけがレビュー待ちで、GPU実機での実行が残っている。
+- ステータス: **in-progress**。PGB00〜PGB06（契約と基準、Encoderの分離、シェーダーの供給、VulkanとDirectX 12の独立実行環境と流体）とPGB08（利用例、CI、手順書）はマージ済み。PGB07はGPU実機で実行し、結果の記録がレビュー待ち。Vulkanの独立したテストの失敗が1種類残っている。
 - 契約と計測結果: [PGB00 基準と契約](Raven_Physics_GPU_Backend_PGB00_Contract.md)
 - 実装記録: [PGB01](Raven_Physics_GPU_Backend_PGB01_Implementation.md)、[PGB02〜PGB04](Raven_Physics_GPU_Backend_PGB02_PGB04_Implementation.md)、[PGB05・PGB06](Raven_Physics_GPU_Backend_PGB05_PGB06_Implementation.md)、[PGB07・PGB08](Raven_Physics_GPU_Backend_PGB07_PGB08_Implementation.md)
 - 利用手順: [物理ライブラリのGPU利用ガイド](../../docs/Physics/PhysicsGPUGuide.md)
@@ -240,8 +240,8 @@ RHI統一ロードマップは、2027-01-02時点でRU10〜RU13が「実装済�
 | PGB04 | 開始依頼（2027-01-02 05:24 JST） | MERGED（[#694](https://github.com/kou42/Raven/pull/694)） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB02〜PGB04 実装記録](Raven_Physics_GPU_Backend_PGB02_PGB04_Implementation.md) |
 | PGB05 | 開始依頼（2027-01-02 06:40 JST） | MERGED（[#695](https://github.com/kou42/Raven/pull/695)） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB05・PGB06 実装記録](Raven_Physics_GPU_Backend_PGB05_PGB06_Implementation.md) |
 | PGB06 | 開始依頼（2027-01-02 06:40 JST） | MERGED（[#695](https://github.com/kou42/Raven/pull/695)） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB05・PGB06 実装記録](Raven_Physics_GPU_Backend_PGB05_PGB06_Implementation.md) |
-| PGB07 | 開始依頼（2027-01-02 08:40 JST） | IN_PROGRESS（計測の手順はレビュー待ち） | NOT_RUN（GPU実機で未実行。手順の試運転だけ） | [PGB07・PGB08 実装記録](Raven_Physics_GPU_Backend_PGB07_PGB08_Implementation.md) |
-| PGB08 | 開始依頼（2027-01-02 08:40 JST） | IMPLEMENTED（レビュー待ち） | PARTIAL（ソフトウェア実行のみ。GPU実機は未確認） | [PGB07・PGB08 実装記録](Raven_Physics_GPU_Backend_PGB07_PGB08_Implementation.md) |
+| PGB07 | 開始依頼（2027-01-02 08:40 JST） | 手順はMERGED（[#696](https://github.com/kou42/Raven/pull/696)）、実機の記録はレビュー待ち | PARTIAL（RTX 3080で実行。Vulkanの独立したテストだけ、Loaderの通知で失敗。AMDとIntelは未確認） | [PGB07・PGB08 実装記録](Raven_Physics_GPU_Backend_PGB07_PGB08_Implementation.md) |
+| PGB08 | 開始依頼（2027-01-02 08:40 JST） | MERGED（[#696](https://github.com/kou42/Raven/pull/696)） | PARTIAL（CIはソフトウェア実行のみ。利用例はRTX 3080でも成功） | [PGB07・PGB08 実装記録](Raven_Physics_GPU_Backend_PGB07_PGB08_Implementation.md) |
 
 2027-01-02: ユーザーの依頼（00:27 JST）により本書を作成。コードの調査、シェーダーのコンパイル、画面のない環境でのVulkanの初期化を確認した。製品コードは変更していない。
 
@@ -255,10 +255,13 @@ RHI統一ロードマップは、2027-01-02時点でRU10〜RU13が「実装済�
 
 2027-01-02: ユーザーの依頼（08:40 JST、「PGB07、PGB08をまとめて対応」）により、PGB07とPGB08を1つのPRで実施。GPU実機のテストと計測を1つのスクリプトにまとめ、Backendごとの利用例、VulkanのCI、利用手順書を加えた。GPU実機での実行は残っている。
 
+2027-01-03: ユーザーがPCの使用を許可し、RTX 3080でPGB07を実行した。数値の比較は3つのBackendともすべて成功し、時間を記録した。Vulkanの独立したテストは、他の製品のレイヤーに関する通知のため失敗した。
+
 ### 次の確認
 
-- PGB07・PGB08の変更をレビューする。
-- WindowsのGPU実機で `scripts/measure-windows-gpu-physics.ps1` を実行し、結果をPGB07の記録へ加える。その結果で、PGB00の数値とVulkanのBufferの置き場所を見直す。変える場合は承認を得る。
+- Loaderの通知を検証の結果から除く修正と、計測スクリプトの3点の修正。PGB07はコードの変更を含まないため、承認を得てから行う。
+- 実機の計測で見つかった、Vulkanの読み戻しの時間と、DirectX 12の可変刻みSPHの記録の時間を調べるか決める。変える場合は承認を得る。
+- AMDとIntelのGPUは未確認。
 
 ## 8. 参照
 
