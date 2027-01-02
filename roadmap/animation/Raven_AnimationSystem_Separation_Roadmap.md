@@ -8,7 +8,7 @@ status: validating
 verification: partial
 reviewed_at: "2027-01-02"
 scope: "ANS01〜ANS07: Scene依存分離、CPU Animation境界、Batch/Job/Standalone Library計画"
-status_evidence: "ANS01〜03 #699〜701統合、ANS03 CI成功。ANS04 CPU 67分類・55依存監査・22テスト両構成成功。Windows/Scene実行回帰未検証、ANS05〜07未着手（§11）"
+status_evidence: "ANS01〜03 #699〜701統合、ANS03 CI成功。ANS04 #702統合。ANS05 一括評価とScene適用、CPU24テスト両構成・Linux Scene/SignalBake/Rewind実行成功。Windows実行回帰未検証、ANS06〜07未着手（§11）"
 tags:
   - animation
   - scene
@@ -24,8 +24,8 @@ tags:
 | 調査基準 | [master 27406d02](https://github.com/kou42/Raven/commit/27406d02777af9ea017263d96ccabf95daa41cbf) |
 | 対象 | Raven Animation / Scene / 既存ビルド・テスト |
 | 正本の配置 | `roadmap/animation/Raven_AnimationSystem_Separation_Roadmap.md` |
-| 現在の状態 | ANS01〜03 #699〜701統合済み。ANS04 CPU境界実装・検証、PR確認待ち。ANS05〜07未着手 |
-| 検証 | ANS03のCIは成功（Scene回帰の実行未確認）。ANS04 CPU全実cppのDebug/Release相当Build/Link/実行・推移include監査成功（§11） |
+| 現在の状態 | ANS01〜04 #699〜702統合済み。ANS05 一括評価とScene適用を実装・検証、PR確認待ち。ANS06〜07未着手 |
+| 検証 | ANS03のCIは成功（Scene回帰の実行未確認）。ANS04 CPU全実cppのDebug/Release相当Build/Link/実行・推移include監査成功。ANS05 LinuxでScene回帰・SignalBake・Rewindの実行成功、Windows実行は未確認（§11） |
 
 ## 1. 目的、承認範囲、非目標
 
@@ -39,7 +39,7 @@ tags:
 
 ### 1.2 承認ゲート
 
-2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS02はPR #700でmasterへ統合。2027-01-02、ユーザーはANS03の開始を明示承認。ANS03はPR #701でmasterへ統合済み。2027-01-02、ANS04のみ開始明示承認。ANS04のmasterへの直接実装コミット・マージおよびANS05以降の開始は未承認。
+2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS02はPR #700でmasterへ統合。2027-01-02、ユーザーはANS03の開始を明示承認。ANS03はPR #701でmasterへ統合済み。2027-01-02、ANS04のみ開始明示承認。ANS04はPR #702でmasterへ統合済み。2027-01-02、API名・入出力構造・Scene適用可否の再提示を経て、ANS05（A〜D、Scene適用を含む）の開始を明示承認。masterへの直接コミット・マージおよびANS06以降の開始は未承認。
 
 リポジトリの AGENTS.md §1.1 に従い、ANS01〜ANS07はそれぞれ開始前に対象・テスト・完了条件・リスクを提示し、個別に開始承認を得る。計画をmasterへ直接登録する場合も明示承認が必要。追加範囲が必要なら停止・再承認。各マイルストーンの終了後は結果を記録し、次工程開始の承認を待つ。
 
@@ -512,7 +512,7 @@ msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64 /p:RavenUIGPUTes
 
 ## 11. ANS04〜ANS07 — CPU Animation基盤の拡張（各工程別承認）
 
-依存順: ANS03 → ANS04（CPU境界）→ ANS05（逐次Batch）→ ANS06（Job実行）→ ANS07（配布可能な独立Library）。ANS03のScene実行回帰は未解決ゲートとして維持する。ANS04の独立検証はこれを代替しない。ANS05〜ANS07は計画のみで未承認・未着手。
+依存順: ANS03 → ANS04（CPU境界）→ ANS05（逐次Batch）→ ANS06（Job実行）→ ANS07（配布可能な独立Library）。ANS03のScene実行回帰は未解決ゲートとして維持する。ANS04の独立検証はこれを代替しない。ANS05は承認・実装済み、ANS06〜ANS07は計画のみで未承認・未着手。
 
 ### ANS04 — Animation全体の依存監査・CPU Skinning抽出
 
@@ -550,7 +550,7 @@ msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64 /p:RavenUIGPUTes
 - ANS04-E: `python scripts/test-animation-standalone.py`、`python scripts/audit-animation-includes.py`。実20 Animation cpp・7 Core cppと3テストcpp＋ConsumerをDebug相当(-O0 -g)／Release相当(-O2 -DNDEBUG、テストのみ-UNDEBUG)で直接Link、双方22テスト関数成功、失敗0。追加3テストはSkinning、SignalBake、MotionMatching。既存Animator/StateMachine/BlendTree/HumanoidProfile/Debug Snapshot/PoseInertializer回帰を含む。ログ既定はartifacts/animation-separation/。
 - 判定: CPU境界のローカル検証成功。全体は validating / partial。ANS04 PRのWindows Build、既存Scene/SignalBake/Rewind実行、描画/性能未測定が残る。最終SHA/CIはPRで確認する。ANS05は未着手。
 
-### ANS05 — spanによる逐次Batch評価（計画）
+### ANS05 — spanによる逐次Batch評価
 
 **前提:** ANS04統合と開始承認。AnimationSystem.h/.cpp、Animator.h/.cpp、AnimatorStateMachine.h/.cpp、Scene/SceneAnimationSystem.h/.cpp、Tests/AnimationSystemSelfTests.cppとScene回帰を再調査。現行2個のUpdate単体API・TransformPoseを基準とする。
 
@@ -562,6 +562,23 @@ msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64 /p:RavenUIGPUTes
 | ANS05-D | Scene側で更新対象の収集→逐次CPU評価→従来順の適用を検討。所有権判定/Physics/Pause/Rewindを維持 | B01〜B12を実行し既存経路と比較。順序変更やData Raceを持ち込まない |
 
 例外が評価途中で起こる場合の部分更新を「ロールバック保証」と混同しない。Batch中は借用オブジェクト・参照先・出力を生存させ、呼び出し側による変更を禁止。性能の向上は計測なしに主張しない。空、1、複数、混在、共有Clip、異なるdt、重複、無効サイズ、停止・遷移・Blend・Root Motion、Sceneへの適用拒否をテストする。承認前にAPI名・入出力構造・Scene適用可否を再提示する。
+
+#### ANS05 実装・検証記録（2027-01-02）
+
+- 開始承認: 2027-01-02、ANS05-A〜D（Scene適用を含む）。基準 master [866d229b](https://github.com/kou42/Raven/commit/866d229b)（#702統合済み）。
+- 変更: AnimationSystem.h/.cpp、SceneAnimationSystem.cpp、AnimationSystemSelfTests.cpp、SceneTransformSelfTests.cpp、scripts/test-linux-scene-rewind.sh、本書と生成README。C++新規ファイルなし（structure.txt・Items/filters変更不要）。Animator/AnimatorStateMachineは変更なし。
+- ANS05-A/B: `AnimationUpdateTarget`（pAnimatorまたはpStateMachineの一方、DeltaTime）、`AnimationBatchResult`（Status、TargetIndex）、`AnimationSystem::TryUpdateBatch(span<const AnimationUpdateTarget>, span<TransformPose>)` を追加。入力順に既存Updateへ1回ずつ委譲し、同じ番号の出力へ書く。空入力は成功。
+- 拒否: サイズ不一致、両方null/両方設定、重複は更新前に検査し、対象・出力とも変更しない。評価途中の例外では更新済み分を元に戻さない。
+- ANS05-C: 更新先Animatorのアドレスで重複を判定。StateMachineとAnimatorの直接指定、異なるStateMachineによる共有も検出する。Clip共有は許可。
+- ANS05-D: Sceneは対象収集 → 一括評価 → 走査順の適用。Animator共有、またはInstanceとStateMachineのAnimator不一致がある場合は、INV-12/B11の結果を保つため、そのSceneの全対象を1件ずつ評価・適用する。一括経路では、評価途中の例外時にその回のTransformは1件も適用されない（従来は例外前の対象まで適用）。
+- CPU独立検証: `python scripts/test-animation-standalone.py`。GCC 13.3、67分類・55翻訳単位の依存監査、Debug/Release相当の直接Linkと24テスト関数（追加2: 混在・共有Clip・異なるdt・停止・遷移・Blend、契約拒否）成功。
+- Scene回帰: Linux / clang++ / Debug相当で `RunSceneTransformSelfTests` を実行し成功。分離前の実装との比較に、6 Entityの混在、Animator共有、StateMachine共有、相互参照の4構成を追加。1件ずつの処理へ戻す分岐を外した変異2種では、このテストが失敗することを確認した。Rendererなど未使用の外部参照は未解決のままリンクしている。
+- SignalBake統合テスト（Debug相当）は失敗0。`scripts/test-linux-scene-rewind.sh` はRelease 751件、同等のDebug構成 503件の検査が成功。
+- 対応関係: B01〜B08・B11・B12はSceneTransformSelfTests、B09は同テストの0 StepとRewindテストのPause/復元、B10はSignalBakeのClip寿命とSceneTransformSelfTestsのIndex再利用で実行した。いずれもLinuxでの結果である。
+- 既存不具合の修正: `scripts/test-linux-scene-rewind.sh` はANS02で追加したSceneAnimationSystem.cppがソース一覧になく、基準masterで異常終了していた。一覧へ追加した。
+- 更新時間（Linuxコンテナ、clang++ -O2、単一Clip・非Local、41回の中央値、旧 → 新）: 100件 8.7 → 10.0 µs、1000件 86 → 99 µs、5000件 459 → 657 µs。1件ずつの処理へ戻る場合は1000件 88 → 105 µs。逐次Batchは収集・重複検査・一時領域の確保が加わるため遅くなる。高速化は主張しない。
+- Root Motion: Animation Runtimeに専用の評価APIがなく、対象はTransformPoseのPosition/Rotation/Scaleの比較に限る。
+- 未検証: Windowsでのテスト実行、GPU描画。WindowsビルドはPRのCIで確認する。全体は validating / partial を維持し、ANS06は未着手。
 
 ### ANS06 — JobSystem / JobGraph対応（計画）
 

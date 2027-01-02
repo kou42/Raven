@@ -29,7 +29,7 @@ mapfile -t sources < <(
         Raven/Graph/Core/{AdjacencySnapshot,GraphResult}.cpp Raven/Renderer/RHI/RHIResource.cpp \
         Raven/Renderer/Mesh/{Mesh,PrimitiveMeshFactory}.cpp Raven/Renderer/Mesh/Deformation/*.cpp \
         Raven/Experiment/{Contracts/ExperimentSchema,Environments/SceneEnvironmentAdapter}.cpp \
-        Raven/Scene/{Components,Entity,Scene,SceneCamera,SceneCameraSystem,SceneGraph,SceneRewindHistory,SceneRewindParticipant,SceneSnapshot,SceneTransformSystem}.cpp \
+        Raven/Scene/{Components,Entity,Scene,SceneAnimationSystem,SceneCamera,SceneCameraSystem,SceneGraph,SceneRewindHistory,SceneRewindParticipant,SceneSnapshot,SceneTransformSystem}.cpp \
         Raven/Scene/Tests/{SceneRewindHistorySelfTests,SceneRewindParticipantSelfTests,SceneRewindPhysicsSelfTests,SceneSnapshotSelfTests}.cpp \
         Raven/UI/{Core,Docking,Text,Widgets}/*.cpp Raven/Editor/EditorDockLayout.cpp \
         Raven/Editor/Panels/RewindRavenPanel.cpp Raven/Editor/Tests/RewindRavenPanelSelfTests.cpp

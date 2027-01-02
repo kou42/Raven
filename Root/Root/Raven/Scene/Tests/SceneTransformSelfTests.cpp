@@ -31,6 +31,8 @@ void RunCapsuleCollisionSelfTests();
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <vector>
 
 namespace Raven::tests
 {
@@ -389,6 +391,108 @@ void RunSceneAnimationParityTests()
     }
 }
 
+// ANS05: 複数Entityの一括評価と、1件ずつの処理へ戻す条件を分離前の実装と比較します。
+void RunSceneAnimationBatchParityTests()
+{
+    enum class Sharing
+    {
+        None,
+        SharedAnimator,
+        SharedStateMachine,
+        // 先のEntityが、後のEntityのStateMachineに更新されるAnimatorのPoseを使います。
+        CrossedReference
+    };
+
+    auto clip = std::make_shared<AnimationClip>(2.0f);
+    clip->GetTransformTrack().PositionKeys = {
+        {0.0f, math::Vec3(0, 1, 2)},
+        {2.0f, math::Vec3(8, 5, 6)}
+    };
+    clip->GetTransformTrack().RotationKeys = {
+        {0.0f, ph::PhysicsOrientationFromEuler(math::Vec3(0.2f, -0.3f, 0.4f))}
+    };
+
+    struct Setup
+    {
+        // StateMachineが参照するAnimatorを、Sceneより長く生存させます。
+        std::vector<std::shared_ptr<Animator>> Animators;
+        Scene World;
+        std::vector<Entity> Entities;
+    };
+
+    const auto configure = [&clip](Setup& setup, Sharing sharing)
+    {
+        std::vector<std::shared_ptr<AnimatorStateMachine>> machines;
+        for (int index = 0; index < 6; ++index)
+        {
+            Entity entity = setup.World.CreateEntity("Batch");
+            auto animator = std::make_shared<Animator>();
+            // Entityごとに位相を変え、結果の取り違えを検出できるようにします。
+            animator->SetSpeed(1.0f + 0.25f * static_cast<float>(index));
+            auto& component = entity.AddComponent<AnimatorComponent>();
+            component.Instance = animator;
+            if (index % 2 == 0)
+            {
+                animator->Play(clip);
+                machines.push_back(nullptr);
+            }
+            else
+            {
+                auto machine = std::make_shared<AnimatorStateMachine>(*animator);
+                assert(machine->AddState("Idle", clip) == true);
+                assert(machine->SetInitialState("Idle") == true);
+                component.StateMachine = machine;
+                machines.push_back(machine);
+            }
+            setup.Animators.push_back(animator);
+            setup.Entities.push_back(entity);
+        }
+
+        // 親子のLocal適用と、物理が所有するためAnimationの対象外になるEntityを混ぜます。
+        assert(setup.World.EnableLocalTransform(setup.Entities[1].GetHandle()) == true);
+        assert(setup.World.SetEntityParent(
+            setup.Entities[2].GetHandle(), setup.Entities[1].GetHandle()) == true);
+        assert(setup.World.EnableLocalTransform(
+            setup.Entities[2].GetHandle(), ReparentTransformMode::KeepLocal) == true);
+        setup.Entities[4].AddComponent<RigidBodyComponent>().SetBodyType(BodyType::Dynamic);
+
+        if (sharing == Sharing::SharedAnimator)
+        {
+            setup.Entities[3].GetComponent<AnimatorComponent>().Instance = setup.Animators[0];
+            setup.Entities[3].GetComponent<AnimatorComponent>().StateMachine = nullptr;
+        }
+        else if (sharing == Sharing::SharedStateMachine)
+        {
+            setup.Entities[5].GetComponent<AnimatorComponent>().Instance = setup.Animators[3];
+            setup.Entities[5].GetComponent<AnimatorComponent>().StateMachine = machines[3];
+        }
+        else if (sharing == Sharing::CrossedReference)
+        {
+            setup.Entities[3].GetComponent<AnimatorComponent>().Instance = setup.Animators[5];
+        }
+    };
+
+    for (Sharing sharing : {Sharing::None, Sharing::SharedAnimator, Sharing::SharedStateMachine,
+        Sharing::CrossedReference})
+    {
+        Setup baseline;
+        Setup candidate;
+        configure(baseline, sharing);
+        configure(candidate, sharing);
+        for (float step : {0.0f, 0.25f, 0.125f, 1.75f})
+        {
+            UpdateLegacyAnimationBaseline(baseline.World, step);
+            SceneAnimationSystem::Update(candidate.World, step);
+            for (std::size_t index = 0; index < baseline.Entities.size(); ++index)
+            {
+                Near(baseline.Animators[index]->GetCurrentTime(), candidate.Animators[index]->GetCurrentTime());
+                Equal(World(baseline.World, baseline.Entities[index]),
+                    World(candidate.World, candidate.Entities[index]));
+            }
+        }
+    }
+}
+
 void RunSimulationTransformTests()
 {
     constexpr float Step = 1.0f / 60.0f;
@@ -609,6 +713,7 @@ void RunSceneTransformSelfTests()
     RunSceneAnimationBridgeTests(UpdateLegacyAnimationBaseline);
     RunSceneAnimationBridgeTests(SceneAnimationSystem::Update);
     RunSceneAnimationParityTests();
+    RunSceneAnimationBatchParityTests();
     RunSimulationTransformTests();
     Scene scene;
     Entity root = scene.CreateEntity("Root");
