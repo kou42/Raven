@@ -2,7 +2,7 @@
 
 Raven本体のScene、描画、ウィンドウを使わず、自分のCMakeプロジェクトから物理計算を使うための手順である。
 
-- 動く例: [`Root/Tests/PhysicsStandalone/Consumer`](../../Root/Tests/PhysicsStandalone/Consumer)（CPU）、[`ConsumerGPU`](../../Root/Tests/PhysicsStandalone/ConsumerGPU)（GPU）
+- 動く例: [`Root/Tests/PhysicsStandalone/Consumer`](../../Root/Tests/PhysicsStandalone/Consumer)（CPU）、[`ConsumerGPU`](../../Root/Tests/PhysicsStandalone/ConsumerGPU)（GPU）、[`ConsumerExperiment`](../../Root/Tests/PhysicsStandalone/ConsumerExperiment)（描画なしの実験）
 - GPU計算の使い方: [物理ライブラリのGPU利用ガイド](PhysicsGPUGuide.md)
 - 経緯と検証結果: [Raven Physics Standalone](../../roadmap/physics/Raven_Physics_Standalone_Roadmap.md)
 
@@ -155,6 +155,23 @@ Windowsでは、Cランタイムの種類（`CMAKE_MSVC_RUNTIME_LIBRARY`）を�
 | 格子の数値計算 | 輸送、Poisson、AMR、線形ソルバー | `Numerical/` |
 | 質量特性、保存量 | `ConservationLedger` など | `Conservation/` |
 | 並列実行 | `Raven::JobSystem` | `Raven/Core/Jobs/JobSystem.h`（Jobsが有効な場合だけ） |
+
+### 描画なしの実験で使う
+
+[`ConsumerExperiment`](../../Root/Tests/PhysicsStandalone/ConsumerExperiment) は、剛体の計算を、Ravenの実験の仕組み（記録、再生、一括実行）から使う例である。
+
+```sh
+cmake -S <Raven>/Root/Tests/PhysicsStandalone/ConsumerExperiment -B build-experiment -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=<導入先> -DRAVEN_SOURCE_DIR=<Raven>
+cmake --build build-experiment --parallel
+build-experiment/ExperimentPhysicsTests
+build-experiment/ExperimentPhysicsBenchmark
+```
+
+- 実験の仕組み（`Raven/Experiment`）はパッケージに含まれない。リポジトリのソースからビルドするため、`RAVEN_SOURCE_DIR` を渡す。
+- `RAVEN_PHYSICS_ENABLE_JOBS` をONにしてインストールしたライブラリが必要である。
+- 別の実験を作る場合は、`RigidBodyPushEnvironment` と同じように `Environment` を実装し、`RunEnvironmentBatch` へ渡す。環境ごとにWorldを1つ所有させる。
+- 再生は、初期状態から同じ操作を与え直す。途中の状態の保存と復元には対応しない（§6）。
 
 ### 公開の範囲
 
