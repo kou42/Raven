@@ -1,5 +1,6 @@
 // PGB03 / PGB04: Raven::PhysicsGPUVulkanだけで、ウィンドウを使わずにGPU計算を実行する。
 // CPUで動くDevice（Mesa llvmpipe等）でも実行できる。GPU実機の確認の代わりにはならない。
+#include "GPUBackendBenchmark.h"
 #include "GPUBackendComparison.h"
 #include "StandaloneContextTests.h"
 
@@ -166,10 +167,26 @@ void TestSelection()
 
 } // namespace
 
-int main()
+// 計測では、検証による遅れを含めない。
+int RunBenchmark()
+{
+    g_IsValidationAvailable = false;
+    const auto context = VulkanBackend::CreateContext();
+    std::printf("device,Vulkan,%s\n", context->GetDeviceName().c_str());
+    const auto device = VulkanBackend::MakeSphDevice(context);
+    RunGPUBackendBenchmark({device.m_Encoder, nullptr, context->GetCapabilities(), Load, device},
+        [&]() { Check(context->Submit(), "benchmark submit"); });
+    return 0;
+}
+
+int main(int argumentCount, char** pArguments)
 {
     // Shaderはカレントフォルダに依存しない。
     std::filesystem::current_path(std::filesystem::temp_directory_path());
+    if (IsBenchmarkRequested(argumentCount, pArguments))
+    {
+        return RunBenchmark();
+    }
     TestSelection();
     for (int pass = 0; pass < 2; ++pass)
     {

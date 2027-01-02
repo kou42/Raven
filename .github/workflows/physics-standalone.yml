@@ -39,8 +39,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # PHS08: 任意のGPU計算。UbuntuはMesaのソフトウェア描画で、DirectX 12はWARPでShaderを実行する。
-  # どちらもCPUで動くため、GPU実機の確認の代わりにはならない。
+  # PHS08 / PGB08: 任意のGPU計算。UbuntuのOpenGLとVulkanはMesaのソフトウェア描画で、DirectX 12はWARPでShaderを実行する。
+  # どれもCPUで動くため、GPU実機の確認の代わりにはならない。
   gpu:
     name: GPU library ${{ matrix.os }} ${{ matrix.gpu }}
     runs-on: ${{ matrix.os }}
@@ -55,6 +55,12 @@ jobs:
             gpu: neutral
           - os: windows-2022
             gpu: dx12
+          - os: ubuntu-24.04
+            gpu: vulkan
+          # 計算に使えるVulkanのDeviceがないため、ビルドとShaderの変換だけを確認する。
+          - os: windows-2022
+            gpu: vulkan
+            arguments: --skip-gpu-execution
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install GLFW and the Mesa software renderer
@@ -62,6 +68,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libglfw3-dev libgl1-mesa-dri libglx-mesa0 xvfb xauth
+      - name: Install the Vulkan loader, glslc, validation layers and the Mesa software driver
+        if: matrix.gpu == 'vulkan' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan-dev glslc mesa-vulkan-drivers vulkan-validationlayers
+      - name: Install the pinned Vulkan SDK
+        if: matrix.gpu == 'vulkan' && runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/bootstrap-windows-build.ps1 -InstallVulkanSdk
       - name: Configure, build, test and link an external GPU consumer
         shell: bash
         run: |
@@ -70,7 +85,7 @@ jobs:
             launcher=(xvfb-run -a)
           fi
           "${launcher[@]}" python scripts/test-physics-standalone.py \
-            --configuration Release --backend jobs --gpu '${{ matrix.gpu }}' --jobs 4 \
+            --configuration Release --backend jobs --gpu '${{ matrix.gpu }}' ${{ matrix.arguments }} --jobs 4 \
             --output '${{ runner.temp }}/raven-physics-gpu'
       - name: Upload verification logs
         if: always()

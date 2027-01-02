@@ -1,5 +1,6 @@
 // PGB05 / PGB06: Raven::PhysicsGPUDX12だけで、ウィンドウを使わずにGPU計算を実行する。
 // GPUがない環境ではWARP（CPUで動くMicrosoftの実装）で実行する。GPU実機の確認の代わりにはならない。
+#include "GPUBackendBenchmark.h"
 #include "GPUBackendComparison.h"
 #include "StandaloneContextTests.h"
 
@@ -245,10 +246,26 @@ extern "C" HRESULT WINAPI D3D12CreateDevice(IUnknown* pAdapter, D3D_FEATURE_LEVE
     return result;
 }
 
-int main()
+// 計測では、検証による遅れを含めない。
+int RunBenchmark()
+{
+    g_IsValidationAvailable = false;
+    const auto context = DX12Backend::CreateContext();
+    std::printf("device,DirectX 12,%s\n", context->GetDeviceName().c_str());
+    const auto device = DX12Backend::MakeSphDevice(context);
+    RunGPUBackendBenchmark({device.m_Encoder, nullptr, context->GetCapabilities(), Load, device},
+        [&]() { Check(context->Submit(), "benchmark submit"); });
+    return 0;
+}
+
+int main(int argumentCount, char** pArguments)
 {
     // Shaderはカレントフォルダに依存しない。
     std::filesystem::current_path(std::filesystem::temp_directory_path());
+    if (IsBenchmarkRequested(argumentCount, pArguments))
+    {
+        return RunBenchmark();
+    }
     TestSelection();
     for (int pass = 0; pass < 2; ++pass)
     {

@@ -288,6 +288,8 @@ def main():
                         help="Also build the optional GPU target; opengl needs GLFW 3 and an OpenGL 4.3 context, "
                              "vulkan needs the Vulkan SDK (glslc) and a Vulkan device, "
                              "dx12 needs Windows and the Windows SDK (dxc), and uses WARP without a GPU")
+    parser.add_argument("--skip-gpu-execution", action="store_true",
+                        help="Build the GPU tests and examples, but do not run the ones that need a device")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--cmake", default="cmake", help="CMake executable (ctest must be alongside it)")
     options = parser.parse_args()
@@ -308,6 +310,12 @@ def main():
     # GPUを使わない構成では、GPUのoptionを渡さない。既定がOFFであることも確認するため。
     gpu_options = [] if options.gpu == "off" else ["-DRAVEN_PHYSICS_ENABLE_GPU=ON"]
     backend_options = [f"-DRAVEN_PHYSICS_ENABLE_GPU_{options.gpu.upper()}=ON"] if options.gpu in ("opengl", "vulkan", "dx12") else []
+    # Deviceを使うテストだけを除く。Shaderの変換と読み込み、Backendを使わないテストは実行する。
+    skipped_tests = ["--exclude-regex", "^(PhysicsStandalonePHS08OpenGL|PhysicsStandalonePGB03Vulkan|PhysicsStandalonePGB05DX12)$"]
+    if options.skip_gpu_execution:
+        print("GPU execution: SKIPPED by --skip-gpu-execution; only the build is checked", flush=True)
+    else:
+        skipped_tests = []
     print(f"CPU configuration: {options.backend}, {len(sources)} sources", flush=True)
     cmake = shutil.which(options.cmake)
     if cmake is None:
@@ -330,7 +338,8 @@ def main():
              *gpu_options, *backend_options,
              "-DRAVEN_BUILD_PHYSICS_STANDALONE=ON", "-DRAVEN_PHYSICS_BUILD_TESTS=ON"], output / f"configure-{config}.log")
         run([cmake, "--build", str(build), "--config", config, "--parallel", str(options.jobs)], output / f"build-{config}.log")
-        run([ctest, "--test-dir", str(build), "-C", config, "--output-on-failure", "--no-tests=error"], output / f"ctest-{config}.log")
+        run([ctest, "--test-dir", str(build), "-C", config, "--output-on-failure", "--no-tests=error", *skipped_tests],
+            output / f"ctest-{config}.log")
         report[config] = {"root_tests": "passed"}
         if sys.platform.startswith("linux"):
             report[config]["cpu_dependency_audit"] = audit_linux(root, build, sources, jobs_enabled, heap_enabled)
@@ -349,9 +358,12 @@ def main():
             run([cmake, "-S", str(source), "-B", str(target), *generator, *config_options, *feature_options, *extra,
                  f"-DRAVEN_SOURCE_DIR={root.as_posix()}"], output / f"{name}-configure-{config}.log")
             run([cmake, "--build", str(target), "--config", config, "--parallel", str(options.jobs)], output / f"{name}-build-{config}.log")
-            run([ctest, "--test-dir", str(target), "-C", config, "--output-on-failure", "--no-tests=error"], output / f"{name}-ctest-{config}.log")
+            # GPUのない環境では、CPUだけで動く例を実行する。
+            selected = ["-R", "ExampleCPU"] if name == "gpu-consumer" and options.skip_gpu_execution else []
+            run([ctest, "--test-dir", str(target), "-C", config, "--output-on-failure", "--no-tests=error", *selected],
+                output / f"{name}-ctest-{config}.log")
         report[config]["external_consumer"] = "passed"
-        report[config]["gpu"] = options.gpu
+        report[config]["gpu"] = f"{options.gpu} (built only)" if options.skip_gpu_execution else options.gpu
         (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"Physics standalone PASS: {', '.join(configs)}", flush=True)
 

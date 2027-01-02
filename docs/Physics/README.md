@@ -11,6 +11,9 @@
 - [GridStoragePolicy](Architecture/GridStoragePolicy.md)
 - [ExecutionBackend](Architecture/ExecutionBackend.md)
 
+## 利用ガイド
+- [物理ライブラリのGPU利用（OpenGL / Vulkan / DirectX 12）](PhysicsGPUGuide.md)
+
 ## 保存則と質量特性
 - [保存則の理論体系](Conservation/README.md)
 - [保存則の現行実装・未完了事項](Conservation/Audit/ConservationImplementationStatus.md)
