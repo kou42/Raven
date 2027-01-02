@@ -110,6 +110,8 @@ function Ensure-GlfwDependencies {
     Get-VerifiedDownload -Uri $archiveUri -Destination $archive -Sha256 $GlfwSha256
 
     # 必要なMemberだけを固定の出力先へ配置し、Cache全体の展開/再帰削除は行いません。
+    # Windows PowerShell 5.1は、この2つを自動では読み込みません。
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
     try {
         $entries = @{}
