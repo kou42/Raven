@@ -1,0 +1,17 @@
+# find_package(RavenAnimation 0.1 CONFIG REQUIRED) で Raven::AnimationCPU を作る。
+@PACKAGE_INIT@
+
+if(NOT TARGET Raven::AnimationCPU)
+    include("${CMAKE_CURRENT_LIST_DIR}/RavenAnimationTargets.cmake")
+    get_target_property(_raven_animation_configurations Raven::AnimationCPU IMPORTED_CONFIGURATIONS)
+    # 構成を選ばないと、CMakeは最初に見つけた構成（Debugの場合もある）を使う。
+    if("RELEASE" IN_LIST _raven_animation_configurations)
+        set_target_properties(Raven::AnimationCPU PROPERTIES
+            MAP_IMPORTED_CONFIG_RELWITHDEBINFO "RelWithDebInfo;Release"
+            MAP_IMPORTED_CONFIG_MINSIZEREL "MinSizeRel;Release"
+        )
+    endif()
+    unset(_raven_animation_configurations)
+endif()
+
+check_required_components(RavenAnimation)

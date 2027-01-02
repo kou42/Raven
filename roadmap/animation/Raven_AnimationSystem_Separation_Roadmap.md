@@ -8,7 +8,7 @@ status: validating
 verification: partial
 reviewed_at: "2027-01-02"
 scope: "ANS01〜ANS07: Scene依存分離、CPU Animation境界、Batch/Job/Standalone Library計画"
-status_evidence: "ANS01〜03 #699〜701統合、ANS03 CI成功。ANS04 #702統合。ANS05 #703統合、Windows Debug/Releaseビルド成功。ANS06 Job実行、Linux Debug/Release/TSan/ASan・Scene回帰成功。Windows実行回帰未検証、ANS07未着手（§11）"
+status_evidence: "ANS01〜03 #699〜701統合、ANS03 CI成功。ANS04 #702統合。ANS05 #703、ANS06 #704統合、Windows Debug/Releaseビルド成功。ANS07 CMakeの独立ライブラリ、LinuxのDebug/Releaseでインストールと外部利用まで成功、PR確認待ち。Windows Scene回帰の実行は未検証（§11）"
 tags:
   - animation
   - scene
@@ -24,8 +24,8 @@ tags:
 | 調査基準 | [master 27406d02](https://github.com/kou42/Raven/commit/27406d02777af9ea017263d96ccabf95daa41cbf) |
 | 対象 | Raven Animation / Scene / 既存ビルド・テスト |
 | 正本の配置 | `roadmap/animation/Raven_AnimationSystem_Separation_Roadmap.md` |
-| 現在の状態 | ANS01〜05 #699〜703統合済み。ANS06 Job実行を実装・検証、PR確認待ち。ANS07未着手 |
-| 検証 | ANS03のCIは成功（Scene回帰の実行未確認）。ANS04 CPU全実cppのDebug/Release相当Build/Link/実行・推移include監査成功。ANS05 LinuxでScene回帰・SignalBake・Rewindの実行成功、Windows実行は未確認（§11） |
+| 現在の状態 | ANS01〜06 #699〜704統合済み。ANS07 独立ライブラリ（`Raven::AnimationCPU`）を実装・検証、PR確認待ち |
+| 検証 | ANS03のCIは成功（Scene回帰の実行未確認）。ANS04 CPU全実cppのDebug/Release相当Build/Link/実行・推移include監査成功。ANS05 LinuxでScene回帰・SignalBake・Rewindの実行成功、Windows実行は未確認。ANS07 Linuxで外部からの利用まで成功（§11） |
 
 ## 1. 目的、承認範囲、非目標
 
@@ -39,7 +39,7 @@ tags:
 
 ### 1.2 承認ゲート
 
-2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS02はPR #700でmasterへ統合。2027-01-02、ユーザーはANS03の開始を明示承認。ANS03はPR #701でmasterへ統合済み。2027-01-02、ANS04のみ開始明示承認。ANS04はPR #702でmasterへ統合済み。2027-01-02、API名・入出力構造・Scene適用可否の再提示を経て、ANS05（A〜D、Scene適用を含む）の開始を明示承認。ANS05はPR #703でmasterへ統合済み。2027-01-02、ユーザーがANS06の開始を指示し、これを§11のANS06計画に対する開始承認として記録。masterへの直接コミット・マージおよびANS07の開始は未承認。
+2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS02はPR #700でmasterへ統合。2027-01-02、ユーザーはANS03の開始を明示承認。ANS03はPR #701でmasterへ統合済み。2027-01-02、ANS04のみ開始明示承認。ANS04はPR #702でmasterへ統合済み。2027-01-02、API名・入出力構造・Scene適用可否の再提示を経て、ANS05（A〜D、Scene適用を含む）の開始を明示承認。ANS05はPR #703でmasterへ統合済み。2027-01-02、ユーザーがANS06の開始を指示し、これを§11のANS06計画に対する開始承認として記録。ANS06はPR #704でmasterへ統合済み。2027-01-02、配布形態（CMakeの静的ライブラリ、install、find_package）の提示を経て、ANS07の開始を明示承認。masterへの直接コミット・マージは未承認。
 
 リポジトリの AGENTS.md §1.1 に従い、ANS01〜ANS07はそれぞれ開始前に対象・テスト・完了条件・リスクを提示し、個別に開始承認を得る。計画をmasterへ直接登録する場合も明示承認が必要。追加範囲が必要なら停止・再承認。各マイルストーンの終了後は結果を記録し、次工程開始の承認を待つ。
 
@@ -512,7 +512,7 @@ msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64 /p:RavenUIGPUTes
 
 ## 11. ANS04〜ANS07 — CPU Animation基盤の拡張（各工程別承認）
 
-依存順: ANS03 → ANS04（CPU境界）→ ANS05（逐次Batch）→ ANS06（Job実行）→ ANS07（配布可能な独立Library）。ANS03のScene実行回帰は未解決ゲートとして維持する。ANS04の独立検証はこれを代替しない。ANS05・ANS06は承認・実装済み、ANS07は計画のみで未承認・未着手。
+依存順: ANS03 → ANS04（CPU境界）→ ANS05（逐次Batch）→ ANS06（Job実行）→ ANS07（配布可能な独立Library）。ANS03のScene実行回帰は未解決ゲートとして維持する。ANS04の独立検証はこれを代替しない。ANS05〜ANS07は承認・実装済み。
 
 ### ANS04 — Animation全体の依存監査・CPU Skinning抽出
 
@@ -627,7 +627,7 @@ ANS06-A: 評価中の読み書き
 - 閾値: `MinTargetsPerJob` の既定値は512（1024件未満は逐次）。軽い対象で大きく遅くならない側へ寄せた値であり、Skeleton中心では実機計測のうえで8〜16程度へ下げる必要がある。件数だけで判断するため、Bone数の違いは考慮しない。
 - 未検証: Windowsでのテスト実行・性能測定、GPU描画。WindowsビルドはPRのCIで確認する。Linux VMの計測だけで製品の既定を決めない。全体は validating / partial を維持し、ANS07は未着手。
 
-### ANS07 — Animation Standalone Library（計画）
+### ANS07 — Animation Standalone Library
 
 **前提:** ANS04のCPU許可リストを確定し、ANS05/06のCPUと統合Executorの分離を確認。現行Foundation/Runtime/Root props、Physics Standaloneのビルド/外部Consumerを参考に実際のターゲットと依存を再調査。
 
@@ -639,6 +639,32 @@ ANS06-A: 評価中の読み書き
 | ANS07-D | CI・利用文書、入出力/所有権/座標規約/スレッド安全性/互換性、Scene統合回帰 | Windows/Linuxのビルド記録、CPUテスト、外部Consumer、既存Scene回帰の証拠。未検証を別記 |
 
 配布形態（CMake/VSプロジェクト、静的/動的、install対応）と既存Foundationをリンクするか必要Coreを分けるかはANS07開始前に決定する。GPU/Renderer向け機能のStandalone化、ABIの恒久互換保証、バイナリパッケージ公開は明示承認がない限り対象外。
+
+#### ANS07 実装・検証記録（2027-01-02）
+
+- 開始承認: 2027-01-02、ANS07のみ。配布形態は、提示した案から「CMakeで導入とfind_packageまで」が選ばれた。基準 master [36eb654c](https://github.com/kou42/Raven/commit/36eb654c)（#704統合済み。統合前のheadで、WindowsのDebug/Releaseビルドを含むCIが成功）。
+- 利用手順、入出力、所有、座標、Thread、互換、ライセンスの状態: [アニメーションライブラリの利用ガイド](../../docs/Animation/AnimationStandaloneGuide.md)。
+
+| 決定 | 内容 |
+| --- | --- |
+| 形 | 静的ライブラリ `Raven::AnimationCPU`（C++23）。CMakeの `RAVEN_BUILD_ANIMATION_STANDALONE`（既定OFF）で作る |
+| ソース | ANS04の監査と同じAnimation 20件と、必要なCore 7件。Foundation全体はリンクしない |
+| ヘッダー | 公開25件と、そのコンパイルに必要なCore / Mathの47件。一覧は `cmake/RavenAnimationSources.cmake` だけに置く |
+| 含めないもの | Scene、Physics、描画、Character連携、Job実行（`AnimationBatchExecutor`） |
+| 通常のRaven | `Root.sln` とVisual Studioのプロジェクトは変更しない。Raven本体はこのライブラリをリンクしないため、同じ定義が2つ入る構成を作らない |
+| 互換 | 0.1の中でのソースの互換だけ。バイナリの互換は保証しない |
+| 配布 | リポジトリにライセンスのファイルがないため、第三者への配布は対象外 |
+
+- 検証: `python scripts/test-animation-standalone.py --package --with-physics --output <リポジトリ外の新しいフォルダ>`。Ubuntu 24.04、GCC 13.3、CMake 3.28のDebugとReleaseで成功した。
+  - 既存のCPUテスト3組（assertはReleaseでも有効）、全オブジェクトのリンク、公開ヘッダー25件の単独コンパイル。
+  - インストール後に別のフォルダへ移し、外部プロジェクトからClip、Skeleton、Animator、StateMachine、一括評価、Skinning、Bake、Motion Matchingをリンクして実行。リポジトリのファイルを読まないことを依存ファイルで確認。
+  - ライブラリ本体の依存105ファイルはAnimation、Core、Mathだけで、Core/Jobsを含まない。0.2を要求した `find_package` は拒否される。
+  - `Raven::PhysicsCPU` と同じ場所へインストールし、1つの実行ファイルで両方を実行。
+- 検証自体の確認: 必要なヘッダーを一覧から除いた場合、不要なヘッダーを加えた場合、`Skinning.cpp` にSceneのincludeを加えた場合の3通りで、スクリプトが失敗した。
+- 追加の確認: GCCで作ったReleaseのライブラリを、Clang 18の外部プロジェクトから利用できた。利用ガイドの例をそのままビルドして実行した。CMakeなしの既存の検証（55単位の依存監査、Debug/Release）も成功した。
+- Scene回帰: ANS07は `Root/Root` のファイルを変更しない。ANS06で成功したLinuxのScene回帰と同じソースのため、再実行していない。
+- CI: `.github/workflows/animation-standalone.yml` が、Ubuntu 24.04とWindows Server 2022（Visual Studio 2022、x64）のDebug/Releaseで同じ検証を行う。結果はPRを参照。
+- 未検証: WindowsでのScene回帰の実行、GPU描画、上記以外のOSとCPU。全体は validating / partial を維持する。
 
 ## 12. 参照資料
 

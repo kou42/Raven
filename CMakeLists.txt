@@ -16,6 +16,14 @@ option(RAVEN_PHYSICS_BUILD_DX12_SHADERS "Compile the GPU physics shaders to DXIL
 option(RAVEN_PHYSICS_BUILD_TESTS "Build physics standalone regression tests" OFF)
 # add_subdirectoryで取り込んだ場合は、利用側のインストールへRavenのファイルを混ぜない。
 option(RAVEN_PHYSICS_INSTALL "Generate install rules and the RavenPhysics CMake package" ${PROJECT_IS_TOP_LEVEL})
+# ANS07: Scene、Physics、Renderer、Jobsを使わないAnimation。Physicsのライブラリとは独立に選択できる。
+option(RAVEN_BUILD_ANIMATION_STANDALONE "Build the Raven CPU animation static library" OFF)
+option(RAVEN_ANIMATION_BUILD_TESTS "Build animation standalone regression tests" OFF)
+option(RAVEN_ANIMATION_INSTALL "Generate install rules and the RavenAnimation CMake package" ${PROJECT_IS_TOP_LEVEL})
+
+if(RAVEN_ANIMATION_BUILD_TESTS AND NOT RAVEN_BUILD_ANIMATION_STANDALONE)
+    message(FATAL_ERROR "RAVEN_ANIMATION_BUILD_TESTS requires RAVEN_BUILD_ANIMATION_STANDALONE")
+endif()
 
 if(RAVEN_PHYSICS_BUILD_TESTS AND NOT RAVEN_BUILD_PHYSICS_STANDALONE)
     message(FATAL_ERROR "RAVEN_PHYSICS_BUILD_TESTS requires RAVEN_BUILD_PHYSICS_STANDALONE")
@@ -86,5 +94,14 @@ if(RAVEN_BUILD_PHYSICS_STANDALONE)
     if(RAVEN_PHYSICS_BUILD_TESTS)
         enable_testing()
         add_subdirectory(Root/Tests/PhysicsStandalone)
+    endif()
+endif()
+
+if(RAVEN_BUILD_ANIMATION_STANDALONE)
+    enable_language(CXX)
+    include(cmake/RavenAnimationStandalone.cmake)
+    if(RAVEN_ANIMATION_BUILD_TESTS)
+        enable_testing()
+        add_subdirectory(Root/Tests/AnimationStandalone)
     endif()
 endif()
