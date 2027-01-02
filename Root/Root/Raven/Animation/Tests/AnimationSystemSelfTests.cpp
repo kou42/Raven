@@ -4,6 +4,7 @@
 #include "Raven/Animation/AnimationSystem.h"
 #include "Raven/Animation/Animator.h"
 #include "Raven/Animation/AnimatorStateMachine.h"
+#include "Raven/Animation/Skeleton.h"
 
 #include <cmath>
 #include <cstdio>
@@ -212,6 +213,65 @@ void TestSharedClip()
     CheckPose(second.GetCurrentPose(), initial);
 }
 
+void TestSkeletonBlendTree()
+{
+    // A07: 同一SkeletonとBlendTreeを使い、既存Animator直接更新と比較します。
+    Skeleton skeleton;
+    Bone root{};
+    root.Name = "Root";
+    const BoneIndex rootIndex = skeleton.AddBone(root);
+    Check(rootIndex != InvalidBoneIndex, "root bone");
+
+    auto first = MakeClip();
+    auto second = MakeClip(10.0f);
+    BoneAnimationTrack track{};
+    track.Bone = rootIndex;
+    track.Transform.PositionKeys = {
+        { 0.0f, math::Vec3(0, 0, 0) },
+        { 2.0f, math::Vec3(8, 0, 0) }
+    };
+    Check(first->AddBoneTrack(track), "first bone track");
+    track.Transform.PositionKeys = {
+        { 0.0f, math::Vec3(10, 0, 0) },
+        { 2.0f, math::Vec3(18, 0, 0) }
+    };
+    Check(second->AddBoneTrack(track), "second bone track");
+
+    auto tree = std::make_shared<BlendTree1D>();
+    Check(tree->AddChild(0.0f, first), "first blend child");
+    Check(tree->AddChild(2.0f, second), "second blend child");
+    Animator animator;
+    Animator reference;
+    animator.SetSkeleton(&skeleton);
+    reference.SetSkeleton(&skeleton);
+    animator.PlayBlendTree(tree, 1.0f);
+    reference.PlayBlendTree(tree, 1.0f);
+
+    for (int step = 0; step < 4; ++step)
+    {
+        CompareAnimatorStep(animator, reference, 0.25f);
+        const auto& pose = animator.GetCurrentSkeletonPose();
+        const auto& expected = reference.GetCurrentSkeletonPose();
+        Check(pose.GetBoneCount() == 1, "bone pose count");
+        const auto& local = pose.GetLocalTransform(rootIndex);
+        const auto& expectedLocal = expected.GetLocalTransform(rootIndex);
+        CheckPose({ local.Translation, local.Rotation, local.Scale },
+            { expectedLocal.Translation, expectedLocal.Rotation, expectedLocal.Scale });
+        const float expectedX = 6.0f + static_cast<float>(step);
+        Check(Near(local.Translation.x, expectedX), "blended bone position");
+        Check(Near(animator.GetCurrentPose().Position.x, expectedX), "blended root position");
+        const auto& global = pose.GetGlobalTransform(rootIndex);
+        const auto& expectedGlobal = expected.GetGlobalTransform(rootIndex);
+        for (int row = 0; row < 4; ++row)
+        {
+            for (int column = 0; column < 4; ++column)
+            {
+                Check(Near(global.m[row][column], expectedGlobal.m[row][column]), "bone global matrix");
+            }
+        }
+    }
+}
+
 } // namespace
 
 void RunAnimationSystemSelfTests()
@@ -221,6 +281,7 @@ void RunAnimationSystemSelfTests()
     TestStateMachineTransition();
     TestPlaybackEdges();
     TestSharedClip();
+    TestSkeletonBlendTree();
 }
 
 } // namespace Raven::tests

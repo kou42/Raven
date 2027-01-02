@@ -93,7 +93,86 @@ void Near(float actual, float expected)
     assert(std::fabs(actual - expected) < 0.001f);
 }
 
-void RunSceneAnimationBridgeTests()
+// ANS03/B12: 分離前の実装 (27406d02777af9ea017263d96ccabf95daa41cbf)。
+// 比較専用のテストオラクル。製品コードや公開APIとしては復活させません。
+void UpdateLegacyAnimationBaseline(Scene& scene, float deltaTime)
+{
+    // ========================================================================
+    // ECS -> Animator -> Transform bridge
+    // ========================================================================
+    // AnimatorComponentとTransformComponentを同時に持つEntityだけを走査します。
+    // Animator自身はScene/ECSを知らず、System側がPoseをTransformへ適用することで
+    // Animation runtimeとSceneの依存方向を一方向に保ちます。
+    for (auto [entity, animatorComponent, transform]
+        : scene.View<AnimatorComponent, TransformComponent>())
+    {
+        if (animatorComponent.Enabled == false || animatorComponent.IsValid() == false)
+        {
+            continue;
+        }
+
+        // ====================================================================
+        // Animation / Physics Transform ownership
+        // ====================================================================
+        // Dynamic BodyはPhysicsWorldがTransformの正規所有者です。
+        // ここでAnimationがTransformを書き換えると、同一Frame内でPhysics結果と競合し、
+        // jitterやteleportの原因になります。
+        //
+        // Static / Kinematicはゲーム側からTransformを与える用途があるためAnimationを許可します。
+        // Skeletal Animationを導入した後は、Character root motionとPhysicsの関係を別途設計します。
+        if (const auto* pRigidBody = scene.TryGetComponent<RigidBodyComponent>(entity.GetIndex()))
+        {
+            if (pRigidBody->Type == BodyType::Dynamic || pRigidBody->IsCenterOfMassBlocked()
+                || pRigidBody->GetCenterOfMassMode() != ph::CenterOfMassMode::LegacyOrigin)
+            {
+                continue;
+            }
+        }
+
+        Animator& animator = *animatorComponent.Instance;
+
+        // StateMachineが設定されているEntityでは、Parameter/Transition評価とAnimator更新を
+        // StateMachine側へ一本化します。ここでさらにAnimator::Update()を呼ぶと時間が
+        // 1Frameに2回進むため、必ずどちらか片方だけを更新します。
+        // StateMachineを持たない既存Entityは従来通りAnimator単体で再生できます。
+        if (animatorComponent.StateMachine)
+        {
+            animatorComponent.StateMachine->Update(deltaTime);
+        }
+        else
+        {
+            animator.Update(deltaTime);
+        }
+
+        const TransformPose& pose = animator.GetCurrentPose();
+
+        TransformComponent sampled;
+        sampled.Position = pose.Position;
+
+        // Animation内部ではQuaternion + Slerpを正規表現にします。
+        // Scene/Renderer側のTransformComponentは現時点でEuler角を保持しているため、
+        // ECS境界でのみEuler XYZへ変換します。将来Transform自体をQuaternion化すれば
+        // この変換は不要になり、AnimationからRendererまでQuaternionを維持できます。
+        // Local opt-inではSceneと同じRx*Ry*Rzへ変換します。Legacy経路の既存出力は維持します。
+        const bool local = scene.HasComponent<LocalTransformComponent>(entity.GetIndex());
+        sampled.Rotation = local == true ? ph::PhysicsEulerFromOrientation(pose.Rotation) : pose.Rotation.ToEulerXYZ();
+        sampled.Scale = pose.Scale;
+        if (local == true)
+        {
+            // TrackはLocal authoringです。Dynamicへは上の所有権判定により一切書き込みません。
+            if (scene.SetLocalTransform(entity.GetHandle(), sampled) == false)
+            {
+                CPUProfiler::Get().AddCounter("Animation.Transform.RejectedInputs", 1.0);
+            }
+        }
+        else
+        {
+            transform = sampled;
+        }
+    }
+}
+
+void RunSceneAnimationBridgeTests(void (*pUpdate)(Scene&, float))
 {
     constexpr float Step = 0.25f;
     // 不一致参照用AnimatorはScene内のStateMachineより長く生存させます。
@@ -118,6 +197,12 @@ void RunSceneAnimationBridgeTests()
     auto& disabledComponent = disabled.AddComponent<AnimatorComponent>();
     disabledComponent.Instance = disabledAnimator;
     disabledComponent.Enabled = false;
+
+    Entity noTransform = scene.CreateEntity("NoTransform");
+    assert(noTransform.RemoveComponent<TransformComponent>() == true);
+    auto noTransformAnimator = std::make_shared<Animator>();
+    noTransformAnimator->Play(clip);
+    noTransform.AddComponent<AnimatorComponent>().Instance = noTransformAnimator;
 
     Entity legacy = scene.CreateEntity("LegacyAnimator");
     auto legacyAnimator = std::make_shared<Animator>();
@@ -145,11 +230,13 @@ void RunSceneAnimationBridgeTests()
     mismatched.Instance = instance;
     mismatched.StateMachine = otherMachine;
 
-    SceneAnimationSystem::Update(scene, Step);
+    pUpdate(scene, Step);
     Near(noAnimator.GetComponent<TransformComponent>().Position.x, 0.0f);
     Near(invalid.GetComponent<TransformComponent>().Position.x, 0.0f);
     Near(disabled.GetComponent<TransformComponent>().Position.x, 0.0f);
     Near(disabledAnimator->GetCurrentTime(), 0.0f);
+    Near(noTransformAnimator->GetCurrentTime(), 0.0f);
+    assert(noTransform.HasComponent<TransformComponent>() == false);
 
     Near(legacyAnimator->GetCurrentTime(), Step);
     const TransformPose sampled = clip->Sample(Step);
@@ -191,7 +278,7 @@ void RunSceneAnimationBridgeTests()
     centerAnimator->Play(clip);
     centerEntity.AddComponent<AnimatorComponent>().Instance = centerAnimator;
     const auto beforeCenter = centerEntity.GetComponent<TransformComponent>().GetTransform();
-    SceneAnimationSystem::Update(centerScene, Step);
+    pUpdate(centerScene, Step);
     Near(centerAnimator->GetCurrentTime(), 0.0f);
     Equal(centerEntity.GetComponent<TransformComponent>().GetTransform(), beforeCenter);
 
@@ -200,7 +287,7 @@ void RunSceneAnimationBridgeTests()
     replacement.SetBodyType(BodyType::Kinematic);
     centerRigid = replacement;
     assert(centerRigid.IsCenterOfMassBlocked() == true);
-    SceneAnimationSystem::Update(centerScene, Step);
+    pUpdate(centerScene, Step);
     Near(centerAnimator->GetCurrentTime(), 0.0f);
     Equal(centerEntity.GetComponent<TransformComponent>().GetTransform(), beforeCenter);
 
@@ -223,7 +310,7 @@ void RunSceneAnimationBridgeTests()
     const bool wasEnabled = profiler.IsEnabled();
     profiler.SetEnabled(true);
     profiler.BeginFrame();
-    SceneAnimationSystem::Update(rejected, Step);
+    pUpdate(rejected, Step);
     profiler.BeginFrame();
     bool isRejectionRecorded = false;
     for (const auto& counter : profiler.GetLastFrame().Counters)
@@ -239,6 +326,67 @@ void RunSceneAnimationBridgeTests()
     Equal(World(rejected, parent), beforeParent);
     Equal(World(rejected, child), beforeChild);
     Near(parent.GetComponent<LocalTransformComponent>().Value.Scale.x, 1.0f);
+}
+
+// 独立した2 Sceneへ同じ入力を与え、結果を直接比較します。
+void RunSceneAnimationParityTests()
+{
+    auto clip = std::make_shared<AnimationClip>(2.0f);
+    clip->GetTransformTrack().PositionKeys = {
+        {0.0f, math::Vec3(0, 0, 0)},
+        {2.0f, math::Vec3(8, 0, 0)}
+    };
+    clip->GetTransformTrack().RotationKeys = {
+        {0.0f, ph::PhysicsOrientationFromEuler(math::Vec3(0.2f, -0.3f, 0.4f))}
+    };
+
+    const auto configure = [&clip](Scene& scene, BodyType type)
+    {
+        Entity parent = scene.CreateEntity("ParityParent");
+        parent.GetComponent<TransformComponent>().Position.x = 10;
+        Entity child = scene.CreateEntity("ParityChild");
+        auto& rigid = child.AddComponent<RigidBodyComponent>();
+        rigid.SetBodyType(type);
+        assert(scene.SetEntityParent(child.GetHandle(), parent.GetHandle()) == true);
+        assert(scene.EnableLocalTransform(child.GetHandle(), ReparentTransformMode::KeepLocal) == true);
+        auto animator = std::make_shared<Animator>();
+        auto machine = std::make_shared<AnimatorStateMachine>(*animator);
+        assert(machine->AddState("Idle", clip) == true);
+        assert(machine->SetInitialState("Idle") == true);
+        auto& component = child.AddComponent<AnimatorComponent>();
+        component.Instance = animator;
+        component.StateMachine = machine;
+        return child;
+    };
+
+    for (BodyType type : {BodyType::Static, BodyType::Kinematic, BodyType::Dynamic})
+    {
+        Scene baseline;
+        Scene candidate;
+        Entity before = configure(baseline, type);
+        Entity after = configure(candidate, type);
+        for (float step : {0.0f, 0.25f, 0.125f})
+        {
+            UpdateLegacyAnimationBaseline(baseline, step);
+            SceneAnimationSystem::Update(candidate, step);
+            const auto& beforeAnimator = *before.GetComponent<AnimatorComponent>().Instance;
+            const auto& afterAnimator = *after.GetComponent<AnimatorComponent>().Instance;
+            Near(beforeAnimator.GetCurrentTime(), afterAnimator.GetCurrentTime());
+            const auto& beforePose = beforeAnimator.GetCurrentPose();
+            const auto& afterPose = afterAnimator.GetCurrentPose();
+            Near(beforePose.Position.x, afterPose.Position.x);
+            Near(beforePose.Position.y, afterPose.Position.y);
+            Near(beforePose.Position.z, afterPose.Position.z);
+            Near(beforePose.Scale.x, afterPose.Scale.x);
+            Near(beforePose.Scale.y, afterPose.Scale.y);
+            Near(beforePose.Scale.z, afterPose.Scale.z);
+            Near(std::abs(math::Quat::Dot(beforePose.Rotation.Normalized(),
+                afterPose.Rotation.Normalized())), 1.0f);
+            Equal(before.GetComponent<LocalTransformComponent>().Value.GetTransform(),
+                after.GetComponent<LocalTransformComponent>().Value.GetTransform());
+            Equal(World(baseline, before), World(candidate, after));
+        }
+    }
 }
 
 void RunSimulationTransformTests()
@@ -458,7 +606,9 @@ void RunSimulationTransformTests()
 
 void RunSceneTransformSelfTests()
 {
-    RunSceneAnimationBridgeTests();
+    RunSceneAnimationBridgeTests(UpdateLegacyAnimationBaseline);
+    RunSceneAnimationBridgeTests(SceneAnimationSystem::Update);
+    RunSceneAnimationParityTests();
     RunSimulationTransformTests();
     Scene scene;
     Entity root = scene.CreateEntity("Root");

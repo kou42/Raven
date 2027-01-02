@@ -4,11 +4,11 @@ id: animation-system-separation
 title: "Raven AnimationSystem Scene依存分離ロードマップ"
 category: animation
 document_type: roadmap
-status: in-progress
+status: validating
 verification: partial
 reviewed_at: "2027-01-02"
 scope: "ANS01〜ANS03: AnimationSystemのScene非依存化、SceneAnimationSystemへの連携移管、既存挙動の回帰検証"
-status_evidence: "ANS01 #699統合、ANS02開始承認・実装記録（§6）。Linux Animation実行・Scene連携コンパイル成功、Windows/Scene実行回帰未検証、ANS03未着手"
+status_evidence: "ANS01 #699・ANS02 #700統合。ANS03 A01〜A08の独立Build/Link/実行・include監査成功。Scene比較テストはコンパイル済み、Windows/Scene実行回帰未検証（§6）"
 tags:
   - animation
   - scene
@@ -24,8 +24,8 @@ tags:
 | 調査基準 | [master 27406d02](https://github.com/kou42/Raven/commit/27406d02777af9ea017263d96ccabf95daa41cbf) |
 | 対象 | Raven Animation / Scene / 既存ビルド・テスト |
 | 正本の配置 | `roadmap/animation/Raven_AnimationSystem_Separation_Roadmap.md` |
-| 現在の状態 | ANS01 #699統合、ANS02実装差分作成済み。Windows/Scene回帰検証待ち、ANS03未着手 |
-| 検証 | Linux GCC 14.2で分離後のAnimationSystem.cpp実体のBuild/Link/実行、Scene連携・関連テストのオブジェクトコンパイル成功。Windows Runtime全体Build・Scene回帰実行未検証 |
+| 現在の状態 | ANS01 #699・ANS02 #700統合済み。ANS03検証中（Windows/Scene回帰実行待ち） |
+| 検証 | Linux GCC 14.2でA01〜A08のDebug相当/Release相当Build/Link/実行、推移include監査、Scene比較テストのオブジェクトコンパイル成功。Windows Runtime全体Build・Scene回帰実行未検証 |
 
 ## 1. 目的、承認範囲、非目標
 
@@ -39,7 +39,7 @@ tags:
 
 ### 1.2 承認ゲート
 
-2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS03以降、masterへの直接実装コミット・マージは未承認。
+2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS02はPR #700でmasterへ統合。2027-01-02、ユーザーはANS03の開始を明示承認。ANS03以降、masterへの直接実装コミット・マージは未承認。
 
 リポジトリの AGENTS.md §1.1 に従い、ANS01・ANS02・ANS03はそれぞれ開始前に対象・テスト・完了条件・リスクを提示し、個別に開始承認を得る。計画をmasterへ直接登録する場合も明示承認が必要。追加範囲が必要なら停止・再承認。各マイルストーンの終了後は結果を記録し、次工程開始の承認を待つ。
 
@@ -376,6 +376,18 @@ ANS01は移行準備であり、Scene依存除去の完了ではない。ANS02�
 
 **リスク:** Windows/VS環境不足、間接依存、Releaseテスト空洞化、既存CIの無関係な失敗。原因と未検証項目を記録し、合格を偽装しない。
 
+#### ANS03 実装・検証記録（2027-01-02）
+
+- 開始承認: 2027-01-02、ANS03のみ。作業基準 master [8acb27ba](https://github.com/kou42/Raven/commit/8acb27ba0ba72c772f030f82e6dc666b900de155)（#700統合済み）。挙動比較基準は分離前 [27406d02](https://github.com/kou42/Raven/commit/27406d02777af9ea017263d96ccabf95daa41cbf)。最終SHAとCIはANS03 PRで確認する。
+- 本体の仕様、公開API、Sceneの更新順、Visual Studio設定は変更しない。既存AnimationSystemSelfTests.cppにSkeleton・BlendTree比較を追加。SceneTransformSelfTests.cppには分離前実装をテスト専用の比較オラクルとして固定し、同じ期待値テストを両経路で評価する。追加の2 Scene比較は同じClip・親子構成、Static/Kinematic/Dynamic、dt=0/0.25/0.125で時間・Pose・Local/World Matrixを照合する。TransformなしのEntityも追加。
+- 独立Consumerの手順: リポジトリルートで `python scripts/test-animation-standalone.py`。Linux GCC 14.2、C++23、Debug相当 `-O0 -g`、Release相当 `-O2 -DNDEBUG`。15個の実cpp（Animation 10、テスト1、Core 4）とMathヘッダーを利用し、Scene/Physics/Renderer/RHIのcppはリンクしていない。公開ヘッダー単独翻訳単位も `-fsyntax-only` で確認。依存ログとバイナリの既定出力は `artifacts/animation-separation/`。ReleaseでもCheck/abortが有効。
+- GCC `-MM` でヘッダー単独、Consumer、全15cppの17翻訳単位を監査し、Scene/Physics/Renderer/RHI/CPUProfilerの依存なし。標準/システムヘッダーを除いたプロジェクト依存の監査であり、Animation全域の独立化や正式ライブラリ化は未実施。
+- A01〜A08: 両構成で全8 ID成功、失敗0（6テスト関数＋ヘッダー/Consumer検証）。A07は2つの等長Clip、BlendParameter=1、1 Boneの位置を6/7/8/9と期待値比較し、既存Animator直呼びとの骨Local/Global Poseも比較。
+- B01〜B08・B11・B12: テスト追加/既存テスト利用、Scene比較テストのオブジェクトコンパイル成功。Scene全体のLink/実行は未実施。GCCでは既存Components.hのMesh/Material型名とメンバ名の衝突に起因する2警告を `-Wno-error=changes-meaning` で許容した（製品コード変更なし）。Counter=1・拒否時Transform不変は両経路同じ期待値に対して検証する設計であり、実測結果は未取得。
+- B09（Scene Pause/Rewind/固定Stepゼロ）、B10（SignalBake寿命/Index再利用）: 既存テスト入口を維持。実行未確認。B01〜B12の実行済みIDは0、未実行12。基準Sceneとの差分実測や更新順の動的確認も未実施。
+- D01〜D03: 直接/推移依存、単独include、実cppのLink/実行を確認。D04: 既存登録・確認済みの呼び出し元（Scene.cpp、AnimationSignalBakeIntegrationTests.cpp）の移管は維持。新規C++ファイルなし。コード検索索引に旧呼び出しが残って表示されたため、該当2ファイルを基準SHAの実内容で確認した。D05: Windows未実行。#700 CIはRoadmap validation・Physics Standalone CPU成功、Windows Build実行中（確認時点）。D06: 既存Raven内ファイル構成不変、README再生成/検証を実施。
+- **判定: validating / partial。** §9の完全完了条件は未達。Windows Debug/Release通常BuildとDebugのScene/SignalBake/Rewind実行、B12全比較結果の確認、CI結果記録およびユーザーの終了判断が残る。ANS04以降および本番Standalone Library化、性能、GPUは今回対象外。
+
 ## 7. テスト仕様
 
 全項目は計画時点で未実施。再現可能な小規模Clip、既存の数学・Transform扱いを利用する。数値比較は同一環境で既存テストの許容誤差を踏襲し、位置・時間の期待値、回転の行列/同値Quaternion比較を明示する。Quaternionのqと-qを異なる姿勢として誤判定しない。
@@ -451,14 +463,14 @@ msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64 /p:RavenUIGPUTes
 - `--animation-signal` はRoot/Tests/UIFontTextureGPUIntegrationTests.cppに専用分岐があり、SignalBake Integrationを実行する。これはGPU名前付きテストモードから独立したケースを呼ぶもので、変更そのものにGPU実機検証を必須化する意図ではない。必要なアセット/作業Dirは既存スクリプトに従う。
 - `scripts/test-windows-engine-integration.ps1` も既存のAnimation/Scene入口を呼ぶ。関連全体の比較が必要な場合に既存Phase選択で実行する。
 - 失敗時は基準コミットでも同条件を再現し、今回差分起因か判定する。
-- 独立Consumer用ソース集合はANS03で依存監査に基づき確定し、既存PhysicsStandaloneの設定を流用してAnimationが既にStandalone化済みと誤認しない。
+- ANS03で確定した独立Consumer用ソース集合は `scripts/test-animation-standalone.py` を参照。PhysicsStandaloneとは別の最小検証であり、Animation全体のStandalone Libraryは未実装。
 - 既存Windows CI（windows-build.yml）を利用可能な場合は結果を確認する。CIが成功しても未登録テストの実行を推定しない。
 
 ## 9. 終了判定
 
 ### 9.1 必須ゲート
 
-- [ ] ANS01〜ANS03の各開始承認と実施記録がある。
+- [x] ANS01〜ANS03の各開始承認と実施記録がある。
 - [ ] A01〜A08、B01〜B12が合格、または既存テストとの対応が証拠付きで示される。
 - [ ] D01〜D06が合格。SceneなしのConsumerのBuild/Link/実行を確認。
 - [ ] Scene/Physics/Local/Legacy/Pause/Rewind/Countersの挙動変更がない。
