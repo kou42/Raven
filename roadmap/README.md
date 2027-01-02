@@ -6,7 +6,7 @@
 - 初回一覧作成日: 2027-01-01（JST）。
 <!-- roadmap:summary:start -->
 - 現在の一覧: 111件（Markdown 110、その他 1）。計画47件、付随資料64件。本READMEは別集計。
-- 計画の状態: unreviewed 2、draft 6、planned 0、in-progress 19、validating 6、completed 14、on-hold 0、cancelled 0、superseded 0。付随資料は集計対象外。
+- 計画の状態: unreviewed 2、draft 6、planned 0、in-progress 18、validating 7、completed 14、on-hold 0、cancelled 0、superseded 0。付随資料は集計対象外。
 <!-- roadmap:summary:end -->
 - 初回ステータスは文書本文・付随記録に基づく**文書上の暫定分類**であり、現行コードの再監査、ビルド・再計測、開始・終了の新規承認ではない。本文の確定範囲・承認・検証結果を優先する。
 - `completed` は明示された採用範囲のみを対象とし、未採用・追加診断・未検証条件を消去しない。古い記録と後続の検証は区別する。
@@ -130,7 +130,7 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 
 | 文書 | 種別 | 状態 | 判定範囲・根拠（計画のみ） |
 | --- | --- | --- | --- |
-| [Raven_AnimationSystem_Separation_Roadmap.md](animation/Raven_AnimationSystem_Separation_Roadmap.md) | roadmap | in-progress | ANS01〜ANS03: AnimationSystemのScene非依存化、SceneAnimationSystemへの連携移管、既存挙動の回帰検証；根拠: ANS01 #699統合、ANS02開始承認・実装記録（§6）。Linux Animation実行・Scene連携コンパイル成功、Windows/Scene実行回帰未検証、ANS03未着手；検証: partial；確認日: 2027-01-02 |
+| [Raven_AnimationSystem_Separation_Roadmap.md](animation/Raven_AnimationSystem_Separation_Roadmap.md) | roadmap | validating | ANS01〜ANS03: AnimationSystemのScene非依存化、SceneAnimationSystemへの連携移管、既存挙動の回帰検証；根拠: ANS01 #699・ANS02 #700統合。ANS03 A01〜A08の独立Build/Link/実行・include監査成功。Scene比較テストはコンパイル済み、Windows/Scene実行回帰未検証（§6）；検証: partial；確認日: 2027-01-02 |
 
 ### character/
 
