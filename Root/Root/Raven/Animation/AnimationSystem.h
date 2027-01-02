@@ -5,19 +5,14 @@
 namespace Raven
 {
 
-class Scene;
 class Animator;
 class AnimatorStateMachine;
 
 // ============================================================================
 // AnimationSystem
 // ============================================================================
-// AnimatorComponentを持つEntityを走査し、Animatorの再生結果をTransformへ反映する
-// Scene/ECSとAnimation runtimeの橋渡しを担当します。
-//
-// AnimationClip / Animator側はSceneを知らないため、Animation単体の再利用性を維持しつつ、
-// ECS固有の処理だけをこのSystemへ閉じ込められます。
-// ANS01では独立した評価APIを導入し、Scene連携APIはANS02まで互換維持します。
+// Animator / AnimatorStateMachineの時間進行・Pose評価を共通化します。
+// 呼び出し側が評価対象と適用先を決定するため、外部の実行環境からも利用できます。
 class AnimationSystem
 {
 public:
@@ -28,8 +23,6 @@ public:
     // 呼び出し中はStateMachineと紐づくAnimatorの生存が必要です。
     static TransformPose Update(AnimatorStateMachine& stateMachine, float deltaTime);
 
-    // 既存Sceneとの互換API。ANS02でSceneAnimationSystemへ移管します。
-    static void Update(Scene& scene, float deltaTime);
 };
 
 } // namespace Raven

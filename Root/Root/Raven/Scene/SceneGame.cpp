@@ -969,7 +969,7 @@ void SceneGame::OnUpdateGame(float dt)
     // Mouse Pickingより先にCamera本体へ同期し、描画と入力が同じCamera状態を見るようにします。
     UpdateRuntimeCamera();
 
-    // StateMachine検証用ParameterをAnimationSystem実行前に更新する。
+    // StateMachine検証用ParameterをSceneAnimationSystem実行前に更新する。
     UpdateAnimationStateMachineTest(safeDt);
 
     const bool spacePressed = Input::IsKeyPressed(Key::Space);

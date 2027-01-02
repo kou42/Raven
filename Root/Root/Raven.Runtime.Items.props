@@ -340,6 +340,7 @@
     <RavenRuntimeSource Include="Raven\Experiment\Environments\SceneEnvironmentAdapter.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\Scene.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneCamera.cpp" />
+    <RavenRuntimeSource Include="Raven\Scene\SceneAnimationSystem.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneCameraSystem.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneFactory.cpp" />
     <RavenRuntimeSource Include="Raven\Scene\SceneGame.cpp" />
@@ -725,6 +726,7 @@
     <RavenRuntimeHeader Include="Raven\Experiment\Environments\SceneEnvironmentAdapter.h" />
     <RavenRuntimeHeader Include="Raven\Scene\Scene.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneCamera.h" />
+    <RavenRuntimeHeader Include="Raven\Scene\SceneAnimationSystem.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneCameraSystem.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneFactory.h" />
     <RavenRuntimeHeader Include="Raven\Scene\SceneGame.h" />

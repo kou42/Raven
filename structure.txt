@@ -2388,6 +2388,8 @@ D:.
     |   |   |   |   Scene.inl
     |   |   |   |   SceneCamera.cpp
     |   |   |   |   SceneCamera.h
+    |   |   |   |   SceneAnimationSystem.cpp
+    |   |   |   |   SceneAnimationSystem.h
     |   |   |   |   SceneCameraSystem.cpp
     |   |   |   |   SceneCameraSystem.h
     |   |   |   |   SceneFactory.cpp

@@ -8,7 +8,7 @@ status: in-progress
 verification: partial
 reviewed_at: "2027-01-02"
 scope: "ANS01〜ANS03: AnimationSystemのScene非依存化、SceneAnimationSystemへの連携移管、既存挙動の回帰検証"
-status_evidence: "ANS01開始承認・実装記録（§6）、Linux限定の評価APIテスト成功。Windows Runtime・Scene回帰未検証、ANS02以降未着手"
+status_evidence: "ANS01 #699統合、ANS02開始承認・実装記録（§6）。Linux Animation実行・Scene連携コンパイル成功、Windows/Scene実行回帰未検証、ANS03未着手"
 tags:
   - animation
   - scene
@@ -24,8 +24,8 @@ tags:
 | 調査基準 | [master 27406d02](https://github.com/kou42/Raven/commit/27406d02777af9ea017263d96ccabf95daa41cbf) |
 | 対象 | Raven Animation / Scene / 既存ビルド・テスト |
 | 正本の配置 | `roadmap/animation/Raven_AnimationSystem_Separation_Roadmap.md` |
-| 現在の状態 | ANS01開始承認・実装差分作成済み。Windows検証待ち、ANS02以降未着手 |
-| 検証 | Linux GCC 14.2の限定ハーネスで新APIテスト成功。Windows Runtime全体Build・Scene回帰未検証 |
+| 現在の状態 | ANS01 #699統合、ANS02実装差分作成済み。Windows/Scene回帰検証待ち、ANS03未着手 |
+| 検証 | Linux GCC 14.2で分離後のAnimationSystem.cpp実体のBuild/Link/実行、Scene連携・関連テストのオブジェクトコンパイル成功。Windows Runtime全体Build・Scene回帰実行未検証 |
 
 ## 1. 目的、承認範囲、非目標
 
@@ -39,7 +39,7 @@ tags:
 
 ### 1.2 承認ゲート
 
-2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS02以降、masterへの直接実装コミット・マージは未承認。
+2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS03以降、masterへの直接実装コミット・マージは未承認。
 
 リポジトリの AGENTS.md §1.1 に従い、ANS01・ANS02・ANS03はそれぞれ開始前に対象・テスト・完了条件・リスクを提示し、個別に開始承認を得る。計画をmasterへ直接登録する場合も明示承認が必要。追加範囲が必要なら停止・再承認。各マイルストーンの終了後は結果を記録し、次工程開始の承認を待つ。
 
@@ -313,7 +313,7 @@ ANS01は移行準備であり、Scene依存除去の完了ではない。ANS02�
 - 新規AnimationSystemSelfTestsをRuntimeテストCLI（suites=2）とDebug Startupへ登録。Runtimeソース一覧ではなくRootのテスト一覧・filtersおよびstructure.txtを更新。
 - A01〜A06: Linux GCC 14.2、C++23、-O0、-ffunction-sections / --gc-sections。新APIの2関数を実装ファイルからそのまま抽出した一時翻訳単位、既存Animator/StateMachine/Clip/BlendTree/Skeleton/Coreソース、新規テストをコンパイル・リンク・実行。5ケース成功（終了コード0）。A08: 公開ヘッダーを最初にincludeするScene非依存の一時入口と、新規テスト翻訳単位をコンパイル。直接更新との比較で時間・Pose・CrossFade・再生境界を確認した。
 - これはANS01の限定検証であり、Sceneを含む元のAnimationSystem.cpp全体のコンパイル、Windows Debug/Release、--test-animation-runtimeの実行、既存Scene回帰、完全な独立ライブラリ検証ではない。Windows CIとANS03の検証を別途記録する。
-- ANS01の完了判定はWindows Build/実行ログの確認後。ANS02は未着手。既存Scene側の動作・所有権判定・Euler変換を変更していない。
+- ANS01のPR #699はmasterへ統合済み（e3bf0873）。Roadmap validation / Physics Standalone CPU成功、Windows BuildはANS02記録時点で実行中。Windows実行検証の未達は隠さずANS02以降の検証へ引き継ぐ。ANS01では既存Scene側の動作・所有権判定・Euler変換を変更していない。
 
 ### ANS02 — SceneAnimationSystemへ移管
 
@@ -346,6 +346,17 @@ ANS01は移行準備であり、Scene依存除去の完了ではない。ANS02�
 **完了条件:** AnimationSystemのファイルにScene/ECS/Physics/Scene用Profiler参照がない。Scene連携はSceneAnimationSystemに一元化され、旧公開APIの利用箇所がない。新規ファイルのコンパイル・リンク・テストが成功し、挙動不変条件を満たす。
 
 **リスク:** Local/Legacy Eulerの混同、CoMガード漏れ、失敗時Counter漏れ、Rewind/Pause挙動変化、登録漏れ。従来コードの移設を優先し、整理や最適化は混ぜない。
+
+#### ANS02 実装・検証記録（2027-01-02）
+
+- 開始承認: 2027-01-02、ANS02のみ。基準master `e3bf0873721cd5831c5c3929dd3c107249897e71`（PR #699統合済み、未マージPRなし）。
+- SceneAnimationSystem.h/.cppをSceneへ追加。既存のECS View、Enabled/Valid・Physics所有権ガード、Local/Legacy Euler変換、SetLocalTransform拒否Counterを移設。更新だけをANS01のAnimationSystem APIへ委譲。
+- 不一致StateMachine/Instanceの既存動作を維持（Machine側の時刻、Instance側の適用Pose）。旧Sceneオーバーロード・Scene/Physics/Profiler include・Scene前方宣言をAnimationSystemから除去。
+- Scene::OnUpdate呼び出し、SignalBake Integrationの2箇所、現行コメント、Runtime Items.props/filters/structure.txtを更新。既存Scene更新順やPause/Rewind早期return、履歴ロードマップを変更していない。
+- SceneTransformSelfTestsにLegacy TRS、無効/Disabled、StateMachine単一更新、参照不一致、非DynamicのShapeCenter/blocked、Local入力拒否とCounterの追加検証。既存Kinematic/Dynamic/Static階層テストに時間進行の検証を追加。TransformなしEntityは既存Scene APIがTransformの削除を拒否するため新規不正生成テストを設けない。
+- A01〜A06/A08: Linux GCC 14.2 / C++23、-O0、-ffunction-sections / --gc-sections。今回は抽出でなく分離後のAnimationSystem.cpp実体、既存Animation/Coreソース、新規テスト入口でBuild/Link/実行（5ケース、終了コード0）。Scene/Physics/Rendererのオブジェクトをリンクしていない。
+- GCC -MMでAnimationSystem.cppの推移includeを監査し、Scene/Physics/Renderer/CPUProfiler参照なし。SceneAnimationSystem.cpp、SceneTransformSelfTests.cpp、AnimationSignalBakeIntegrationTests.cppはLinuxでオブジェクトコンパイル成功。共通Components.hの既存Mesh/Material同名メンバにGCC -Wchanges-meaningが発生するため、その警告のみ -Wno-error=changes-meaning で非エラー化した（リポジトリ設定・既存クラスは変更なし）。
+- B01〜B12の実行、A07既存Runtime回帰、Windows Debug/Release Build、Scene SignalBake/Rewind実行は未確認。オブジェクトコンパイルと実行を混同しない。ANS03にて全体比較を行う。ANS02の構造的分離差分を作成した段階であり、本計画全体は未完了。
 
 ### ANS03 — 回帰検証・依存監査・完了判定
 

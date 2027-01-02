@@ -22,12 +22,12 @@ void SceneGame::SpawnAnimationTestCube()
     // Animation State Machine validation entity
     // ========================================================================
     // このEntityは AnimationClip -> BlendTree1D / AnimatorStateMachine -> Animator ->
-    // AnimatorComponent -> AnimationSystem -> TransformComponent という一連の経路を
+    // AnimatorComponent -> SceneAnimationSystem -> TransformComponent という一連の経路を
     // 目視確認するための最小Characterサンプルです。
     //
     // あえてRigidBodyComponentを付けません。
     // Dynamic RigidBodyを持つEntityではPhysicsWorldがTransformの正規所有者になるため、
-    // AnimationSystemと同じTransformを書き換えると競合するからです。
+    // SceneAnimationSystemと同じTransformを書き換えると競合するからです。
     Entity animatedCube = CreateEntity("AnimationStateMachineTestCube");
 
     auto& transform = animatedCube.GetComponent<TransformComponent>();
