@@ -50,9 +50,24 @@ struct NativeDevice
     }
 };
 
-VKAPI_ATTR VkBool32 VKAPI_CALL OnValidationMessage(VkDebugUtilsMessageSeverityFlagBitsEXT,
-    VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT* pData, void* pUserData)
+// Vulkan Loaderの通知は、PCに入っている他の製品のレイヤーの重複や無効化なども含み、検証の結果ではありません。
+// エラーは、Contextを作れない理由になるため除きません。
+bool IsLoaderNotice(VkDebugUtilsMessageSeverityFlagBitsEXT severity, VkDebugUtilsMessageTypeFlagsEXT types,
+    const VkDebugUtilsMessengerCallbackDataEXT* pData)
 {
+    return severity != VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
+        && types == VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT
+        && pData != nullptr && pData->pMessageIdName != nullptr
+        && std::strcmp(pData->pMessageIdName, "Loader Message") == 0;
+}
+
+VKAPI_ATTR VkBool32 VKAPI_CALL OnValidationMessage(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+    VkDebugUtilsMessageTypeFlagsEXT types, const VkDebugUtilsMessengerCallbackDataEXT* pData, void* pUserData)
+{
+    if (IsLoaderNotice(severity, types, pData))
+    {
+        return VK_FALSE;
+    }
     const auto& native = *static_cast<const NativeDevice*>(pUserData);
     const char* pMessage = pData != nullptr && pData->pMessage != nullptr ? pData->pMessage : "";
     if (native.m_ValidationCallback != nullptr)
