@@ -1,0 +1,113 @@
+# ANS07: 独立したAnimationライブラリの構成。Root/Root/Raven 相対。globは使わない。
+# CPU Runtimeの範囲はscripts/audit-animation-includes.pyの分類と同じで、scripts/test-animation-standalone.py --packageが一致を確認する。
+# Scene、Physics、Renderer、Character連携、Job実行（AnimationBatchExecutor）は加えない。
+set(RAVEN_ANIMATION_STANDALONE_SOURCES
+    Animation/AnimationClip.cpp
+    Animation/AnimationRuntimeDebug.cpp
+    Animation/AnimationSignalBake.cpp
+    Animation/AnimationSystem.cpp
+    Animation/Animator.cpp
+    Animation/AnimatorStateMachine.cpp
+    Animation/AnimatorStateMachineBlendTree.cpp
+    Animation/AnimatorStateMachineLocomotion.cpp
+    Animation/BlendTree1D.cpp
+    Animation/HumanoidAnimationProfileSerialization.cpp
+    Animation/MotionDatabase.cpp
+    Animation/MotionFeatureNormalization.cpp
+    Animation/MotionMatcher.cpp
+    Animation/MotionMatcherNormalization.cpp
+    Animation/MotionQueryBuilder.cpp
+    Animation/PoseBlending.cpp
+    Animation/PoseInertializer.cpp
+    Animation/Skeleton.cpp
+    Animation/SkeletonPose.cpp
+    Animation/Skinning.cpp
+    Core/Containers/Name.cpp
+    Core/Containers/String.cpp
+    Core/Containers/StringView.cpp
+    Core/JsonLexicalReader.cpp
+    Core/JsonParser.cpp
+    Core/JsonWriter.cpp
+    Core/Memory/HeapAllocator.cpp
+)
+
+# 利用側が直接includeする公開ヘッダー。
+set(RAVEN_ANIMATION_STANDALONE_HEADERS
+    Animation/AnimationClip.h
+    Animation/AnimationKeyframe.h
+    Animation/AnimationRuntimeDebug.h
+    Animation/AnimationSignalBake.h
+    Animation/AnimationSystem.h
+    Animation/AnimationTrack.h
+    Animation/Animator.h
+    Animation/AnimatorParameter.h
+    Animation/AnimatorState.h
+    Animation/AnimatorStateMachine.h
+    Animation/AnimatorTransition.h
+    Animation/BlendTree1D.h
+    Animation/Bone.h
+    Animation/HumanoidAnimationProfile.h
+    Animation/HumanoidAnimationProfileSerialization.h
+    Animation/MotionDatabase.h
+    Animation/MotionMatcher.h
+    Animation/MotionQueryBuilder.h
+    Animation/PoseBlending.h
+    Animation/PoseInertializer.h
+    Animation/Skeleton.h
+    Animation/SkeletonPose.h
+    Animation/SkinWeight.h
+    Animation/SkinnedMeshData.h
+    Animation/Skinning.h
+)
+
+# 公開ヘッダーが読み込むヘッダー。コンパイルに必要なので配布するが、直接includeして使うものとしては保証しない。
+# 過不足はscripts/test-animation-standalone.py --packageが、実際の依存とインストールした結果から検出する。
+set(RAVEN_ANIMATION_STANDALONE_SUPPORT_HEADERS
+    Core/Containers/Array.h
+    Core/Containers/Array.inl
+    Core/Containers/FlatHashMap.h
+    Core/Containers/FlatHashMap.inl
+    Core/Containers/Name.h
+    Core/Containers/StringView.h
+    Core/Containers/Vector.h
+    Core/Containers/Vector.inl
+    Core/Memory/Allocator.h
+    Core/Memory/HeapAllocator.h
+    Math/Math.h
+    Math/MathAngle.h
+    Math/MathAngle.inl
+    Math/MathBit.h
+    Math/MathBit.inl
+    Math/MathConstants.h
+    Math/MathEasing.h
+    Math/MathEasing.inl
+    Math/MathExponential.h
+    Math/MathExponential.inl
+    Math/MathInterpolation.h
+    Math/MathInterpolation.inl
+    Math/MathMatrix.h
+    Math/MathMatrix.inl
+    Math/MathNumeric.h
+    Math/MathNumeric.inl
+    Math/MathQuatanion.h
+    Math/MathQuaternion.h
+    Math/MathQuaternion.inl
+    Math/MathRounding.h
+    Math/MathRounding.inl
+    Math/MathScalar.h
+    Math/MathScalar.inl
+    Math/MathTrigonometry.h
+    Math/MathTrigonometry.inl
+    Math/MathVector.h
+    Math/MathVector.inl
+    Math/Numerical/LinearAlgebra/DenseMatrix.h
+    Math/Numerical/LinearAlgebra/DenseMatrix.inl
+    Math/Signal/FIRDesign.h
+    Math/Signal/FIRDesign.inl
+    Math/Signal/KaiserFIRDesign.h
+    Math/Signal/KaiserFIRDesign.inl
+    Math/Signal/RationalResampler.h
+    Math/Signal/RationalResampler.inl
+    Math/Signal/SignalResult.h
+    Math/Signal/SignalResult.inl
+)

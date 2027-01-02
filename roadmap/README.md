@@ -130,7 +130,7 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 
 | 文書 | 種別 | 状態 | 判定範囲・根拠（計画のみ） |
 | --- | --- | --- | --- |
-| [Raven_AnimationSystem_Separation_Roadmap.md](animation/Raven_AnimationSystem_Separation_Roadmap.md) | roadmap | validating | ANS01〜ANS07: Scene依存分離、CPU Animation境界、Batch/Job/Standalone Library計画；根拠: ANS01〜03 #699〜701統合、ANS03 CI成功。ANS04 #702統合。ANS05 #703統合、Windows Debug/Releaseビルド成功。ANS06 Job実行、Linux Debug/Release/TSan/ASan・Scene回帰成功。Windows実行回帰未検証、ANS07未着手（§11）；検証: partial；確認日: 2027-01-02 |
+| [Raven_AnimationSystem_Separation_Roadmap.md](animation/Raven_AnimationSystem_Separation_Roadmap.md) | roadmap | validating | ANS01〜ANS07: Scene依存分離、CPU Animation境界、Batch/Job/Standalone Library計画；根拠: ANS01〜03 #699〜701統合、ANS03 CI成功。ANS04 #702統合。ANS05 #703、ANS06 #704統合、Windows Debug/Releaseビルド成功。ANS07 CMakeの独立ライブラリ、LinuxのDebug/Releaseでインストールと外部利用まで成功、PR確認待ち。Windows Scene回帰の実行は未検証（§11）；検証: partial；確認日: 2027-01-02 |
 
 ### character/
 
