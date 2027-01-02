@@ -260,7 +260,7 @@ def verify_installed_dependencies(root, prefix, build, jobs_enabled):
     print("Installed header dependency audit PASS", flush=True)
 
 
-def expect_configure_failure(command, log, message):
+def expect_failure(command, log, message):
     """対応しない要求が、理由を示して止まることを確認する。"""
     print("+ " + subprocess.list2cmdline([str(value) for value in command]), flush=True)
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
@@ -268,7 +268,7 @@ def expect_configure_failure(command, log, message):
     log.write_text(text, encoding="utf-8")
     # CMakeは長い文を改行して出力する。
     if result.returncode == 0 or message not in " ".join(text.split()):
-        raise ValueError(f"Expected a configure failure with '{message}': {log}")
+        raise ValueError(f"Expected a failure with '{message}': {log}")
 
 
 def audit_gpu_linux(build, config):
@@ -390,6 +390,10 @@ def test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, c
             selected = ["-R", "ExampleCPU"] if name == "package-gpu-consumer" and options.skip_gpu_execution else []
             run([ctest, "--test-dir", str(target), "-C", config, "--output-on-failure", "--no-tests=error", *selected],
                 output / f"{name}-ctest-{config}.log")
+    if sys.platform == "win32" and configs == ("Release",):
+        # MSVCではDebugとReleaseを混ぜられない。Releaseだけを入れても構成でき、Debugのビルドだけがリンクで止まる。
+        expect_failure([cmake, "--build", str(output / "package-consumer-Release"), "--config", "Debug"],
+                       output / "package-consumer-mismatch.log", "LNK2038")
     # 配布に含まれない構成要素と、合わない版を要求した場合。
     missing = "GPU" if options.gpu == "off" else ("GPUVulkan" if options.gpu != "vulkan" else "GPUOpenGL")
     for name, request, message in (
@@ -400,7 +404,7 @@ def test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, c
         (source / "CMakeLists.txt").write_text(
             "cmake_minimum_required(VERSION 3.24)\nproject(Rejected LANGUAGES CXX)\n"
             f"find_package(RavenPhysics {request})\n", encoding="utf-8")
-        expect_configure_failure([cmake, "-S", str(source), "-B", str(output / f"package-{name}"), *generator, package],
+        expect_failure([cmake, "-S", str(source), "-B", str(output / f"package-{name}"), *generator, package],
                                  output / f"package-{name}.log", message)
     print("Installed package PASS", flush=True)
 

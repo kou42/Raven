@@ -56,13 +56,6 @@ foreach(_raven_physics_component IN LISTS _raven_physics_load)
                 MAP_IMPORTED_CONFIG_MINSIZEREL "MinSizeRel;Release"
             )
         endif()
-        if(MSVC)
-            # MSVCのDebugとReleaseは、標準ライブラリの型の大きさが異なり、混ぜられない。
-            set_target_properties(${_raven_physics_target} PROPERTIES
-                MAP_IMPORTED_CONFIG_DEBUG "Debug"
-                MAP_IMPORTED_CONFIG_RELEASE "Release;RelWithDebInfo;MinSizeRel"
-            )
-        endif()
     endif()
     set(RavenPhysics_${_raven_physics_component}_FOUND TRUE)
 endforeach()

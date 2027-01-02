@@ -33,7 +33,7 @@ cmake --build build --parallel
 cmake --install build --prefix <導入先>
 ```
 
-Windows。DebugとReleaseは混ぜられないため、両方をインストールする（Releaseだけを使う場合は§9を参照）。
+Windows。DebugとReleaseは混ぜられないため、両方をインストールする。利用側をReleaseでしかビルドしない場合は、Releaseだけでよい。
 
 ```powershell
 cmake -S <Raven> -B build -G "Visual Studio 17 2022" -A x64 -DRAVEN_BUILD_PHYSICS_STANDALONE=ON
@@ -131,7 +131,7 @@ cmake --build build
 | 利用側の構成 | 使われるライブラリ |
 | --- | --- |
 | Release、RelWithDebInfo、MinSizeRel | Release |
-| Debug（Windows） | Debug。インストールしていなければCMakeが停止する |
+| Debug（Windows） | Debug。インストールしていなければ、リンクが `LNK2038` で失敗する |
 | Debug（Linux） | Debug。なければReleaseを使う |
 
 Windowsでは、Cランタイムの種類（`CMAKE_MSVC_RUNTIME_LIBRARY`）を、ライブラリと利用側で同じにする。
@@ -223,5 +223,5 @@ CPUとGPU、Jobsの有無、コンパイラの違いで、結果がビット単�
 | `Could not find a package configuration file provided by "RavenPhysics"` | `CMAKE_PREFIX_PATH` に導入先を渡す |
 | `RavenPhysics was installed without the component ...` | その構成要素を有効にして、ライブラリを作り直す |
 | `... compatible with requested version` | 版が合わない。§7を参照 |
-| `IMPORTED_LOCATION not set ... configuration "Debug"` | Windowsで、Debugのライブラリもインストールする。Releaseだけを使う場合は、利用側の構成に `-DCMAKE_CONFIGURATION_TYPES=Release` を渡す |
+| `LNK2038`（`_ITERATOR_DEBUG_LEVEL` の不一致） | 利用側の構成（DebugかRelease）に合うライブラリもインストールする |
 | `LNK2038`（`RuntimeLibrary` の不一致） | `CMAKE_MSVC_RUNTIME_LIBRARY` をライブラリと利用側で揃える |

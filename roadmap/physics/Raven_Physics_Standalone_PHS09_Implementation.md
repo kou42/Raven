@@ -24,7 +24,7 @@ tags: [physics, standalone, cpu, gpu, packaging, cmake, ci]
 
 - **インストール:** `cmake/RavenPhysicsInstall.cmake` を加えた。`cmake --install` で、ライブラリ、ヘッダー、シェーダー、CMakeの設定ファイルを配置する。利用側は `find_package(RavenPhysics 0.1 CONFIG REQUIRED)` で使う。
 - **構成要素:** `CPU`、`GPU`、`GPUOpenGL`、`GPUVulkan`、`GPUDX12` を別々に読み込む。CPUだけを使う場合は、GLFWとVulkan SDKを探さない。
-- **構成:** Debugのライブラリは名前の末尾に `d` を付け、Releaseと同じ場所に置ける。Windowsでは、Debugの利用側がReleaseのライブラリを使わないようにした。
+- **構成:** Debugのライブラリは名前の末尾に `d` を付け、Releaseと同じ場所に置ける。Releaseだけをインストールした場合も、Visual Studioの既定の構成のまま使える。Windowsでは、この状態でDebugの利用側をビルドすると、リンクが `LNK2038` で止まる。
 - **ヘッダー:** 公開ヘッダー138件と、そのコンパイルに必要な補助ヘッダー70件などを、一覧に明示して配置する。フォルダごとの配置はしない。
 - **GPU:** GLSLと、コンパイル済みのシェーダーも配置する。場所は、CMakeの変数で利用側へ渡す。
 - **既存の利用方法:** `add_subdirectory` は変わらない。この場合、インストールの規則は作らない。
@@ -63,7 +63,8 @@ Raven本体のMSBuildの構成は変えていない。
 2. ヘッダーの過不足と、CMakeのファイルへの絶対パスの混入を調べる。
 3. 公開ヘッダーをすべてコンパイルする。Linuxでは、リポジトリのファイルを使っていないことと、余分な補助ヘッダーがないことも調べる。
 4. checkoutの外の利用例を、インストールした分だけでビルドして実行する。
-5. 含まれない構成要素と合わない版の要求が、理由を示して止まることを確認する。
+5. Windowsでは、ReleaseのライブラリとDebugの利用側の組み合わせが、リンクで止まることを確認する。
+6. 含まれない構成要素と合わない版の要求が、理由を示して止まることを確認する。
 
 | 環境 | 構成 | 結果 |
 | --- | --- | --- |
@@ -73,7 +74,7 @@ Raven本体のMSBuildの構成は変えていない。
 | 同上、ASan/UBSan | 利用例のDebug | 指摘なし |
 | Windows Server 2022、Visual Studio 2022、x64（[実行結果](https://github.com/kou42/Raven/actions/runs/53255718779)） | CPU: Jobs/HeapとSerial/標準のDebug・Release（同じ場所へインストール） | 成功 |
 | 同上 | GPU: DirectX 12のDebug・Release（WARP。GPU実機ではない） | 成功 |
-| 同上 | RelWithDebInfoの利用側がReleaseを使うこと、Releaseだけを入れた場合にDebugの利用側が止まること | 想定どおり |
+| 同上 | RelWithDebInfoの利用側がReleaseを使うこと | 想定どおり |
 
 利用ガイドのLinuxの手順と例を、書いてあるとおりに実行し、成功した。
 
