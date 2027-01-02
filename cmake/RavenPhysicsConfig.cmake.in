@@ -1,0 +1,70 @@
+# find_package(RavenPhysics 0.1 CONFIG REQUIRED [COMPONENTS CPU GPU GPUOpenGL GPUVulkan GPUDX12])
+# 構成要素の名前に対応するRaven::Physics<名前>を作る。省略した場合はCPUだけを用意する。
+@PACKAGE_INIT@
+
+set(RavenPhysics_AVAILABLE_COMPONENTS @raven_physics_components@)
+set(RavenPhysics_JOBS_ENABLED @RAVEN_PHYSICS_ENABLE_JOBS@)
+# GPUを含む配布だけにある。OpenGLはSOURCE、VulkanとDirectX 12はBINARYのフォルダを使う。
+set(RavenPhysics_SHADER_SOURCE_DIR "@PACKAGE_raven_physics_shader_source_install@")
+set(RavenPhysics_SHADER_BINARY_DIR "@PACKAGE_raven_physics_shader_binary_install@")
+
+set(_raven_physics_requested ${RavenPhysics_FIND_COMPONENTS})
+foreach(_raven_physics_component IN LISTS _raven_physics_requested)
+    if(NOT _raven_physics_component IN_LIST RavenPhysics_AVAILABLE_COMPONENTS)
+        set(RavenPhysics_${_raven_physics_component}_FOUND FALSE)
+        if(RavenPhysics_FIND_REQUIRED_${_raven_physics_component})
+            set(RavenPhysics_FOUND FALSE)
+            set(RavenPhysics_NOT_FOUND_MESSAGE
+                "RavenPhysics was installed without the component '${_raven_physics_component}'. Available: ${RavenPhysics_AVAILABLE_COMPONENTS}")
+            return()
+        endif()
+    endif()
+endforeach()
+
+include(CMakeFindDependencyMacro)
+# 依存する順に読み込む。Backendの構成要素は、GPUの構成要素を必要とする。
+set(_raven_physics_load CPU)
+if("${_raven_physics_requested}" MATCHES "GPU")
+    list(APPEND _raven_physics_load GPU)
+endif()
+foreach(_raven_physics_component GPUOpenGL GPUVulkan GPUDX12)
+    if(_raven_physics_component IN_LIST _raven_physics_requested)
+        list(APPEND _raven_physics_load ${_raven_physics_component})
+    endif()
+endforeach()
+if(RavenPhysics_JOBS_ENABLED)
+    find_dependency(Threads)
+endif()
+foreach(_raven_physics_component IN LISTS _raven_physics_load)
+    if(NOT _raven_physics_component IN_LIST RavenPhysics_AVAILABLE_COMPONENTS)
+        # 必須でない構成要素だけが、ここへ来る。
+        continue()
+    endif()
+    if(_raven_physics_component STREQUAL "GPUOpenGL" AND NOT TARGET glfw)
+        find_dependency(glfw3 3.3)
+    elseif(_raven_physics_component STREQUAL "GPUVulkan")
+        find_dependency(Vulkan)
+    endif()
+    set(_raven_physics_target Raven::Physics${_raven_physics_component})
+    if(NOT TARGET ${_raven_physics_target})
+        include("${CMAKE_CURRENT_LIST_DIR}/RavenPhysics${_raven_physics_component}Targets.cmake")
+        get_target_property(_raven_physics_configurations ${_raven_physics_target} IMPORTED_CONFIGURATIONS)
+        # 構成を選ばないと、CMakeは最初に見つけた構成（Debugの場合もある）を使う。
+        if("RELEASE" IN_LIST _raven_physics_configurations)
+            set_target_properties(${_raven_physics_target} PROPERTIES
+                MAP_IMPORTED_CONFIG_RELWITHDEBINFO "RelWithDebInfo;Release"
+                MAP_IMPORTED_CONFIG_MINSIZEREL "MinSizeRel;Release"
+            )
+        endif()
+        if(MSVC)
+            # MSVCのDebugとReleaseは、標準ライブラリの型の大きさが異なり、混ぜられない。
+            set_target_properties(${_raven_physics_target} PROPERTIES
+                MAP_IMPORTED_CONFIG_DEBUG "Debug"
+                MAP_IMPORTED_CONFIG_RELEASE "Release;RelWithDebInfo;MinSizeRel"
+            )
+        endif()
+    endif()
+    set(RavenPhysics_${_raven_physics_component}_FOUND TRUE)
+endforeach()
+
+check_required_components(RavenPhysics)

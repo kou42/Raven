@@ -1,4 +1,4 @@
-"""Build and test the standalone CPU physics library (PHS01-PHS07), including a separately configured external consumer."""
+"""Build, test and install the standalone physics library (PHS01-PHS09), including external consumers of the source and the installed package."""
 import argparse
 import ast
 from collections import Counter
@@ -129,7 +129,11 @@ PHS07_SOURCES = {
     "Physics/RigidBody/RigidBodyObservation.cpp",
     "Physics/Standalone/SimulationWorld.cpp",
 }
-ADDED_SOURCES = PHS03_SOURCES | PHS04_SOURCES | PHS05_SOURCES | PHS06A_SOURCES | PHS06B_SOURCES | PHS07_SOURCES
+# PHS09で加えた、JobSystem::ParallelFor（ヘッダーのテンプレート）が使う実装。
+PHS09_SOURCES = {
+    "Core/Jobs/JobGroup.cpp",
+}
+ADDED_SOURCES = PHS03_SOURCES | PHS04_SOURCES | PHS05_SOURCES | PHS06A_SOURCES | PHS06B_SOURCES | PHS07_SOURCES | PHS09_SOURCES
 
 
 def verify_manifest(root):
@@ -144,8 +148,8 @@ def verify_manifest(root):
                     if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "MINIMAL"
                                                            for target in node.targets))
     baseline_sources = tuple(source for source in sources if source not in ADDED_SOURCES)
-    if baseline_sources != expected or len(expected) != 33 or len(sources) != 131 or not ADDED_SOURCES <= set(sources):
-        raise ValueError("Manifest does not match the PHS00 33-source baseline plus the PHS03, PHS04, PHS05, PHS06 and PHS07 sources")
+    if baseline_sources != expected or len(expected) != 33 or len(sources) != 132 or not ADDED_SOURCES <= set(sources):
+        raise ValueError("Manifest does not match the PHS00 33-source baseline plus the PHS03, PHS04, PHS05, PHS06, PHS07 and PHS09 sources")
     owners = {source: [] for source in sources}
     project_root = root / "Root/Root"
     for props in project_root.glob("*.Items.props"):
@@ -195,9 +199,81 @@ def verify_gpu_manifest(root, cpu_sources):
     print(f"GPU manifest PASS: neutral {len(neutral)}, OpenGL {len(opengl)}, Vulkan {len(vulkan)}, DirectX 12 {len(dx12)}", flush=True)
 
 
-def audit_gpu_linux(build):
+def library_name(target, config):
+    # インストールする構成では、DebugとReleaseを同じ場所へ置けるようにDebugの名前が異なる。
+    return f"lib{target}{'d' if config == 'Debug' else ''}.a"
+
+
+def read_manifest(path, name):
+    match = re.search(rf"set\({name}\s+(.*?)\n\)", path.read_text(encoding="utf-8"), re.DOTALL)
+    if match is None:
+        raise ValueError(f"Missing {name}")
+    return re.sub(r"#.*", "", match.group(1)).split()
+
+
+def verify_install(root, prefix, jobs_enabled, gpu):
+    """インストールしたヘッダーの過不足と、CMakeのファイルへの作業用パスの混入を調べる。"""
+    physics = root / "cmake/RavenPhysicsSources.cmake"
+    install = root / "cmake/RavenPhysicsInstall.cmake"
+    backends = root / "cmake/RavenPhysicsGPUSources.cmake"
+    expected = {*read_manifest(physics, "RAVEN_PHYSICS_STANDALONE_HEADERS"),
+                *read_manifest(install, "RAVEN_PHYSICS_STANDALONE_SUPPORT_HEADERS")}
+    if jobs_enabled:
+        expected.update(read_manifest(install, "RAVEN_PHYSICS_STANDALONE_JOBS_HEADERS"))
+    if gpu != "off":
+        expected.update(read_manifest(backends, "RAVEN_PHYSICS_GPU_HEADERS"))
+    if gpu in ("opengl", "vulkan", "dx12"):
+        expected.update(read_manifest(backends, f"RAVEN_PHYSICS_GPU_{gpu.upper()}_HEADERS"))
+    include = prefix / "include/Raven"
+    actual = {path.relative_to(include).as_posix() for path in include.rglob("*") if path.is_file()}
+    if actual != expected:
+        raise ValueError(f"Installed headers differ from the manifest: {sorted(actual ^ expected)}")
+    shaders = list((prefix / "share").rglob("*.*")) if (prefix / "share").exists() else []
+    if (len(shaders) > 0) != (gpu != "off"):
+        raise ValueError("Unexpected shader files in the installed package")
+    for path in (prefix / "lib/cmake").rglob("*.cmake"):
+        text = path.read_text(encoding="utf-8").replace("\\", "/")
+        for forbidden in (root.as_posix(), prefix.parent.as_posix()):
+            if forbidden.lower() in text.lower():
+                raise ValueError(f"Absolute path in {path.name}: {forbidden}")
+    print(f"Installed package audit PASS: {len(actual)} headers, {len(shaders)} shaders", flush=True)
+
+
+def verify_installed_dependencies(root, prefix, build, jobs_enabled):
+    """インストール先だけを使ってビルドしたことと、配布するヘッダーに余りがないことを確認する（Linux）。"""
+    used = set()
+    for depfile in build.rglob("*.o.d"):
+        for token in shlex.split(depfile.read_text(encoding="utf-8").replace("\\\n", " ").partition(":")[2]):
+            path = (build / token).resolve()
+            if path.is_relative_to(root):
+                raise ValueError(f"The package consumer uses the checkout: {path}")
+            if path.is_relative_to(prefix / "include/Raven"):
+                used.add(path.relative_to(prefix / "include/Raven").as_posix())
+    install = root / "cmake/RavenPhysicsInstall.cmake"
+    shipped = set(read_manifest(install, "RAVEN_PHYSICS_STANDALONE_SUPPORT_HEADERS"))
+    if jobs_enabled:
+        shipped.update(read_manifest(install, "RAVEN_PHYSICS_STANDALONE_JOBS_HEADERS"))
+    # HeapAllocatorは、利用側が選んで使う。公開ヘッダーは読み込まない。
+    unused = shipped - used - {"Core/Memory/HeapAllocator.h"}
+    if unused:
+        raise ValueError(f"Support headers that no public header needs: {sorted(unused)}")
+    print("Installed header dependency audit PASS", flush=True)
+
+
+def expect_configure_failure(command, log, message):
+    """対応しない要求が、理由を示して止まることを確認する。"""
+    print("+ " + subprocess.list2cmdline([str(value) for value in command]), flush=True)
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+    text = result.stdout.decode("utf-8", errors="replace")
+    log.write_text(text, encoding="utf-8")
+    # CMakeは長い文を改行して出力する。
+    if result.returncode == 0 or message not in " ".join(text.split()):
+        raise ValueError(f"Expected a configure failure with '{message}': {log}")
+
+
+def audit_gpu_linux(build, config):
     """Backendを持たないGPU archiveが、OpenGL、GLFW、Platform、Sceneを参照しないことを確認する。"""
-    symbols = subprocess.check_output(["nm", "-C", str(build / "libRavenPhysicsGPU.a")], text=True, errors="replace")
+    symbols = subprocess.check_output(["nm", "-C", str(build / library_name("RavenPhysicsGPU", config))], text=True, errors="replace")
     forbidden = re.search(r"\b(?:glfw[A-Z]\w+|glad_\w+|vk[A-Z]\w+|D3D\w+)|Raven::(?:Scene|Application|OpenGL\w*|Vulkan\w*|DX12\w*)\b", symbols)
     if forbidden:
         raise ValueError(f"Backend symbol in the GPU archive: {forbidden.group(0)}")
@@ -222,7 +298,7 @@ def run(command, log):
         raise RuntimeError(f"exit {result.returncode}: {log}")
 
 
-def audit_linux(root, build, sources, jobs_enabled, heap_enabled):
+def audit_linux(root, build, config, sources, jobs_enabled, heap_enabled):
     """Check actual GNU/Clang Makefile dependencies for the CPU archive, not test TUs."""
     dependency_dir = build / "CMakeFiles/RavenPhysicsCPU.dir"
     depfiles = sorted(dependency_dir.rglob("*.o.d"))
@@ -256,7 +332,7 @@ def audit_linux(root, build, sources, jobs_enabled, heap_enabled):
                 actual_sources.add(relative)
     if actual_sources != set(sources):
         raise ValueError(f"CPU sources differ from manifest: {actual_sources ^ set(sources)}")
-    archive = build / "libRavenPhysicsCPU.a"
+    archive = build / library_name("RavenPhysicsCPU", config)
     consumer = build / "Root/Tests/PhysicsStandalone/PhysicsStandaloneWholeArchive"
     symbols = subprocess.check_output(["nm", "-C", "--defined-only", str(archive)], text=True, errors="replace")
     unresolved = subprocess.check_output(["nm", "-C", "-u", str(consumer)], text=True, errors="replace")
@@ -276,6 +352,57 @@ def audit_linux(root, build, sources, jobs_enabled, heap_enabled):
     print(f"CPU dependency/link audit PASS: {len(dependencies)} files, {dict(modules)}, NEEDED={needed}", flush=True)
     return {"modules": dict(modules), "dependencies": sorted(dependencies), "needed": needed,
             "archive_bytes": archive.stat().st_size}
+
+
+def test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, consumer, backend_options, jobs_enabled, options):
+    """全構成を1つの場所へインストールし、場所を移してから、その中だけを使う利用側をビルドする。"""
+    # 空白を含む別の場所でも使えることを確認する。
+    prefix = output / "moved package"
+    (output / "stage").rename(prefix)
+    verify_install(root, prefix, jobs_enabled, options.gpu)
+    headers = output / "package-headers-source"
+    headers.mkdir()
+    names = read_manifest(root / "cmake/RavenPhysicsSources.cmake", "RAVEN_PHYSICS_STANDALONE_HEADERS")
+    if jobs_enabled:
+        names.append("Core/Jobs/JobSystem.h")
+    # ヘッダーごとの独立したコンパイルは、ライブラリ側のテストが確認する。ここでは、配布した中で閉じることを確認する。
+    (headers / "Headers.cpp").write_text("".join(f'#include "Raven/{name}"\n' for name in names), encoding="utf-8")
+    (headers / "CMakeLists.txt").write_text(
+        "cmake_minimum_required(VERSION 3.24)\nproject(Headers LANGUAGES CXX)\n"
+        "find_package(RavenPhysics 0.1 CONFIG REQUIRED)\nadd_library(Headers OBJECT Headers.cpp)\n"
+        "target_link_libraries(Headers PRIVATE Raven::PhysicsCPU)\n", encoding="utf-8")
+    package = f"-DCMAKE_PREFIX_PATH={prefix.as_posix()}"
+    for config in configs:
+        config_options = [f"-DCMAKE_BUILD_TYPE={config}"] if sys.platform != "win32" else []
+        projects = [("package-headers", headers, []), ("package-consumer", consumer, [])]
+        if options.gpu != "off":
+            projects.append(("package-gpu-consumer", gpu_consumer, backend_options))
+        for name, source, extra in projects:
+            target = output / f"{name}-{config}"
+            run([cmake, "-S", str(source), "-B", str(target), *generator, *config_options, *extra, package],
+                output / f"{name}-configure-{config}.log")
+            run([cmake, "--build", str(target), "--config", config, "--parallel", str(options.jobs)],
+                output / f"{name}-build-{config}.log")
+            if name == "package-headers":
+                if sys.platform.startswith("linux"):
+                    verify_installed_dependencies(root, prefix, target, jobs_enabled)
+                continue
+            selected = ["-R", "ExampleCPU"] if name == "package-gpu-consumer" and options.skip_gpu_execution else []
+            run([ctest, "--test-dir", str(target), "-C", config, "--output-on-failure", "--no-tests=error", *selected],
+                output / f"{name}-ctest-{config}.log")
+    # 配布に含まれない構成要素と、合わない版を要求した場合。
+    missing = "GPU" if options.gpu == "off" else ("GPUVulkan" if options.gpu != "vulkan" else "GPUOpenGL")
+    for name, request, message in (
+            ("component", f"0.1 CONFIG REQUIRED COMPONENTS {missing}", f"without the component '{missing}'"),
+            ("version", "0.2 CONFIG REQUIRED", "compatible with requested version")):
+        source = output / f"package-{name}-source"
+        source.mkdir()
+        (source / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.24)\nproject(Rejected LANGUAGES CXX)\n"
+            f"find_package(RavenPhysics {request})\n", encoding="utf-8")
+        expect_configure_failure([cmake, "-S", str(source), "-B", str(output / f"package-{name}"), *generator, package],
+                                 output / f"package-{name}.log", message)
+    print("Installed package PASS", flush=True)
 
 
 def main():
@@ -342,11 +469,11 @@ def main():
             output / f"ctest-{config}.log")
         report[config] = {"root_tests": "passed"}
         if sys.platform.startswith("linux"):
-            report[config]["cpu_dependency_audit"] = audit_linux(root, build, sources, jobs_enabled, heap_enabled)
+            report[config]["cpu_dependency_audit"] = audit_linux(root, build, config, sources, jobs_enabled, heap_enabled)
         else:
             report[config]["cpu_dependency_audit"] = "Linux depfile/ELF audit not applicable; whole archive test remains enabled"
         if options.gpu != "off" and sys.platform.startswith("linux"):
-            audit_gpu_linux(build)
+            audit_gpu_linux(build, config)
             if options.gpu == "vulkan":
                 audit_windowless_linux(output / f"root-{config}/Root/Tests/PhysicsStandalone/PhysicsStandalonePGB03Vulkan")
         elif options.gpu == "off" and any("PhysicsGPU" in path.name for path in build.rglob("*.*")):
@@ -363,8 +490,13 @@ def main():
             run([ctest, "--test-dir", str(target), "-C", config, "--output-on-failure", "--no-tests=error", *selected],
                 output / f"{name}-ctest-{config}.log")
         report[config]["external_consumer"] = "passed"
+        run([cmake, "--install", str(build), "--config", config, "--prefix", str(output / "stage")], output / f"install-{config}.log")
         report[config]["gpu"] = f"{options.gpu} (built only)" if options.skip_gpu_execution else options.gpu
         (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, consumer, backend_options, jobs_enabled, options)
+    for config in configs:
+        report[config]["installed_package"] = "passed"
+    (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"Physics standalone PASS: {', '.join(configs)}", flush=True)
 
 

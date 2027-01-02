@@ -364,6 +364,10 @@ void TestExecution()
         auto second = jobs.Submit(nested);
         Check(first.get() == 262144.0 && second.get() == 262144.0, "same-pool nested dot");
     }
+    // ParallelForはヘッダーのテンプレートで、ライブラリ側のJobGroupをリンクする必要がある。
+    std::vector<int> visits(1000, 0);
+    jobs.ParallelFor(0, visits.size(), 64, [&visits](std::size_t index) { ++visits[index]; });
+    Check(visits == std::vector<int>(1000, 1), "parallel for");
     Check(jobs.Stop(), "stop jobs");
     Check(Numerical::DotProduct(values, values, {Numerical::CpuExecutionMode::Jobs, pJobs}, workspace) == 262144.0, "stopped jobs fallback");
     Check(Numerical::DotProduct(values, values, {Numerical::CpuExecutionMode::JobGraph, pJobs}, workspace) == 262144.0, "stopped graph fallback");

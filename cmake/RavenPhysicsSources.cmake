@@ -1,7 +1,7 @@
 # PHS00 で独立リンクを確認した最小33 cpp、PHS03 の Field / Grid / SDF 7 cpp、PHS04A の衝突形状 8 cpp、
 # PHS04B の衝突候補 3 cpp、PHS05A の剛体計算 5 cpp（ほかにSleepの判定 1 cpp）、PHS05B の剛体World 4 cpp、
 # PHS06A の熱・電磁気・天体 28 cpp、PHS06B の流体・柔体・連続体 35 cpp、
-# PHS07 の連成・固定Step・剛体の観測 7 cpp。Root/Root/Raven 相対。
+# PHS07 の連成・固定Step・剛体の観測 7 cpp、PHS09 のJobSystem::ParallelForが使うJobGroup 1 cpp。Root/Root/Raven 相対。
 # glob は使用しない。Debug/Tests/GPU や未承認 Domain を追加しない。
 # PHS02 のオプションはこの一覧からJobs/Graph、HeapAllocatorだけを除外する。
 set(RAVEN_PHYSICS_STANDALONE_SOURCES
@@ -9,6 +9,7 @@ set(RAVEN_PHYSICS_STANDALONE_SOURCES
     Core/Jobs/Graph/JobGraphBuilder.cpp
     Core/Jobs/Graph/JobGraphExecution.cpp
     Core/Jobs/Graph/JobGraphExecutor.cpp
+    Core/Jobs/JobGroup.cpp
     Core/Jobs/JobSystem.cpp
     Core/Memory/FrameAllocator.cpp
     Core/Memory/HeapAllocator.cpp

@@ -22,7 +22,7 @@ jobs:
         backend: [jobs, serial]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Configure, build, test and link an external CPU consumer
+      - name: Build, test, install and use the CPU library from external projects
         shell: bash
         run: |
           python scripts/test-physics-standalone.py \
@@ -77,7 +77,7 @@ jobs:
         if: matrix.gpu == 'vulkan' && runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/bootstrap-windows-build.ps1 -InstallVulkanSdk
-      - name: Configure, build, test and link an external GPU consumer
+      - name: Build, test, install and use the GPU library from external projects
         shell: bash
         run: |
           launcher=()
