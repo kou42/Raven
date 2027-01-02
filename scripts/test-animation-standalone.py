@@ -1,31 +1,15 @@
 #!/usr/bin/env python3
-"""Build and execute the minimal Scene-free Animation consumer with GCC on Linux."""
+"""Build and execute the Scene-free Animation CPU source collection with GCC on Linux."""
 import argparse
+import importlib.util
 from pathlib import Path
-import re
 import subprocess
-
 
 ROOT = Path(__file__).resolve().parents[1]
 INCLUDE = ROOT / "Root/Root"
-SOURCES = (
-    "Animation/AnimationSystem.cpp",
-    "Animation/AnimationClip.cpp",
-    "Animation/Animator.cpp",
-    "Animation/AnimatorStateMachine.cpp",
-    "Animation/AnimatorStateMachineBlendTree.cpp",
-    "Animation/AnimatorStateMachineLocomotion.cpp",
-    "Animation/BlendTree1D.cpp",
-    "Animation/PoseBlending.cpp",
-    "Animation/Skeleton.cpp",
-    "Animation/SkeletonPose.cpp",
-    "Animation/Tests/AnimationSystemSelfTests.cpp",
-    "Core/Containers/Name.cpp",
-    "Core/Containers/String.cpp",
-    "Core/Containers/StringView.cpp",
-    "Core/Memory/HeapAllocator.cpp",
-)
-FORBIDDEN = re.compile(r"Raven/(?:Scene|Physics|Renderer|RHI)/|Raven/Core/CPUProfiler\.h")
+SPEC = importlib.util.spec_from_file_location("animation_audit", Path(__file__).with_name("audit-animation-includes.py"))
+AUDIT = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(AUDIT)
 
 
 def run(command):
@@ -40,34 +24,40 @@ def main():
     args = parser.parse_args()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    sources = [INCLUDE / "Raven" / name for name in SOURCES]
-    header = output / "header.cpp"
-    header.write_text('#include "Raven/Animation/AnimationSystem.h"\n', encoding="utf-8")
+    run([args.cxx, "--version"])
+    AUDIT.audit(args.cxx, output / "audit")
+
     consumer = output / "consumer.cpp"
     consumer.write_text(
         '#include "Raven/Animation/AnimationSystem.h"\n'
         '#include "Raven/Animation/Tests/AnimationSystemSelfTests.h"\n'
-        'int main() { Raven::tests::RunAnimationSystemSelfTests(); }\n',
+        '#include "Raven/Animation/Tests/BlendTreeRuntimeSelfTests.h"\n'
+        '#include "Raven/Animation/Tests/PoseInertializerSelfTests.h"\n'
+        'int main() {\n'
+        '    Raven::tests::RunAnimationSystemSelfTests();\n'
+        '    Raven::tests::RunBlendTreeRuntimeSelfTests();\n'
+        '    Raven::tests::RunPoseInertializerSelfTests();\n'
+        '}\n',
         encoding="utf-8",
     )
     common = [args.cxx, "-std=c++23", "-I", str(INCLUDE)]
-    run([args.cxx, "--version"])
-    run([*common, "-fsyntax-only", str(header)])
-    for source in [header, consumer, *sources]:
-        dependencies = subprocess.check_output(
-            [*common, "-MM", str(source)], cwd=ROOT, text=True
-        ).replace("\\", "/")
-        (output / f"{source.stem}.deps.txt").write_text(dependencies, encoding="utf-8")
-        if FORBIDDEN.search(dependencies):
-            raise RuntimeError(f"Forbidden dependency in {source}: {dependencies}")
-    print("Dependency audit passed.", flush=True)
+    runtime = [*AUDIT.animation_sources(), *AUDIT.support_sources()]
+    tests = [*AUDIT.test_sources(), consumer]
     for config, flags in (("debug", ["-O0", "-g"]), ("release", ["-O2", "-DNDEBUG"])):
+        # RuntimeをRelease相当でコンパイルし、既存assertを用いるテストだけは常に有効。
+        objects = []
+        folder = output / config
+        folder.mkdir(exist_ok=True)
+        for source in [*runtime, *tests]:
+            obj = folder / f"{source.stem}.o"
+            assertion_flags = ["-UNDEBUG"] if source in tests else []
+            run([*common, *flags, *assertion_flags, "-c", str(source), "-o", str(obj)])
+            objects.append(str(obj))
         exe = output / f"animation-{config}"
-        run([*common, *flags, "-ffunction-sections", "-fdata-sections",
-             *(str(source) for source in sources), str(consumer),
-             "-Wl,--gc-sections", "-o", str(exe)])
+        # gc-sections無しの全実装直接Linkで未解決参照を検出する。
+        run([args.cxx, *objects, "-o", str(exe)])
         run([str(exe)])
-        print(f"{config}: A01-A08 passed", flush=True)
+        print(f"{config}: Animation CPU regression passed", flush=True)
 
 
 if __name__ == "__main__":

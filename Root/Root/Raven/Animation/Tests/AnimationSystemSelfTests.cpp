@@ -5,6 +5,10 @@
 #include "Raven/Animation/Animator.h"
 #include "Raven/Animation/AnimatorStateMachine.h"
 #include "Raven/Animation/Skeleton.h"
+#include "Raven/Animation/Skinning.h"
+#include "Raven/Animation/AnimationSignalBake.h"
+#include "Raven/Animation/MotionMatcher.h"
+#include "Raven/Animation/MotionQueryBuilder.h"
 
 #include <cmath>
 #include <cstdio>
@@ -272,6 +276,140 @@ void TestSkeletonBlendTree()
     }
 }
 
+void TestIndependentSkinning()
+{
+    Skeleton skeleton;
+    Bone root{};
+    root.Name = "Root";
+    root.BindLocalTransform.Translation = {2, 0, 0};
+    const BoneIndex rootIndex = skeleton.AddBoneWithInverseBindMatrix(
+        root, math::Mat4::Translation({-7, 0, 0}));
+    Check(rootIndex != InvalidBoneIndex, "skin root");
+    Bone child{};
+    child.Name = "Child";
+    child.Parent = rootIndex;
+    child.BindLocalTransform.Translation = {1, 0, 0};
+    const BoneIndex childIndex = skeleton.AddBoneWithInverseBindMatrix(
+        child, math::Mat4::Translation({-8, 0, 0}));
+    Check(childIndex != InvalidBoneIndex, "skin child");
+
+    SkeletonPose pose;
+    pose.ResetToBindPose(skeleton);
+    math::Mat4 correction{};
+    std::string error;
+    Check(TryBuildBindSpaceCorrection(skeleton, pose, correction, &error), "bind correction");
+    Check(Near(correction[0][3], 5.0f), "external bind correction");
+    Check(error.empty(), "bind correction diagnosis");
+
+    SkinWeight mixed{};
+    Check(mixed.AddInfluence(rootIndex, 0.25f), "root influence");
+    Check(mixed.AddInfluence(childIndex, 0.75f), "child influence");
+    SkinnedMeshData data({{1, 2, 3}}, {mixed});
+    std::vector<math::Mat4> matrices;
+    std::vector<math::Vec3> positions(1);
+    Check(BuildSkinningMatrices(skeleton, pose, matrices), "bind matrices");
+    for (auto& matrix : matrices)
+    {
+        matrix = correction * matrix;
+    }
+    Check(AreSkinningMatricesIdentity(matrices), "corrected bind identity");
+    Check(EvaluateSkinnedPositions(skeleton, data, matrices, positions), "skin bind");
+    Check(Near(positions[0].x, 1.0f), "bind position");
+
+    BoneTransform local = pose.GetLocalTransform(childIndex);
+    local.Translation.x += 4.0f;
+    Check(pose.SetLocalTransform(childIndex, local), "child move");
+    Check(pose.UpdateGlobalTransforms(skeleton), "global pose");
+    Check(BuildSkinningMatrices(skeleton, pose, matrices), "animated matrices");
+    for (auto& matrix : matrices)
+    {
+        matrix = correction * matrix;
+    }
+    Check(EvaluateSkinnedPositions(skeleton, data, matrices, positions), "skin animated");
+    Check(Near(positions[0].x, 4.0f), "weighted x");
+    Check(Near(positions[0].y, 2.0f), "weighted y");
+    Check(Near(positions[0].z, 3.0f), "weighted z");
+    Check(EvaluateSkinnedPositions(skeleton, data, matrices, positions), "skin repeat");
+    Check(Near(positions[0].x, 4.0f), "no accumulated deformation");
+
+    positions[0] = {99, 98, 97};
+    Check(EvaluateSkinnedPositions(skeleton, data, {}, positions) == false, "matrix count");
+    Check(EvaluateSkinnedPositions(skeleton, data, matrices, {}) == false, "output count");
+    SkinWeight invalid{};
+    Check(invalid.AddInfluence(99, 1.0f), "invalid bone fixture");
+    SkinnedMeshData invalidData({{1, 2, 3}}, {invalid});
+    Check(EvaluateSkinnedPositions(skeleton, invalidData, matrices, positions) == false, "invalid bone");
+    Check(Near(positions[0].x, 99.0f), "failure preserves output");
+    const Skeleton empty;
+    math::Mat4 sentinel = math::Mat4::Identity();
+    Check(TryBuildBindSpaceCorrection(empty, pose, sentinel, &error) == false, "empty skeleton");
+    Check(AreSkinningMatricesIdentity({sentinel}), "failure preserves correction");
+}
+
+void TestIndependentSignalBake()
+{
+    AnimationClip clip(1.0f);
+    clip.GetTransformTrack().PositionKeys = {{0.0f, {2, 3, 4}}, {1.0f, {2, 3, 4}}};
+    AnimationSignalBakeConfig config{};
+    const auto result = BakeAnimationPosition(clip, config);
+    Check(result.m_Status == math::signal::SignalStatus::Success, "signal bake");
+    Check(result.m_Value.GetTransformTrack().PositionKeys.GetKeyCount() == 31, "bake sample count");
+    CheckPose(result.m_Value.Sample(0.5f), clip.Sample(0.5f));
+}
+
+void TestIndependentMotionMatching()
+{
+    Skeleton skeleton;
+    Bone root{};
+    root.Name = "Root";
+    const BoneIndex rootIndex = skeleton.AddBone(root);
+    Check(rootIndex != InvalidBoneIndex, "motion root");
+    Bone child{};
+    child.Name = "Child";
+    child.Parent = rootIndex;
+    const BoneIndex childIndex = skeleton.AddBone(child);
+    Check(childIndex != InvalidBoneIndex, "motion child");
+
+    auto clip = std::make_shared<AnimationClip>(1.0f);
+    BoneAnimationTrack track{};
+    track.Bone = childIndex;
+    track.Transform.PositionKeys = {{0.0f, {1, 0, 0}}, {1.0f, {2, 0, 0}}};
+    Check(clip->AddBoneTrack(track), "motion track");
+    auto database = std::make_shared<MotionDatabase>();
+    Check(database->AddClip(clip), "motion clip");
+    Check(database->Build(10.0f), "motion database");
+    MotionPoseFeatureConfig poseConfig{};
+    poseConfig.RootBone = rootIndex;
+    poseConfig.PoseBones = {childIndex};
+    MotionTrajectoryFeatureConfig trajectoryConfig{};
+    trajectoryConfig.RootBone = rootIndex;
+    trajectoryConfig.FutureTimeOffsets = {0.1f, 0.2f};
+    Check(database->BuildPoseFeatures(skeleton, poseConfig), "motion pose features");
+    Check(database->BuildTrajectoryFeatures(skeleton, trajectoryConfig), "motion trajectory features");
+    Check(database->BuildFeatureNormalization(), "motion normalization");
+
+    SkeletonPose previous;
+    SkeletonPose current;
+    Check(clip->Sample(skeleton, 0.1f, previous), "motion previous");
+    Check(clip->Sample(skeleton, 0.2f, current), "motion current");
+    MotionSearchQuery query{};
+    Check(MotionQueryBuilder::Build(skeleton, current, previous, 0.1f,
+        poseConfig, trajectoryConfig, {}, query), "motion query");
+    MotionSearchWeights weights{};
+    Check(database->MakeNormalizedSearchWeights({}, weights), "motion weights");
+    MotionSearchResult result{};
+    Check(database->FindBestMatch(query, weights, result), "motion search");
+    Check(result.IsValid(), "motion result");
+    MotionMatcher matcher;
+    matcher.SetDatabase(database);
+    Check(matcher.SetNormalizedSearchWeights({}), "matcher weights");
+    SkeletonPose output;
+    Check(matcher.Update(skeleton, query, 0.0f, output), "matcher update");
+    Check(matcher.HasSelection() && matcher.GetCurrentClipIndex() == 0, "matcher clip");
+    Check(matcher.GetSelectedFrameIndex() == result.FrameIndex, "matcher search parity");
+    Check(output.GetBoneCount() == skeleton.GetBoneCount(), "matcher pose");
+}
+
 } // namespace
 
 void RunAnimationSystemSelfTests()
@@ -282,6 +420,9 @@ void RunAnimationSystemSelfTests()
     TestPlaybackEdges();
     TestSharedClip();
     TestSkeletonBlendTree();
+    TestIndependentSkinning();
+    TestIndependentSignalBake();
+    TestIndependentMotionMatching();
 }
 
 } // namespace Raven::tests
