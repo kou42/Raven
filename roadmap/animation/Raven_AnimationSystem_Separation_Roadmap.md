@@ -7,8 +7,8 @@ document_type: roadmap
 status: validating
 verification: partial
 reviewed_at: "2027-01-02"
-scope: "ANS01〜ANS03: AnimationSystemのScene非依存化、SceneAnimationSystemへの連携移管、既存挙動の回帰検証"
-status_evidence: "ANS01 #699・ANS02 #700統合。ANS03 A01〜A08の独立Build/Link/実行・include監査成功。Scene比較テストはコンパイル済み、Windows/Scene実行回帰未検証（§6）"
+scope: "ANS01〜ANS07: Scene依存分離、CPU Animation境界、Batch/Job/Standalone Library計画"
+status_evidence: "ANS01〜03 #699〜701統合、ANS03 CI成功。ANS04 CPU 67分類・55依存監査・22テスト両構成成功。Windows/Scene実行回帰未検証、ANS05〜07未着手（§11）"
 tags:
   - animation
   - scene
@@ -24,8 +24,8 @@ tags:
 | 調査基準 | [master 27406d02](https://github.com/kou42/Raven/commit/27406d02777af9ea017263d96ccabf95daa41cbf) |
 | 対象 | Raven Animation / Scene / 既存ビルド・テスト |
 | 正本の配置 | `roadmap/animation/Raven_AnimationSystem_Separation_Roadmap.md` |
-| 現在の状態 | ANS01 #699・ANS02 #700統合済み。ANS03検証中（Windows/Scene回帰実行待ち） |
-| 検証 | Linux GCC 14.2でA01〜A08のDebug相当/Release相当Build/Link/実行、推移include監査、Scene比較テストのオブジェクトコンパイル成功。Windows Runtime全体Build・Scene回帰実行未検証 |
+| 現在の状態 | ANS01〜03 #699〜701統合済み。ANS04 CPU境界実装・検証、PR確認待ち。ANS05〜07未着手 |
+| 検証 | ANS03のCIは成功（Scene回帰の実行未確認）。ANS04 CPU全実cppのDebug/Release相当Build/Link/実行・推移include監査成功（§11） |
 
 ## 1. 目的、承認範囲、非目標
 
@@ -39,9 +39,9 @@ tags:
 
 ### 1.2 承認ゲート
 
-2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS02はPR #700でmasterへ統合。2027-01-02、ユーザーはANS03の開始を明示承認。ANS03以降、masterへの直接実装コミット・マージは未承認。
+2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS02はPR #700でmasterへ統合。2027-01-02、ユーザーはANS03の開始を明示承認。ANS03はPR #701でmasterへ統合済み。2027-01-02、ANS04のみ開始明示承認。ANS04のmasterへの直接実装コミット・マージおよびANS05以降の開始は未承認。
 
-リポジトリの AGENTS.md §1.1 に従い、ANS01・ANS02・ANS03はそれぞれ開始前に対象・テスト・完了条件・リスクを提示し、個別に開始承認を得る。計画をmasterへ直接登録する場合も明示承認が必要。追加範囲が必要なら停止・再承認。各マイルストーンの終了後は結果を記録し、次工程開始の承認を待つ。
+リポジトリの AGENTS.md §1.1 に従い、ANS01〜ANS07はそれぞれ開始前に対象・テスト・完了条件・リスクを提示し、個別に開始承認を得る。計画をmasterへ直接登録する場合も明示承認が必要。追加範囲が必要なら停止・再承認。各マイルストーンの終了後は結果を記録し、次工程開始の承認を待つ。
 
 ### 1.3 非目標
 
@@ -506,16 +506,88 @@ msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64 /p:RavenUIGPUTes
 4. `python -m unittest discover -s scripts -p test_roadmap_tools.py`、`python scripts/generate-roadmap-index.py --check`、`python scripts/validate-roadmaps.py` で確認（必要なPython依存はrequirements-roadmap.txt）。
 5. 計画承認状況に応じてstatusを更新する。実装の検証結果は未実施のまま維持する。
 
+§1〜9の非目標・終了判定はANS01〜ANS03の原初採用範囲を対象とし、ANS04以降の個別範囲は§11を参照する。
+
 本計画はScene Graph SG3や既存Physics Standalone計画を置き換えない。既存仕様・履歴を保持し、必要に応じて参照する。今回の設計承認をもって将来工程を自動開始しない。
 
-## 11. 将来候補（今回対象外・別途承認）
+## 11. ANS04〜ANS07 — CPU Animation基盤の拡張（各工程別承認）
 
-| ID | 目的 | 前提 / 留意点 |
+依存順: ANS03 → ANS04（CPU境界）→ ANS05（逐次Batch）→ ANS06（Job実行）→ ANS07（配布可能な独立Library）。ANS03のScene実行回帰は未解決ゲートとして維持する。ANS04の独立検証はこれを代替しない。ANS05〜ANS07は計画のみで未承認・未着手。
+
+### ANS04 — Animation全体の依存監査・CPU Skinning抽出
+
+**開始条件:** ANS04の明示承認、ANS03統合・CI確認、現行の登録/呼び出し元/隣接ロードマップ調査。基準 master [e3e357b8](https://github.com/kou42/Raven/commit/e3e357b836b0aed6dacc012727ce2391c32f7775)。
+
+| 区分 | 対象（Animation/相対） | 依存境界 |
 | --- | --- | --- |
-| ANS04 | Animation全体の依存監査 | Animation Debug/Renderer/Gltf/UI/Physics等の直接・推移依存とBuild対象を分類 |
-| ANS05 | spanによる一括Animator評価 | 対象の非所有寿命、同一Animator重複、順序、StateMachine対応の仕様 |
-| ANS06 | JobSystem / JobGraph対応 | 書込み競合、依存関係、決定性、Scene適用を別段階で実行 |
-| ANS07 | Animation Standalone Library | CPU Runtimeのビルド境界、外部Consumer、公開ヘッダー、配布条件を設計 |
+| CPU Runtime（20 cpp・25 h） | AnimationSystem、Animator、AnimatorStateMachine（BlendTree/Locomotion実装含む）、AnimationClip/Track/Keyframe、AnimatorParameter/State/Transition、BlendTree1D、Skeleton/Bone/SkeletonPose、Skinning/SkinWeight/SkinnedMeshData、PoseBlending/Inertializer、MotionDatabase/FeatureNormalization/Matcher/MatcherNormalization/QueryBuilder、AnimationSignalBake、HumanoidAnimationProfile/Serialization、AnimationRuntimeDebug | Mathおよび必要なCore Containers/Memory/JSONのみ。描画用オブジェクトを所有しない |
+| Character integration（8） | CharacterLocomotionRuntime、CharacterMotionMatchingAdapter、CharacterMotionMatchingRuntimeDriver、CharacterTrajectoryPredictor のh/cpp | CharacterController/TransformComponent。外部依存を含むアダプタ。CharacterControllerの分離はCharacter側CCS04と調整 |
+| Mesh integration（2） | SkeletalMeshDeformer.h/.cpp | MeshDeformer/Mesh/MeshGeometry。GPU転送・Geometry revisionは既存側 |
+| Debug presentation（4） | Debug/AnimationDebugOverlayRenderer、Debug/AnimationStateMachineGraphLayout のh/cpp | Scene/Renderer/Physics Debug Fontを参照する描画側。GraphLayoutは表示用計算として分類、CPU Runtime APIに混ぜない |
+| Tests（8） | Tests/AnimationSystemSelfTests、BlendTreeRuntimeSelfTests、PoseInertializerSelfTests、SkeletalDeformationSelfTests のh/cpp | 前3組はCPUテスト、最後はMesh adapterテスト |
+
+全67ファイルを分類し、追加・削除時には明示リストを更新する。glTFのImport/Assets側がSkeleton/SkinnedMeshDataを生成し、CPU SkinningからglTFを逆参照しない。UI、Scene/Physicsの連携・描画の機能や位置は変更しない。
+
+| Substage | 実装指示・対象 | 検証・完了条件 |
+| --- | --- | --- |
+| ANS04-A | scripts/audit-animation-includes.py。分類リスト、各公開hの単独include、実cppの推移includeをGCC -MMで検査 | 67分類、CPU側55翻訳単位を監査。未知ファイル・許可外Raven依存が失敗 |
+| ANS04-B | Character/glTF/Scene/Meshの呼び出し・所有権・連携先を確認。Character側CCS04、Importer、MeshDeformerを別領域として調整 | CPUから統合側へのincludeなし。既存呼び出し元の変更を要求しない |
+| ANS04-C | Skinning.h/.cppへBind Space補正とCPU位置評価を抽出。SkeletalMeshDeformer.cppは計算結果の適用に限定 | Bind恒等、外部Root補正、1/2 Bone計算、繰り返し評価、無効入力、Mesh既存4テスト |
+| ANS04-D | AnimationRuntimeDebug（Snapshot計算）とDebug/（表示計算・レンダリング）を論理分類 | 既存Snapshot/Transition/Blendテスト成功。UI・描画挙動変更なし |
+| ANS04-E | scripts/test-animation-standalone.py、AnimationSystemSelfTests.cppを拡張 | GCC Debug/Release相当でCPU全実cpp＋必要なCore実cppを直接Linkし、22テスト関数実行。VS登録・CI・残課題を記録 |
+
+**API契約:** TryBuildBindSpaceCorrection は既存Bind Pose/Inverse Bindから補正を求める。EvaluateSkinnedPositions はSkeleton・SkinnedMeshData・Skinning Matrix列と呼び出し側所有の出力spanを受け、スキニング頂点位置のみ書く。頂点・骨数不整合/無効Weightなど既存Validateの失敗時はfalseで出力を変更しない。行列積の順序、Bind位置からの再計算、Weightの計算順、Color/UV、Dynamic Geometryのみの更新、SetVerticesのRevision更新を保持。既存の非有限値処理・データ規約は本工程で変更しない。
+
+**非目標とリスク:** フォルダ/名前空間移動、CharacterController再設計、glTF変換仕様変更、法線/tangent/GPU Skinning、Batch/Job、静的Libraryは別工程。補正式を変えない。Mesh adapterには位置の一時vectorが追加されるため割当・性能影響は未計測。将来の最適化では再利用バッファ等を別途検討する。
+
+#### ANS04 実装・検証記録（2027-01-02）
+
+- 開始承認: 2027-01-02、ANS04のみ。基準SHAは上記。ANS03 #701統合済み、#701とmasterでWindows Build / Physics Standalone CPU / Roadmap validation成功。Windows CIはビルドのみでありScene/SignalBake/Rewind実行テストは未確認。
+- 変更: Skinning.h/.cpp、SkeletalMeshDeformer.cpp、Tests/AnimationSystemSelfTests.cpp、監査/独立テストスクリプト、ロードマップと生成README。C++新規ファイルなし。Runtime Items/filtersで59ファイル、Root Items/filtersで8 Testsファイルの既存登録を照合し、漏れなし。structure.txt変更不要。
+- ANS04-A: 67ファイルを分類、GCC 14.2 / C++23の公開25ヘッダー単独コンパイルと55翻訳単位（20 Runtime＋7 Core＋3テスト＋25公開h）の推移include監査が成功。監査はプロジェクト内Raven依存を対象とし、統合側の独立コンパイル保証ではない。
+- ANS04-B/D: Character 4クラスとMesh、Debug 2クラスを統合側に維持。AnimationRuntimeDebugのCPU Snapshotは独立側。Character/Importer/Scene/Debug表示の製品コードは変更しない。
+- ANS04-C: CPU位置評価・Bind Space補正の新APIをSkinningへ移管。既存SkeletalDeformationSelfTestsの4テストを実SkeletalMeshDeformer.cppとMeshGeometryで基準/変更後それぞれDebug相当でLink/実行、両方成功。GPU描画・Windows実機は未実行。
+- ANS04-E: `python scripts/test-animation-standalone.py`、`python scripts/audit-animation-includes.py`。実20 Animation cpp・7 Core cppと3テストcpp＋ConsumerをDebug相当(-O0 -g)／Release相当(-O2 -DNDEBUG、テストのみ-UNDEBUG)で直接Link、双方22テスト関数成功、失敗0。追加3テストはSkinning、SignalBake、MotionMatching。既存Animator/StateMachine/BlendTree/HumanoidProfile/Debug Snapshot/PoseInertializer回帰を含む。ログ既定はartifacts/animation-separation/。
+- 判定: CPU境界のローカル検証成功。全体は validating / partial。ANS04 PRのWindows Build、既存Scene/SignalBake/Rewind実行、描画/性能未測定が残る。最終SHA/CIはPRで確認する。ANS05は未着手。
+
+### ANS05 — spanによる逐次Batch評価（計画）
+
+**前提:** ANS04統合と開始承認。AnimationSystem.h/.cpp、Animator.h/.cpp、AnimatorStateMachine.h/.cpp、Scene/SceneAnimationSystem.h/.cpp、Tests/AnimationSystemSelfTests.cppとScene回帰を再調査。現行2個のUpdate単体API・TransformPoseを基準とする。
+
+| Substage | 内容 | 受入条件 |
+| --- | --- | --- |
+| ANS05-A | 借用型の入力（AnimatorまたはStateMachineへの参照、dt）、入力順と対応したTransformPose結果spanを設計 | サイズ一致、空入力、null・同一評価対象重複の扱いを明文化。推奨は更新開始前に検証し無変更で拒否 |
+| ANS05-B | CPU側に逐次評価APIを追加し、既存Updateへ委譲 | 各対象1回、入力順維持、既存単体APIの挙動と一致。出力サイズ不一致/重複等の契約検証 |
+| ANS05-C | AnimatorとStateMachineが同じ内部Animatorを共有する場合も所有対象の重複として調査し排除 | 静的参照同一性と内部共有状態を検査。Clip共有（読み取り専用）は許可 |
+| ANS05-D | Scene側で更新対象の収集→逐次CPU評価→従来順の適用を検討。所有権判定/Physics/Pause/Rewindを維持 | B01〜B12を実行し既存経路と比較。順序変更やData Raceを持ち込まない |
+
+例外が評価途中で起こる場合の部分更新を「ロールバック保証」と混同しない。Batch中は借用オブジェクト・参照先・出力を生存させ、呼び出し側による変更を禁止。性能の向上は計測なしに主張しない。空、1、複数、混在、共有Clip、異なるdt、重複、無効サイズ、停止・遷移・Blend・Root Motion、Sceneへの適用拒否をテストする。承認前にAPI名・入出力構造・Scene適用可否を再提示する。
+
+### ANS06 — JobSystem / JobGraph対応（計画）
+
+**前提:** ANS05統合、逐次Batchを比較基準にできること。Core/Jobs/JobSystem、Core/Jobs/Graph、roadmap/core/JobSystem_Roadmap.md とRaven_JobGraph_Refactoring_Roadmap.md、Animator内部の可変状態、Name等の共有資源を再調査。CPU RuntimeのJob非依存経路は維持する。
+
+| Substage | 内容 | 受入条件 |
+| --- | --- | --- |
+| ANS06-A | Read/Write集合の整理（Animator/StateMachine/Pose/Debug履歴、Clip・Skeleton等共有読取り） | 独立対象だけを並列にでき、同一状態への複数書込みは拒否または逐次化 |
+| ANS06-B | CPU BatchをJobに割当てる統合側Executor。対象ごと別出力index、必要ならchunk化 | 1/N worker、空Job、1/多数対象、投入拒否・例外・停止の挙動と全Job回収を検証 |
+| ANS06-C | 評価Job→完了待機→Main ThreadのScene適用を依存順で構成。既存JobGraphの実行契約を利用 | 全Worker完了まで借用データを保持。Component/Scene/Physics/RendererへのWorkerアクセスなし |
+| ANS06-D | 逐次比較、データ競合検査、性能測定 | 同一入力で時刻/Pose/Transition/Debug/適用順一致。利用可能ならTSan。Debug/Release、複数worker数、Release同条件測定 |
+
+失敗時に残Jobが寿命切れ参照を読むこと、Worker内Waitのデッドロック、書込み競合、途中失敗後のScene部分適用をリスク管理する。既存JobGraphが要件を満たさない場合は独自schedulerを作らず境界と対応範囲を再承認する。閾値・chunk・速度目標は計測後に確定。
+
+### ANS07 — Animation Standalone Library（計画）
+
+**前提:** ANS04のCPU許可リストを確定し、ANS05/06のCPUと統合Executorの分離を確認。現行Foundation/Runtime/Root props、Physics Standaloneのビルド/外部Consumerを参考に実際のターゲットと依存を再調査。
+
+| Substage | 内容 | 受入条件 |
+| --- | --- | --- |
+| ANS07-A | CPU 20 cpp＋必要Core/Mathと新規CPUコードの公開/非公開ヘッダー、依存・ライセンス・C++標準・ABIの方針設計 | Scene/Renderer/RHI/Physics/Character/Job実行環境なしで構築可能な依存リスト |
+| ANS07-B | 独立Static Library用ターゲット、MSVC/GCC対応のビルド定義。既存Runtime側との重複コンパイル/ODRを防ぐ | Debug/Releaseで独立Libraryと通常Ravenがビルド。登録・filters・structure.txtを必要時更新 |
+| ANS07-C | リポジトリ本体のinclude pathに依存しない外部Consumerとヘッダー配布/利用例 | 外部ディレクトリからClip/Skeleton/Animator/MotionMatching/Skinning/Bakeを実Link/実行。正負の依存監査 |
+| ANS07-D | CI・利用文書、入出力/所有権/座標規約/スレッド安全性/互換性、Scene統合回帰 | Windows/Linuxのビルド記録、CPUテスト、外部Consumer、既存Scene回帰の証拠。未検証を別記 |
+
+配布形態（CMake/VSプロジェクト、静的/動的、install対応）と既存Foundationをリンクするか必要Coreを分けるかはANS07開始前に決定する。GPU/Renderer向け機能のStandalone化、ABIの恒久互換保証、バイナリパッケージ公開は明示承認がない限り対象外。
 
 ## 12. 参照資料
 
