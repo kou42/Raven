@@ -130,7 +130,7 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 
 | 文書 | 種別 | 状態 | 判定範囲・根拠（計画のみ） |
 | --- | --- | --- | --- |
-| [Raven_AnimationSystem_Separation_Roadmap.md](animation/Raven_AnimationSystem_Separation_Roadmap.md) | roadmap | in-progress | ANS01〜ANS03: AnimationSystemのScene非依存化、SceneAnimationSystemへの連携移管、既存挙動の回帰検証；根拠: ANS01開始承認・実装記録（§6）、Linux限定の評価APIテスト成功。Windows Runtime・Scene回帰未検証、ANS02以降未着手；検証: partial；確認日: 2027-01-02 |
+| [Raven_AnimationSystem_Separation_Roadmap.md](animation/Raven_AnimationSystem_Separation_Roadmap.md) | roadmap | in-progress | ANS01〜ANS03: AnimationSystemのScene非依存化、SceneAnimationSystemへの連携移管、既存挙動の回帰検証；根拠: ANS01 #699統合、ANS02開始承認・実装記録（§6）。Linux Animation実行・Scene連携コンパイル成功、Windows/Scene実行回帰未検証、ANS03未着手；検証: partial；確認日: 2027-01-02 |
 
 ### character/
 

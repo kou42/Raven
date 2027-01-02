@@ -19,7 +19,7 @@ namespace Raven
 // Skeletal Animationでは下記のBone Track群をSkeletonPoseへSampleします。
 //
 // RotationはQuaternionを正規表現として保持します。
-// SceneのTransformComponentがEuler角を使っている間だけ、AnimationSystem境界でEulerへ戻します。
+// SceneのTransformComponentがEuler角を使っている間だけ、Scene連携境界でEulerへ戻します。
 struct TransformPose
 {
     math::Vec3 Position{ 0.0f, 0.0f, 0.0f };

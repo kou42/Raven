@@ -116,7 +116,7 @@ struct MeshDeformationComponent
 // ============================================================================
 // EntityがAnimation再生状態を持つことだけをScene/ECSへ公開するComponentです。
 // 実際のCurrentTime / Loop / Speed / Pose評価はAnimatorが担当し、
-// AnimationSystemがAnimator::Update()の結果をTransformComponentへ反映します。
+// AnimationSystemが再生を評価し、SceneAnimationSystemが結果をTransformComponentへ反映します。
 //
 // MeshDeformationComponentと同じくComponent自体は軽量なHandleに留めます。
 // 同じAnimationClipを複数Animatorが共有しても、再生時刻はAnimatorごとに独立します。
@@ -125,7 +125,7 @@ struct AnimatorComponent
     std::shared_ptr<Animator> Instance = nullptr;
 
     // StateMachineは任意です。単一ClipをAnimator::Play()する既存Entityではnullptrのまま使えます。
-    // Characterなど複数Stateを持つEntityだけ設定し、AnimationSystemがStateMachine::Update()を
+    // Characterなど複数Stateを持つEntityだけ設定し、SceneAnimationSystemがAnimationSystem経由でStateMachine::Update()を
     // Animator::Update()の代わりに呼びます。StateMachineはAnimator参照を保持するため、
     // Component側で両方を所有してAnimatorのLifetimeを保証します。
     std::shared_ptr<AnimatorStateMachine> StateMachine = nullptr;

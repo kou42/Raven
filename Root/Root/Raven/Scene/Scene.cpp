@@ -10,7 +10,7 @@
 #include "Raven/Renderer/Mesh/Deformation/MeshDeformationSystem.h"
 #include "Raven/Renderer/RHI/RHIDevice.h"
 #include "Raven/Physics/Debug/PhysicsDebugRenderer.h"
-#include "Raven/Animation/AnimationSystem.h"
+#include "Raven/Scene/SceneAnimationSystem.h"
 #include "Raven/Animation/Debug/AnimationDebugOverlayRenderer.h"
 
 #include <atomic>
@@ -387,11 +387,11 @@ void Scene::OnUpdate(float dt)
     }
 
     // Game LogicがPlay/Pause/Clip切り替えなどを行った後にAnimationを評価します。
-    // AnimationSystemがTransformへPoseを反映してからPhysicsへ進むことで、
+    // SceneAnimationSystemがTransformへPoseを反映してからPhysicsへ進むことで、
     // Kinematic Bodyなどは更新済みTransformをPhysics側から参照できます。
     {
         Diagnostics::ProfiledTraceScope trace("Scene.Animation", Diagnostics::DiagnosticCategory::Runtime);
-        AnimationSystem::Update(*this, dt);
+        SceneAnimationSystem::Update(*this, dt);
     }
 
     // 0 Fixed Stepのframeでも親変更とAnimation入力を解決します。

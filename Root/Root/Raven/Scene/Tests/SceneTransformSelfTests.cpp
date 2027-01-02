@@ -2,8 +2,9 @@
 #include "Raven/Scene/Scene.h"
 #include "Raven/Scene/SceneCameraSystem.h"
 #include "Raven/Math/MathUtility.h"
-#include "Raven/Animation/AnimationSystem.h"
+#include "Raven/Scene/SceneAnimationSystem.h"
 #include "Raven/Animation/Animator.h"
+#include "Raven/Animation/AnimatorStateMachine.h"
 #include "Raven/Physics/RigidBodyDynamics.h"
 #include "Raven/Physics/Tests/PhysicsSimulationWorldSelfTests.h"
 #include "Raven/Physics/Tests/SoftBodyIntegratedStepSelfTests.h"
@@ -90,6 +91,154 @@ math::Mat4 World(Scene& scene, Entity entity)
 void Near(float actual, float expected)
 {
     assert(std::fabs(actual - expected) < 0.001f);
+}
+
+void RunSceneAnimationBridgeTests()
+{
+    constexpr float Step = 0.25f;
+    // 不一致参照用AnimatorはScene内のStateMachineより長く生存させます。
+    auto other = std::make_shared<Animator>();
+    Scene scene;
+    auto clip = std::make_shared<AnimationClip>(2.0f);
+    clip->GetTransformTrack().PositionKeys = {
+        {0.0f, math::Vec3(2, 3, 4)},
+        {2.0f, math::Vec3(10, 3, 4)}
+    };
+    const auto rotation = ph::PhysicsOrientationFromEuler(math::Vec3(0.2f, -0.3f, 0.4f));
+    clip->GetTransformTrack().RotationKeys = {{0.0f, rotation}};
+    clip->GetTransformTrack().ScaleKeys = {{0.0f, math::Vec3(2, 3, 4)}};
+
+    // 有効なAnimatorだけを評価し、Legacy Worldは従来のEuler変換で適用します。
+    Entity noAnimator = scene.CreateEntity("NoAnimator");
+    Entity invalid = scene.CreateEntity("InvalidAnimator");
+    invalid.AddComponent<AnimatorComponent>();
+    Entity disabled = scene.CreateEntity("DisabledAnimator");
+    auto disabledAnimator = std::make_shared<Animator>();
+    disabledAnimator->Play(clip);
+    auto& disabledComponent = disabled.AddComponent<AnimatorComponent>();
+    disabledComponent.Instance = disabledAnimator;
+    disabledComponent.Enabled = false;
+
+    Entity legacy = scene.CreateEntity("LegacyAnimator");
+    auto legacyAnimator = std::make_shared<Animator>();
+    legacyAnimator->Play(clip);
+    legacy.AddComponent<AnimatorComponent>().Instance = legacyAnimator;
+
+    Entity stateful = scene.CreateEntity("StatefulAnimator");
+    auto stateAnimator = std::make_shared<Animator>();
+    auto machine = std::make_shared<AnimatorStateMachine>(*stateAnimator);
+    assert(machine->AddState("Idle", clip) == true);
+    assert(machine->SetInitialState("Idle") == true);
+    auto& stateComponent = stateful.AddComponent<AnimatorComponent>();
+    stateComponent.Instance = stateAnimator;
+    stateComponent.StateMachine = machine;
+
+    // 両方が生存している不一致参照では、従来どおりMachine側の時刻だけを進め、
+    // Component側AnimatorのPoseを適用する（暗黙の付け替えは行わない）。
+    Entity mismatch = scene.CreateEntity("MismatchedAnimator");
+    auto instance = std::make_shared<Animator>();
+    instance->Play(clip);
+    auto otherMachine = std::make_shared<AnimatorStateMachine>(*other);
+    assert(otherMachine->AddState("Idle", clip) == true);
+    assert(otherMachine->SetInitialState("Idle") == true);
+    auto& mismatched = mismatch.AddComponent<AnimatorComponent>();
+    mismatched.Instance = instance;
+    mismatched.StateMachine = otherMachine;
+
+    SceneAnimationSystem::Update(scene, Step);
+    Near(noAnimator.GetComponent<TransformComponent>().Position.x, 0.0f);
+    Near(invalid.GetComponent<TransformComponent>().Position.x, 0.0f);
+    Near(disabled.GetComponent<TransformComponent>().Position.x, 0.0f);
+    Near(disabledAnimator->GetCurrentTime(), 0.0f);
+
+    Near(legacyAnimator->GetCurrentTime(), Step);
+    const TransformPose sampled = clip->Sample(Step);
+    TransformComponent expected;
+    expected.Position = sampled.Position;
+    expected.Rotation = sampled.Rotation.ToEulerXYZ();
+    expected.Scale = sampled.Scale;
+    Equal(legacy.GetComponent<TransformComponent>().GetTransform(), expected.GetTransform());
+    Near(stateAnimator->GetCurrentTime(), Step);
+    Equal(stateful.GetComponent<TransformComponent>().GetTransform(), expected.GetTransform());
+
+    Near(other->GetCurrentTime(), Step);
+    Near(instance->GetCurrentTime(), 0.0f);
+    expected.Position = instance->GetCurrentPose().Position;
+    expected.Rotation = instance->GetCurrentPose().Rotation.ToEulerXYZ();
+    expected.Scale = instance->GetCurrentPose().Scale;
+    Equal(mismatch.GetComponent<TransformComponent>().GetTransform(), expected.GetTransform());
+
+    // ShapeCenterは非DynamicでもAnimationの対象外。状態の設定には正規Physics APIを使います。
+    Scene centerScene;
+    TransformComponent centerTransform;
+    RigidBodyComponent centerBody;
+    centerBody.SetBodyType(BodyType::Dynamic);
+    centerBody.SetMass(2.0f);
+    centerBody.UseGravity = false;
+    ColliderComponent centerCollider;
+    centerCollider.Type = ColliderType::Box;
+    centerCollider.Offset = math::Vec3(0.25f, 0, 0);
+    centerCollider.HalfExtents = math::Vec3(1, 1, 1);
+    auto& centerWorld = centerScene.GetPhysicsWorld();
+    Entity centerEntity = centerWorld.CreateCenterOfMassBody(centerScene, centerTransform, centerBody, centerCollider);
+    assert(centerWorld.SetCenterOfMassMode(centerScene, centerEntity, ph::CenterOfMassMode::ShapeCenter)
+        == ph::CenterOfMassChangeResult::Applied);
+    auto& centerRigid = centerEntity.GetComponent<RigidBodyComponent>();
+    centerRigid.SetBodyType(BodyType::Kinematic);
+    assert(centerRigid.Type == BodyType::Kinematic);
+    assert(centerRigid.GetCenterOfMassMode() == ph::CenterOfMassMode::ShapeCenter);
+    auto centerAnimator = std::make_shared<Animator>();
+    centerAnimator->Play(clip);
+    centerEntity.AddComponent<AnimatorComponent>().Instance = centerAnimator;
+    const auto beforeCenter = centerEntity.GetComponent<TransformComponent>().GetTransform();
+    SceneAnimationSystem::Update(centerScene, Step);
+    Near(centerAnimator->GetCurrentTime(), 0.0f);
+    Equal(centerEntity.GetComponent<TransformComponent>().GetTransform(), beforeCenter);
+
+    // 登録済みShapeCenterのComponent上書きは既存の隔離規則によりblockedになります。
+    RigidBodyComponent replacement;
+    replacement.SetBodyType(BodyType::Kinematic);
+    centerRigid = replacement;
+    assert(centerRigid.IsCenterOfMassBlocked() == true);
+    SceneAnimationSystem::Update(centerScene, Step);
+    Near(centerAnimator->GetCurrentTime(), 0.0f);
+    Equal(centerEntity.GetComponent<TransformComponent>().GetTransform(), beforeCenter);
+
+    // Local入力拒否は既存のShear防止契約を利用し、時間更新は巻き戻さない。
+    Scene rejected;
+    Entity parent = rejected.CreateEntity("AnimatedParent");
+    Entity child = rejected.CreateEntity("RotatedChild");
+    child.GetComponent<TransformComponent>().Rotation.z = 0.5f;
+    assert(rejected.EnableLocalTransform(parent.GetHandle()) == true);
+    assert(rejected.SetEntityParent(child.GetHandle(), parent.GetHandle()) == true);
+    assert(rejected.EnableLocalTransform(child.GetHandle(), ReparentTransformMode::KeepLocal) == true);
+    const auto beforeParent = World(rejected, parent);
+    const auto beforeChild = World(rejected, child);
+    auto stretch = std::make_shared<AnimationClip>(2.0f);
+    stretch->GetTransformTrack().ScaleKeys = {{0.0f, math::Vec3(2, 1, 1)}};
+    auto parentAnimator = std::make_shared<Animator>();
+    parentAnimator->Play(stretch);
+    parent.AddComponent<AnimatorComponent>().Instance = parentAnimator;
+    auto& profiler = CPUProfiler::Get();
+    const bool wasEnabled = profiler.IsEnabled();
+    profiler.SetEnabled(true);
+    profiler.BeginFrame();
+    SceneAnimationSystem::Update(rejected, Step);
+    profiler.BeginFrame();
+    bool isRejectionRecorded = false;
+    for (const auto& counter : profiler.GetLastFrame().Counters)
+    {
+        if (counter.Name == "Animation.Transform.RejectedInputs")
+        {
+            isRejectionRecorded = counter.Value == 1.0;
+        }
+    }
+    profiler.SetEnabled(wasEnabled);
+    assert(isRejectionRecorded == true);
+    Near(parentAnimator->GetCurrentTime(), Step);
+    Equal(World(rejected, parent), beforeParent);
+    Equal(World(rejected, child), beforeChild);
+    Near(parent.GetComponent<LocalTransformComponent>().Value.Scale.x, 1.0f);
 }
 
 void RunSimulationTransformTests()
@@ -247,6 +396,7 @@ void RunSimulationTransformTests()
     expected.Position.x = 12;
     expected.Rotation = math::Vec3(0.2f, -0.3f, 0.4f);
     Equal(World(animated, animatedBody), expected.GetTransform());
+    Near(animator->GetCurrentTime(), Step);
     animatedRigid.SetBodyType(BodyType::Dynamic);
     animatedRigid.UseGravity = false;
     animatedRigid.LinearVelocity.x = 1;
@@ -254,9 +404,11 @@ void RunSimulationTransformTests()
     animationRig.GetComponent<TransformComponent>().Position.x = 50;
     animated.OnUpdate(Step);
     Near(World(animated, animatedBody).m[0][3], 12 + Step);
+    Near(animator->GetCurrentTime(), Step);
     animatedRigid.SetBodyType(BodyType::Static);
     animated.OnUpdate(Step);
     Near(World(animated, animatedBody).m[0][3], 52);
+    Near(animator->GetCurrentTime(), Step * 2.0f);
 
     // Colliderの座標/Offset/Scale規約を変えず、階層評価後のWorld入力をLegacyと比較します。
     for (ColliderType type : {ColliderType::Sphere, ColliderType::Box, ColliderType::Capsule, ColliderType::StaticMesh})
@@ -306,6 +458,7 @@ void RunSimulationTransformTests()
 
 void RunSceneTransformSelfTests()
 {
+    RunSceneAnimationBridgeTests();
     RunSimulationTransformTests();
     Scene scene;
     Entity root = scene.CreateEntity("Root");

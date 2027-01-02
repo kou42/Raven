@@ -141,9 +141,9 @@ private:
     // SceneGameは「何を置くか」だけを担当し、Cube頂点生成はPrimitiveMeshFactoryへ分離します。
     void SpawnBoxTestBody();
 
-    // AnimationClip -> Animator -> AnimatorComponent -> AnimationSystem の
+    // AnimationClip -> Animator -> AnimatorComponent -> SceneAnimationSystem の
     // 一連の再生経路を目視確認するためのCubeを生成します。
-    // Physics Componentを付けないことで、Transformの所有者をAnimationSystemだけに限定します。
+    // Physics Componentを付けないことで、Transformの所有者をSceneAnimationSystemだけに限定します。
     void SpawnAnimationTestCube();
 
     // StateMachine検証CubeへSpeed / Grounded / Jumpを自動入力します。

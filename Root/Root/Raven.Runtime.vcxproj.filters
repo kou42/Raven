@@ -769,7 +769,9 @@
     <None Include="Raven\Scene\Scene.inl"><Filter>Raven\Scene</Filter></None>
     <ClCompile Include="Raven\Scene\SceneCamera.cpp"><Filter>Raven\Scene</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\SceneCamera.h"><Filter>Raven\Scene</Filter></ClInclude>
+    <ClCompile Include="Raven\Scene\SceneAnimationSystem.cpp"><Filter>Raven\Scene</Filter></ClCompile>
     <ClCompile Include="Raven\Scene\SceneCameraSystem.cpp"><Filter>Raven\Scene</Filter></ClCompile>
+    <ClInclude Include="Raven\Scene\SceneAnimationSystem.h"><Filter>Raven\Scene</Filter></ClInclude>
     <ClInclude Include="Raven\Scene\SceneCameraSystem.h"><Filter>Raven\Scene</Filter></ClInclude>
     <ClCompile Include="Raven\Scene\SceneFactory.cpp"><Filter>Raven\Scene</Filter></ClCompile>
     <ClInclude Include="Raven\Scene\SceneFactory.h"><Filter>Raven\Scene</Filter></ClInclude>
