@@ -29,6 +29,7 @@
 
 namespace Raven
 {
+class AnimationBatchExecutor;
 class RHIDevice;
 class SceneGraph;
 class SceneRewindHistory;
@@ -176,6 +177,10 @@ public:
     uint32_t GetMaxPhysicsStepsPerFrame() const { return m_MaxPhysicsStepsPerFrame; }
     float GetFixedPhysicsDeltaTime() const { return m_FixedDeltaTime; }
 
+    // Animationの評価をJobSystemへ割り当てます。既定のnullptrでは逐次評価します。
+    // 借用なので、解除するかSceneの更新を終えるまで生存させてください。
+    void SetAnimationBatchExecutor(AnimationBatchExecutor* pExecutor) { m_pAnimationBatchExecutor = pExecutor; }
+
     //+---------------------------------------------------------------------
     // テンプレート
     //+---------------------------------------------------------------------
@@ -319,6 +324,7 @@ private:
     ComponentStorageMap m_ComponentStorages;
     std::unique_ptr<SceneRewindHistory> m_RewindHistory;
     std::shared_ptr<SceneRewindParticipantList> m_RewindParticipants;
+    AnimationBatchExecutor* m_pAnimationBatchExecutor = nullptr;
 };
 
 }

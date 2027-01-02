@@ -3,6 +3,7 @@
 #include "Raven/Scene/SceneCameraSystem.h"
 #include "Raven/Math/MathUtility.h"
 #include "Raven/Scene/SceneAnimationSystem.h"
+#include "Raven/Animation/AnimationBatchExecutor.h"
 #include "Raven/Animation/Animator.h"
 #include "Raven/Animation/AnimatorStateMachine.h"
 #include "Raven/Physics/RigidBodyDynamics.h"
@@ -13,6 +14,7 @@
 #include "Raven/Character/Tests/CharacterSprintLocomotionSelfTests.h"
 #include "Raven/Renderer/Mesh/MeshGeometry.h"
 #include "Raven/Core/CPUProfiler.h"
+#include "Raven/Core/Jobs/JobSystem.h"
 
 // 既存の独立テストには専用ヘッダーがないため、このCPU回帰集約入口で宣言します。
 namespace Raven::tests
@@ -174,6 +176,14 @@ void UpdateLegacyAnimationBaseline(Scene& scene, float deltaTime)
     }
 }
 
+// ANS06: 評価をWorkerへ割り当てる経路です。1件でも並列化し、少数の試験データでもJobを使います。
+void UpdateAnimationWithJobs(Scene& scene, float deltaTime)
+{
+    JobSystem jobs(3);
+    AnimationBatchExecutor executor(jobs, {1});
+    SceneAnimationSystem::Update(scene, deltaTime, executor);
+}
+
 void RunSceneAnimationBridgeTests(void (*pUpdate)(Scene&, float))
 {
     constexpr float Step = 0.25f;
@@ -331,7 +341,7 @@ void RunSceneAnimationBridgeTests(void (*pUpdate)(Scene&, float))
 }
 
 // 独立した2 Sceneへ同じ入力を与え、結果を直接比較します。
-void RunSceneAnimationParityTests()
+void RunSceneAnimationParityTests(void (*pUpdate)(Scene&, float))
 {
     auto clip = std::make_shared<AnimationClip>(2.0f);
     clip->GetTransformTrack().PositionKeys = {
@@ -370,7 +380,7 @@ void RunSceneAnimationParityTests()
         for (float step : {0.0f, 0.25f, 0.125f})
         {
             UpdateLegacyAnimationBaseline(baseline, step);
-            SceneAnimationSystem::Update(candidate, step);
+            pUpdate(candidate, step);
             const auto& beforeAnimator = *before.GetComponent<AnimatorComponent>().Instance;
             const auto& afterAnimator = *after.GetComponent<AnimatorComponent>().Instance;
             Near(beforeAnimator.GetCurrentTime(), afterAnimator.GetCurrentTime());
@@ -392,7 +402,7 @@ void RunSceneAnimationParityTests()
 }
 
 // ANS05: 複数Entityの一括評価と、1件ずつの処理へ戻す条件を分離前の実装と比較します。
-void RunSceneAnimationBatchParityTests()
+void RunSceneAnimationBatchParityTests(void (*pUpdate)(Scene&, float))
 {
     enum class Sharing
     {
@@ -482,7 +492,7 @@ void RunSceneAnimationBatchParityTests()
         for (float step : {0.0f, 0.25f, 0.125f, 1.75f})
         {
             UpdateLegacyAnimationBaseline(baseline.World, step);
-            SceneAnimationSystem::Update(candidate.World, step);
+            pUpdate(candidate.World, step);
             for (std::size_t index = 0; index < baseline.Entities.size(); ++index)
             {
                 Near(baseline.Animators[index]->GetCurrentTime(), candidate.Animators[index]->GetCurrentTime());
@@ -490,6 +500,40 @@ void RunSceneAnimationBatchParityTests()
                     World(candidate.World, candidate.Entities[index]));
             }
         }
+    }
+}
+
+// Scene::OnUpdateが、設定したExecutorを使い、解除後は使わないことを確認します。
+void RunSceneAnimationExecutorSettingTests()
+{
+    auto clip = std::make_shared<AnimationClip>(2.0f);
+    clip->GetTransformTrack().PositionKeys = {
+        {0.0f, math::Vec3(0, 0, 0)},
+        {2.0f, math::Vec3(8, 0, 0)}
+    };
+    Scene scene;
+    std::vector<Entity> entities;
+    for (int index = 0; index < 4; ++index)
+    {
+        auto animator = std::make_shared<Animator>();
+        animator->Play(clip);
+        Entity entity = scene.CreateEntity("Executor");
+        entity.AddComponent<AnimatorComponent>().Instance = animator;
+        entities.push_back(entity);
+    }
+
+    JobSystem jobs(2);
+    AnimationBatchExecutor executor(jobs, {1});
+    scene.SetAnimationBatchExecutor(&executor);
+    scene.OnUpdate(0.25f);
+    const auto accepted = jobs.GetStatistics().m_Accepted;
+    assert(accepted > 0);
+    scene.SetAnimationBatchExecutor(nullptr);
+    scene.OnUpdate(0.25f);
+    assert(jobs.GetStatistics().m_Accepted == accepted);
+    for (Entity entity : entities)
+    {
+        Near(entity.GetComponent<TransformComponent>().Position.x, 2.0f);
     }
 }
 
@@ -712,8 +756,12 @@ void RunSceneTransformSelfTests()
 {
     RunSceneAnimationBridgeTests(UpdateLegacyAnimationBaseline);
     RunSceneAnimationBridgeTests(SceneAnimationSystem::Update);
-    RunSceneAnimationParityTests();
-    RunSceneAnimationBatchParityTests();
+    RunSceneAnimationBridgeTests(UpdateAnimationWithJobs);
+    RunSceneAnimationParityTests(SceneAnimationSystem::Update);
+    RunSceneAnimationParityTests(UpdateAnimationWithJobs);
+    RunSceneAnimationBatchParityTests(SceneAnimationSystem::Update);
+    RunSceneAnimationBatchParityTests(UpdateAnimationWithJobs);
+    RunSceneAnimationExecutorSettingTests();
     RunSimulationTransformTests();
     Scene scene;
     Entity root = scene.CreateEntity("Root");

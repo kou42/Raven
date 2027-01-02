@@ -29,6 +29,7 @@ SUPPORT_CPP = (
 )
 TEST_NAMES = ("AnimationSystemSelfTests", "BlendTreeRuntimeSelfTests", "PoseInertializerSelfTests")
 INTEGRATION = (
+    "AnimationBatchExecutor",
     "CharacterLocomotionRuntime", "CharacterMotionMatchingAdapter",
     "CharacterMotionMatchingRuntimeDriver", "CharacterTrajectoryPredictor", "SkeletalMeshDeformer",
 )

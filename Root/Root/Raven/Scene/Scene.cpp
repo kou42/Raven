@@ -391,7 +391,14 @@ void Scene::OnUpdate(float dt)
     // Kinematic Bodyなどは更新済みTransformをPhysics側から参照できます。
     {
         Diagnostics::ProfiledTraceScope trace("Scene.Animation", Diagnostics::DiagnosticCategory::Runtime);
-        SceneAnimationSystem::Update(*this, dt);
+        if (m_pAnimationBatchExecutor != nullptr)
+        {
+            SceneAnimationSystem::Update(*this, dt, *m_pAnimationBatchExecutor);
+        }
+        else
+        {
+            SceneAnimationSystem::Update(*this, dt);
+        }
     }
 
     // 0 Fixed Stepのframeでも親変更とAnimation入力を解決します。

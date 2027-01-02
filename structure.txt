@@ -125,6 +125,8 @@ D:.
     |   |   |           RulePolicy.h
     |   |   |
     |   |   +---Animation
+    |   |   |   |   AnimationBatchExecutor.cpp
+    |   |   |   |   AnimationBatchExecutor.h
     |   |   |   |   AnimationClip.cpp
     |   |   |   |   AnimationClip.h
     |   |   |   |   AnimationSignalBake.cpp

@@ -16,6 +16,7 @@
     <RavenRuntimeSource Include="Raven\AI\Policy\MlpPolicy.cpp" />
     <RavenRuntimeSource Include="Raven\AI\Policy\ReplayPolicy.cpp" />
     <RavenRuntimeSource Include="Raven\AI\Policy\RulePolicy.cpp" />
+    <RavenRuntimeSource Include="Raven\Animation\AnimationBatchExecutor.cpp" />
     <RavenRuntimeSource Include="Raven\Animation\AnimationClip.cpp" />
     <RavenRuntimeSource Include="Raven\Animation\AnimationSignalBake.cpp" />
     <RavenRuntimeSource Include="Raven\Animation\AnimationRuntimeDebug.cpp" />
@@ -400,6 +401,7 @@
     <RavenRuntimeSource Include="Raven\UI\Widgets\UISplitter.cpp" />
     <RavenRuntimeSource Include="Raven\UI\Widgets\UITabBar.cpp" />
     <RavenRuntimeSource Include="Raven\UI\Widgets\UITabView.cpp" />
+    <RavenRuntimeHeader Include="Raven\Animation\AnimationBatchExecutor.h" />
     <RavenRuntimeHeader Include="Raven\Animation\AnimationClip.h" />
     <RavenRuntimeHeader Include="Raven\Animation\AnimationSignalBake.h" />
     <RavenRuntimeHeader Include="Raven\Animation\AnimationKeyframe.h" />
