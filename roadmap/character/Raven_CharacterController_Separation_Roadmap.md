@@ -4,9 +4,9 @@ id: character-controller-separation
 title: "Raven CharacterController Scene依存分離ロードマップ"
 category: character
 document_type: roadmap
-status: draft
-verification: not-run
-reviewed_at: "2027-01-02"
+status: in-progress
+verification: partial
+reviewed_at: "2027-01-03"
 scope: "CCS00〜CCS06: CharacterControllerのScene/ECS・PhysicsWorld・入力デバイス・glTF依存分離、既存挙動維持、SceneなしのCPU実行検証"
 status_evidence: "本文 §1（承認範囲）、§7（各マイルストーン）、§10（完了判定）"
 tags:
@@ -26,8 +26,8 @@ tags:
 | 調査基準 | 先行調査の master 27406d02777af9ea017263d96ccabf95daa41cbf および計画作成時の master の関連ファイル再確認（CharacterController.h の blob eb6594c37795455f96c1c27d4eebfc79cc15cf2a は一致） |
 | 対象 | Raven Character、Scene連携、Physics問い合わせ、Input・Animation接続、既存テスト |
 | 正本配置 | roadmap/character/Raven_CharacterController_Separation_Roadmap.md |
-| 状態 | 計画作成・masterへの文書登録承認済み。各実装マイルストーン開始は未承認 |
-| 検証 | ソースの読み取りと設計のみ。ビルド、テスト、実測は未実施 |
+| 状態 | CCS00は調査・記録済みでレビュー待ち（[CCS00基準](CCS00_Baseline.md)）。CCS01以降の開始は未承認 |
+| 検証 | CCS00でLinuxの既存テスト、固定入力ログ、処理時間を採取。Windowsのテスト実行は未実施 |
 
 ## 1. 目的・承認範囲・非目標
 
@@ -42,7 +42,7 @@ tags:
 
 ### 1.2 承認範囲
 
-2027-01-02、ユーザーはCharacterControllerのScene依存分離を希望し、先行設計案を受けて実装計画の作成を依頼した。続いて、ユーザーは roadmap/character/ への計画書登録および master への直接コミットを明示的に承認した。承認範囲は本計画書とそれに伴うロードマップ一覧・分類設定の登録のみ。各実装マイルストーンの開始、実装コミット・PR・マージは未承認・未実施。
+2027-01-02、ユーザーはCharacterControllerのScene依存分離を希望し、先行設計案を受けて実装計画の作成を依頼した。続いて、ユーザーは roadmap/character/ への計画書登録および master への直接コミットを明示的に承認した。承認範囲は本計画書とそれに伴うロードマップ一覧・分類設定の登録のみ。2027-01-03、ユーザーはCCS00の開始を依頼した。CCS01以降の開始、実装コミット・PR・マージは未承認・未実施。
 
 AGENTS.md §1.1に従い、CCS00〜CCS06は個別の開始承認を得る。開始前に目的、正確な対象、予定テスト、完了条件、リスクを示す。仕様または変更範囲の拡大が必要なら停止して再承認を得る。各工程の結果をPR・検証記録にまとめ、次工程に自動着手しない。
 
@@ -455,6 +455,7 @@ const bool isUpdated = controller.UpdateWithMovingPlatforms(
 
 Root/Root/main.cppで確認した既存CLI:
 - --test-character-velocity-control
+- --test-scene-simulation
 - --test-scene-transforms
 - --test-character-animation
 - --test-animation-runtime
@@ -464,7 +465,7 @@ Root/Root/main.cppで確認した既存CLI:
 - --test-scene-rewind-physics
 - --test-physics-collision
 
---test-scene-transformsは少なくともMovingPlatform、RagdollRecovery、CharacterCapsule、CharacterLocomotionを実行する。すべての独立テストがどの引数/起動経路で実際に実行されるか、Debug限定条件・assert有効性・終了コードをCCS00で確認し、未実行のケースを別入口で補う。新規CLI候補は --test-character-standalone。未実装コマンドと既存コマンドを混同しない。
+MovingPlatform、RagdollRecovery、CharacterCapsule、CharacterLocomotionを実行するのは --test-scene-simulation である（CCS00で訂正。--test-scene-transformsはこれらを含まない）。すべての独立テストがどの引数/起動経路で実際に実行されるか、Debug限定条件・assert有効性・終了コードをCCS00で確認し、未実行のケースを別入口で補う。新規CLI候補は --test-character-standalone。未実装コマンドと既存コマンドを混同しない。
 
 ### 8.3 比較と完了判定
 
@@ -513,7 +514,7 @@ Root/Root/main.cppで確認した既存CLI:
 
 | Milestone | 開始承認 | 実装 | 検証 | 記録/PR |
 | --- | --- | --- | --- | --- |
-| CCS00 | 未承認 | 未着手 | not-run | — |
+| CCS00 | 2027-01-03 ユーザー依頼 | 記録済み・レビュー待ち | partial（Linux） | [CCS00基準](CCS00_Baseline.md) |
 | CCS01 | 未承認 | 未着手 | not-run | — |
 | CCS02 | 未承認 | 未着手 | not-run | — |
 | CCS03 | 未承認 | 未着手 | not-run | — |
@@ -530,4 +531,4 @@ Root/Root/main.cppで確認した既存CLI:
 - https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Root/Raven/Character/CharacterController.cpp
 - https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Root/Raven/Character/CharacterControllerMovingPlatform.cpp
 - https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Root/Raven/Physics/RigidBody/RigidBodyWorld.h
-- 2027-01-02 JST: Notion運用ガイド0.0.7・raven-development・cpp-implementation参照済み。文書はリポジトリ固有計画として管理予定。今回の登録物はmasterに置く実装未着手のドラフト。
+- 2027-01-02 JST: Notion運用ガイド0.0.7・raven-development・cpp-implementation参照済み。文書はリポジトリ固有計画として管理予定。今回の登録物は登録時点で実装未着手。
