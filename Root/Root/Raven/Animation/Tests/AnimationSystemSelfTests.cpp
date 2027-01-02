@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <vector>
 
 namespace Raven::tests
 {
@@ -215,6 +216,139 @@ void TestSharedClip()
     Check(Near(first.GetCurrentTime(), 0.25f), "first animator time");
     Check(Near(second.GetCurrentTime(), 0.0f), "other animator untouched");
     CheckPose(second.GetCurrentPose(), initial);
+}
+
+void TestBatchEvaluation()
+{
+    // ANS05: 混在・共有Clip・異なるdt・停止・遷移・BlendTreeを、単体Updateの結果と照合。
+    const auto clip = MakeClip();
+    const auto other = MakeClip(10.0f);
+    auto tree = std::make_shared<BlendTree1D>();
+    Check(tree->AddChild(0.0f, clip), "batch blend child 0");
+    Check(tree->AddChild(1.0f, other), "batch blend child 1");
+
+    Animator playing;
+    Animator playingReference;
+    Animator paused;
+    Animator pausedReference;
+    Animator stopped;
+    Animator stoppedReference;
+    Animator blended;
+    Animator blendedReference;
+    Animator driven;
+    Animator drivenReference;
+    AnimatorStateMachine machine(driven);
+    AnimatorStateMachine machineReference(drivenReference);
+    for (Animator* pAnimator : { &playing, &playingReference, &paused, &pausedReference, &stopped, &stoppedReference })
+    {
+        pAnimator->Play(clip);
+    }
+    paused.Pause();
+    pausedReference.Pause();
+    stopped.Stop();
+    stoppedReference.Stop();
+    blended.PlayBlendTree(tree, 0.5f);
+    blendedReference.PlayBlendTree(tree, 0.5f);
+    ConfigureTransition(machine, clip, other);
+    ConfigureTransition(machineReference, clip, other);
+
+    for (int step = 0; step < 6; ++step)
+    {
+        if (step == 1)
+        {
+            Check(machine.SetBool("Move", true), "batch set parameter");
+            Check(machineReference.SetBool("Move", true), "batch set reference parameter");
+        }
+
+        const std::vector<AnimationUpdateTarget> targets = {
+            { &playing, nullptr, 0.25f },
+            { nullptr, &machine, 0.125f },
+            { &paused, nullptr, 0.5f },
+            { &blended, nullptr, 0.0625f },
+            { &stopped, nullptr, 0.25f }
+        };
+        std::vector<TransformPose> poses(targets.size());
+        const AnimationBatchResult result = AnimationSystem::TryUpdateBatch(targets, poses);
+        Check(result.Status == AnimationBatchStatus::Success, "mixed batch status");
+
+        CheckPose(poses[0], AnimationSystem::Update(playingReference, 0.25f));
+        CheckPose(poses[1], AnimationSystem::Update(machineReference, 0.125f));
+        CheckPose(poses[2], AnimationSystem::Update(pausedReference, 0.5f));
+        CheckPose(poses[3], AnimationSystem::Update(blendedReference, 0.0625f));
+        CheckPose(poses[4], AnimationSystem::Update(stoppedReference, 0.25f));
+        Check(Near(playing.GetCurrentTime(), playingReference.GetCurrentTime()), "batch animator time");
+        Check(Near(driven.GetCurrentTime(), drivenReference.GetCurrentTime()), "batch machine time");
+        Check(Near(paused.GetCurrentTime(), 0.0f), "batch paused time");
+        Check(Near(blended.GetCurrentTime(), blendedReference.GetCurrentTime()), "batch blend time");
+        Check(Near(stopped.GetCurrentTime(), 0.0f), "batch stopped time");
+        Check(driven.IsCrossFading() == drivenReference.IsCrossFading(), "batch fade state");
+        Check(machine.GetCurrentStateName() == machineReference.GetCurrentStateName(), "batch current state");
+    }
+    Check(machine.GetCurrentStateName() == "Target", "batch transition completed");
+
+    // 空と1件の境界です。
+    Check(AnimationSystem::TryUpdateBatch({}, {}).Status == AnimationBatchStatus::Success, "empty batch");
+    const AnimationUpdateTarget single{ &playing, nullptr, 0.25f };
+    TransformPose singlePose;
+    Check(AnimationSystem::TryUpdateBatch({ &single, 1 }, { &singlePose, 1 }).Status == AnimationBatchStatus::Success,
+        "single batch");
+    CheckPose(singlePose, AnimationSystem::Update(playingReference, 0.25f));
+}
+
+void TestBatchRejection()
+{
+    // ANS05: 拒否時は、問題のない先頭の対象も含めて時間と出力を変更しない。
+    const auto clip = MakeClip();
+    Animator first;
+    Animator second;
+    Animator driven;
+    first.Play(clip);
+    second.Play(clip);
+    AnimatorStateMachine machine(driven);
+    AnimatorStateMachine sharedMachine(driven);
+    Check(machine.AddState("Idle", clip), "rejection state");
+    Check(machine.SetInitialState("Idle"), "rejection initial state");
+
+    const auto checkRejected = [&](
+        const std::vector<AnimationUpdateTarget>& targets,
+        std::size_t outputCount,
+        AnimationBatchStatus expectedStatus,
+        std::size_t expectedIndex)
+    {
+        TransformPose marker;
+        marker.Position = math::Vec3(-1.0f, -2.0f, -3.0f);
+        std::vector<TransformPose> poses(outputCount, marker);
+        const AnimationBatchResult result = AnimationSystem::TryUpdateBatch(targets, poses);
+        Check(result.Status == expectedStatus, "rejection status");
+        Check(result.TargetIndex == expectedIndex, "rejection index");
+        for (const TransformPose& pose : poses)
+        {
+            CheckPose(pose, marker);
+        }
+        Check(Near(first.GetCurrentTime(), 0.0f), "rejected first time");
+        Check(Near(second.GetCurrentTime(), 0.0f), "rejected second time");
+        Check(Near(driven.GetCurrentTime(), 0.0f), "rejected machine time");
+    };
+
+    const AnimationUpdateTarget valid{ &first, nullptr, 0.25f };
+    const AnimationUpdateTarget viaMachine{ nullptr, &machine, 0.25f };
+    checkRejected({ valid }, 0, AnimationBatchStatus::SizeMismatch, 0);
+    checkRejected({ valid }, 2, AnimationBatchStatus::SizeMismatch, 0);
+    checkRejected({}, 1, AnimationBatchStatus::SizeMismatch, 0);
+    checkRejected({ valid, {} }, 2, AnimationBatchStatus::InvalidTarget, 1);
+    checkRejected({ valid, { &second, &machine, 0.25f } }, 2, AnimationBatchStatus::InvalidTarget, 1);
+    checkRejected({ valid, { &second, nullptr, 0.25f }, valid }, 3, AnimationBatchStatus::DuplicateAnimator, 2);
+    checkRejected({ valid, viaMachine, viaMachine }, 3, AnimationBatchStatus::DuplicateAnimator, 2);
+
+    // StateMachineと直接指定、または別々のStateMachineが、同じAnimatorを更新する場合です。
+    checkRejected({ valid, viaMachine, { &driven, nullptr, 0.25f } }, 3, AnimationBatchStatus::DuplicateAnimator, 2);
+    checkRejected({ valid, viaMachine, { nullptr, &sharedMachine, 0.25f } }, 3,
+        AnimationBatchStatus::DuplicateAnimator, 2);
+
+    // 複数の重複があっても、アドレスの並びに関係なく最初に重複した入力番号を返します。
+    const AnimationUpdateTarget another{ &second, nullptr, 0.25f };
+    checkRejected({ valid, another, another, valid }, 4, AnimationBatchStatus::DuplicateAnimator, 2);
+    checkRejected({ another, valid, valid, another }, 4, AnimationBatchStatus::DuplicateAnimator, 2);
 }
 
 void TestSkeletonBlendTree()
@@ -419,6 +553,8 @@ void RunAnimationSystemSelfTests()
     TestStateMachineTransition();
     TestPlaybackEdges();
     TestSharedClip();
+    TestBatchEvaluation();
+    TestBatchRejection();
     TestSkeletonBlendTree();
     TestIndependentSkinning();
     TestIndependentSignalBake();

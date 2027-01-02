@@ -8,8 +8,50 @@
 #include "Raven/Physics/RigidBodyDynamics.h"
 #include "Raven/Core/CPUProfiler.h"
 
+#include <vector>
+
 namespace Raven
 {
+namespace
+{
+
+// 評価結果の適用先です。SceneAnimationSystem::Updateの中だけで使い、フレームをまたいで保持しません。
+// 収集から適用までComponentの追加・削除を行わないため、Component参照は有効なままです。
+struct AnimationBinding
+{
+    Entity Target;
+    const Animator* pPoseSource = nullptr;
+    TransformComponent* pTransform = nullptr;
+};
+
+void ApplyPose(Scene& scene, const AnimationBinding& binding, const TransformPose& pose)
+{
+    TransformComponent sampled;
+    sampled.Position = pose.Position;
+
+    // Animation内部ではQuaternion + Slerpを正規表現にします。
+    // Scene/Renderer側のTransformComponentは現時点でEuler角を保持しているため、
+    // ECS境界でのみEuler XYZへ変換します。将来Transform自体をQuaternion化すれば
+    // この変換は不要になり、AnimationからRendererまでQuaternionを維持できます。
+    // Local opt-inではSceneと同じRx*Ry*Rzへ変換します。Legacy経路の既存出力は維持します。
+    const bool local = scene.HasComponent<LocalTransformComponent>(binding.Target.GetIndex());
+    sampled.Rotation = local == true ? ph::PhysicsEulerFromOrientation(pose.Rotation) : pose.Rotation.ToEulerXYZ();
+    sampled.Scale = pose.Scale;
+    if (local == true)
+    {
+        // TrackはLocal authoringです。Dynamicへは対象を集める際の所有権判定により一切書き込みません。
+        if (scene.SetLocalTransform(binding.Target.GetHandle(), sampled) == false)
+        {
+            CPUProfiler::Get().AddCounter("Animation.Transform.RejectedInputs", 1.0);
+        }
+    }
+    else
+    {
+        *binding.pTransform = sampled;
+    }
+}
+
+} // namespace
 
 void SceneAnimationSystem::Update(Scene& scene, float deltaTime)
 {
@@ -19,6 +61,11 @@ void SceneAnimationSystem::Update(Scene& scene, float deltaTime)
     // AnimatorComponentとTransformComponentを同時に持つEntityだけを走査します。
     // Animator自身はScene/ECSを知らず、System側がPoseをTransformへ適用することで
     // Animation runtimeとSceneの依存方向を一方向に保ちます。
+    //
+    // まず対象だけを集めます。Physicsの所有権判定に使う値は、評価とPose適用では変わりません。
+    std::vector<AnimationUpdateTarget> targets;
+    std::vector<AnimationBinding> bindings;
+    bool canBatch = true;
     for (auto [entity, animatorComponent, transform]
         : scene.View<AnimatorComponent, TransformComponent>())
     {
@@ -51,43 +98,63 @@ void SceneAnimationSystem::Update(Scene& scene, float deltaTime)
         // StateMachine側へ一本化します。ここでさらにAnimator::Update()を呼ぶと時間が
         // 1Frameに2回進むため、必ずどちらか片方だけを更新します。
         // StateMachineを持たない既存Entityは従来通りAnimator単体で再生できます。
-        TransformPose pose;
+        AnimationUpdateTarget target;
+        target.DeltaTime = deltaTime;
         if (animatorComponent.StateMachine != nullptr)
         {
-            AnimationSystem::Update(*animatorComponent.StateMachine, deltaTime);
+            target.pStateMachine = animatorComponent.StateMachine.get();
 
             // 一致しないInstance/StateMachineの参照も旧経路と同じ扱いにします。
             // 更新対象はStateMachine側、適用PoseはComponent.Instance側です。
-            pose = animator.GetCurrentPose();
-        }
-        else
-        {
-            pose = AnimationSystem::Update(animator, deltaTime);
-        }
-
-        TransformComponent sampled;
-        sampled.Position = pose.Position;
-
-        // Animation内部ではQuaternion + Slerpを正規表現にします。
-        // Scene/Renderer側のTransformComponentは現時点でEuler角を保持しているため、
-        // ECS境界でのみEuler XYZへ変換します。将来Transform自体をQuaternion化すれば
-        // この変換は不要になり、AnimationからRendererまでQuaternionを維持できます。
-        // Local opt-inではSceneと同じRx*Ry*Rzへ変換します。Legacy経路の既存出力は維持します。
-        const bool local = scene.HasComponent<LocalTransformComponent>(entity.GetIndex());
-        sampled.Rotation = local == true ? ph::PhysicsEulerFromOrientation(pose.Rotation) : pose.Rotation.ToEulerXYZ();
-        sampled.Scale = pose.Scale;
-        if (local == true)
-        {
-            // TrackはLocal authoringです。Dynamicへは上の所有権判定により一切書き込みません。
-            if (scene.SetLocalTransform(entity.GetHandle(), sampled) == false)
+            if (&target.pStateMachine->GetAnimator() != &animator)
             {
-                CPUProfiler::Get().AddCounter("Animation.Transform.RejectedInputs", 1.0);
+                canBatch = false;
             }
         }
         else
         {
-            transform = sampled;
+            target.pAnimator = &animator;
         }
+
+        targets.push_back(target);
+        bindings.push_back({ entity, &animator, &transform });
+    }
+
+    // ========================================================================
+    // 一括評価 -> 適用
+    // ========================================================================
+    // 全対象を評価し終えてから、走査した順にTransformへ反映します。
+    if (canBatch == true)
+    {
+        std::vector<TransformPose> poses(targets.size());
+        const AnimationBatchResult result = AnimationSystem::TryUpdateBatch(targets, poses);
+        if (result.Status == AnimationBatchStatus::Success)
+        {
+            for (std::size_t index = 0; index < bindings.size(); ++index)
+            {
+                ApplyPose(scene, bindings[index], poses[index]);
+            }
+            return;
+        }
+    }
+
+    // 複数EntityがAnimatorを共有する場合や、InstanceとStateMachineのAnimatorが異なる場合は、
+    // 後の対象の更新が先の対象のPoseを変え得ます。全件を評価してから適用すると従来と結果が
+    // 変わるため、1件ごとに評価と適用を行います。
+    // TryUpdateBatchは拒否時に何も更新しないので、ここから更新しても時間は二重に進みません。
+    for (std::size_t index = 0; index < bindings.size(); ++index)
+    {
+        const AnimationUpdateTarget& target = targets[index];
+        if (target.pStateMachine != nullptr)
+        {
+            AnimationSystem::Update(*target.pStateMachine, target.DeltaTime);
+        }
+        else
+        {
+            AnimationSystem::Update(*target.pAnimator, target.DeltaTime);
+        }
+
+        ApplyPose(scene, bindings[index], bindings[index].pPoseSource->GetCurrentPose());
     }
 }
 
