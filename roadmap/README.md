@@ -5,8 +5,8 @@
 - 初回一覧の調査基準: [master 8b54c428](https://github.com/kou42/Raven/commit/8b54c428cde14e0b2a62708ae4b50e02466b94d5)（PR #673 マージ後）。
 - 初回一覧作成日: 2027-01-01（JST）。
 <!-- roadmap:summary:start -->
-- 現在の一覧: 109件（Markdown 108、その他 1）。計画45件、付随資料64件。本READMEは別集計。
-- 計画の状態: unreviewed 2、draft 5、planned 0、in-progress 18、validating 6、completed 14、on-hold 0、cancelled 0、superseded 0。付随資料は集計対象外。
+- 現在の一覧: 110件（Markdown 109、その他 1）。計画46件、付随資料64件。本READMEは別集計。
+- 計画の状態: unreviewed 2、draft 6、planned 0、in-progress 18、validating 6、completed 14、on-hold 0、cancelled 0、superseded 0。付随資料は集計対象外。
 <!-- roadmap:summary:end -->
 - 初回ステータスは文書本文・付随記録に基づく**文書上の暫定分類**であり、現行コードの再監査、ビルド・再計測、開始・終了の新規承認ではない。本文の確定範囲・承認・検証結果を優先する。
 - `completed` は明示された採用範囲のみを対象とし、未採用・追加診断・未検証条件を消去しない。古い記録と後続の検証は区別する。
@@ -18,6 +18,7 @@
 <!-- roadmap:domains:start -->
 | ディレクトリ | 責務 | 件数 |
 | --- | --- | ---: |
+| [`animation/`](animation/) | Animation / Animator / Motion / Pose | 1 |
 | [`computational_science/`](computational_science/) | 計算科学横断計画（Math・Geometry・Physics・Graph） | 33 |
 | [`core/`](core/) | Core / Memory / Containers / Jobs | 4 |
 | [`data/`](data/) | Data / Serialization | 1 |
@@ -124,6 +125,12 @@ READMEは計画のメタデータが存在する場合その要約、未移行�
 リンクは本READMEからの相対パス。未移行計画の状態は初回調査基準の記録から判断し、メタデータ導入済みの計画はその記載を使用する。付随資料の「—」は独立した進捗を管理しないことを意味する。
 
 <!-- roadmap:inventory:start -->
+### animation/
+
+| 文書 | 種別 | 状態 | 判定範囲・根拠（計画のみ） |
+| --- | --- | --- | --- |
+| [Raven_AnimationSystem_Separation_Roadmap.md](animation/Raven_AnimationSystem_Separation_Roadmap.md) | roadmap | draft | ANS01〜ANS03: AnimationSystemのScene非依存化、SceneAnimationSystemへの連携移管、既存挙動の回帰検証；根拠: 本文 §1（承認範囲）、§6（マイルストーン）、§9（完了判定）；検証: not-run；確認日: 2027-01-02 |
+
 ### computational_science/
 
 | 文書 | 種別 | 状態 | 判定範囲・根拠（計画のみ） |

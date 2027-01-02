@@ -1,0 +1,502 @@
+---
+schema_version: 1
+id: animation-system-separation
+title: "Raven AnimationSystem Scene依存分離ロードマップ"
+category: animation
+document_type: roadmap
+status: draft
+verification: not-run
+reviewed_at: "2027-01-02"
+scope: "ANS01〜ANS03: AnimationSystemのScene非依存化、SceneAnimationSystemへの連携移管、既存挙動の回帰検証"
+status_evidence: "本文 §1（承認範囲）、§6（マイルストーン）、§9（完了判定）"
+tags:
+  - animation
+  - scene
+  - architecture
+  - standalone
+---
+
+# Raven AnimationSystem Scene依存分離ロードマップ
+
+| 項目 | 内容 |
+| --- | --- |
+| 作成日 | 2027-01-02 JST |
+| 調査基準 | [master 27406d02](https://github.com/kou42/Raven/commit/27406d02777af9ea017263d96ccabf95daa41cbf) |
+| 対象 | Raven Animation / Scene / 既存ビルド・テスト |
+| 正本の配置 | `roadmap/animation/Raven_AnimationSystem_Separation_Roadmap.md` |
+| 現在の状態 | 2層設計方針・計画書のmaster登録は承認済み。実装開始未承認・未着手 |
+| 検証 | 現行ソース及びテスト構成の読み取りのみ。コンパイル・テスト未実行 |
+
+## 1. 目的、承認範囲、非目標
+
+### 1.1 目的
+
+- `AnimationSystem` の公開API及び実装から Scene、ECS、Physics、Scene用診断への直接依存を排除する。
+- Animationの再生・評価を、Sceneを生成しない呼び出し側でも利用可能にする。
+- Scene固有の走査、適用可否判定、Transform反映を `SceneAnimationSystem` に移管する。
+- 既存のアニメーション、階層Transform、Physics、Pause、Muninn/Rewindの動作を維持する。
+- 将来の JobGraph、RavenAI、RavenLab、独立ライブラリ化への境界を作る。ただし実装範囲を不必要に拡大しない。
+
+### 1.2 承認ゲート
+
+2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。今回の承認は文書登録のみであり、ANS01以降のソース実装開始・作業ブランチ作成・実装コミット・PR・マージは未承認・未実施。
+
+リポジトリの AGENTS.md §1.1 に従い、ANS01・ANS02・ANS03はそれぞれ開始前に対象・テスト・完了条件・リスクを提示し、個別に開始承認を得る。計画をmasterへ直接登録する場合も明示承認が必要。追加範囲が必要なら停止・再承認。各マイルストーンの終了後は結果を記録し、次工程開始の承認を待つ。
+
+### 1.3 非目標
+
+- Animation全体のStandaloneライブラリ化、CMake公開パッケージ化。
+- Renderer、RHI、glTF、Skeletal Mesh、UI Animationなどの全面改修。
+- ECS/View/ComponentStorageの置き換え、Animator永続登録、バッチ更新・並列化。
+- Animator/StateMachineの再生アルゴリズム、データフォーマット、重心モード、座標系変更。
+- Dynamic Bodyに対するRoot Motion/物理連携の新仕様。
+- Sceneの更新順、固定時間Step、Pause/Rewindの動作変更。
+- 新規プロファイラ、例外処理、dt正規化規則の導入。
+
+## 2. 現状調査
+
+### 2.1 対象ソースと依存関係
+
+基準コミットの `Root/Root/Raven/Animation/AnimationSystem.h` は `static void Update(Scene& scene, float deltaTime)` を公開する。
+実装の直接includeは Animator、AnimatorStateMachine、Scene/Components、Scene/Scene、Physics/RigidBodyDynamics、Core/CPUProfiler。
+
+現行処理:
+
+1. `scene.View<AnimatorComponent, TransformComponent>()` を走査。
+2. Disabled/Invalid AnimatorComponentをスキップ。
+3. RigidBodyComponentがあれば Dynamic、IsCenterOfMassBlocked()、非LegacyOriginモードをスキップ。
+4. StateMachineがあればStateMachine::Update、なければAnimator::Updateを1回呼ぶ。
+5. Component.InstanceのGetCurrentPoseを取得。
+6. QuaternionをEulerへ変換し、Position/Scaleを含めTransformComponentを構築。
+7. LocalTransformComponentがあればSetLocalTransform、失敗時は `Animation.Transform.RejectedInputs` カウンターを加算。なければWorld互換TransformComponentへ代入。
+
+関連する既存API:
+- `Animator::Update(float)`、`GetCurrentPose()`、`GetCurrentTime()`。
+- `AnimatorStateMachine::Update(float)` は内部でAnimatorを更新する。
+- `AnimatorStateMachine::GetAnimator()` は参照を返す。
+- `TransformPose` は AnimationClip.h に定義される値型（Position/Rotation/Scale）。
+- AnimatorComponentはInstanceと任意のStateMachineをshared_ptrで保持。StateMachine自体はAnimatorの非所有参照を持つ。
+- SceneCameraSystem/SceneTransformSystemというScene固有Systemの既存先例がある。
+
+### 2.2 呼び出し元・登録先
+
+調査時のコード検索 `AnimationSystem repo:kou42/Raven` は17件。実行呼び出しとしてScene.cppとRoot/Tests/AnimationSignalBakeIntegrationTests.cpp（2箇所）を確認。SceneTransformSelfTests.cppには既存Systemのincludeがある。その他はコメント、進捗記録、構造・登録一覧。着手時に再検索し、検索結果の漏れをローカルgit grep等で補完する。
+
+| ファイル | 確認内容 |
+| --- | --- |
+| Scene/Scene.cpp | OnUpdate内、Game Logic後、World Transform評価前に呼ぶ |
+| Scene/SceneGame.cpp | Animation更新前にStateMachineパラメータを更新するコメント |
+| Scene/SceneGameAnimation.cpp、Scene/SceneGame.h | デモ設定と連携経路に関するコメント |
+| Scene/Components.h | AnimatorComponent所有・更新契約 |
+| Animation/AnimationClip.h | Quaternion/Euler境界のコメント |
+| Scene/Tests/SceneTransformSelfTests.cpp | 親付きKinematic/Static、Dynamic保護、回転規約などの既存検証 |
+| Root/Tests/AnimationSignalBakeIntegrationTests.cpp | Bake済みClipをScene経由で更新、削除後のClip寿命を確認 |
+| Root/Root/Raven.Runtime.Items.props / Raven.Runtime.vcxproj.filters | Runtimeのcpp/header登録 |
+| Root/Root/Raven.Root.Items.props / Root.vcxproj.filters / main.cpp | 既存Animation/Scene self-testの登録と呼び出し |
+| Root/Root/Root.vcxproj | AnimationSignalBakeIntegrationTests.cppをRavenUIGPUTestモードで登録 |
+| structure.txt | Raven配下ファイル一覧 |
+
+上表のScene/・Animation/で始まる相対パスは `Root/Root/Raven/` を起点とする。履歴ロードマップの記述は当時の記録であり、原則として一括置換しない。
+
+## 3. 目標アーキテクチャ
+
+```mermaid
+flowchart TD
+    S[Scene::OnUpdate] --> SA[SceneAnimationSystem]
+    SA --> ECS[Scene / ECS / Transform]
+    SA --> P[Physics ownership policy]
+    SA --> A[AnimationSystem]
+    A --> AN[Animator]
+    A --> SM[AnimatorStateMachine]
+    SM --> AN
+    AN --> PO[TransformPose / SkeletonPose]
+```
+
+依存方向: Scene連携層 → Animation Runtime。AnimationSystemからSceneへの逆方向依存は禁止する。Scene連携のための抽象Scene、仮想インターフェース、コールバック注入、グローバル登録表は導入しない。
+
+| 責務 | AnimationSystem | SceneAnimationSystem |
+| --- | --- | --- |
+| 時間の更新・State遷移 | 担当 | 呼び出しのみ |
+| Pose取得 | 担当 | 値を消費 |
+| 対象検索・Enabled/Valid | なし | 担当 |
+| Physics所有権/CoM制約 | なし | 担当 |
+| Euler変換・Local/World反映 | なし | 担当 |
+| Scene用Profilerカウンター | なし | 担当 |
+| Animator・Sceneの永続所有 | なし | なし（既存Component所有を維持） |
+
+### 3.1 配置予定
+
+```text
+Root/Root/Raven/
+  Animation/
+    AnimationSystem.h
+    AnimationSystem.cpp
+    Tests/
+      AnimationSystemSelfTests.h      [新規]
+      AnimationSystemSelfTests.cpp    [新規]
+  Scene/
+    SceneAnimationSystem.h           [新規]
+    SceneAnimationSystem.cpp         [新規]
+    Scene.cpp
+    Components.h
+    Tests/SceneTransformSelfTests.cpp
+Root/Tests/AnimationSignalBakeIntegrationTests.cpp
+roadmap/animation/Raven_AnimationSystem_Separation_Roadmap.md
+```
+
+新規テストファイルの登録先は既存のBlendTreeRuntimeSelfTestsに合わせる。新規SceneSystemはRaven.Runtimeへ配置。RuntimeとRootのテスト登録を混同しない。
+
+## 4. API仕様
+
+### 4.1 AnimationSystem（最終形）
+
+```cpp
+#pragma once
+
+#include "Raven/Animation/AnimationClip.h"
+
+namespace Raven
+{
+
+class Animator;
+class AnimatorStateMachine;
+
+class AnimationSystem
+{
+public:
+    // Animatorを1回更新し、評価されたTransformPoseを返します。
+    static TransformPose Update(
+        Animator& animator,
+        float deltaTime);
+
+    // StateMachineを1回更新し、紐づくAnimatorのPoseを返します。
+    static TransformPose Update(
+        AnimatorStateMachine& stateMachine,
+        float deltaTime);
+};
+
+}
+```
+
+戻り値を値とし、呼び出し後のAnimator更新や破棄により参照が無効化されることを防ぐ。TransformPose型をAPI使用者が追加includeなしで扱えるようにAnimationClip.hを直接includeする（初期提案の前方宣言からの具体化）。型の独立ヘッダー分割は今回非対象。
+
+```cpp
+TransformPose AnimationSystem::Update(
+    Animator& animator, float deltaTime)
+{
+    animator.Update(deltaTime);
+
+    return animator.GetCurrentPose();
+}
+
+TransformPose AnimationSystem::Update(
+    AnimatorStateMachine& stateMachine, float deltaTime)
+{
+    stateMachine.Update(deltaTime);
+
+    return stateMachine.GetAnimator().GetCurrentPose();
+}
+```
+
+- 引数は非nullの参照。所有権を移動しない。呼び出し中は対象及びStateMachineが保持するAnimatorが生存すること。
+- StateMachine付きでは追加のAnimator::Updateを呼ばない。
+- dtの単位・有効値・無効値の処理は既存Animator/StateMachineに委譲し、独自のclamp/skipを追加しない。
+- 返す値はTransformPose。Skeletal Pose、Property Sample等は既存Animator APIで取得する。
+- 新たなヒープ確保、仮想関数、共有グローバル状態、Scene識別子を追加しない。
+- ANS01のみ旧Update(Scene&, float)を一時互換APIとして併存。ANS02で完全除去。
+
+### 4.2 SceneAnimationSystem
+
+```cpp
+#pragma once
+
+namespace Raven
+{
+
+class Scene;
+
+class SceneAnimationSystem
+{
+public:
+    // ECSに登録されたAnimatorの評価結果をScene Transformへ反映します。
+    static void Update(Scene& scene, float deltaTime);
+};
+
+}
+```
+
+内部実装は既存ループと判定を移設し、更新部分だけ新APIへ切り替える。
+
+Component.InstanceとStateMachine.GetAnimator()は通常同一インスタンスであることが契約。既存コードはStateMachineを更新した後にComponent.InstanceからPoseを取得するため、単純にStateMachine側の戻り値だけを採用すると不一致データの挙動が変わる。初回改修では旧挙動を維持する: StateMachine更新後はComponent.InstanceのPoseを読む（正常時、戻り値と同じ）。不一致の拒否・修復・診断は別途承認。新規の永続参照は作らない。
+
+実装の概略:
+
+```cpp
+Animator& animator = *animatorComponent.Instance;
+
+TransformPose pose;
+if (animatorComponent.StateMachine != nullptr)
+{
+    AnimationSystem::Update(
+        *animatorComponent.StateMachine, deltaTime);
+    pose = animator.GetCurrentPose();
+}
+else
+{
+    pose = AnimationSystem::Update(animator, deltaTime);
+}
+
+// 既存のLocal/Legacy変換と適用処理をScene側で実行。
+```
+
+有効な参照で不一致が発生したケースを回帰対象にする。dangling参照の安全化までは保証しない。独立APIは値を返すが、Scene側で不要なコピーが実測上問題となる場合は、同じ意味を保って最適化案を提示する。
+
+## 5. 不変条件（変更禁止事項）
+
+| ID | 現行挙動 / 維持条件 |
+| --- | --- |
+| INV-01 | AnimatorComponentとTransformComponentを同時に持つ対象のみを更新。Enabled=false、Instance=nullは更新もTransform反映もしない。 |
+| INV-02 | RigidBodyなしは更新可。Dynamic、CoM blocked、非LegacyOriginは判定が先に実行され、Animator/StateMachineとも時間更新しない。 |
+| INV-03 | Static/KinematicのLegacyOriginかつ非blockedは従来どおり更新。 |
+| INV-04 | StateMachineあり/なしで片方だけを1回更新。StateMachine自身はAnimatorを内部更新する。 |
+| INV-05 | PoseのPosition/Scaleを変更せず利用。QuaternionはAnimation境界内で維持。Local経路はph::PhysicsEulerFromOrientation、Legacy経路はToEulerXYZを継続。 |
+| INV-06 | Local有効時はScene::SetLocalTransform経由のみ。失敗時にAnimation.Transform.RejectedInputsを1増加、Worldへの直接代入で回避しない。失敗前に進んだAnimation時間を巻き戻さない。 |
+| INV-07 | Legacy経路では既存TransformComponentへ代入する。 |
+| INV-08 | Scene.OnUpdateのGame Logic → Pause判定 → Animation → EvaluateWorldTransforms → Physics → Layer → Destroy Queue → World評価 → Rewind記録の順序を維持。Rewind Preview/停止時の早期returnを変更しない。 |
+| INV-09 | 既存ProfilerのScene.Animationスコープ、拒否Counter名・位置を維持。 |
+| INV-10 | View中にComponent追加・削除などの構造変更を行わず、参照をフレームまたぎで保持しない。Scene跨ぎのAnimator登録を追加しない。 |
+| INV-11 | shared_ptr/Clip/StateMachineの所有関係、生成・破棄・Snapshot・復元責務を変更しない。 |
+| INV-12 | 現行の複数Entityが同一Animatorを共有する場合の走査単位の挙動を勝手に変更・重複排除しない。 |
+
+## 6. 実装マイルストーン（依存関係）
+
+```text
+ANS01: Scene非依存API追加、既存API一時維持
+   ↓
+ANS02: Scene連携移行、旧API完全除去
+   ↓
+ANS03: 回帰・依存性・ビルド検証、結果記録
+```
+
+ANS01は移行準備であり、Scene依存除去の完了ではない。ANS02で構造的に分離し、ANS03で採用範囲の完了を判定する。
+
+### ANS01 — Scene非依存更新API導入
+
+**開始条件:** 本計画のうちANS01を明示承認。その時点のmaster、AGENTS.md、structure.txt、関連APIと未マージPRを確認。
+
+**対象ファイル**
+- Animation/AnimationSystem.h、.cpp
+- Animation/Tests/AnimationSystemSelfTests.h、.cpp（新規）
+- Root/Root/Raven.Root.Items.props、Root.vcxproj.filters、main.cpp（新規テストを登録）
+- structure.txt
+- 本ロードマップ又は実装記録（承認された登録範囲内）
+
+**実装指示**
+1. 現行実装の基準コミットと呼び出し結果、テスト結果を記録。
+2. Animator&とAnimatorStateMachine&を受け取るUpdateオーバーロードを追加。
+3. 旧Update(Scene&, float)はANS02まで保持し、Scene連携コードは移動しない。新APIはSceneデータを利用しない。
+4. 新規テストはSceneをinclude/生成せず新APIを検証。既存 `--test-animation-runtime` に登録し、通常Debug self-test経路にも同じ入口を登録する（二重呼び出しがないことを確認）。
+5. プロジェクト登録、structure.txt、関連コメントを更新。
+6. 変更差分・インクリメンタルBuild・対象テスト確認後、結果を記録。
+
+**検証:** A01〜A06、A08（§7）。Debug Runtimeのビルドと `--test-animation-runtime`。既存Scene回帰を可能な範囲で実行。完全なScene非依存リンクはANS03で検証する。
+
+**完了条件:** 新旧APIが併存し、既存呼び出しが継続可能。新APIが正しいPose・時間を返し、1回だけ更新する。追加テストが実行経路に接続され、Build/実行ログがある。
+
+**リスク:** StateMachine二重更新、戻り値の不完全型、テスト登録漏れ、旧APIの誤った恒久化。いずれも完了条件で確認。
+
+### ANS02 — SceneAnimationSystemへ移管
+
+**依存:** ANS01完了と開始承認。基準masterへANS01が統合済みであること。
+
+**対象ファイル**
+- Animation/AnimationSystem.h、.cpp
+- Scene/SceneAnimationSystem.h、.cpp（新規）
+- Scene/Scene.cpp、Components.h、SceneGame.cpp、SceneGameAnimation.cpp、SceneGame.h（必要なコメントのみ）
+- Animation/AnimationClip.h（境界コメントのみ）
+- Scene/Tests/SceneTransformSelfTests.cpp
+- Root/Tests/AnimationSignalBakeIntegrationTests.cpp
+- Root/Root/Raven.Runtime.Items.props、Raven.Runtime.vcxproj.filters
+- structure.txt、必要な現行文書のみ
+
+**実装指示**
+1. 旧UpdateのループをSceneAnimationSystem.cppへ移し、新APIによる更新に変更する。
+2. 物理所有権ガード、Local/Legacy回転変換、拒否Counter、処理順をそのまま維持する。
+3. Scene.cppのincludeとOnUpdate内呼び出しをSceneAnimationSystemへ変更。ProfiledTraceScopeや早期returnは維持。
+4. SignalBakeIntegrationTestsの2呼び出しとincludeをSceneAnimationSystemへ移行。Clip寿命/Entity削除検証を維持。
+5. SceneTransformSelfTestsの不要include整理、必要な追加回帰テスト。既存テストの期待値を分離のためだけに変更しない。
+6. 旧SceneオーバーロードとAnimationSystemのScene/Physics/Profiler include・Scene前方宣言を完全除去。
+7. コメントの責務説明を新境界に更新。歴史的ロードマップ・CSVは変更しない。
+8. Runtime Items.props、filters、structure.txtへ新cpp/hを登録。Root側にRuntime cppを二重登録しない。
+9. `git grep` 等で旧呼び出し・Scene依存を再調査。新旧APIが同じフレームに両方呼ばれていないことを確認。
+10. A/B系回帰テストの実行、差分確認、結果記録。
+
+**検証:** A01〜A08、B01〜B12（§7）。Debug Runtime、Sceneテスト、Animation Signal Bake integration、Rewind対象テスト。
+
+**完了条件:** AnimationSystemのファイルにScene/ECS/Physics/Scene用Profiler参照がない。Scene連携はSceneAnimationSystemに一元化され、旧公開APIの利用箇所がない。新規ファイルのコンパイル・リンク・テストが成功し、挙動不変条件を満たす。
+
+**リスク:** Local/Legacy Eulerの混同、CoMガード漏れ、失敗時Counter漏れ、Rewind/Pause挙動変化、登録漏れ。従来コードの移設を優先し、整理や最適化は混ぜない。
+
+### ANS03 — 回帰検証・依存監査・完了判定
+
+**依存:** ANS02完了と開始承認。
+
+**対象ファイル:** 既存/新規テスト、必要な検証用最小ハーネス、ロードマップと検証記録。仕様を変更する修正は追加承認対象。
+
+**実装・検証指示**
+1. 基準コミットと最終コミットの同一入力について、再生時刻・Pose・Local/World TRS・物理境界・Counterを比較。
+2. AnimationSystem.h単独includeの翻訳単位及びScene非依存の最小Consumerをコンパイルする。必要なAnimation＋Math/Core等の依存を洗い出し、Scene/Physics/Rendererのオブジェクトをリンクしない検証を試みる。Core等の既存間接依存が障害になる場合は、原因と範囲を明記して再計画し、未達を成功扱いしない。
+3. コンパイラ依存出力でAnimationSystem.cppの推移includeを監査（MSVC /showIncludes等）。直接依存検査と推移依存検査を分ける。Animation全域が独立しているとの主張は行わない。
+4. Windows Debug及びReleaseの通常Build、Debugアサーション付き回帰（Releaseではアサーション無効化に注意）、必要なSignal Bake/Rewindテストを実行する。
+5. 失敗、未実行、実機描画/GPU未検証などを切り分けて記録。性能比較を行う場合、Release同条件・複数回で計測し、未実測の速度向上を主張しない。
+6. ロードマップの検証状態を証拠から更新。README生成と検証を実行。個別実装記録に基準/最終SHA、対象構成、コマンド、成功/失敗数、ログ位置、残課題を残す。
+
+**完了条件:** §9の全必須ゲート合格。独立Consumerが必要な依存のみでBuild/Link/実行できたことを証明するか、未達を別途再承認した限定範囲として扱う（当初の完全完了条件を自動で緩和しない）。
+
+**リスク:** Windows/VS環境不足、間接依存、Releaseテスト空洞化、既存CIの無関係な失敗。原因と未検証項目を記録し、合格を偽装しない。
+
+## 7. テスト仕様
+
+全項目は計画時点で未実施。再現可能な小規模Clip、既存の数学・Transform扱いを利用する。数値比較は同一環境で既存テストの許容誤差を踏襲し、位置・時間の期待値、回転の行列/同値Quaternion比較を明示する。Quaternionのqと-qを異なる姿勢として誤判定しない。
+
+### 7.1 Animation単体
+
+| ID | ケース | 判定 |
+| --- | --- | --- |
+| A01 | duration 2秒、線形Position Clip、0.25秒更新 | 時間が0.25秒だけ進み、Sample(0.25)と一致 |
+| A02 | StateMachineにClipを設定し0.25秒更新 | Animator時刻が0.5秒にならず、1回分のみ進む |
+| A03 | StateMachineのパラメータ・遷移・CrossFade | 既存StateMachine直呼び結果と時間・Pose・遷移が一致 |
+| A04 | Pose戻り値を保持したまま次回更新 | 取得済みPose値が変化しない |
+| A05 | 0 dt、停止、非Loop終端、Loop境界 | 既存Animator直呼びと時間・Pose一致 |
+| A06 | 複数Animatorが同一Clipを共有 | 更新していないAnimatorの時刻が変化しない |
+| A07 | Skeleton/BlendTree付きAnimator | 既存RuntimeのPose評価を維持（回帰を利用） |
+| A08 | Sceneなしのテスト翻訳単位 | Sceneをinclude/生成せず新APIを使用可能 |
+
+### 7.2 Scene/Physics連携の回帰
+
+| ID | ケース | 判定 |
+| --- | --- | --- |
+| B01 | Animatorなし、Transformなし、Disabled、null Instance | 更新・書込みなし |
+| B02 | RigidBodyなし＋Legacy World | 時間、Position、Scale、Legacy Eulerが一致 |
+| B03 | Static/Kinematic＋LegacyOrigin/非blocked | 既存通り更新し、Physics前に姿勢反映 |
+| B04 | Dynamic Body | Animator時間とStateMachineが進まず、TransformはPhysics所有 |
+| B05 | CoM blocked又は非LegacyOrigin | Dynamic以外でも旧条件通りスキップ（既存の有効なセットアップ使用） |
+| B06 | 親付きLocal＋複数軸回転 | Local Pose、合成World Matrix、Physics入力が一致 |
+| B07 | Local入力拒否 | Counterが1増加、世界姿勢の迂回上書きなし、時間は既存通り更新済み |
+| B08 | StateMachineあり、正常なInstance対応 | 1Frameにつき1回評価、Pose適用一致 |
+| B09 | Pause、Rewind Preview、再開、固定StepゼロのFrame | 更新停止・再開・階層同期の旧挙動を維持 |
+| B10 | Entity破棄後のSignalBake Clip寿命、Index再利用 | 古い参照を保持せず、既存寿命/再生成テスト合格 |
+| B11 | Component.InstanceとStateMachine.Animatorが異なるが両方生存 | 旧挙動: StateMachine側の時間更新、Instance側のPose適用。新規修復なし |
+| B12 | 同一入力のScene統合比較 | 基準・改修後の時間/Pose/TRS/Counter/更新順が一致 |
+
+### 7.3 依存性・ビルド
+
+| ID | ケース | 判定 |
+| --- | --- | --- |
+| D01 | AnimationSystem.h/.cppソース監査 | Scene、Entity、Component、Physics、CPUProfilerを直接参照しない |
+| D02 | コンパイラinclude監査 | AnimationSystemの推移依存にScene/Physics/Renderer/RHIが入らないことを確認。既存間接依存検出時は差分と原因を記録 |
+| D03 | Scene非依存Consumer | Animator/StateMachine両方の更新がBuild、Link、実行できる |
+| D04 | 全利用箇所とビルド登録 | 旧Update(Scene&,float)が消滅し、新規cpp/h/テストの登録漏れ・重複がない |
+| D05 | Windows Debug/Release | 既存Runtime/RootがBuild成功。変更起因の未解消Warning/Errorなし |
+| D06 | 文書・構造 | structure.txt、ロードマップFront MatterとREADME生成チェックが一致 |
+
+## 8. 検証手順とコマンド（予定）
+
+実際の環境・出力先・スクリプト引数は着手時の基準コミットで再確認する。現在の調査では下記の入口を確認した。VS Developer PowerShell等を利用し、既存ビルド手順に従う。ログ全文を無条件に表示せず、終了コード・失敗件数・警告・必要箇所を記録する。
+
+```powershell
+# リポジトリルートで依存・利用箇所を確認
+git grep -n "AnimationSystem"
+git grep -n -E "Raven/(Scene|Physics|Renderer)/|CPUProfiler" -- Root/Root/Raven/Animation/AnimationSystem.h Root/Root/Raven/Animation/AnimationSystem.cpp
+
+# 通常アプリケーションのビルド
+msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64
+msbuild Root/Root.sln /m /p:Configuration=Release /p:Platform=x64
+
+# Animation単体・Scene経路（Debug）
+& "./Root/x64/Debug/Root.exe" --test-animation-runtime
+& "./Root/x64/Debug/Root.exe" --test-character-animation
+& "./Root/x64/Debug/Root.exe" --test-scene-transforms
+& "./scripts/test-windows-scene.ps1" -SkipBuild -SkipBootstrap
+
+# Muninn/Rewind
+& "./scripts/test-windows-scene-rewind.ps1"
+
+# SignalBake経路専用のテスト実行ファイルをビルド
+msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64 /p:RavenUIGPUTest=true
+& "./Root/x64/Debug/RavenUIGPUTests.exe" --animation-signal
+```
+
+- `--animation-signal` はRoot/Tests/UIFontTextureGPUIntegrationTests.cppに専用分岐があり、SignalBake Integrationを実行する。これはGPU名前付きテストモードから独立したケースを呼ぶもので、変更そのものにGPU実機検証を必須化する意図ではない。必要なアセット/作業Dirは既存スクリプトに従う。
+- `scripts/test-windows-engine-integration.ps1` も既存のAnimation/Scene入口を呼ぶ。関連全体の比較が必要な場合に既存Phase選択で実行する。
+- 失敗時は基準コミットでも同条件を再現し、今回差分起因か判定する。
+- 独立Consumer用ソース集合はANS03で依存監査に基づき確定し、既存PhysicsStandaloneの設定を流用してAnimationが既にStandalone化済みと誤認しない。
+- 既存Windows CI（windows-build.yml）を利用可能な場合は結果を確認する。CIが成功しても未登録テストの実行を推定しない。
+
+## 9. 終了判定
+
+### 9.1 必須ゲート
+
+- [ ] ANS01〜ANS03の各開始承認と実施記録がある。
+- [ ] A01〜A08、B01〜B12が合格、または既存テストとの対応が証拠付きで示される。
+- [ ] D01〜D06が合格。SceneなしのConsumerのBuild/Link/実行を確認。
+- [ ] Scene/Physics/Local/Legacy/Pause/Rewind/Countersの挙動変更がない。
+- [ ] 旧Scene APIが完全に除去され、Runtime/Rootの登録漏れと不要な変更がない。
+- [ ] Windows Debug/Releaseビルド結果と実行テストの記録がある。
+- [ ] 残っているStandalone化・並列化・GPU実機検証などの非目標を明記した。
+- [ ] ロードマップ・構造一覧・差分・PR検証が完了し、ユーザーの終了判断を受ける。
+
+限定的な実行環境で検証不足の場合は status: validating / verification: partial 等を使い、completed / passed としない。
+
+### 9.2 実装記録テンプレート
+
+| 項目 | 記録内容 |
+| --- | --- |
+| Milestone | ANSxx |
+| 開始承認 | 日時・範囲 |
+| 基準 / 最終 | commit SHA |
+| 変更ファイル | 追加・変更・削除 |
+| Build | コマンド、構成、結果、Warning/Error |
+| Tests | ID、コマンド、成功/失敗/未実施件数 |
+| 依存監査 | 直接・推移、独立Link結果 |
+| 基準比較 | 入力、期待値、実測値、差分 |
+| PR | URLとCI結果 |
+| 残課題 | 未検証、対象外、追加承認事項 |
+
+## 10. ロードマップ登録・運用
+
+リポジトリには現在animationカテゴリが存在しないため、主目的がAnimation基盤の分離である本計画は新規 `roadmap/animation/` に配置する（2027-01-02承認）。文書登録時の手順は以下のとおり。
+
+1. 本ファイルを配置。
+2. `scripts/roadmap-legacy.json` の既存domains辞書に `animation` の説明（Animation / Animator / Motion / Pose）を追加。新規文書をlegacyの分類項目へ追加しない。
+3. `python scripts/generate-roadmap-index.py` でREADMEの生成領域を更新する。
+4. `python -m unittest discover -s scripts -p test_roadmap_tools.py`、`python scripts/generate-roadmap-index.py --check`、`python scripts/validate-roadmaps.py` で確認（必要なPython依存はrequirements-roadmap.txt）。
+5. 計画承認状況に応じてstatusを更新する。実装の検証結果は未実施のまま維持する。
+
+本計画はScene Graph SG3や既存Physics Standalone計画を置き換えない。既存仕様・履歴を保持し、必要に応じて参照する。今回の設計承認をもって将来工程を自動開始しない。
+
+## 11. 将来候補（今回対象外・別途承認）
+
+| ID | 目的 | 前提 / 留意点 |
+| --- | --- | --- |
+| ANS04 | Animation全体の依存監査 | Animation Debug/Renderer/Gltf/UI/Physics等の直接・推移依存とBuild対象を分類 |
+| ANS05 | spanによる一括Animator評価 | 対象の非所有寿命、同一Animator重複、順序、StateMachine対応の仕様 |
+| ANS06 | JobSystem / JobGraph対応 | 書込み競合、依存関係、決定性、Scene適用を別段階で実行 |
+| ANS07 | Animation Standalone Library | CPU Runtimeのビルド境界、外部Consumer、公開ヘッダー、配布条件を設計 |
+
+## 12. 参照資料
+
+- [現行AGENTS.md](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/AGENTS.md)
+- [現行ロードマップ配置規約](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/roadmap/README.md)
+- [AnimationSystem.cpp](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Root/Raven/Animation/AnimationSystem.cpp)
+- [Animator.h](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Root/Raven/Animation/Animator.h)
+- [AnimatorStateMachine.h](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Root/Raven/Animation/AnimatorStateMachine.h)
+- [AnimatorStateMachine.cpp](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Root/Raven/Animation/AnimatorStateMachine.cpp)
+- [Scene.cpp](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Root/Raven/Scene/Scene.cpp)
+- [Components.h](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Root/Raven/Scene/Components.h)
+- [SceneTransformSelfTests.cpp](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Root/Raven/Scene/Tests/SceneTransformSelfTests.cpp)
+- [AnimationSignalBakeIntegrationTests.cpp](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/Root/Tests/AnimationSignalBakeIntegrationTests.cpp)
+- [Scene Graph SG3](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/roadmap/scene/RAVEN_SCENE_GRAPH_SG3.md)
+- [Physics Standalone Roadmap](https://github.com/kou42/Raven/blob/27406d02777af9ea017263d96ccabf95daa41cbf/roadmap/physics/Raven_Physics_Standalone_Roadmap.md)
+
+Notionの運用ガイドとraven-development / cpp-implementationスキルを参照済み。リポジトリ固有の正本は本ファイルとし、事前確認稿を別の正本として運用しない。
