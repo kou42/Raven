@@ -12,6 +12,7 @@
 - [ExecutionBackend](Architecture/ExecutionBackend.md)
 
 ## 利用ガイド
+- [物理ライブラリの利用（インストール、公開API、版と互換）](PhysicsStandaloneGuide.md)
 - [物理ライブラリのGPU利用（OpenGL / Vulkan / DirectX 12）](PhysicsGPUGuide.md)
 
 ## 保存則と質量特性
