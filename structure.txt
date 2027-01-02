@@ -188,6 +188,8 @@ D:.
     |   |   |   |       AnimationStateMachineGraphLayout.h
     |   |   |   |
     |   |   |   \---Tests
+    |   |   |           AnimationSystemSelfTests.cpp
+    |   |   |           AnimationSystemSelfTests.h
     |   |   |           BlendTreeRuntimeSelfTests.cpp
     |   |   |           BlendTreeRuntimeSelfTests.h
     |   |   |           PoseInertializerSelfTests.cpp

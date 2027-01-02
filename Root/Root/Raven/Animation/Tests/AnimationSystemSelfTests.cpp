@@ -1,0 +1,226 @@
+#include "Raven/Animation/Tests/AnimationSystemSelfTests.h"
+
+// 戻り値のTransformPoseが、この公開ヘッダー単独で完全型になることも確認します。
+#include "Raven/Animation/AnimationSystem.h"
+#include "Raven/Animation/Animator.h"
+#include "Raven/Animation/AnimatorStateMachine.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <memory>
+
+namespace Raven::tests
+{
+namespace
+{
+
+void Check(bool isValid, const char* pMessage)
+{
+    // Releaseでも評価式を消さず、失敗箇所を実行ログで特定できるようにします。
+    if (isValid == false)
+    {
+        std::fprintf(stderr, "AnimationSystem self-test failed: %s\n", pMessage);
+        std::abort();
+    }
+}
+
+bool Near(float actual, float expected)
+{
+    return std::abs(actual - expected) <= 1.0e-4f;
+}
+
+void CheckPose(const TransformPose& actual, const TransformPose& expected)
+{
+    Check(Near(actual.Position.x, expected.Position.x), "position X");
+    Check(Near(actual.Position.y, expected.Position.y), "position Y");
+    Check(Near(actual.Position.z, expected.Position.z), "position Z");
+    Check(Near(actual.Scale.x, expected.Scale.x), "scale X");
+    Check(Near(actual.Scale.y, expected.Scale.y), "scale Y");
+    Check(Near(actual.Scale.z, expected.Scale.z), "scale Z");
+
+    // qと-qは同じ回転なので、符号ではなく正規化Quaternionの内積で比較します。
+    const float dot = math::Quat::Dot(actual.Rotation.Normalized(), expected.Rotation.Normalized());
+    Check(Near(std::abs(dot), 1.0f), "rotation");
+}
+
+std::shared_ptr<AnimationClip> MakeClip(float offset = 0.0f)
+{
+    auto clip = std::make_shared<AnimationClip>(2.0f);
+    auto& track = clip->GetTransformTrack();
+    track.PositionKeys = {
+        { 0.0f, math::Vec3(offset, 1.0f, 2.0f) },
+        { 2.0f, math::Vec3(offset + 8.0f, 5.0f, 6.0f) }
+    };
+    track.RotationKeys = {
+        { 0.0f, math::Quat::Identity() },
+        { 2.0f, math::Quat::FromEulerXYZ(0.2f, 0.4f, 0.6f) }
+    };
+    track.ScaleKeys = {
+        { 0.0f, math::Vec3(1.0f, 1.0f, 1.0f) },
+        { 2.0f, math::Vec3(2.0f, 3.0f, 4.0f) }
+    };
+    return clip;
+}
+
+void TestAnimatorAndPoseValue()
+{
+    // A01/A04: 1回分の時刻進行と、返却Poseが次の更新で変化しないことを検証。
+    auto clip = MakeClip();
+    Animator animator;
+    animator.Play(clip);
+
+    const TransformPose first = AnimationSystem::Update(animator, 0.25f);
+    Check(Near(animator.GetCurrentTime(), 0.25f), "single animator step");
+    Check(Near(first.Position.x, 1.0f), "linear interpolation");
+    CheckPose(first, clip->Sample(0.25f));
+
+    const TransformPose second = AnimationSystem::Update(animator, 0.25f);
+    Check(Near(animator.GetCurrentTime(), 0.5f), "second animator step");
+    CheckPose(second, clip->Sample(0.5f));
+    CheckPose(first, clip->Sample(0.25f));
+}
+
+void TestStateMachineSingleUpdate()
+{
+    // A02: StateMachineは内部でAnimatorを進めるため、Systemから二重更新しない。
+    auto clip = MakeClip();
+    Animator animator;
+    AnimatorStateMachine stateMachine(animator);
+    Check(stateMachine.AddState("Idle", clip), "register idle");
+    Check(stateMachine.SetInitialState("Idle"), "initial idle");
+
+    const TransformPose pose = AnimationSystem::Update(stateMachine, 0.25f);
+    Check(Near(animator.GetCurrentTime(), 0.25f), "single state machine step");
+    CheckPose(pose, clip->Sample(0.25f));
+}
+
+void ConfigureTransition(
+    AnimatorStateMachine& stateMachine,
+    const std::shared_ptr<AnimationClip>& source,
+    const std::shared_ptr<AnimationClip>& target)
+{
+    Check(stateMachine.AddState("Source", source), "register source");
+    Check(stateMachine.AddState("Target", target), "register target");
+    Check(stateMachine.AddBoolParameter("Move", false), "register parameter");
+
+    AnimatorTransition transition{};
+    transition.FromState = "Source";
+    transition.ToState = "Target";
+    transition.CrossFadeDuration = 0.5f;
+    transition.Conditions = { { "Move", AnimatorConditionOperator::Equal, true } };
+    Check(stateMachine.AddTransition(transition), "register transition");
+    Check(stateMachine.SetInitialState("Source"), "initial source");
+}
+
+void TestStateMachineTransition()
+{
+    // A03: 既存の直接呼び出しを比較基準とし、Parameter/遷移/CrossFadeを照合。
+    const auto source = MakeClip();
+    const auto target = MakeClip(10.0f);
+    Animator animator;
+    Animator reference;
+    AnimatorStateMachine stateMachine(animator);
+    AnimatorStateMachine referenceMachine(reference);
+    ConfigureTransition(stateMachine, source, target);
+    ConfigureTransition(referenceMachine, source, target);
+
+    for (int step = 0; step < 6; ++step)
+    {
+        if (step == 1)
+        {
+            Check(stateMachine.SetBool("Move", true), "set parameter");
+            Check(referenceMachine.SetBool("Move", true), "set reference parameter");
+        }
+
+        const TransformPose pose = AnimationSystem::Update(stateMachine, 0.125f);
+        referenceMachine.Update(0.125f);
+        CheckPose(pose, reference.GetCurrentPose());
+        Check(Near(animator.GetCurrentTime(), reference.GetCurrentTime()), "transition time");
+        Check(animator.IsCrossFading() == reference.IsCrossFading(), "fade state");
+        Check(Near(animator.GetCrossFadeWeight(), reference.GetCrossFadeWeight()), "fade weight");
+        Check(stateMachine.GetCurrentStateName() == referenceMachine.GetCurrentStateName(), "current state");
+        Check(stateMachine.GetPendingStateName() == referenceMachine.GetPendingStateName(), "pending state");
+        if (step == 1)
+        {
+            Check(animator.IsCrossFading(), "fade started");
+            Check(stateMachine.GetPendingStateName() == "Target", "target pending");
+        }
+    }
+    Check(stateMachine.GetCurrentStateName() == "Target", "transition completed");
+    Check(animator.IsCrossFading() == false, "fade completed");
+}
+
+void CompareAnimatorStep(Animator& animator, Animator& reference, float deltaTime)
+{
+    const TransformPose pose = AnimationSystem::Update(animator, deltaTime);
+    reference.Update(deltaTime);
+    CheckPose(pose, reference.GetCurrentPose());
+    Check(Near(animator.GetCurrentTime(), reference.GetCurrentTime()), "edge time");
+    Check(animator.IsPlaying() == reference.IsPlaying(), "playing");
+    Check(animator.IsPaused() == reference.IsPaused(), "paused");
+    Check(animator.IsFinished() == reference.IsFinished(), "finished");
+}
+
+void TestPlaybackEdges()
+{
+    // A05: dt=0、Pause/Stop、非Loop終端、Loop境界は既存Animatorと同じ挙動。
+    const auto clip = MakeClip();
+    Animator animator;
+    Animator reference;
+    animator.SetLoop(false);
+    reference.SetLoop(false);
+    animator.Play(clip);
+    reference.Play(clip);
+    CompareAnimatorStep(animator, reference, 0.0f);
+    CompareAnimatorStep(animator, reference, 0.25f);
+    animator.Pause();
+    reference.Pause();
+    CompareAnimatorStep(animator, reference, 0.5f);
+    Check(Near(animator.GetCurrentTime(), 0.25f), "pause holds time");
+    animator.Resume();
+    reference.Resume();
+    CompareAnimatorStep(animator, reference, 3.0f);
+    Check(animator.IsFinished(), "non-loop finished");
+    Check(Near(animator.GetCurrentTime(), 2.0f), "non-loop endpoint");
+    animator.Stop();
+    reference.Stop();
+    CompareAnimatorStep(animator, reference, 0.5f);
+    Check(Near(animator.GetCurrentTime(), 0.0f), "stop holds time");
+
+    animator.SetLoop(true);
+    reference.SetLoop(true);
+    animator.Play(clip);
+    reference.Play(clip);
+    CompareAnimatorStep(animator, reference, 2.25f);
+    Check(Near(animator.GetCurrentTime(), 0.25f), "loop wrap");
+}
+
+void TestSharedClip()
+{
+    // A06: Clip共有は再生状態の共有を意味しない。
+    const auto clip = MakeClip();
+    Animator first;
+    Animator second;
+    first.Play(clip);
+    second.Play(clip);
+
+    const TransformPose initial = second.GetCurrentPose();
+    AnimationSystem::Update(first, 0.25f);
+    Check(Near(first.GetCurrentTime(), 0.25f), "first animator time");
+    Check(Near(second.GetCurrentTime(), 0.0f), "other animator untouched");
+    CheckPose(second.GetCurrentPose(), initial);
+}
+
+} // namespace
+
+void RunAnimationSystemSelfTests()
+{
+    TestAnimatorAndPoseValue();
+    TestStateMachineSingleUpdate();
+    TestStateMachineTransition();
+    TestPlaybackEdges();
+    TestSharedClip();
+}
+
+} // namespace Raven::tests
