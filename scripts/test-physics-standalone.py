@@ -1,4 +1,4 @@
-"""Build, test and install the standalone physics library (PHS01-PHS09), including external consumers of the source and the installed package."""
+"""Build, test and install the standalone physics library (PHS01-PHS10), including external consumers of the source and the installed package."""
 import argparse
 import ast
 from collections import Counter
@@ -260,6 +260,23 @@ def verify_installed_dependencies(root, prefix, build, jobs_enabled):
     print("Installed header dependency audit PASS", flush=True)
 
 
+def verify_experiment_dependencies(root, prefix, build):
+    """実験の例が、物理のヘッダーをパッケージだけから読み、SceneやGraphicsを使わないことを確認する（Linux）。"""
+    modules = Counter()
+    for depfile in build.rglob("*.o.d"):
+        for token in shlex.split(depfile.read_text(encoding="utf-8").replace("\\\n", " ").partition(":")[2]):
+            path = (build / token).resolve()
+            if path.is_relative_to(root):
+                relative = path.relative_to(root / "Root/Root/Raven")
+                packaged = prefix / "include/Raven" / relative
+                if relative.parts[0] not in ("Experiment", "Data", "Core", "Graph", "Math") or packaged.exists():
+                    raise ValueError(f"Unexpected checkout dependency in the experiment consumer: {relative}")
+                modules[relative.parts[0]] += 1
+    if modules["Experiment"] == 0:
+        raise ValueError("The experiment consumer does not use Raven/Experiment")
+    print("Experiment dependency audit PASS", flush=True)
+
+
 def expect_failure(command, log, message):
     """対応しない要求が、理由を示して止まることを確認する。"""
     print("+ " + subprocess.list2cmdline([str(value) for value in command]), flush=True)
@@ -354,7 +371,8 @@ def audit_linux(root, build, config, sources, jobs_enabled, heap_enabled):
             "archive_bytes": archive.stat().st_size}
 
 
-def test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, consumer, backend_options, jobs_enabled, options):
+def test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, consumer, experiment, backend_options,
+                 jobs_enabled, options):
     """全構成を1つの場所へインストールし、場所を移してから、その中だけを使う利用側をビルドする。"""
     # 空白を含む別の場所でも使えることを確認する。
     prefix = output / "moved package"
@@ -377,6 +395,8 @@ def test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, c
         projects = [("package-headers", headers, []), ("package-consumer", consumer, [])]
         if options.gpu != "off":
             projects.append(("package-gpu-consumer", gpu_consumer, backend_options))
+        elif jobs_enabled:
+            projects.append(("package-experiment", experiment, [f"-DRAVEN_SOURCE_DIR={root.as_posix()}"]))
         for name, source, extra in projects:
             target = output / f"{name}-{config}"
             run([cmake, "-S", str(source), "-B", str(target), *generator, *config_options, *extra, package],
@@ -387,6 +407,8 @@ def test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, c
                 if sys.platform.startswith("linux"):
                     verify_installed_dependencies(root, prefix, target, jobs_enabled)
                 continue
+            if name == "package-experiment" and sys.platform.startswith("linux"):
+                verify_experiment_dependencies(root, prefix, target)
             selected = ["-R", "ExampleCPU"] if name == "package-gpu-consumer" and options.skip_gpu_execution else []
             run([ctest, "--test-dir", str(target), "-C", config, "--output-on-failure", "--no-tests=error", *selected],
                 output / f"{name}-ctest-{config}.log")
@@ -394,6 +416,11 @@ def test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, c
         # MSVCではDebugとReleaseを混ぜられない。Releaseだけを入れても構成でき、Debugのビルドだけがリンクで止まる。
         expect_failure([cmake, "--build", str(output / "package-consumer-Release"), "--config", "Debug"],
                        output / "package-consumer-mismatch.log", "LNK2038")
+    if not jobs_enabled:
+        # 実験の一括実行はJobsを使う。Jobsのないパッケージでは、リンクの前に理由を示して止まる。
+        expect_failure([cmake, "-S", str(experiment), "-B", str(output / "package-experiment"), *generator, package,
+                        f"-DRAVEN_SOURCE_DIR={root.as_posix()}"],
+                       output / "package-experiment.log", "RAVEN_PHYSICS_ENABLE_JOBS=ON")
     # 配布に含まれない構成要素と、合わない版を要求した場合。
     missing = "GPU" if options.gpu == "off" else ("GPUVulkan" if options.gpu != "vulkan" else "GPUOpenGL")
     for name, request, message in (
@@ -458,6 +485,8 @@ def main():
     shutil.copytree(root / "Root/Tests/PhysicsStandalone/Consumer", consumer)
     gpu_consumer = output / "gpu-consumer-source"
     shutil.copytree(root / "Root/Tests/PhysicsStandalone/ConsumerGPU", gpu_consumer)
+    experiment = output / "experiment-source"
+    shutil.copytree(root / "Root/Tests/PhysicsStandalone/ConsumerExperiment", experiment)
     configs = ("Debug", "Release") if options.configuration == "both" else (options.configuration,)
     generator = ["-G", "Visual Studio 17 2022", "-A", "x64"] if sys.platform == "win32" else ["-G", "Unix Makefiles"]
     report = {}
@@ -497,7 +526,8 @@ def main():
         run([cmake, "--install", str(build), "--config", config, "--prefix", str(output / "stage")], output / f"install-{config}.log")
         report[config]["gpu"] = f"{options.gpu} (built only)" if options.skip_gpu_execution else options.gpu
         (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, consumer, backend_options, jobs_enabled, options)
+    test_package(root, output, cmake, ctest, generator, configs, gpu_consumer, consumer, experiment, backend_options,
+                 jobs_enabled, options)
     for config in configs:
         report[config]["installed_package"] = "passed"
     (output / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
