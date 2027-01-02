@@ -4,11 +4,11 @@ id: animation-system-separation
 title: "Raven AnimationSystem Scene依存分離ロードマップ"
 category: animation
 document_type: roadmap
-status: draft
-verification: not-run
+status: in-progress
+verification: partial
 reviewed_at: "2027-01-02"
 scope: "ANS01〜ANS03: AnimationSystemのScene非依存化、SceneAnimationSystemへの連携移管、既存挙動の回帰検証"
-status_evidence: "本文 §1（承認範囲）、§6（マイルストーン）、§9（完了判定）"
+status_evidence: "ANS01開始承認・実装記録（§6）、Linux限定の評価APIテスト成功。Windows Runtime・Scene回帰未検証、ANS02以降未着手"
 tags:
   - animation
   - scene
@@ -24,8 +24,8 @@ tags:
 | 調査基準 | [master 27406d02](https://github.com/kou42/Raven/commit/27406d02777af9ea017263d96ccabf95daa41cbf) |
 | 対象 | Raven Animation / Scene / 既存ビルド・テスト |
 | 正本の配置 | `roadmap/animation/Raven_AnimationSystem_Separation_Roadmap.md` |
-| 現在の状態 | 2層設計方針・計画書のmaster登録は承認済み。実装開始未承認・未着手 |
-| 検証 | 現行ソース及びテスト構成の読み取りのみ。コンパイル・テスト未実行 |
+| 現在の状態 | ANS01開始承認・実装差分作成済み。Windows検証待ち、ANS02以降未着手 |
+| 検証 | Linux GCC 14.2の限定ハーネスで新APIテスト成功。Windows Runtime全体Build・Scene回帰未検証 |
 
 ## 1. 目的、承認範囲、非目標
 
@@ -39,7 +39,7 @@ tags:
 
 ### 1.2 承認ゲート
 
-2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。今回の承認は文書登録のみであり、ANS01以降のソース実装開始・作業ブランチ作成・実装コミット・PR・マージは未承認・未実施。
+2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS02以降、masterへの直接実装コミット・マージは未承認。
 
 リポジトリの AGENTS.md §1.1 に従い、ANS01・ANS02・ANS03はそれぞれ開始前に対象・テスト・完了条件・リスクを提示し、個別に開始承認を得る。計画をmasterへ直接登録する場合も明示承認が必要。追加範囲が必要なら停止・再承認。各マイルストーンの終了後は結果を記録し、次工程開始の承認を待つ。
 
@@ -304,6 +304,16 @@ ANS01は移行準備であり、Scene依存除去の完了ではない。ANS02�
 **完了条件:** 新旧APIが併存し、既存呼び出しが継続可能。新APIが正しいPose・時間を返し、1回だけ更新する。追加テストが実行経路に接続され、Build/実行ログがある。
 
 **リスク:** StateMachine二重更新、戻り値の不完全型、テスト登録漏れ、旧APIの誤った恒久化。いずれも完了条件で確認。
+
+#### ANS01 実装・検証記録（2027-01-02）
+
+- 開始承認: 2027-01-02、ANS01のみ。
+- 基準: master `c8d199b811c8839dec795b9086af4919cb3e6a09`（未マージPRなしを確認）。
+- Animator& / AnimatorStateMachine&の値返却型Updateを追加。公開ヘッダーはAnimationClip.hを直接include。旧Sceneオーバーロードの関数本体は基準と完全一致。
+- 新規AnimationSystemSelfTestsをRuntimeテストCLI（suites=2）とDebug Startupへ登録。Runtimeソース一覧ではなくRootのテスト一覧・filtersおよびstructure.txtを更新。
+- A01〜A06: Linux GCC 14.2、C++23、-O0、-ffunction-sections / --gc-sections。新APIの2関数を実装ファイルからそのまま抽出した一時翻訳単位、既存Animator/StateMachine/Clip/BlendTree/Skeleton/Coreソース、新規テストをコンパイル・リンク・実行。5ケース成功（終了コード0）。A08: 公開ヘッダーを最初にincludeするScene非依存の一時入口と、新規テスト翻訳単位をコンパイル。直接更新との比較で時間・Pose・CrossFade・再生境界を確認した。
+- これはANS01の限定検証であり、Sceneを含む元のAnimationSystem.cpp全体のコンパイル、Windows Debug/Release、--test-animation-runtimeの実行、既存Scene回帰、完全な独立ライブラリ検証ではない。Windows CIとANS03の検証を別途記録する。
+- ANS01の完了判定はWindows Build/実行ログの確認後。ANS02は未着手。既存Scene側の動作・所有権判定・Euler変換を変更していない。
 
 ### ANS02 — SceneAnimationSystemへ移管
 

@@ -497,7 +497,9 @@
     <Filter Include="Raven\Physics\Tests" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Raven\Animation\Tests\AnimationSystemSelfTests.cpp"><Filter>Raven\Animation\Tests</Filter></ClCompile>
     <ClCompile Include="Raven\Animation\Tests\BlendTreeRuntimeSelfTests.cpp"><Filter>Raven\Animation\Tests</Filter></ClCompile>
+    <ClInclude Include="Raven\Animation\Tests\AnimationSystemSelfTests.h"><Filter>Raven\Animation\Tests</Filter></ClInclude>
     <ClInclude Include="Raven\Animation\Tests\BlendTreeRuntimeSelfTests.h"><Filter>Raven\Animation\Tests</Filter></ClInclude>
     <ClCompile Include="Raven\Animation\Tests\PoseInertializerSelfTests.cpp"><Filter>Raven\Animation\Tests</Filter></ClCompile>
     <ClInclude Include="Raven\Animation\Tests\PoseInertializerSelfTests.h"><Filter>Raven\Animation\Tests</Filter></ClInclude>

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <RavenRootSource Include="Raven\Animation\Tests\AnimationSystemSelfTests.cpp" />
     <RavenRootSource Include="Raven\Animation\Tests\BlendTreeRuntimeSelfTests.cpp" />
     <RavenRootSource Include="Raven\Animation\Tests\PoseInertializerSelfTests.cpp" />
     <RavenRootSource Include="Raven\Animation\Tests\SkeletalDeformationSelfTests.cpp" />
@@ -113,6 +114,7 @@
     <RavenRootSource Include="Raven\Scene\Tests\SceneRuntimeComparisonTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneTransformSelfTests.cpp" />
     <RavenRootSource Include="Raven\Scene\Tests\SceneViewSelfTests.cpp" />
+    <RavenRootHeader Include="Raven\Animation\Tests\AnimationSystemSelfTests.h" />
     <RavenRootHeader Include="Raven\Animation\Tests\BlendTreeRuntimeSelfTests.h" />
     <RavenRootHeader Include="Raven\Animation\Tests\PoseInertializerSelfTests.h" />
     <RavenRootHeader Include="Raven\Animation\Tests\SkeletalDeformationSelfTests.h" />

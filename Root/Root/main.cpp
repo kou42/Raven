@@ -108,6 +108,7 @@
 #include "Raven/Editor/Tests/InspectorSnapshotSelfTests.h"
 #include "Raven/Editor/Tests/RewindRavenPanelSelfTests.h"
 #include "Raven/Scene/Tests/SceneLifecycleSelfTests.h"
+#include "Raven/Animation/Tests/AnimationSystemSelfTests.h"
 #include "Raven/Animation/Tests/BlendTreeRuntimeSelfTests.h"
 #include "Raven/Animation/Tests/PoseInertializerSelfTests.h"
 #include "Raven/Character/Tests/CharacterCeilingCollisionSelfTests.h"
@@ -796,7 +797,8 @@ int main(int argc, char* argv[])
         if (backendArgument == "--test-animation-runtime")
         {
             Raven::tests::RunBlendTreeRuntimeSelfTests();
-            std::cout << "Animation runtime self-tests passed: suites=1 failures=0.\n";
+            Raven::tests::RunAnimationSystemSelfTests();
+            std::cout << "Animation runtime self-tests passed: suites=2 failures=0.\n";
             return 0;
         }
         if (backendArgument == "--test-character-animation")
@@ -942,6 +944,7 @@ int main(int argc, char* argv[])
     Raven::tests::RunCharacterCeilingCollisionSelfTests();
     Raven::tests::RunCharacterSprintLocomotionSelfTests();
     Raven::tests::RunBlendTreeRuntimeSelfTests();
+    Raven::tests::RunAnimationSystemSelfTests();
     Raven::tests::RunPoseInertializerSelfTests();
     Raven::ph::tests::RunPhysicsSimulationWorldSelfTests();
     Raven::ph::tests::RunAstroWorldSelfTests();
