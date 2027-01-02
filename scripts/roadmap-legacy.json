@@ -537,6 +537,7 @@
   ],
   "domains": {
     "animation": "Animation / Animator / Motion / Pose",
+    "character": "Character / Character Controller / Locomotion",
     "computational_science": "計算科学横断計画（Math・Geometry・Physics・Graph）",
     "core": "Core / Memory / Containers / Jobs",
     "data": "Data / Serialization",
@@ -643,3 +644,4 @@
     }
   ]
 }
+
