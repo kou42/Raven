@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
 GPU実機で、独立した物理ライブラリのGPU計算と、Raven本体の計算の統合テストを実行し、結果と時間を記録する。
 
@@ -23,9 +23,11 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-if (Test-Path -LiteralPath $OutputDirectory) { throw "The output directory already exists: $OutputDirectory" }
-$output = (New-Item -ItemType Directory -Path $OutputDirectory).FullName
-if ($output.StartsWith($repo, [StringComparison]::OrdinalIgnoreCase)) { throw 'Choose an output directory outside the checkout.' }
+$output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
+# 区切り文字まで比べる。名前の先頭が同じだけの隣のフォルダは、チェックアウトの外である。
+if ("$output\".StartsWith("$repo\", [StringComparison]::OrdinalIgnoreCase)) { throw 'Choose an output directory outside the checkout.' }
+if (Test-Path -LiteralPath $output) { throw "The output directory already exists: $output" }
+$null = New-Item -ItemType Directory -Path $output
 $results = [Collections.Generic.List[object]]::new()
 
 # 1つのプログラムを実行し、標準出力と標準エラー、終了コード、時間を残す。
@@ -73,15 +75,21 @@ add_library(glfw STATIC IMPORTED GLOBAL)
 set_target_properties(glfw PROPERTIES IMPORTED_LOCATION "$library" INTERFACE_INCLUDE_DIRECTORIES "$include"
     INTERFACE_LINK_LIBRARIES "opengl32;gdi32;user32;shell32")
 "@ | Set-Content -LiteralPath $glfw -Encoding utf8
-$command = Get-Command cmake -ErrorAction SilentlyContinue
-if ($null -ne $command) {
-    $cmake = $command.Source
-} else {
-    # PATHにない場合は、Visual Studioに含まれるCMakeを使う。
-    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-    $cmake = & $vswhere -latest -products * -find 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe' | Select-Object -First 1
-    if ([string]::IsNullOrEmpty($cmake)) { throw 'CMake 3.24 or later was not found.' }
+# PATHのCMakeがないか古い場合は、Visual Studioに含まれるものを使う。
+$candidates = @(Get-Command cmake -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+if (Test-Path -LiteralPath $vswhere) {
+    $candidates += @(& $vswhere -latest -products * -find 'Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe')
 }
+$cmake = $null
+foreach ($candidate in $candidates) {
+    if ([string](& $candidate --version | Select-Object -First 1) -match '(\d+\.\d+(\.\d+)?)' -and [version]$Matches[1] -ge [version]'3.24') {
+        $cmake = $candidate
+        break
+    }
+}
+if ($null -eq $cmake) { throw 'CMake 3.24 or later was not found.' }
+Write-Host "CMake: $cmake"
 $build = Join-Path $output 'build'
 $consumer = Join-Path $output 'consumer'
 Copy-Item -Recurse -LiteralPath (Join-Path $repo 'Root/Tests/PhysicsStandalone/ConsumerGPU') -Destination (Join-Path $tools.FullName 'consumer')
