@@ -8,7 +8,7 @@ status: validating
 verification: partial
 reviewed_at: "2027-01-02"
 scope: "ANS01〜ANS07: Scene依存分離、CPU Animation境界、Batch/Job/Standalone Library計画"
-status_evidence: "ANS01〜03 #699〜701統合、ANS03 CI成功。ANS04 #702統合。ANS05 一括評価とScene適用、CPU24テスト両構成・Linux Scene/SignalBake/Rewind実行成功。Windows実行回帰未検証、ANS06〜07未着手（§11）"
+status_evidence: "ANS01〜03 #699〜701統合、ANS03 CI成功。ANS04 #702統合。ANS05 #703統合、Windows Debug/Releaseビルド成功。ANS06 Job実行、Linux Debug/Release/TSan/ASan・Scene回帰成功。Windows実行回帰未検証、ANS07未着手（§11）"
 tags:
   - animation
   - scene
@@ -24,7 +24,7 @@ tags:
 | 調査基準 | [master 27406d02](https://github.com/kou42/Raven/commit/27406d02777af9ea017263d96ccabf95daa41cbf) |
 | 対象 | Raven Animation / Scene / 既存ビルド・テスト |
 | 正本の配置 | `roadmap/animation/Raven_AnimationSystem_Separation_Roadmap.md` |
-| 現在の状態 | ANS01〜04 #699〜702統合済み。ANS05 一括評価とScene適用を実装・検証、PR確認待ち。ANS06〜07未着手 |
+| 現在の状態 | ANS01〜05 #699〜703統合済み。ANS06 Job実行を実装・検証、PR確認待ち。ANS07未着手 |
 | 検証 | ANS03のCIは成功（Scene回帰の実行未確認）。ANS04 CPU全実cppのDebug/Release相当Build/Link/実行・推移include監査成功。ANS05 LinuxでScene回帰・SignalBake・Rewindの実行成功、Windows実行は未確認（§11） |
 
 ## 1. 目的、承認範囲、非目標
@@ -39,7 +39,7 @@ tags:
 
 ### 1.2 承認ゲート
 
-2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS02はPR #700でmasterへ統合。2027-01-02、ユーザーはANS03の開始を明示承認。ANS03はPR #701でmasterへ統合済み。2027-01-02、ANS04のみ開始明示承認。ANS04はPR #702でmasterへ統合済み。2027-01-02、API名・入出力構造・Scene適用可否の再提示を経て、ANS05（A〜D、Scene適用を含む）の開始を明示承認。masterへの直接コミット・マージおよびANS06以降の開始は未承認。
+2027-01-02、ユーザーはAnimationSystem / SceneAnimationSystemの2層構成と詳細実装計画の作成を承認し、続いて本計画書を roadmap/animation/ にmasterへ直接登録することを承認した。続いて2027-01-02、ANS01の開始を明示承認。ANS01はPR #699でmasterへ統合。2027-01-02、ユーザーはANS02の開始を明示承認。ANS02はPR #700でmasterへ統合。2027-01-02、ユーザーはANS03の開始を明示承認。ANS03はPR #701でmasterへ統合済み。2027-01-02、ANS04のみ開始明示承認。ANS04はPR #702でmasterへ統合済み。2027-01-02、API名・入出力構造・Scene適用可否の再提示を経て、ANS05（A〜D、Scene適用を含む）の開始を明示承認。ANS05はPR #703でmasterへ統合済み。2027-01-02、ユーザーがANS06の開始を指示し、これを§11のANS06計画に対する開始承認として記録。masterへの直接コミット・マージおよびANS07の開始は未承認。
 
 リポジトリの AGENTS.md §1.1 に従い、ANS01〜ANS07はそれぞれ開始前に対象・テスト・完了条件・リスクを提示し、個別に開始承認を得る。計画をmasterへ直接登録する場合も明示承認が必要。追加範囲が必要なら停止・再承認。各マイルストーンの終了後は結果を記録し、次工程開始の承認を待つ。
 
@@ -512,7 +512,7 @@ msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64 /p:RavenUIGPUTes
 
 ## 11. ANS04〜ANS07 — CPU Animation基盤の拡張（各工程別承認）
 
-依存順: ANS03 → ANS04（CPU境界）→ ANS05（逐次Batch）→ ANS06（Job実行）→ ANS07（配布可能な独立Library）。ANS03のScene実行回帰は未解決ゲートとして維持する。ANS04の独立検証はこれを代替しない。ANS05は承認・実装済み、ANS06〜ANS07は計画のみで未承認・未着手。
+依存順: ANS03 → ANS04（CPU境界）→ ANS05（逐次Batch）→ ANS06（Job実行）→ ANS07（配布可能な独立Library）。ANS03のScene実行回帰は未解決ゲートとして維持する。ANS04の独立検証はこれを代替しない。ANS05・ANS06は承認・実装済み、ANS07は計画のみで未承認・未着手。
 
 ### ANS04 — Animation全体の依存監査・CPU Skinning抽出
 
@@ -580,7 +580,7 @@ msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64 /p:RavenUIGPUTes
 - Root Motion: Animation Runtimeに専用の評価APIがなく、対象はTransformPoseのPosition/Rotation/Scaleの比較に限る。
 - 未検証: Windowsでのテスト実行、GPU描画。WindowsビルドはPRのCIで確認する。全体は validating / partial を維持し、ANS06は未着手。
 
-### ANS06 — JobSystem / JobGraph対応（計画）
+### ANS06 — JobSystem / JobGraph対応
 
 **前提:** ANS05統合、逐次Batchを比較基準にできること。Core/Jobs/JobSystem、Core/Jobs/Graph、roadmap/core/JobSystem_Roadmap.md とRaven_JobGraph_Refactoring_Roadmap.md、Animator内部の可変状態、Name等の共有資源を再調査。CPU RuntimeのJob非依存経路は維持する。
 
@@ -592,6 +592,40 @@ msbuild Root/Root.sln /m /p:Configuration=Debug /p:Platform=x64 /p:RavenUIGPUTes
 | ANS06-D | 逐次比較、データ競合検査、性能測定 | 同一入力で時刻/Pose/Transition/Debug/適用順一致。利用可能ならTSan。Debug/Release、複数worker数、Release同条件測定 |
 
 失敗時に残Jobが寿命切れ参照を読むこと、Worker内Waitのデッドロック、書込み競合、途中失敗後のScene部分適用をリスク管理する。既存JobGraphが要件を満たさない場合は独自schedulerを作らず境界と対応範囲を再承認する。閾値・chunk・速度目標は計測後に確定。
+
+#### ANS06 実装・検証記録（2027-01-02）
+
+- 開始承認: 2027-01-02、ANS06のみ。基準 master [73afd342](https://github.com/kou42/Raven/commit/73afd342)（#703統合済み、WindowsのDebug/Releaseビルド成功）。
+- 変更: 新規 Animation/AnimationBatchExecutor.h/.cpp（統合側に分類、Runtime Items/filters・structure.txtへ登録）、Root/Tests/AnimationBatchExecutorTests.cpp、scripts/test-linux-animation-jobs.sh。AnimationSystem.h/.cpp（対象1件のUpdateとValidateBatchを公開）、SceneAnimationSystem.h/.cpp、Scene.h/.cpp、SceneTransformSelfTests.cpp、依存監査の分類。JobSystem/JobGraph・Animator/AnimatorStateMachineは変更なし。
+
+ANS06-A: 評価中の読み書き
+
+| 対象 | 評価中のアクセス | 並列実行での扱い |
+| --- | --- | --- |
+| Animator（再生状態、Transform/Skeleton Pose） | 読み書き | 更新先アドレスの重複を実行前に拒否し、1つのJobだけが扱う |
+| AnimatorStateMachine（状態名、Parameter、Trigger、NameTable、HeapAllocator） | 読み書き（状態名・Trigger）、読み取り（定義・Name） | すべてStateMachineごとに所有。Animatorの重複拒否により1つのJobだけが扱う |
+| 出力TransformPose | 書き込み | 対象と同じ番号の要素だけへ書く |
+| AnimationClip、BlendTree1D、Skeleton | 読み取りのみ（mutableな内部状態なし） | 共有を許可。Batch中の変更は契約で禁止 |
+| AnimationRuntimeDebug | 評価中は使用しない（呼び出し時に状態を読み取って作成） | Batch完了後に呼ぶ |
+
+- ANS06-B: `AnimationBatchExecutor` は連続した区間をWorker数以下のJobへ分け、依存のないJobGraphとして一括で受け付ける。JobGraphの受付は全Jobの成否が一体なので、受付拒否・資源不足では1件も実行されず、安全に逐次評価へ切り替えられる。Workerが1つ、対象が少ない、同じPoolのWorkerから呼ばれた場合も逐次評価する。評価中の例外は全Jobの完了後に、入力順で先の区間を優先して再送出する。逐次と異なり、例外より後の対象も更新され得る。
+- ANS06-C: `SceneAnimationSystem::Update(scene, dt, executor)` を追加。収集 → 評価Job → 完了待機 → 呼び出しスレッドで走査順に適用。Animator共有と参照不一致の扱いはANS05と同じ。`Scene::SetAnimationBatchExecutor` で指定した場合だけOnUpdateが使用し、既定は逐次のまま。製品コードからの設定は行っていない。例外時はどのTransformも適用しない。
+- ANS06-D 試験: `scripts/test-linux-animation-jobs.sh Debug|Release|Tsan|Asan`（GCC 13.3）が4構成とも成功（各277,476検査）。1/2/4/8 Workerと0〜257対象で、時刻・Pose・Skeleton・遷移・Debug Snapshotが逐次と完全一致。拒否、停止済みPool、Workerからの呼び出し、Worker上の例外、準備中の全ての確保失敗も確認。ThreadSanitizerのデータ競合報告は0件。
+- Scene回帰: `RunSceneTransformSelfTests` に、分離前の実装とJob経路の比較、OnUpdateの設定・解除を追加し、Linux / clang++ / Debug相当で成功。SignalBakeは失敗0、RewindはDebug/Release相当とも751件成功。CPU独立テストは両構成成功、依存監査は69分類・55翻訳単位成功（CPU側からJobへの依存なし）。
+
+性能（Linuxコンテナ、4スレッド、GCC -O2、交互計測の中央値、最小対象数1で強制並列、逐次 → 並列µs）:
+
+| 対象 | 件数 | 2 Worker | 4 Worker |
+| --- | --- | --- | --- |
+| Transformのみ | 128 | 18 → 52 | 20 → 76 |
+| Transformのみ | 1024 | 150 → 153 | 144 → 159 |
+| Transformのみ | 4096 | 713 → 573 | 711 → 534 |
+| 50 Bone | 32 | 391 → 400 | 376 → 289 |
+| 50 Bone | 256 | 3046 → 2127 | 3022 → 1630 |
+| 50 Bone | 1024 | 12566 → 6977 | 12387 → 6008 |
+
+- 閾値: `MinTargetsPerJob` の既定値は512（1024件未満は逐次）。軽い対象で大きく遅くならない側へ寄せた値であり、Skeleton中心では実機計測のうえで8〜16程度へ下げる必要がある。件数だけで判断するため、Bone数の違いは考慮しない。
+- 未検証: Windowsでのテスト実行・性能測定、GPU描画。WindowsビルドはPRのCIで確認する。Linux VMの計測だけで製品の既定を決めない。全体は validating / partial を維持し、ANS07は未着手。
 
 ### ANS07 — Animation Standalone Library（計画）
 

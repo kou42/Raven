@@ -1,5 +1,6 @@
 #include "Raven/Scene/SceneAnimationSystem.h"
 
+#include "Raven/Animation/AnimationBatchExecutor.h"
 #include "Raven/Animation/AnimationSystem.h"
 #include "Raven/Animation/Animator.h"
 #include "Raven/Animation/AnimatorStateMachine.h"
@@ -51,9 +52,8 @@ void ApplyPose(Scene& scene, const AnimationBinding& binding, const TransformPos
     }
 }
 
-} // namespace
-
-void SceneAnimationSystem::Update(Scene& scene, float deltaTime)
+// pExecutorがnullptrの場合は、JobSystemを使わずに逐次評価します。
+void UpdateScene(Scene& scene, float deltaTime, AnimationBatchExecutor* pExecutor)
 {
     // ========================================================================
     // ECS -> Animator -> Transform bridge
@@ -127,7 +127,9 @@ void SceneAnimationSystem::Update(Scene& scene, float deltaTime)
     if (canBatch == true)
     {
         std::vector<TransformPose> poses(targets.size());
-        const AnimationBatchResult result = AnimationSystem::TryUpdateBatch(targets, poses);
+        const AnimationBatchResult result = pExecutor != nullptr
+            ? pExecutor->TryUpdateBatch(targets, poses).Batch
+            : AnimationSystem::TryUpdateBatch(targets, poses);
         if (result.Status == AnimationBatchStatus::Success)
         {
             for (std::size_t index = 0; index < bindings.size(); ++index)
@@ -144,18 +146,21 @@ void SceneAnimationSystem::Update(Scene& scene, float deltaTime)
     // TryUpdateBatchは拒否時に何も更新しないので、ここから更新しても時間は二重に進みません。
     for (std::size_t index = 0; index < bindings.size(); ++index)
     {
-        const AnimationUpdateTarget& target = targets[index];
-        if (target.pStateMachine != nullptr)
-        {
-            AnimationSystem::Update(*target.pStateMachine, target.DeltaTime);
-        }
-        else
-        {
-            AnimationSystem::Update(*target.pAnimator, target.DeltaTime);
-        }
-
+        AnimationSystem::Update(targets[index]);
         ApplyPose(scene, bindings[index], bindings[index].pPoseSource->GetCurrentPose());
     }
+}
+
+} // namespace
+
+void SceneAnimationSystem::Update(Scene& scene, float deltaTime)
+{
+    UpdateScene(scene, deltaTime, nullptr);
+}
+
+void SceneAnimationSystem::Update(Scene& scene, float deltaTime, AnimationBatchExecutor& executor)
+{
+    UpdateScene(scene, deltaTime, &executor);
 }
 
 } // namespace Raven

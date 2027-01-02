@@ -114,6 +114,7 @@
     <ClCompile Include="Raven\AI\Policy\ReplayPolicy.cpp"><Filter>Raven\AI\Policy</Filter></ClCompile>
     <ClCompile Include="Raven\AI\Policy\RulePolicy.cpp"><Filter>Raven\AI\Policy</Filter></ClCompile>
     <ClCompile Include="Raven\Animation\AnimationClip.cpp"><Filter>Raven\Animation</Filter></ClCompile>
+    <ClCompile Include="Raven\Animation\AnimationBatchExecutor.cpp"><Filter>Raven\Animation</Filter></ClCompile>
     <ClCompile Include="Raven\Animation\AnimationSignalBake.cpp"><Filter>Raven\Animation</Filter></ClCompile>
     <ClInclude Include="Raven\AI\Core\AiStatus.h"><Filter>Raven\AI\Core</Filter></ClInclude>
     <ClInclude Include="Raven\AI\Core\Policy.h"><Filter>Raven\AI\Core</Filter></ClInclude>
@@ -139,6 +140,7 @@
     <ClInclude Include="Raven\AI\Policy\ReplayPolicy.h"><Filter>Raven\AI\Policy</Filter></ClInclude>
     <ClInclude Include="Raven\AI\Policy\RulePolicy.h"><Filter>Raven\AI\Policy</Filter></ClInclude>
     <ClInclude Include="Raven\Animation\AnimationClip.h"><Filter>Raven\Animation</Filter></ClInclude>
+    <ClInclude Include="Raven\Animation\AnimationBatchExecutor.h"><Filter>Raven\Animation</Filter></ClInclude>
     <ClInclude Include="Raven\Animation\AnimationSignalBake.h"><Filter>Raven\Animation</Filter></ClInclude>
     <ClInclude Include="Raven\Animation\AnimationKeyframe.h"><Filter>Raven\Animation</Filter></ClInclude>
     <ClCompile Include="Raven\Animation\AnimationRuntimeDebug.cpp"><Filter>Raven\Animation</Filter></ClCompile>

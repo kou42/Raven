@@ -19,7 +19,30 @@ struct UpdatedAnimator
     std::size_t TargetIndex = 0;
 };
 
-AnimationBatchResult ValidateBatch(
+} // namespace
+
+TransformPose AnimationSystem::Update(Animator& animator, float deltaTime)
+{
+    animator.Update(deltaTime);
+
+    return animator.GetCurrentPose();
+}
+
+TransformPose AnimationSystem::Update(AnimatorStateMachine& stateMachine, float deltaTime)
+{
+    stateMachine.Update(deltaTime);
+
+    return stateMachine.GetAnimator().GetCurrentPose();
+}
+
+TransformPose AnimationSystem::Update(const AnimationUpdateTarget& target)
+{
+    return target.pStateMachine != nullptr
+        ? Update(*target.pStateMachine, target.DeltaTime)
+        : Update(*target.pAnimator, target.DeltaTime);
+}
+
+AnimationBatchResult AnimationSystem::ValidateBatch(
     std::span<const AnimationUpdateTarget> targets,
     std::size_t outputCount)
 {
@@ -81,22 +104,6 @@ AnimationBatchResult ValidateBatch(
     return {};
 }
 
-} // namespace
-
-TransformPose AnimationSystem::Update(Animator& animator, float deltaTime)
-{
-    animator.Update(deltaTime);
-
-    return animator.GetCurrentPose();
-}
-
-TransformPose AnimationSystem::Update(AnimatorStateMachine& stateMachine, float deltaTime)
-{
-    stateMachine.Update(deltaTime);
-
-    return stateMachine.GetAnimator().GetCurrentPose();
-}
-
 AnimationBatchResult AnimationSystem::TryUpdateBatch(
     std::span<const AnimationUpdateTarget> targets,
     std::span<TransformPose> outPoses)
@@ -110,10 +117,7 @@ AnimationBatchResult AnimationSystem::TryUpdateBatch(
 
     for (std::size_t index = 0; index < targets.size(); ++index)
     {
-        const AnimationUpdateTarget& target = targets[index];
-        outPoses[index] = target.pStateMachine != nullptr
-            ? Update(*target.pStateMachine, target.DeltaTime)
-            : Update(*target.pAnimator, target.DeltaTime);
+        outPoses[index] = Update(targets[index]);
     }
 
     return validation;

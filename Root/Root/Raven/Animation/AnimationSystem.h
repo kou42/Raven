@@ -58,6 +58,15 @@ public:
     // 呼び出し中はStateMachineと紐づくAnimatorの生存が必要です。
     static TransformPose Update(AnimatorStateMachine& stateMachine, float deltaTime);
 
+    // ValidateBatchで検査済みの対象1件を更新します。設定されている側へ一度だけ委譲します。
+    static TransformPose Update(const AnimationUpdateTarget& target);
+
+    // Batchの契約だけを検査し、対象を更新しません。評価順を自分で決める呼び出し側
+    // （並列実行など）が、TryUpdateBatchと同じ条件で拒否するために使います。
+    static AnimationBatchResult ValidateBatch(
+        std::span<const AnimationUpdateTarget> targets,
+        std::size_t outputCount);
+
     // 複数の対象を入力順に1回ずつ更新し、targets[i]のPoseをoutPoses[i]へ書きます。
     //
     // 対象数・参照・重複は更新前にすべて検査します。Success以外では、どの対象も出力も変更しません。
