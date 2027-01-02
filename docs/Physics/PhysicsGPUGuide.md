@@ -6,7 +6,7 @@ Raven本体のSceneやウィンドウを使わず、自分のCMakeプロジェ�
 - 動く例: [`Root/Tests/PhysicsStandalone/ConsumerGPU`](../../Root/Tests/PhysicsStandalone/ConsumerGPU)
 - 経緯と計測結果: [GPU Backendロードマップ](../../roadmap/physics/Raven_Physics_GPU_Backend_Roadmap.md)
 
-ソースを `add_subdirectory` で取り込む方法だけに対応する。インストールと再配布はPHS09で扱う。
+ソースを `add_subdirectory` で取り込む方法と、インストールして `find_package` で使う方法（§3）がある。CPUの計算、版と互換、再配布の条件は[物理ライブラリの利用ガイド](PhysicsStandaloneGuide.md)を参照。
 
 ## 1. 必要なもの
 
@@ -71,6 +71,26 @@ add_subdirectory(<Raven> raven-physics)
 target_link_libraries(<利用側> PRIVATE Raven::PhysicsGPUVulkan)
 ```
 
+### インストールして使う
+
+Backendを有効にして、ライブラリをインストールする。シェーダーも一緒に配置される。
+
+```sh
+cmake -S <Raven> -B build -DCMAKE_BUILD_TYPE=Release -DRAVEN_BUILD_PHYSICS_STANDALONE=ON \
+  -DRAVEN_PHYSICS_ENABLE_GPU=ON -DRAVEN_PHYSICS_ENABLE_GPU_VULKAN=ON
+cmake --build build --parallel
+cmake --install build --prefix <導入先>
+```
+
+```cmake
+find_package(RavenPhysics 0.1 CONFIG REQUIRED COMPONENTS GPUVulkan)
+target_link_libraries(<利用側> PRIVATE Raven::PhysicsGPUVulkan)
+```
+
+構成要素の名前は `GPU`、`GPUOpenGL`、`GPUVulkan`、`GPUDX12` である。§2の例は、`RAVEN_SOURCE_DIR` の代わりに `-DCMAKE_PREFIX_PATH=<導入先>` を渡すと、インストールしたライブラリで動く。
+
+### 手順
+
 手順はどのBackendでも同じである。
 
 1. Contextを作る。VulkanとDirectX 12は `VulkanComputeContext::Create()`、`DX12ComputeContext::Create()`。OpenGLは利用側が作り、`gladLoadGLLoader` で関数を読み込む。
@@ -101,16 +121,16 @@ if (context != nullptr && shaders != nullptr)
 
 ## 4. シェーダー
 
-| Backend | 読むもの | 場所 |
-| --- | --- | --- |
-| OpenGL | GLSLのソース | `<Raven>/Root/Root/Raven/Assets/Shaders` |
-| Vulkan | `.spv` | CMake変数 `RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY` のフォルダ |
-| DirectX 12 | `.dxil` | 同上 |
+| Backend | 読むもの | ソースから使う場合の場所 | `find_package` が設定するCMake変数 |
+| --- | --- | --- | --- |
+| OpenGL | GLSLのソース | `<Raven>/Root/Root/Raven/Assets/Shaders` | `RavenPhysics_SHADER_SOURCE_DIR` |
+| Vulkan | `.spv` | CMake変数 `RAVEN_PHYSICS_GPU_SHADER_BINARY_DIRECTORY` のフォルダ | `RavenPhysics_SHADER_BINARY_DIR` |
+| DirectX 12 | `.dxil` | 同上 | 同上 |
 
 - `.spv` と `.dxil` は、ライブラリのビルドで作られる。実行時にコンパイラは使わない。
 - フォルダの既定の場所はない。プログラムが絶対パスで渡す。
 - SPHは `LoadGPUSPHShaderBinaries()`、それ以外は `LoadGPUPhysicsShaderBinary()` で読む。OpenGLはどれも `LoadGPUPhysicsShader()` を使う。
-- 最後の引数にGLSL / HLSLのフォルダを渡すと、ソースより古いバイナリを読み込まない。
+- 最後の引数にGLSL / HLSLのフォルダを渡すと、ソースより古いバイナリを読み込まない。この確認は、ソースから使う場合だけにできる。インストールした場合は、引数を省略する。
 
 ## 5. 対応表
 
